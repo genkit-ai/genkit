@@ -25,8 +25,8 @@ import (
 	"strings"
 	"sync"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/google/uuid"
 )
 
@@ -45,7 +45,7 @@ const (
 
 // Surfaces is the A2UI [genkit.Middleware]: it lets the model stream UI surfaces
 // drawn from a catalog. Add it to a generate call with
-// [github.com/genkit-ai/genkit-go/v2/genkit.WithUse].
+// [genkit.dev/genkit/v2/genkit.WithUse].
 //
 // Example:
 //
@@ -234,7 +234,7 @@ func (c *Surfaces) New(ctx context.Context) (*genkit.Hooks, error) {
 // the Dev UI and can be referenced by name (for example from a prompt file's
 // `use:` list). Registering the plugin is optional: the middleware works when
 // passed directly to [genkit.WithUse]. Register it with
-// [github.com/genkit-ai/genkit-go/v2.WithPlugins] during Init:
+// [genkit.dev/genkit/v2.WithPlugins] during Init:
 //
 //	g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}))
 //	if err != nil {

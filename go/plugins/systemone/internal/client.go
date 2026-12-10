@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 // Endpoint is how a server takes System One requests: the paths, and the

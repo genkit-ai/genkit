@@ -65,11 +65,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tool"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tool"
 	"google.golang.org/genai"
 )
 

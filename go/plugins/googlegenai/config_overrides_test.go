@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/schema"
+	"genkit.dev/genkit/v2/schema"
 
 	"google.golang.org/genai"
 )

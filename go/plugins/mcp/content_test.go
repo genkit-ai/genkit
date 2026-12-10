@@ -19,7 +19,7 @@ package mcp
 import (
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 	"github.com/google/go-cmp/cmp"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )

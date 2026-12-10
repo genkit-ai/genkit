@@ -30,7 +30,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	genkitx "genkit.dev/genkit/v2/exp"
 )
 
 // listenerPIDs returns the backends LISTENing on the store's channel.

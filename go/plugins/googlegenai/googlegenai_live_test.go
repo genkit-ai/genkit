@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/genai"
 )
 

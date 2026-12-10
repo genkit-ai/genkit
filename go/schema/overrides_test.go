@@ -21,7 +21,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/base"
 )
 
 // testSchema is shaped like a reflected SDK params struct: nested objects, an

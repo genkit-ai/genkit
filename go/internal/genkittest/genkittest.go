@@ -24,7 +24,7 @@ import (
 	"sync"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // MustInit initializes a Genkit instance bound to t.Context and registers Close

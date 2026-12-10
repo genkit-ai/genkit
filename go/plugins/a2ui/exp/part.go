@@ -16,7 +16,7 @@
 
 package a2uix
 
-import genkit "github.com/genkit-ai/genkit-go/v2"
+import "genkit.dev/genkit/v2"
 
 // newPart builds the canonical "a2ui part": a Genkit data part whose Data is the
 // A2UI spec's {"messages": [...]} payload wrapper around the array of A2UI

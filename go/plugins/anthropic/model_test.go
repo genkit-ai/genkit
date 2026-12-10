@@ -28,12 +28,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/plugins/internal/plugintest"
+	"genkit.dev/genkit/v2/status"
 
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 )

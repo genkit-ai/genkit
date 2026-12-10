@@ -24,7 +24,7 @@ package httpbridge
 import (
 	"time"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	genkitx "genkit.dev/genkit/v2/exp"
 )
 
 // StreamManagerOption returns a genkithttp.HandlerOption that sets the

@@ -25,9 +25,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/status"
 	"github.com/yosida95/uritemplate/v3"
 )
 

@@ -16,14 +16,14 @@
 
 /*
 Package genkithttpx holds the experimental parts of
-[github.com/genkit-ai/genkit-go/v2/genkithttp]: serving agents with their
+[genkit.dev/genkit/v2/genkithttp]: serving agents with their
 snapshot routes ([AgentRoutes]) and durable streaming ([WithStreamManager],
 [HeaderStreamID], [HeaderLastEventID]). Its API can change in a minor release.
 
 	import (
-		genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-		"github.com/genkit-ai/genkit-go/v2/genkithttp"
-		genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
+		genkitx "genkit.dev/genkit/v2/exp"
+		"genkit.dev/genkit/v2/genkithttp"
+		genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
 	)
 
 	mux := http.NewServeMux()

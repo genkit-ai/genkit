@@ -25,11 +25,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/middleware"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	"genkit.dev/genkit/v2/middleware"
+	"genkit.dev/genkit/v2/status"
 )
 
 // defineStepModel defines a model that asks for the "step" tool until the

@@ -20,7 +20,7 @@ import (
 	"errors"
 	"os"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // resolveVertexMaasEnv resolves project and location from explicit arguments

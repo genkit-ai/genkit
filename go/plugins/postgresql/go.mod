@@ -1,10 +1,10 @@
-module github.com/genkit-ai/genkit-go/plugins/postgresql
+module genkit.dev/genkit/plugins/postgresql
 
 go 1.25.0
 
 require (
 	cloud.google.com/go/cloudsqlconn v1.17.2
-	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
+	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.7.5
 	golang.org/x/oauth2 v0.36.0
@@ -59,4 +59,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/genkit-ai/genkit-go/v2 => ../..
+replace genkit.dev/genkit/v2 => ../..

@@ -21,17 +21,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/tracingtest"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 )
 
 // --- counter: a config whose BuildMiddleware tracks hook invocations ---

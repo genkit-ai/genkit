@@ -22,7 +22,7 @@ import (
 	"log/slog"
 	"regexp"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"

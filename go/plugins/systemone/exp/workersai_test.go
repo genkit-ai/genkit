@@ -23,9 +23,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/plugins/systemone/internal/systemonetest"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 )
 
 // newWorkersAI starts a fake endpoint that answers in the Workers AI

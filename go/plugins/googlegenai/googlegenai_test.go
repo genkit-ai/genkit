@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/auth"
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/genai"
 )
 

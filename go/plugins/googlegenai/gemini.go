@@ -30,9 +30,9 @@ import (
 	"github.com/invopop/jsonschema"
 	"google.golang.org/genai"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 )
 
 var (
@@ -122,7 +122,7 @@ func newModel(client *genai.Client, id string, opts genkit.ModelOptions, interac
 			if name := modelID(id); isDecisionModel(name) {
 				if provider == googleAIProvider {
 					return nil, status.Errorf(status.ErrInvalidArgument,
-						"%s is a decision model, which generateContent does not serve; register systemonex.GoogleAI() from github.com/genkit-ai/genkit-go/plugins/systemone/exp and use googleai-decisions/%s", id, name)
+						"%s is a decision model, which generateContent does not serve; register systemonex.GoogleAI() from genkit.dev/genkit/plugins/systemone/exp and use googleai-decisions/%s", id, name)
 				}
 				return nil, status.Errorf(status.ErrInvalidArgument, "%s is a decision model, which generateContent does not serve", id)
 			}

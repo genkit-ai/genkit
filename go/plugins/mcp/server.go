@@ -30,10 +30,10 @@ import (
 	"strconv"
 	"strings"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tracing"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

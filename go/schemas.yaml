@@ -5,7 +5,7 @@
 # are resolved automatically. Only specify overrides where the Go type or JSON tag
 # differs from the JSON Schema default, plus GoDoc comments.
 
-module: github.com/genkit-ai/genkit-go/v2
+module: genkit.dev/genkit/v2
 
 # Schema types whose Go definitions are hand-written or aliased to another type.
 externals:
@@ -856,7 +856,7 @@ packages:
               [AgentFinishReasonFailed] reports a failed turn; unless the agent
               recovers and keeps processing, the invocation then resolves with a failed
               [AgentOutput] carrying the error and the resume point, and further
-              sends fail with [github.com/genkit-ai/genkit-go/v2/action/exp.ErrActionCompleted].
+              sends fail with [genkit.dev/genkit/v2/action/exp.ErrActionCompleted].
           snapshotId:
             doc: |-
               SnapshotID is the ID of the snapshot persisted at the end of this turn,

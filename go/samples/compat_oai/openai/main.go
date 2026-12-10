@@ -40,9 +40,9 @@ import (
 	"log"
 	"net/http"
 
-	oai "github.com/genkit-ai/genkit-go/plugins/compat_oai/openai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	oai "genkit.dev/genkit/plugins/compat_oai/openai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 	"github.com/openai/openai-go"
 )
 

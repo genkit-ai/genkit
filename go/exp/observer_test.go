@@ -24,9 +24,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // TestObserverSeesEveryModelCall pins where calls are reported: in the model

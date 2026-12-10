@@ -25,7 +25,7 @@ import (
 	"context"
 	"errors"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // Embedder is a fake implementation of an Embedder.

@@ -21,7 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

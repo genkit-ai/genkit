@@ -31,11 +31,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // ModelArg is the interface for model arguments. It is either a model value
@@ -1343,7 +1343,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 //   - Tool errors (including unknown tool names, input validation failures,
 //     WrapTool hook errors, and recovered tool panics) return to the model as a
 //     [Part.IsToolError] response by default so the model can recover. Return
-//     [github.com/genkit-ai/genkit-go/v2/tool.Fail] or pass
+//     [genkit.dev/genkit/v2/tool.Fail] or pass
 //     [WithFailOnToolError] to stop the loop with [ErrToolFailed] instead.
 //     Panics in tools or WrapTool hooks are caught and reported without leaking
 //     the panic value ("tool panicked") while logging the stack trace.
@@ -1892,7 +1892,7 @@ func runToolRecovered(ctx context.Context, tool AnyTool, input any) (resp *Multi
 
 // toolStreamer lets the tools of one round, which run concurrently, stream
 // model response chunks through cb with
-// [github.com/genkit-ai/genkit-go/v2/tool.SendChunk]. cb, the wrapped stream
+// [genkit.dev/genkit/v2/tool.SendChunk]. cb, the wrapped stream
 // callback, mutates shared role and index state and writes the single stream
 // sink, neither of which is safe for concurrent use, so every tool-originated
 // send is serialized under one mutex. Streaming is best effort, so a sink
@@ -2427,7 +2427,7 @@ func (c *ModelResponseChunk) Interrupts() []*Part {
 }
 
 // ToolResponses returns the tool response parts from the chunk. Progress a
-// tool streams with [github.com/genkit-ai/genkit-go/v2/tool.SendChunk] is not
+// tool streams with [genkit.dev/genkit/v2/tool.SendChunk] is not
 // among them unless the tool builds it as a tool response itself: progress
 // is usually a [RoleTool] chunk of text parts. A tool that streams a
 // [NewPartialToolResponsePart] can be told from a final result with
@@ -2659,7 +2659,7 @@ func (m *ModelRef) UnmarshalJSON(data []byte) error {
 }
 
 // JSONSchema describes the ModelRef's wire form for schema inference, as
-// [github.com/genkit-ai/genkit-go/v2/schema.Provider] defines it. Reflection
+// [genkit.dev/genkit/v2/schema.Provider] defines it. Reflection
 // over the struct would yield an empty object, since ModelRef has only
 // unexported fields.
 func (ModelRef) JSONSchema() map[string]any {

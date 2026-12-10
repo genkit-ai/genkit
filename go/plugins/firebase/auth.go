@@ -25,11 +25,11 @@ import (
 
 	"firebase.google.com/go/v4/auth"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 )
 
 // AuthContext is the verified Firebase ID token of an authenticated request.

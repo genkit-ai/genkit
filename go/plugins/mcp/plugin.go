@@ -24,9 +24,9 @@ import (
 	"slices"
 	"sync"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/logger"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/logger"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

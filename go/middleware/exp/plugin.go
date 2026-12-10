@@ -16,7 +16,7 @@
 
 // Package middlewarex provides experimental middleware: [Agents] for sub-agent
 // delegation and [Artifacts] for session artifact access, which build on the
-// agent APIs in [github.com/genkit-ai/genkit-go/v2/exp], and
+// agent APIs in [genkit.dev/genkit/v2/exp], and
 // [ContextCompression], which keeps long conversations inside a context
 // budget. These middlewares are experimental and may change in any minor
 // release.
@@ -25,8 +25,8 @@ package middlewarex
 import (
 	"context"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 // provider names the experimental middleware plugin and prefixes the

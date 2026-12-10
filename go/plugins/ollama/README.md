@@ -22,7 +22,7 @@ The plugin supports a wide range of capabilities, relying on the models you have
 ### Installation
 
 ```bash
-go get github.com/genkit-ai/genkit-go/plugins/ollama
+go get genkit.dev/genkit/plugins/ollama
 ```
 
 ### Configuration
@@ -33,8 +33,8 @@ You can configure the Ollama plugin with your server address. By default, Ollama
 import (
  "context"
 
- genkit "github.com/genkit-ai/genkit-go/v2"
- "github.com/genkit-ai/genkit-go/plugins/ollama"
+ "genkit.dev/genkit/v2"
+ "genkit.dev/genkit/plugins/ollama"
 )
 
 func main() {
@@ -93,8 +93,8 @@ import (
  "fmt"
  "log"
 
- genkit "github.com/genkit-ai/genkit-go/v2"
- "github.com/genkit-ai/genkit-go/plugins/ollama"
+ "genkit.dev/genkit/v2"
+ "genkit.dev/genkit/plugins/ollama"
 )
 
 func main() {
@@ -122,7 +122,7 @@ The plugin provides an `ollama.Ptr` helper function to easily initialize optiona
 :::
 
 ```go
-import "github.com/genkit-ai/genkit-go/plugins/ollama"
+import "genkit.dev/genkit/plugins/ollama"
 
 resp, err := genkit.Generate(ctx, g,
  genkit.WithModel(m),

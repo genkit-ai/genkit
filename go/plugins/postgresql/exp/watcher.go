@@ -29,8 +29,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/logger"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/logger"
 )
 
 const (

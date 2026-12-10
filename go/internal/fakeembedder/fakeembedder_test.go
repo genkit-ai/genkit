@@ -21,7 +21,7 @@ import (
 	"slices"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 func TestFakeEmbedder(t *testing.T) {

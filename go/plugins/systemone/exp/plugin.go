@@ -29,9 +29,9 @@ import (
 	"sync"
 	"time"
 
-	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	systemone "genkit.dev/genkit/plugins/systemone/internal"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 // listingTimeout bounds a model listing, which serves the Dev UI and must

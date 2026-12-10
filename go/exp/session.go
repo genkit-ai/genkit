@@ -24,12 +24,12 @@ import (
 	"sync"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/wire"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/wire"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 )
 
 // --- Snapshot ---
@@ -264,7 +264,7 @@ type SessionDeleter interface {
 //
 // An implementation can check itself against this contract, optional
 // capabilities included, with
-// [github.com/genkit-ai/genkit-go/v2/exp/sessionstoretest.Run].
+// [genkit.dev/genkit/v2/exp/sessionstoretest.Run].
 type SessionStore[State any] interface {
 	SnapshotReader[State]
 	SnapshotWriter[State]

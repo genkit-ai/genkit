@@ -22,9 +22,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // StreamCallback is a function called during streaming to emit the next chunk.

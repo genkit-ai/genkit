@@ -20,11 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/status"
 	"github.com/google/go-cmp/cmp"
 )
 

@@ -3,17 +3,17 @@
 This guide lists the breaking changes in Genkit Go v2 and how to update your
 code for each one.
 
-## Genkit is consolidated under `github.com/genkit-ai/genkit-go/v2`, and each plugin is a module
+## Genkit is consolidated under `genkit.dev/genkit/v2`, and each plugin is a module
 
 Genkit Go moves to its own repository. The core module is
-`github.com/genkit-ai/genkit-go/v2`, and the `genkit` package is at its root.
+`genkit.dev/genkit/v2`, and the `genkit` package is at its root.
 The application-facing parts of `ai`, `core`, and `genkit` are consolidated into
 `genkit`, while low-level action primitives live in `action` (and `action/exp`
 for experimental bidirectional streaming) for plugin and transport authors.
 Focused subpackages live directly at the module root (`action`, `status`,
 `logger`, `schema`, `tracing`, `tool`, `exp`, `genkithttp`, `middleware`).
 
-Each plugin is a separate module under `github.com/genkit-ai/genkit-go/plugins/`,
+Each plugin is a separate module under `genkit.dev/genkit/plugins/`,
 with its own versions. An application downloads only the dependencies of the
 plugins it imports, and a plugin can have a new major version while the core
 stays on v2. Each plugin's `go.mod` states the lowest core version that it
@@ -21,24 +21,23 @@ needs.
 
 | v1 import path | v2 import path |
 | --- | --- |
-| `github.com/firebase/genkit/go/genkit`, `.../ai`, `.../core` (app API) | `github.com/genkit-ai/genkit-go/v2` (`genkit`) |
-| `github.com/firebase/genkit/go/core` (actions), `.../core/api` | `github.com/genkit-ai/genkit-go/v2/action` (`action`) and `.../action/exp` (`actionx`) |
-| `github.com/firebase/genkit/go/genkit/exp`, `.../ai/exp`, `.../core/x/streaming` | `github.com/genkit-ai/genkit-go/v2/exp` (`genkitx`) |
-| `github.com/firebase/genkit/go/ai/exp/localstore`, `.../sessionstoretest` | `github.com/genkit-ai/genkit-go/v2/exp/localstore`, `.../exp/sessionstoretest` |
-| `github.com/firebase/genkit/go/ai/tool` | `github.com/genkit-ai/genkit-go/v2/tool` |
-| `github.com/firebase/genkit/go/core/status` | `github.com/genkit-ai/genkit-go/v2/status` |
-| `github.com/firebase/genkit/go/core/logger` | `github.com/genkit-ai/genkit-go/v2/logger` |
-| `github.com/firebase/genkit/go/core/tracing` | `github.com/genkit-ai/genkit-go/v2/tracing` |
-| `github.com/firebase/genkit/go/plugins/middleware` | `github.com/genkit-ai/genkit-go/v2/middleware` |
-| `github.com/firebase/genkit/go/plugins/googlegenai` (and each other plugin) | `github.com/genkit-ai/genkit-go/plugins/googlegenai` |
+| `github.com/firebase/genkit/go/genkit`, `.../ai`, `.../core` (app API) | `genkit.dev/genkit/v2` (`genkit`) |
+| `github.com/firebase/genkit/go/core` (actions), `.../core/api` | `genkit.dev/genkit/v2/action` (`action`) and `.../action/exp` (`actionx`) |
+| `github.com/firebase/genkit/go/genkit/exp`, `.../ai/exp`, `.../core/x/streaming` | `genkit.dev/genkit/v2/exp` (`genkitx`) |
+| `github.com/firebase/genkit/go/ai/exp/localstore`, `.../sessionstoretest` | `genkit.dev/genkit/v2/exp/localstore`, `.../exp/sessionstoretest` |
+| `github.com/firebase/genkit/go/ai/tool` | `genkit.dev/genkit/v2/tool` |
+| `github.com/firebase/genkit/go/core/status` | `genkit.dev/genkit/v2/status` |
+| `github.com/firebase/genkit/go/core/logger` | `genkit.dev/genkit/v2/logger` |
+| `github.com/firebase/genkit/go/core/tracing` | `genkit.dev/genkit/v2/tracing` |
+| `github.com/firebase/genkit/go/plugins/middleware` | `genkit.dev/genkit/v2/middleware` |
+| `github.com/firebase/genkit/go/plugins/googlegenai` (and each other plugin) | `genkit.dev/genkit/plugins/googlegenai` |
 
-Because the last element of the core path is not `genkit`, tools such as
-`goimports` write the import with a name:
+Typical imports look like:
 
 ```go
 import (
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
 )
 ```
 
@@ -706,7 +705,7 @@ import "github.com/firebase/genkit/go/core/api"
 
 func (p *MyPlugin) Init(ctx context.Context) []api.Action { ... }
 // v2
-import "github.com/genkit-ai/genkit-go/v2/action"
+import "genkit.dev/genkit/v2/action"
 
 func (p *MyPlugin) Init(ctx context.Context) ([]action.Any, error) { ... }
 ```
@@ -925,7 +924,7 @@ moves out of `plugins`:
 // v1
 import "github.com/firebase/genkit/go/plugins/middleware"
 // v2
-import "github.com/genkit-ai/genkit-go/v2/middleware"
+import "genkit.dev/genkit/v2/middleware"
 ```
 
 These are also new:
@@ -1054,13 +1053,13 @@ providers are replaced by two `net/http` packages. They serve Genkit actions
 and leave routing, CORS, auth, and server lifecycle to your router and its
 middleware:
 
-- `github.com/genkit-ai/genkit-go/v2/genkithttp` (`package genkithttp`) for
+- `genkit.dev/genkit/v2/genkithttp` (`package genkithttp`) for
   serving one action (`NewHandler` returning `*Handler` with `Shutdown`,
   `WithMaxBodyBytes`, `WithHeartbeat`, `WithOnError`), writing Genkit error
   bodies from middleware (`WriteError`), and the wire header names
   (`HeaderTraceID`, `HeaderSpanID`, `DefaultAllowedHeaders`,
   `DefaultExposedHeaders`).
-- `github.com/genkit-ai/genkit-go/v2/genkithttp/exp` (`package genkithttpx`)
+- `genkit.dev/genkit/v2/genkithttp/exp` (`package genkithttpx`)
   for experimental features: an agent's turn and snapshot companion routes
   (`AgentRoutes`, `Route`, `RouteKind`) and durable streaming
   (`WithStreamManager`, `WithStreamTimeout`, `HeaderStreamID`,
@@ -1288,13 +1287,13 @@ no longer have the same name.
 
 | Import path | v1 package name | v2 package name |
 | --- | --- | --- |
-| `github.com/genkit-ai/genkit-go/v2/action/exp` | (new) | `actionx` |
-| `github.com/genkit-ai/genkit-go/v2/exp` (includes v1 `ai/exp` and `core/x/streaming`) | `exp` | `genkitx` |
-| `github.com/genkit-ai/genkit-go/v2/middleware/exp` | `exp` | `middlewarex` |
-| `github.com/genkit-ai/genkit-go/plugins/a2ui/exp` | `exp` | `a2uix` |
-| `github.com/genkit-ai/genkit-go/plugins/firebase/exp` | `exp` | `firebasex` |
-| `github.com/genkit-ai/genkit-go/plugins/postgresql/exp` | `exp` | `postgresqlx` |
-| `github.com/genkit-ai/genkit-go/plugins/systemone/exp` | `exp` | `systemonex` |
+| `genkit.dev/genkit/v2/action/exp` | (new) | `actionx` |
+| `genkit.dev/genkit/v2/exp` (includes v1 `ai/exp` and `core/x/streaming`) | `exp` | `genkitx` |
+| `genkit.dev/genkit/v2/middleware/exp` | `exp` | `middlewarex` |
+| `genkit.dev/genkit/plugins/a2ui/exp` | `exp` | `a2uix` |
+| `genkit.dev/genkit/plugins/firebase/exp` | `exp` | `firebasex` |
+| `genkit.dev/genkit/plugins/postgresql/exp` | `exp` | `postgresqlx` |
+| `genkit.dev/genkit/plugins/systemone/exp` | `exp` | `systemonex` |
 
 An import that already has one of these aliases needs no change. An import
 with no alias now binds the new name, so change `exp.` to the new name, or add
@@ -1306,7 +1305,7 @@ import "github.com/firebase/genkit/go/ai/exp"
 
 opt := exp.WithSessionStore(store)
 // v2
-import genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+import genkitx "genkit.dev/genkit/v2/exp"
 
 opt := genkitx.WithSessionStore(store)
 ```
@@ -1321,7 +1320,7 @@ cannot change a stable signature.
 
 | v1 | v2 |
 | --- | --- |
-| `github.com/firebase/genkit/go/core/x/streaming` | `github.com/genkit-ai/genkit-go/v2/exp` (`genkitx`) |
+| `github.com/firebase/genkit/go/core/x/streaming` | `genkit.dev/genkit/v2/exp` (`genkitx`) |
 | `streaming.StreamManager`, `streaming.NewInMemoryStreamManager`, and the other types | Same names in `genkitx` |
 | `streaming.WithTTL` | `genkitx.WithStreamTTL` |
 | `genkit.WithStreamManager` | `genkithttpx.WithStreamManager` |

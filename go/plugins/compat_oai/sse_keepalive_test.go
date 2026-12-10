@@ -26,7 +26,7 @@ import (
 	"testing/iotest"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 	"github.com/openai/openai-go/option"
 )
 

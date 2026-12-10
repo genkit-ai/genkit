@@ -41,9 +41,9 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"genkit.dev/genkit/plugins/compat_oai/openrouter"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 )
 
 // JokeRequest is what the flow takes. A struct rather than a bare string lets

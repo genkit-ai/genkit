@@ -21,7 +21,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // PrintingInstrumentation prints each span as it starts and ends.

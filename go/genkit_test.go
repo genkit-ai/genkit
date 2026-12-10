@@ -20,7 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 	"slices"
 	"strings"
 	"testing"

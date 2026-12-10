@@ -42,10 +42,10 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/otelgenai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/otelgenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 func main() {

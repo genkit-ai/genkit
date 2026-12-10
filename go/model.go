@@ -27,11 +27,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/schema"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/schema"
+	"genkit.dev/genkit/v2/status"
 )
 
 // chainModelMiddleware applies built-in model wrappers in order so that

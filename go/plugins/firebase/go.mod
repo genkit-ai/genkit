@@ -1,12 +1,12 @@
-module github.com/genkit-ai/genkit-go/plugins/firebase
+module genkit.dev/genkit/plugins/firebase
 
 go 1.25.0
 
 require (
 	cloud.google.com/go/firestore v1.21.0
 	firebase.google.com/go/v4 v4.15.2
-	github.com/genkit-ai/genkit-go/plugins/googlecloud v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/googlecloud v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
 	go.opentelemetry.io/otel/sdk v1.46.0
@@ -82,6 +82,6 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/genkit-ai/genkit-go/v2 => ../..
+replace genkit.dev/genkit/v2 => ../..
 
-replace github.com/genkit-ai/genkit-go/plugins/googlecloud => ../googlecloud
+replace genkit.dev/genkit/plugins/googlecloud => ../googlecloud

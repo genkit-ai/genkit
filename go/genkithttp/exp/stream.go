@@ -19,10 +19,10 @@ package genkithttpx
 import (
 	"time"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	"github.com/genkit-ai/genkit-go/v2/internal/httpbridge"
-	"github.com/genkit-ai/genkit-go/v2/internal/wire"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/internal/httpbridge"
+	"genkit.dev/genkit/v2/internal/wire"
 )
 
 // Headers of the experimental durable streaming protocol. Include

@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 )
 
 func newTestRegistry(t *testing.T) *genkit.Genkit {

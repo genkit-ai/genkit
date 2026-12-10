@@ -17,10 +17,10 @@ package openai_test
 import (
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openai"
-	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
-	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/compat_oai/openai"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/internal/oailive"
+	"genkit.dev/genkit/v2"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )

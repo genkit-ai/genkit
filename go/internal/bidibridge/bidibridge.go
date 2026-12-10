@@ -24,7 +24,7 @@ import (
 	"encoding/json"
 	"iter"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 )
 
 // Connection is the JSON-encoded view of an active bidirectional streaming

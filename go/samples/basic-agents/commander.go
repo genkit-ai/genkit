@@ -78,10 +78,10 @@ import (
 	"sync"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/middleware"
-	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/middleware"
+	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 )
 
 // The incident: checkout-api started failing at 14:03. The logs and the deploy

@@ -21,7 +21,7 @@ package genkit
 import (
 	"encoding/json"
 
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 type customPart struct {

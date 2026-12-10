@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/schema"
+	"genkit.dev/genkit/v2/schema"
 
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"github.com/anthropics/anthropic-sdk-go"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // advertisedSchema is the config schema the dev UI reads, before the framework

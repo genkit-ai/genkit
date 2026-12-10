@@ -28,7 +28,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/internal"
+	"genkit.dev/genkit/v2/internal"
 )
 
 // The dev log exporter forwards slog records to the telemetry server used by

@@ -53,9 +53,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 	"google.golang.org/genai"
 )
 

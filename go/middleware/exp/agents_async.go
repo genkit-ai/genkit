@@ -50,11 +50,11 @@ import (
 	"sync"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 )
 
 // Names of the shared background-task tools added when [Agents.Async] is set.

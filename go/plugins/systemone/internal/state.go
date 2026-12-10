@@ -23,8 +23,8 @@ import (
 	"net/url"
 	"strings"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 )
 
 // SystemPreamble gathers the system messages into the text that goes in

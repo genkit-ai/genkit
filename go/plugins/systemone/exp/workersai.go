@@ -22,8 +22,8 @@ import (
 	"net/url"
 	"strings"
 
-	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	systemone "genkit.dev/genkit/plugins/systemone/internal"
+	"genkit.dev/genkit/v2/status"
 )
 
 // WorkersAI is Cloudflare Workers AI for one account. It serves

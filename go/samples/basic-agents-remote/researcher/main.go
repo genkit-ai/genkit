@@ -31,11 +31,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
-	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
 )
 
 func main() {

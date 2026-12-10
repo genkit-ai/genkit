@@ -123,7 +123,7 @@ func calleeName(info *types.Info, call *ast.CallExpr) (string, bool) {
 		return "", false
 	}
 	pkgName, ok := info.Uses[ident].(*types.PkgName)
-	if !ok || pkgName.Imported().Path() != "github.com/genkit-ai/genkit-go/v2/status" {
+	if !ok || pkgName.Imported().Path() != "genkit.dev/genkit/v2/status" {
 		return "", false
 	}
 	return sel.Sel.Name, true

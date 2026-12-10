@@ -30,8 +30,8 @@ import (
 	"testing"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 // Opening a named pipe blocks until a writer appears, so the mode is checked

@@ -39,8 +39,8 @@ endpoint.
 import (
     "context"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/compat_oai/anthropic"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/compat_oai/anthropic"
 )
 
 ctx := context.Background()

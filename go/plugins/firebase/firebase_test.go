@@ -21,7 +21,7 @@ import (
 	"testing"
 
 	firebasev4 "firebase.google.com/go/v4"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

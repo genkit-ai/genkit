@@ -24,8 +24,8 @@ import (
 	otellog "go.opentelemetry.io/otel/log"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
 )
 
 // recordContent attaches spec-shaped message content to the span (SPAN modes)

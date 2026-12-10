@@ -21,7 +21,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 // wrapAPIError wraps an error the Anthropic SDK returned for an HTTP response

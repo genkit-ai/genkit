@@ -21,7 +21,7 @@ import (
 	"errors"
 	"testing"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	genkitx "genkit.dev/genkit/v2/exp"
 )
 
 // testDelete checks the optional [genkitx.SessionDeleter] capability: a delete

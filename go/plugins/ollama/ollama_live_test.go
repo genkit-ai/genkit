@@ -27,10 +27,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
-	ollamaPlugin "github.com/genkit-ai/genkit-go/plugins/ollama"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	ollamaPlugin "genkit.dev/genkit/plugins/ollama"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 // The live test runs against the Ollama server OLLAMA_HOST names, with these

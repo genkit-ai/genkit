@@ -23,8 +23,8 @@ import (
 	"sync"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
 )
 
 func (s *suite[State]) testSave(t *testing.T) {

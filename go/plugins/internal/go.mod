@@ -1,10 +1,10 @@
-module github.com/genkit-ai/genkit-go/plugins/internal
+module genkit.dev/genkit/plugins/internal
 
 go 1.25.0
 
 require (
+	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/anthropics/anthropic-sdk-go v1.23.0
-	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
 	github.com/xeipuuv/gojsonschema v1.2.0
 )
 
@@ -35,4 +35,4 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-replace github.com/genkit-ai/genkit-go/v2 => ../..
+replace genkit.dev/genkit/v2 => ../..

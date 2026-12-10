@@ -15,8 +15,8 @@
 package main
 
 import (
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
 )
 
 // ChatPromptInput is the input schema referenced by ./prompts/chef.prompt.

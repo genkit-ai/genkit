@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package firebasex provides experimental Firebase integrations for Genkit's agent
-// runtime (see [github.com/genkit-ai/genkit-go/v2/exp]).
+// runtime (see [genkit.dev/genkit/v2/exp]).
 //
 // The [FirestoreSessionStore] persists agent session snapshots in Cloud
 // Firestore. It resolves its Firestore client from the Firebase plugin
@@ -61,10 +61,10 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/google/uuid"
 
-	"github.com/genkit-ai/genkit-go/plugins/firebase"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/plugins/firebase"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/status"
 )
 
 // Document "kind" values for a snapshot document.
@@ -127,7 +127,7 @@ type FirestoreSessionStore[State any] struct {
 // NewFirestoreSessionStore creates a Firestore-backed snapshot store. It
 // resolves the Firestore client from the Firebase plugin registered with g (the
 // Firebase plugin must be passed to genkit.Init before calling this), mirroring
-// [github.com/genkit-ai/genkit-go/plugins/firebase/exp.NewFirestoreStreamManager].
+// [genkit.dev/genkit/plugins/firebase/exp.NewFirestoreStreamManager].
 //
 // The State type parameter is the user-defined custom-state type carried in
 // [genkitx.SessionState.Custom]; it must be JSON-serializable.

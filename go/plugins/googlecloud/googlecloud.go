@@ -30,9 +30,9 @@ import (
 	"time"
 
 	"cloud.google.com/go/logging"
+	corelogger "genkit.dev/genkit/v2/logger"
 	mexporter "github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric"
 	texporter "github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/trace"
-	corelogger "github.com/genkit-ai/genkit-go/v2/logger"
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 

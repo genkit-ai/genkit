@@ -30,9 +30,9 @@ import (
 
 	"firebase.google.com/go/v4/auth"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"github.com/google/go-cmp/cmp"
 )
 

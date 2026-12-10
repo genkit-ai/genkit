@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/logger"
+	"genkit.dev/genkit/v2/logger"
 )
 
 // startLogCollector runs a test telemetry server that accumulates OTLP log

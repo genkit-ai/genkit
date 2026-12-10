@@ -212,7 +212,7 @@ Tools let models call Go functions during generation. Define a tool with
 		genkit.WithTools(weatherTool),
 	)
 
-Inside a tool function, package [github.com/genkit-ai/genkit-go/v2/tool]
+Inside a tool function, package [genkit.dev/genkit/v2/tool]
 provides runtime verbs (tool.AttachParts, tool.SendChunk, tool.Fail,
 tool.Interrupt). To build a tool that pauses generation for human approval or
 external input and resumes with typed data, use [DefineResumableTool] and
@@ -236,7 +236,7 @@ register a custom embedder with [DefineEmbedder].
 
 Middleware wraps the generate loop, model calls, and tool executions via
 [Hooks] and [WithUse]. Use built-in middleware from
-[github.com/genkit-ai/genkit-go/v2/middleware] (retry, fallback, tool approval,
+[genkit.dev/genkit/v2/middleware] (retry, fallback, tool approval,
 soft tool errors, skills), write inline hooks with [MiddlewareFunc], or
 register reusable middleware with [DefineMiddleware].
 
@@ -299,7 +299,7 @@ cannot convert to a schema) also panic at the call site.
 # Errors
 
 Failures are classified with sentinels in
-[github.com/genkit-ai/genkit-go/v2/status] and generation sentinels in this
+[genkit.dev/genkit/v2/status] and generation sentinels in this
 package, so callers branch with [errors.Is]:
 
 	if errors.Is(err, genkit.ErrMaxTurnsExceeded) { ... } // specific
@@ -318,14 +318,14 @@ errors:
 
 The action context carries named request values (such as caller identity) to
 flows, tools, and Dotprompt templates ({{@name}}), via
-[github.com/genkit-ai/genkit-go/v2/action]:
+[genkit.dev/genkit/v2/action]:
 
 	ctx = action.WithContextValue(ctx, "auth", user)
 	user, ok := action.ContextValue[User](ctx, "auth")
 
 # HTTP Server Integration
 
-Serve flows over HTTP using [github.com/genkit-ai/genkit-go/v2/genkithttp],
+Serve flows over HTTP using [genkit.dev/genkit/v2/genkithttp],
 which returns standard [net/http.Handler] values:
 
 	mux := http.NewServeMux()
@@ -337,7 +337,7 @@ which returns standard [net/http.Handler] values:
 Handlers stream via Server-Sent Events when the client sends
 Accept: text/event-stream or ?stream=true. For durable streaming across
 reconnects, use
-[github.com/genkit-ai/genkit-go/v2/genkithttp/exp.WithStreamManager].
+[genkit.dev/genkit/v2/genkithttp/exp.WithStreamManager].
 
 # Development Mode and Dev UI
 
@@ -367,7 +367,7 @@ compat_oai (OpenAI-compatible APIs), and mcp:
 # Writing a Plugin
 
 Implement [Plugin] and return the plugin's actions from Init (types in
-[github.com/genkit-ai/genkit-go/v2/action]):
+[genkit.dev/genkit/v2/action]):
 
 	type MyPlugin struct {
 		APIKey string
@@ -413,15 +413,15 @@ A plugin that resolves actions on demand also implements [DynamicPlugin]:
 
 # Companion Packages
 
-  - [github.com/genkit-ai/genkit-go/v2/action]: Low-level action primitives, descriptors, background operations, and key/context helpers (plus [github.com/genkit-ai/genkit-go/v2/action/exp] for experimental bidi actions)
-  - [github.com/genkit-ai/genkit-go/v2/tool]: In-tool runtime verbs, error predicates, and tool hints
-  - [github.com/genkit-ai/genkit-go/v2/status]: Canonical status codes and error classification
-  - [github.com/genkit-ai/genkit-go/v2/middleware]: Reusable generation middleware
-  - [github.com/genkit-ai/genkit-go/v2/genkithttp]: Standard net/http handlers for actions
-  - [github.com/genkit-ai/genkit-go/v2/tracing]: Pluggable trace instrumentation (OpenTelemetry by default)
-  - [github.com/genkit-ai/genkit-go/v2/logger]: Context-scoped structured logging correlated with traces
-  - [github.com/genkit-ai/genkit-go/v2/schema]: JSON Schema inference and reference helpers
-  - [github.com/genkit-ai/genkit-go/v2/exp]: Experimental APIs (agents, durable streaming; opt in with [WithExperimental])
+  - [genkit.dev/genkit/v2/action]: Low-level action primitives, descriptors, background operations, and key/context helpers (plus [genkit.dev/genkit/v2/action/exp] for experimental bidi actions)
+  - [genkit.dev/genkit/v2/tool]: In-tool runtime verbs, error predicates, and tool hints
+  - [genkit.dev/genkit/v2/status]: Canonical status codes and error classification
+  - [genkit.dev/genkit/v2/middleware]: Reusable generation middleware
+  - [genkit.dev/genkit/v2/genkithttp]: Standard net/http handlers for actions
+  - [genkit.dev/genkit/v2/tracing]: Pluggable trace instrumentation (OpenTelemetry by default)
+  - [genkit.dev/genkit/v2/logger]: Context-scoped structured logging correlated with traces
+  - [genkit.dev/genkit/v2/schema]: JSON Schema inference and reference helpers
+  - [genkit.dev/genkit/v2/exp]: Experimental APIs (agents, durable streaming; opt in with [WithExperimental])
 
 # Additional Resources
 

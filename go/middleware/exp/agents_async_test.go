@@ -27,10 +27,10 @@ import (
 	"testing"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	"genkit.dev/genkit/v2/status"
 )
 
 // lenientDelegation decodes a delegation tool output without failing the test,

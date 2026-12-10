@@ -22,9 +22,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
 )
 
 var ctx = context.Background()

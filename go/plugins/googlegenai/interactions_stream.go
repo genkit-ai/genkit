@@ -22,8 +22,8 @@ import (
 	"fmt"
 	"strings"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	gi "google.golang.org/genai/interactions/models/interactions"
 	"google.golang.org/genai/interactions/types/stream"
 )

@@ -24,9 +24,9 @@ import (
 	"slices"
 	"strings"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/tool"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/tool"
 )
 
 // ToolApproval is a middleware that interrupts tool execution unless the tool

@@ -16,7 +16,7 @@
 
 package middlewarex
 
-import genkit "github.com/genkit-ai/genkit-go/v2"
+import "genkit.dev/genkit/v2"
 
 // injectSystemText returns a copy of req with text placed in a system-message
 // part tagged by marker. The marker lets a middleware find its own injected

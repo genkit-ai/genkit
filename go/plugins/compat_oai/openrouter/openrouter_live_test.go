@@ -19,11 +19,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
-	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
-	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/plugins/compat_oai/openrouter"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/internal/oailive"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 )
 

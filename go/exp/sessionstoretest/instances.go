@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	genkitx "genkit.dev/genkit/v2/exp"
 )
 
 func (s *suite[State]) testSecondInstance(t *testing.T) {

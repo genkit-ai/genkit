@@ -25,9 +25,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/internal/genkittest"
-	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/internal/genkittest"
+	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 )
 
 // TestBudgetAndCompressionConcurrentIsolation verifies that shared Budget and

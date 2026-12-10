@@ -30,8 +30,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/wire"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/internal/wire"
+	"genkit.dev/genkit/v2/status"
 )
 
 // Headers of the Genkit HTTP wire protocol.

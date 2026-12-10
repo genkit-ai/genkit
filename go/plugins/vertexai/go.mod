@@ -1,13 +1,13 @@
-module github.com/genkit-ai/genkit-go/plugins/vertexai
+module genkit.dev/genkit/plugins/vertexai
 
 go 1.25.0
 
 require (
+	genkit.dev/genkit/plugins/anthropic v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/compat_oai v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/internal v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/anthropics/anthropic-sdk-go v1.23.0
-	github.com/genkit-ai/genkit-go/plugins/anthropic v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/compat_oai v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/internal v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
 	github.com/openai/openai-go v1.8.2
 	golang.org/x/oauth2 v0.36.0
 )
@@ -60,10 +60,10 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/genkit-ai/genkit-go/v2 => ../..
+replace genkit.dev/genkit/v2 => ../..
 
-replace github.com/genkit-ai/genkit-go/plugins/anthropic => ../anthropic
+replace genkit.dev/genkit/plugins/anthropic => ../anthropic
 
-replace github.com/genkit-ai/genkit-go/plugins/compat_oai => ../compat_oai
+replace genkit.dev/genkit/plugins/compat_oai => ../compat_oai
 
-replace github.com/genkit-ai/genkit-go/plugins/internal => ../internal
+replace genkit.dev/genkit/plugins/internal => ../internal

@@ -19,13 +19,13 @@ package genkit
 import (
 	"context"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/tracingtest"
+	"genkit.dev/genkit/v2/tracing"
 	"github.com/google/go-cmp/cmp"
 )
 

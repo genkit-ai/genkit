@@ -54,9 +54,9 @@ import (
 	"strings"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/status"
 )
 
 // ANSI styling for the small amount of tasteful color the CLI uses: cyan as

@@ -19,8 +19,8 @@ package anthropic
 import (
 	"context"
 
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // Capability sets shared by the entries below. claudeSupports is what every

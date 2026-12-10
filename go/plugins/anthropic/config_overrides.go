@@ -4,7 +4,7 @@
 package anthropic
 
 import (
-	"github.com/genkit-ai/genkit-go/v2/schema"
+	"genkit.dev/genkit/v2/schema"
 )
 
 // The presentation layered onto the reflected [anthropic.MessageNewParams]

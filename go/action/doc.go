@@ -18,7 +18,7 @@
 // components such as models, flows, tools, embedders, resources, and prompts.
 //
 // Most application code works with the higher-level constructors in
-// [github.com/genkit-ai/genkit-go/v2]. This package is for plugin authors,
+// [genkit.dev/genkit/v2]. This package is for plugin authors,
 // custom transports, and framework extensions that implement [Any], construct
 // descriptors ([Desc]), build custom actions ([New], [NewStreaming],
 // [NewBackground]), or inspect action keys and action context values.

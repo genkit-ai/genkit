@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 // recorder is a fake endpoint that records what it was sent and answers

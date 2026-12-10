@@ -23,9 +23,9 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 )
 
 func TestNewBackgroundActionValidation(t *testing.T) {

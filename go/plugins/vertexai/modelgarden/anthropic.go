@@ -22,13 +22,13 @@ import (
 	"fmt"
 	"sync"
 
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/anthropics/anthropic-sdk-go"
 	anthropicoption "github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/anthropics/anthropic-sdk-go/vertex"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
 
-	anthropicplugin "github.com/genkit-ai/genkit-go/plugins/anthropic"
+	anthropicplugin "genkit.dev/genkit/plugins/anthropic"
 )
 
 const pluginName = "vertex-model-garden-anthropic"

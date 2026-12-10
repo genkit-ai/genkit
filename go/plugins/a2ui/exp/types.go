@@ -22,14 +22,14 @@
 // rich, interactive UI "surfaces" that a client renders incrementally.
 //
 // The whole server-side integration is the [genkit.Middleware], added to a
-// [github.com/genkit-ai/genkit-go/v2/genkit.Generate] call via
-// [github.com/genkit-ai/genkit-go/v2/genkit.WithUse]. It injects the catalog's
+// [genkit.dev/genkit/v2/genkit.Generate] call via
+// [genkit.dev/genkit/v2/genkit.WithUse]. It injects the catalog's
 // capabilities into the system prompt, then intercepts model output (streamed
 // chunks and the final message), extracts a2ui fenced blocks, validates them
 // against the catalog, and rewrites them into a2ui data parts.
 //
 // Examples here import this package as a2uix
-// ("github.com/genkit-ai/genkit-go/plugins/a2ui/exp"), the alias used across the
+// ("genkit.dev/genkit/plugins/a2ui/exp"), the alias used across the
 // Genkit docs and samples.
 //
 // APIs in this package are under active development and may change in any

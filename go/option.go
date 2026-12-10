@@ -21,10 +21,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/genkit-ai/genkit-go/v2/schema"
+	"genkit.dev/genkit/v2/schema"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/status"
 )
 
 // promptFn is a function that generates a prompt from a prompt's input.
@@ -1101,7 +1101,7 @@ type toolOptions struct {
 //   - [WithOutputSchema]: Provide a JSON schema for the output
 //   - [WithOutputSchemaName]: Reference a pre-registered output schema by name
 //   - [WithStrictSchema]: Have the provider enforce the input schema strictly, where supported
-//   - [WithMetadata]: Attach metadata, for example [github.com/genkit-ai/genkit-go/v2/tool.Hints] under [github.com/genkit-ai/genkit-go/v2/tool.HintsMetadataKey]
+//   - [WithMetadata]: Attach metadata, for example [genkit.dev/genkit/v2/tool.Hints] under [genkit.dev/genkit/v2/tool.HintsMetadataKey]
 type ToolOption interface {
 	applyTool(*toolOptions)
 }

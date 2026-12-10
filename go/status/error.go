@@ -24,7 +24,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/base"
 )
 
 // Error is Genkit's error type. It carries a canonical [Name] status, the

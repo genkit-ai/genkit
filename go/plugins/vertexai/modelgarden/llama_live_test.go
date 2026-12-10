@@ -19,10 +19,10 @@ package modelgarden_test
 import (
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
-	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
-	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/internal/oailive"
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 )
 
 func TestLlamaLive(t *testing.T) {

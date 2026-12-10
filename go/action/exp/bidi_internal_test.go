@@ -22,7 +22,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 )
 
 // TestBidiConnectionRecordedAbortWins pins that a cause the framework recorded

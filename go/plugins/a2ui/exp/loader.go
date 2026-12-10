@@ -23,7 +23,7 @@ import (
 	"os"
 	"reflect"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // LoadCatalog registers an A2UI catalog in the Genkit registry under the key

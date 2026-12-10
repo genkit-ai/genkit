@@ -63,12 +63,12 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/mcp"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/mcp"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

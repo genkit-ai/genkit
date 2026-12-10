@@ -36,13 +36,13 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/wire"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2/action"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/wire"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // durableWriteBufferSize bounds how many chunks can queue for async

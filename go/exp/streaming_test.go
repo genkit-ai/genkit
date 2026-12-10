@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 func TestInMemoryStreamManager_OpenAndSubscribe(t *testing.T) {

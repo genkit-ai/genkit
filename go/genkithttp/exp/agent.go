@@ -23,12 +23,12 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/genkithttp"
 )
 
 // Agent is an agent that [AgentRoutes] can serve: the agent action itself and
-// its snapshot companion actions. [github.com/genkit-ai/genkit-go/v2/exp.Agent]
+// its snapshot companion actions. [genkit.dev/genkit/v2/exp.Agent]
 // implements it for every state type.
 type Agent interface {
 	action.Any

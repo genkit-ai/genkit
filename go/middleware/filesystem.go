@@ -31,9 +31,9 @@ import (
 	"sync"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 )
 
 // readMaxBytes caps a single full read or returned slice. Models can step

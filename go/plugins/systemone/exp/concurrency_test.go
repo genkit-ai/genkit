@@ -25,8 +25,8 @@ import (
 	"sync"
 	"testing"
 
-	systemonex "github.com/genkit-ai/genkit-go/plugins/systemone/exp"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	systemonex "genkit.dev/genkit/plugins/systemone/exp"
+	"genkit.dev/genkit/v2"
 )
 
 func TestSystemOne_ConcurrentGenerateData(t *testing.T) {

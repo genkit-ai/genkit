@@ -19,11 +19,11 @@ package anthropic_test
 import (
 	"testing"
 
+	anthropicPlugin "genkit.dev/genkit/plugins/anthropic"
+	"genkit.dev/genkit/plugins/internal/anthropiclive"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	anthropicPlugin "github.com/genkit-ai/genkit-go/plugins/anthropic"
-	"github.com/genkit-ai/genkit-go/plugins/internal/anthropiclive"
-	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
-	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func TestPluginLive(t *testing.T) {

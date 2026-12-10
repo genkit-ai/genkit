@@ -17,7 +17,7 @@
 package main
 
 import (
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 func setup01(g *genkit.Genkit, m *genkit.Model) error {

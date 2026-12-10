@@ -236,7 +236,7 @@ type namedErr struct{}
 func (namedErr) Error() string { return "named failure" }
 
 func TestErrorTypeName(t *testing.T) {
-	if got, want := errorTypeName(namedErr{}), "github.com/genkit-ai/genkit-go/v2/tracing.namedErr"; got != want {
+	if got, want := errorTypeName(namedErr{}), "genkit.dev/genkit/v2/tracing.namedErr"; got != want {
 		t.Errorf("named type = %q, want %q", got, want)
 	}
 	if got, want := errorTypeName(errors.New("x")), "*errors.errorString"; got != want {

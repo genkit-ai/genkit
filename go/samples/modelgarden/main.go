@@ -22,9 +22,9 @@ import (
 	"os/signal"
 	"syscall"
 
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
-	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func main() {

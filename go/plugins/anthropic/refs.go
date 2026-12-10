@@ -4,8 +4,8 @@
 package anthropic
 
 import (
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // ModelRef names a Claude model and carries the config to generate with, so

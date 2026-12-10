@@ -19,8 +19,8 @@ package mcp
 import (
 	"context"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/logger"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
 )
 
 // ElicitationHandler answers an MCP server's request for input from the

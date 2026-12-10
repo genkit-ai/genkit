@@ -23,9 +23,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )

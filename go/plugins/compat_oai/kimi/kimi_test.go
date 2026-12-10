@@ -25,9 +25,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/compat_oai/internal/oaitest"
+	"genkit.dev/genkit/plugins/compat_oai/kimi"
+	"genkit.dev/genkit/v2"
 	"github.com/openai/openai-go/option"
 )
 

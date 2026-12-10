@@ -15,9 +15,9 @@
 package main
 
 import (
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 )
 
 // defineOrchestratorAgent demonstrates the experimental Agents middleware: an

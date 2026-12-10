@@ -32,9 +32,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/tool"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/tool"
 	"github.com/goccy/go-yaml"
 )
 

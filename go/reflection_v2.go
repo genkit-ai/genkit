@@ -29,13 +29,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"genkit.dev/genkit/v2/internal"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/bidibridge"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tracing"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/genkit-ai/genkit-go/v2/internal"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/bidibridge"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 // JSON-RPC 2.0 error codes.

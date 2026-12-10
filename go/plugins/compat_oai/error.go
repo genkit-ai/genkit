@@ -21,7 +21,7 @@ import (
 
 	"github.com/openai/openai-go"
 
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 // WrapAPIError wraps an error the OpenAI SDK returned for an HTTP response in

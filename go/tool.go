@@ -25,14 +25,14 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 )
 
 // ToolFunc is the function type for tool implementations. Inside it, the
-// verbs of package [github.com/genkit-ai/genkit-go/v2/tool] act on the
+// verbs of package [genkit.dev/genkit/v2/tool] act on the
 // running call through ctx.
 type ToolFunc[In, Out any] = func(ctx context.Context, input In) (Out, error)
 
@@ -175,7 +175,7 @@ func newResumableToolHandle[In, Out, Res any](act action.Any, reg *registry) *Re
 
 // Tool is the tool type [NewTool] returns: a [ResumableTool]
 // whose resume payload is an untyped map, which the tool reads with
-// [github.com/genkit-ai/genkit-go/v2/tool.ResumeData]. Every method of
+// [genkit.dev/genkit/v2/tool.ResumeData]. Every method of
 // [ResumableTool] is available on it, with [InterruptedCall.Restart]
 // taking a map[string]any.
 type Tool[In, Out any] = ResumableTool[In, Out, map[string]any]
@@ -215,7 +215,7 @@ type AnyTool interface {
 }
 
 // IsInterruptError reports whether err is an interrupt raised by a tool
-// call (see [github.com/genkit-ai/genkit-go/v2/tool.Interrupt]). It is for
+// call (see [genkit.dev/genkit/v2/tool.Interrupt]). It is for
 // code that runs a tool outside of [Generate], such as a WrapTool hook or a
 // transport; inside the loop, interrupts surface through
 // [ModelResponse.Interrupts]. Use [InterruptErrorAs] to decode the interrupt
@@ -226,7 +226,7 @@ func IsInterruptError(err error) bool {
 }
 
 // InterruptErrorAs extracts and decodes the payload of an interrupt error
-// raised by [github.com/genkit-ai/genkit-go/v2/tool.Interrupt] into T. It is
+// raised by [genkit.dev/genkit/v2/tool.Interrupt] into T. It is
 // the error counterpart to [InterruptAs] for code that runs a tool outside of
 // [Generate], such as a WrapTool hook or unit test. Returns the zero value and
 // false if err is not an interrupt, the interrupt carries no data, or the data
@@ -248,7 +248,7 @@ func InterruptErrorAs[T any](err error) (T, bool) {
 
 // InterruptAs returns the data an interrupted tool request carries, decoded
 // into T. A tool sends that data with
-// [github.com/genkit-ai/genkit-go/v2/tool.Interrupt]; it is what the tool chose
+// [genkit.dev/genkit/v2/tool.Interrupt]; it is what the tool chose
 // to say about the pause, e.g. why it needs approval. The input the model
 // provided is on [InterruptedCall.Input] instead, typed by the tool. Returns
 // the zero value and false if the part is not an interrupt, the interrupt
@@ -324,9 +324,9 @@ func requireObjectTypeParam[T any](ctor, name, what string) {
 
 // NewTool creates a new [Tool]. It can be passed directly to [Generate].
 // The options it accepts are listed on [ToolOption]. Inside the function,
-// [github.com/genkit-ai/genkit-go/v2/tool.AttachParts] adds content parts (e.g.
+// [genkit.dev/genkit/v2/tool.AttachParts] adds content parts (e.g.
 // media) to the response and
-// [github.com/genkit-ai/genkit-go/v2/tool.SendChunk] streams progress, neither
+// [genkit.dev/genkit/v2/tool.SendChunk] streams progress, neither
 // of which changes the signature.
 //
 // A tool that pauses generation to ask the caller something is made with
@@ -341,7 +341,7 @@ func NewTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts .
 // which registers it for the duration of the call.
 // The options it accepts are listed on [ToolOption].
 //
-// Inside the function, [github.com/genkit-ai/genkit-go/v2/tool.Interrupt] pauses
+// Inside the function, [genkit.dev/genkit/v2/tool.Interrupt] pauses
 // generation; the resume parameter is nil on that first call and set to what
 // the caller sent when the tool re-executes. Res must be a struct or a map with
 // string keys whose JSON form is an object, so that the payload serializes to
@@ -493,7 +493,7 @@ func toolMetadata(name, description string, own, resumeSchema map[string]any) ma
 }
 
 // runToolFunc runs one invocation of the tool named name. The generate loop
-// installs the part sink [github.com/genkit-ai/genkit-go/v2/tool.AttachParts]
+// installs the part sink [genkit.dev/genkit/v2/tool.AttachParts]
 // writes to around the whole tool call, WrapTool hooks included, folds it
 // when the call returns, and marks the tool stage for the tool to claim (see
 // [base.ToolCall]). Any other run is a call of its own: a direct run (RunRaw,
@@ -888,7 +888,7 @@ func isStageOf(stage, name string) bool {
 
 // Restart returns the part that re-executes the tool with resume delivered to
 // the stage that paused it: the tool's resume parameter, or, for a hold, the WrapTool hook that raised it, which reads it with
-// [github.com/genkit-ai/genkit-go/v2/tool.ResumeData] before the tool runs as
+// [genkit.dev/genkit/v2/tool.ResumeData] before the tool runs as
 // a fresh call. A nil map is a bare restart: the part carries the
 // bare marker and the tool re-executes with an empty payload, so restarting
 // is itself the approval for a tool that keys on the presence of a resume. A
@@ -905,7 +905,7 @@ func (c *InterruptedCall[In, Out, Res]) Restart(resume Res) *Part {
 // by input, for a person who revised the request before approving it. The tool
 // re-executes with the new input, whatever its value (a nil pointer or map is
 // sent as JSON null), and the original stays on [ToolRestart.OriginalInput],
-// where [github.com/genkit-ai/genkit-go/v2/tool.OriginalInput] reads it.
+// where [genkit.dev/genkit/v2/tool.OriginalInput] reads it.
 func (c *InterruptedCall[In, Out, Res]) RestartWithInput(input In, resume Res) *Part {
 	return buildRestartPart(c.Part, resume, input, true)
 }
@@ -929,13 +929,13 @@ func (c *InterruptedCall[In, Out, Res]) Respond(output Out) *Part {
 // reads it by its JSON shape, validated against its
 // resume schema (see [ResumableTool.Definition]), unless it is
 // already a value of that type; or the WrapTool hook that held the
-// call, which reads it with [github.com/genkit-ai/genkit-go/v2/tool.ResumeData],
+// call, which reads it with [genkit.dev/genkit/v2/tool.ResumeData],
 // after which the tool runs as a fresh call. It must serialize to a JSON object
 // (a struct or a map). nil is a bare restart, an empty object. For the tool's
 // own interrupt, restarting is itself the approval when the tool keys on the
 // presence of a resume, while a tool whose resume type has required fields
 // needs them filled in. A hook's hold needs the payload that hook names, such
-// as {"toolApproved": true} for [github.com/genkit-ai/genkit-go/v2/middleware.ToolApproval],
+// as {"toolApproved": true} for [genkit.dev/genkit/v2/middleware.ToolApproval],
 // which refuses the call on any other restart, a bare one included.
 //
 //	for _, part := range resp.Interrupts() {

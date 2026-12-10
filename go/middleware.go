@@ -21,9 +21,9 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/schema"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/schema"
+	"genkit.dev/genkit/v2/status"
 )
 
 // Hooks is the per-call bundle of hook functions produced by a [Middleware]'s
@@ -47,8 +47,8 @@ type Hooks struct {
 	// middleware typically hook here. It sees only the calls of the Generate
 	// it is attached to; to watch every model call under a context, nested
 	// generates and subagents included, add an
-	// [github.com/genkit-ai/genkit-go/v2/exp.Observer] to the context with
-	// [github.com/genkit-ai/genkit-go/v2/tracing.WithInstrumentation].
+	// [genkit.dev/genkit/v2/exp.Observer] to the context with
+	// [genkit.dev/genkit/v2/tracing.WithInstrumentation].
 	//
 	// Models record the request they ran on in the response's Request, and
 	// [ModelResponse.History] reads the conversation from it. A hook that

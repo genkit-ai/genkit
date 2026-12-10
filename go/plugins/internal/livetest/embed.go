@@ -18,7 +18,7 @@ import (
 	"math"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // EmbedderSuite describes how to drive one embedder through the shared

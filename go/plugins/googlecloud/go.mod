@@ -1,12 +1,12 @@
-module github.com/genkit-ai/genkit-go/plugins/googlecloud
+module genkit.dev/genkit/plugins/googlecloud
 
 go 1.25.0
 
 require (
 	cloud.google.com/go/logging v1.13.1
+	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.53.0
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/trace v1.27.0
-	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
 	github.com/jba/slog v0.2.0
 	go.opentelemetry.io/contrib/detectors/gcp v1.44.0
 	go.opentelemetry.io/otel v1.46.0
@@ -66,4 +66,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/genkit-ai/genkit-go/v2 => ../..
+replace genkit.dev/genkit/v2 => ../..

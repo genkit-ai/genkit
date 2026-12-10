@@ -36,14 +36,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/schema"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/tracingbridge"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/schema"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // configureLoggingOnce guards configureLogging: Init may run more than once
@@ -91,7 +91,7 @@ func configureLogging(reflectionOn bool) {
 // This is set automatically by every generation, whether it starts from
 // [Generate] and related functions, a prompt's Execute, or the generate action
 // that the Dev UI runs, and in each agent turn by the agent constructors in
-// [github.com/genkit-ai/genkit-go/v2/exp]. Middleware implementations can
+// [genkit.dev/genkit/v2/exp]. Middleware implementations can
 // use this to access the Genkit instance during generation.
 func FromContext(ctx context.Context) *Genkit {
 	g, _ := base.GenkitCtxKey.FromContext(ctx).(*Genkit)
@@ -259,7 +259,7 @@ func WithPromptFS(fsys fs.FS) InitOption {
 }
 
 // WithExperimental opts the Genkit instance into the experimental APIs in
-// [github.com/genkit-ai/genkit-go/v2/exp] (such as DefineAgent,
+// [genkit.dev/genkit/v2/exp] (such as DefineAgent,
 // DefinePromptAgent, DefineCustomAgent, and DefineRemoteAgent). Without this
 // option, calling those constructors panics.
 //
@@ -757,7 +757,7 @@ func DefineBackgroundModel[Config any](
 //
 // name identifies the tool to the model and description tells the model when
 // to call it. In and Out determine the tool's input and output JSON schemas.
-// Inside fn, package [github.com/genkit-ai/genkit-go/v2/tool] provides runtime
+// Inside fn, package [genkit.dev/genkit/v2/tool] provides runtime
 // verbs (tool.AttachParts, tool.SendChunk, tool.Fail).
 //
 // For tools that pause generation and resume with typed caller data, use
@@ -788,7 +788,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //
 // fn receives a third parameter for the resume payload: nil on the first call,
 // and set to the caller's answer on re-execution. Inside fn, return
-// [github.com/genkit-ai/genkit-go/v2/tool.Interrupt] to pause. Res must
+// [genkit.dev/genkit/v2/tool.Interrupt] to pause. Res must
 // serialize to a JSON object (a struct or map with string keys), or definition
 // panics; its inferred schema is advertised under "resumeSchema" in
 // [ResumableTool.Definition] and validated on wire payloads.

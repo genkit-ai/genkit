@@ -63,10 +63,10 @@ import (
 	"net/http"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/genkithttp"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
 )
 
 type (

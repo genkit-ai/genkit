@@ -29,10 +29,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
+	"genkit.dev/genkit/plugins/internal/plugintest"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 

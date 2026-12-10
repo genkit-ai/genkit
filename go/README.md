@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://pkg.go.dev/github.com/genkit-ai/genkit-go/v2"><img src="https://pkg.go.dev/badge/github.com/genkit-ai/genkit-go/v2.svg" alt="Go Reference"></a>
-  <a href="https://goreportcard.com/report/github.com/genkit-ai/genkit-go/v2"><img src="https://goreportcard.com/badge/github.com/genkit-ai/genkit-go/v2" alt="Go Report Card"></a>
+  <a href="https://pkg.go.dev/genkit.dev/genkit/v2"><img src="https://pkg.go.dev/badge/genkit.dev/genkit/v2.svg" alt="Go Reference"></a>
+  <a href="https://goreportcard.com/report/genkit.dev/genkit/v2"><img src="https://goreportcard.com/badge/genkit.dev/genkit/v2" alt="Go Report Card"></a>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://genkit.dev/docs/overview/?lang=go">Documentation</a> &bull;
-  <a href="https://pkg.go.dev/github.com/genkit-ai/genkit-go/v2">API Reference</a> &bull;
+  <a href="https://pkg.go.dev/genkit.dev/genkit/v2">API Reference</a> &bull;
   <a href="https://discord.gg/qXt5zzQKpc">Discord</a>
 </p>
 
@@ -41,14 +41,14 @@
 ## Installation
 
 ```bash
-go get github.com/genkit-ai/genkit-go/v2
+go get genkit.dev/genkit/v2
 ```
 
 Each plugin is a module of its own, so you download only the dependencies of
 the providers you use:
 
 ```bash
-go get github.com/genkit-ai/genkit-go/plugins/googlegenai
+go get genkit.dev/genkit/plugins/googlegenai
 ```
 
 ## Quick Start
@@ -63,8 +63,8 @@ import (
     "fmt"
     "log"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/googlegenai"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/googlegenai"
 )
 
 func main() {

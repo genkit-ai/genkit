@@ -20,8 +20,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/status"
 )
 
 const (

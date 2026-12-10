@@ -56,9 +56,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/genkit-ai/genkit-go/plugins/mcp"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/tool"
+	"genkit.dev/genkit/plugins/mcp"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/tool"
 )
 
 type (

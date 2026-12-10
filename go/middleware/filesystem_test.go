@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // makeFS creates a temp directory populated with a small fixture and returns

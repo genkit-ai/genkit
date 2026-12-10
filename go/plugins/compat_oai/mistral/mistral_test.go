@@ -27,12 +27,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/plugins/compat_oai/internal/oaitest"
+	"genkit.dev/genkit/plugins/compat_oai/mistral"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )

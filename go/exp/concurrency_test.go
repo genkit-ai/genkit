@@ -22,10 +22,10 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/internal/genkittest"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	"genkit.dev/genkit/v2/internal/genkittest"
 )
 
 // TestAgentConcurrentSessionsAndToolLoops runs multiple independent multi-turn

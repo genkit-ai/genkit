@@ -26,11 +26,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/plugins/compat_oai/deepseek"
+	"genkit.dev/genkit/plugins/compat_oai/internal/oaitest"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )

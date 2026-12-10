@@ -61,7 +61,7 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // gateVar is the environment variable that opts into live tests.

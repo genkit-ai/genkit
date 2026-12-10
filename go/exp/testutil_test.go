@@ -25,9 +25,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the
@@ -67,7 +67,7 @@ func resolveTestAction[In, Out, Stream any](g *genkit.Genkit, atype action.Type,
 // Below is a private session store fixture used only by the agent's
 // internal tests (which need access to unexported package symbols and so
 // must remain in [package genkitx]). The production in-memory and file stores
-// live in [github.com/genkit-ai/genkit-go/v2/exp/localstore]; importing that
+// live in [genkit.dev/genkit/v2/exp/localstore]; importing that
 // package here would create an import cycle, since localstore depends on
 // exp.
 

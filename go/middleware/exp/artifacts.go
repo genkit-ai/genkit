@@ -22,8 +22,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
 )
 
 // artifactsMarker tags the system prompt part injected by this middleware so it
@@ -53,7 +53,7 @@ const artifactsMarker = "artifacts-listing"
 //
 // Artifacts live on the active agent session, so this middleware only has an
 // effect when generation runs inside an agent invocation (see
-// [github.com/genkit-ai/genkit-go/v2/exp.DefineAgent]). With no active
+// [genkit.dev/genkit/v2/exp.DefineAgent]). With no active
 // session the tools report that gracefully and the listing is empty.
 //
 // Usage:

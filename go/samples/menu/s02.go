@@ -21,7 +21,7 @@ import (
 	"encoding/json"
 	"os"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 func menu(ctx context.Context, _ any) ([]*menuItem, error) {

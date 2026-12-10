@@ -24,7 +24,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/hooks"
+	"genkit.dev/genkit/plugins/compat_oai/internal/hooks"
 )
 
 func init() {

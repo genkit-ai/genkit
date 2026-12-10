@@ -25,7 +25,7 @@ The plugin supports a wide range of capabilities:
 ### Installation
 
 ```bash
-go get github.com/genkit-ai/genkit-go/plugins/googlegenai
+go get genkit.dev/genkit/plugins/googlegenai
 ```
 
 ### Configuration
@@ -39,8 +39,8 @@ import (
     "context"
     "log"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/googlegenai"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/googlegenai"
 )
 
 func main() {
@@ -64,8 +64,8 @@ import (
     "context"
     "log"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/googlegenai"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/googlegenai"
 )
 
 func main() {
@@ -260,7 +260,7 @@ import (
     "fmt"
     "log"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
+    "genkit.dev/genkit/v2"
 )
 
 func main() {

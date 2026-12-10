@@ -19,11 +19,11 @@ package modelgarden_test
 import (
 	"testing"
 
+	"genkit.dev/genkit/plugins/internal/anthropiclive"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/genkit-ai/genkit-go/plugins/internal/anthropiclive"
-	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
-	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
-	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // vertexEnv gates a Model Garden live test on the project and location the

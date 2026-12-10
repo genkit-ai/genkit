@@ -19,7 +19,7 @@ package genkit
 import (
 	"context"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 	"reflect"
 	"strings"
 	"testing"

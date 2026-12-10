@@ -22,7 +22,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
+	"genkit.dev/genkit/v2/internal/tracingbridge"
 	"github.com/google/go-cmp/cmp"
 )
 

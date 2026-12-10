@@ -13,7 +13,7 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
 ## Architecture & Patterns
 
 * **Package Structure**:
-  * Module root (package `genkit`, import path `github.com/genkit-ai/genkit-go/v2`): The primary entry point for application developers. Contains `Genkit`, flows, plugins, models, prompts, tools, embedders, resources, middleware interfaces, and functional options.
+  * Module root (package `genkit`, import path `genkit.dev/genkit/v2`): The primary entry point for application developers. Contains `Genkit`, flows, plugins, models, prompts, tools, embedders, resources, middleware interfaces, and functional options.
   * `action` and `action/exp` (package `actionx`): Low-level action primitives, descriptors, background operations, key/context helpers, and experimental bidirectional streaming actions for plugins and transports.
   * `status`, `logger`, `schema`, `tracing`: Focused leaf subpackages for canonical error statuses, context-scoped `slog` logging, JSON schema helpers, and pluggable tracing.
   * `tool`: In-tool runtime verbs (`tool.Interrupt`, `tool.Fail`, `tool.AttachParts`, `tool.SendChunk`) and tool hints (`tool.Hints`).
@@ -90,7 +90,7 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
 
 ## Code Quality & Linting
 
-* **Modules**: The core is the module at the root (`github.com/genkit-ai/genkit-go/v2`). Each directory in `plugins/` is a module of its own (`github.com/genkit-ai/genkit-go/plugins/<name>`), and so are `plugins/internal` (test helpers only), `samples`, and `tests` (end-to-end and SDK/static-analysis tests). `go.work` joins them for development. In workspace mode `./...` matches only the module in the current directory, so name each module: `go vet ./... ./plugins/googlegenai/...`.
+* **Modules**: The core is the module at the root (`genkit.dev/genkit/v2`). Each directory in `plugins/` is a module of its own (`genkit.dev/genkit/plugins/<name>`), and so are `plugins/internal` (test helpers only), `samples`, and `tests` (end-to-end and SDK/static-analysis tests). `go.work` joins them for development. In workspace mode `./...` matches only the module in the current directory, so name each module: `go vet ./... ./plugins/googlegenai/...`.
 * **Public API only in plugins**: A plugin imports only exported core packages, never `internal/`. A helper that several plugins need goes into a public core package, or each plugin keeps its own copy.
 * **Run Linting**: Always run `go vet` on each module you change, from the `go/` directory.
 * **Format Code**: Run `bin/fmt` (which runs `go fmt`) to ensure code is formatted correctly.

@@ -29,8 +29,8 @@ compatible endpoint, such as DeepSeek's beta endpoint.
 import (
     "context"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/compat_oai/deepseek"
 )
 
 ctx := context.Background()

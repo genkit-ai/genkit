@@ -1,11 +1,11 @@
-module github.com/genkit-ai/genkit-go/plugins/googlegenai
+module genkit.dev/genkit/plugins/googlegenai
 
 go 1.25.0
 
 require (
 	cloud.google.com/go/auth v0.18.2
-	github.com/genkit-ai/genkit-go/plugins/internal v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/internal v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/google/go-cmp v0.7.0
 	github.com/invopop/jsonschema v0.14.0
 	google.golang.org/genai v1.79.1
@@ -48,6 +48,6 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/genkit-ai/genkit-go/v2 => ../..
+replace genkit.dev/genkit/v2 => ../..
 
-replace github.com/genkit-ai/genkit-go/plugins/internal => ../internal
+replace genkit.dev/genkit/plugins/internal => ../internal

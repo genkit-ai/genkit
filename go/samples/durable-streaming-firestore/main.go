@@ -48,11 +48,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/plugins/firebase"
-	firebasex "github.com/genkit-ai/genkit-go/plugins/firebase/exp"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
+	"genkit.dev/genkit/plugins/firebase"
+	firebasex "genkit.dev/genkit/plugins/firebase/exp"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
 )
 
 func main() {

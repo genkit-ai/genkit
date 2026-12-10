@@ -31,10 +31,10 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/wire"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/wire"
+	"genkit.dev/genkit/v2/status"
 )
 
 // The tests here pin the client's side of the wire contract against

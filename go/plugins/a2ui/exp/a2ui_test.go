@@ -23,9 +23,9 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 
-	"github.com/genkit-ai/genkit-go/plugins/internal/schematest"
+	"genkit.dev/genkit/plugins/internal/schematest"
 )
 
 var ctx = context.Background()

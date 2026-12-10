@@ -1,4 +1,4 @@
-module github.com/genkit-ai/genkit-go/v2
+module genkit.dev/genkit/v2
 
 go 1.25.0
 

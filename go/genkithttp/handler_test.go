@@ -33,12 +33,12 @@ import (
 	"testing"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/internal/wire"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	actionx "genkit.dev/genkit/v2/action/exp"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/internal/wire"
+	"genkit.dev/genkit/v2/status"
 )
 
 func newJSONPost(target, body string) *http.Request {

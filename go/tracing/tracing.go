@@ -29,8 +29,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/logger"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/logger"
 	"go.opentelemetry.io/otel/attribute"
 )
 

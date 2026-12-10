@@ -102,10 +102,10 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	systemonex "github.com/genkit-ai/genkit-go/plugins/systemone/exp"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"genkit.dev/genkit/plugins/googlegenai"
+	systemonex "genkit.dev/genkit/plugins/systemone/exp"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 	"google.golang.org/genai"
 )
 

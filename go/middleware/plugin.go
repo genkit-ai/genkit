@@ -19,8 +19,8 @@ package middleware
 import (
 	"context"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 const provider = "genkit-middleware"

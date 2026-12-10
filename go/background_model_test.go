@@ -19,10 +19,10 @@ package genkit
 import (
 	"context"
 	"errors"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 func TestNewBackgroundModelInputSchema(t *testing.T) {

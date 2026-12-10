@@ -26,8 +26,8 @@ import (
 	"cloud.google.com/go/firestore"
 	firebasev4 "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"google.golang.org/api/option"
 )
 

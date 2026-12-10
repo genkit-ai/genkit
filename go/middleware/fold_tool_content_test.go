@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 	"github.com/google/go-cmp/cmp"
 )
 

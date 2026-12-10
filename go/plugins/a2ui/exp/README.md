@@ -38,9 +38,9 @@ package main
 import (
 	"context"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	a2uix "genkit.dev/genkit/plugins/a2ui/exp"
+	"genkit.dev/genkit/plugins/googlegenai"
 )
 
 func main() {

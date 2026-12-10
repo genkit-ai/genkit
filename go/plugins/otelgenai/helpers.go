@@ -29,10 +29,10 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 )
 
 // asModelRequest returns the input as an *genkit.ModelRequest when it is one.
@@ -229,7 +229,7 @@ func isNil(v any) bool {
 // with, without the "v" prefix. The instrumentation scope is this plugin, so
 // spans, logs, and metrics carry its version, not the Genkit core version. It
 // is "dev" when the plugin is built from source.
-var version = moduleVersion("github.com/genkit-ai/genkit-go/plugins/otelgenai")
+var version = moduleVersion("genkit.dev/genkit/plugins/otelgenai")
 
 // moduleVersion returns the version of the module at path in the running
 // binary's build info, or "dev" when it has none.

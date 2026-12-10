@@ -1,9 +1,9 @@
-module github.com/genkit-ai/genkit-go/plugins/otelgenai
+module genkit.dev/genkit/plugins/otelgenai
 
 go 1.25.0
 
 require (
-	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
+	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/google/go-cmp v0.7.0
 	go.opentelemetry.io/otel v1.46.0
 	go.opentelemetry.io/otel/log v0.22.0
@@ -36,4 +36,4 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-replace github.com/genkit-ai/genkit-go/v2 => ../..
+replace genkit.dev/genkit/v2 => ../..

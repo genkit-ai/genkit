@@ -12,8 +12,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 

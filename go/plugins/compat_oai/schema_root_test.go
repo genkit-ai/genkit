@@ -27,9 +27,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/hooks"
-	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/compat_oai/internal/hooks"
+	"genkit.dev/genkit/plugins/internal/plugintest"
+	"genkit.dev/genkit/v2"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )

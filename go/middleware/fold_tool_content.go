@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"strings"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // FoldToolResponseContent is a middleware for models whose plugin does not

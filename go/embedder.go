@@ -22,9 +22,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/status"
 )
 
 // EmbedderFunc embeds the documents of a request. It receives the request's

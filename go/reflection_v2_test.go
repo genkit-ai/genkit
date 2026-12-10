@@ -19,7 +19,7 @@ package genkit
 import (
 	"context"
 	"encoding/json"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/v2/action"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -28,9 +28,9 @@ import (
 	"testing"
 	"time"
 
+	"genkit.dev/genkit/v2/status"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // fakeManager is a test double for the CLI's reflection V2 manager. It accepts

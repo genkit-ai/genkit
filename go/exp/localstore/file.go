@@ -28,9 +28,9 @@ import (
 	"sync"
 	"time"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/status"
 )
 
 // Compile-time checks that the store has the capabilities it documents. The

@@ -25,8 +25,8 @@ export OPENAI_API_KEY=<your-api-key>
 import (
     "context"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    oai "github.com/genkit-ai/genkit-go/plugins/compat_oai/openai"
+    "genkit.dev/genkit/v2"
+    oai "genkit.dev/genkit/plugins/compat_oai/openai"
 )
 
 ctx := context.Background()

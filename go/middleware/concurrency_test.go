@@ -26,10 +26,10 @@ import (
 	"testing"
 	"testing/fstest"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/internal/genkittest"
-	"github.com/genkit-ai/genkit-go/v2/middleware"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/internal/genkittest"
+	"genkit.dev/genkit/v2/middleware"
+	"genkit.dev/genkit/v2/status"
 )
 
 // TestMiddlewareConcurrentSharedInstances runs parallel Generate calls sharing

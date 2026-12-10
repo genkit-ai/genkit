@@ -29,8 +29,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/tool"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/tool"
 )
 
 // The tools carry made-up names and made-up results, so a correct answer can

@@ -24,8 +24,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/mcp"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/mcp"
+	"genkit.dev/genkit/v2"
 )
 
 func TestMCP_ConcurrentClientServerRoundTrip(t *testing.T) {

@@ -21,7 +21,7 @@ import (
 	"encoding/base64"
 	"os"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/genai"
 )
 

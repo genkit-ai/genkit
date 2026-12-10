@@ -34,8 +34,8 @@ plugin struct fields.
 import (
     "context"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/anthropic"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/anthropic"
 )
 
 ctx := context.Background()
@@ -85,8 +85,8 @@ so alias one of them:
 import (
     sdk "github.com/anthropics/anthropic-sdk-go"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/anthropic"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/anthropic"
 )
 
 response, err := genkit.Generate(ctx, g,

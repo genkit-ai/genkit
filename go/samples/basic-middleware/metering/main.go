@@ -49,11 +49,11 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // QuestionRequest is what answerFlow takes. The fields carry descriptions and

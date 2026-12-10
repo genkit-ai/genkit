@@ -47,10 +47,10 @@ import (
 	"log"
 	"net/http"
 
+	"genkit.dev/genkit/plugins/anthropic"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 	sdk "github.com/anthropics/anthropic-sdk-go"
-	"github.com/genkit-ai/genkit-go/plugins/anthropic"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
 // JokeRequest is what the flow takes. A struct rather than a bare string lets

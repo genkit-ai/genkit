@@ -21,8 +21,8 @@ import (
 	"net/http"
 	"time"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/internal/httpbridge"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/internal/httpbridge"
 )
 
 const (

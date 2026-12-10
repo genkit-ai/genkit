@@ -22,8 +22,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
 )
 
 // geminiLikeConfig mimics googlegenai's GenerateContentConfig: pointer fields

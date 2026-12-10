@@ -25,8 +25,8 @@ import (
 	"strconv"
 	"sync"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/logger"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yosida95/uritemplate/v3"

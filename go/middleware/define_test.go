@@ -19,7 +19,7 @@ package middleware
 import (
 	"context"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 )
 
 // Test-local define helpers: New* + registry.Register in one call, mirroring

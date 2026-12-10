@@ -26,12 +26,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
+	"genkit.dev/genkit/plugins/internal/plugintest"
 
-	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
-	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	systemone "genkit.dev/genkit/plugins/systemone/internal"
+	"genkit.dev/genkit/plugins/systemone/internal/systemonetest"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 // newGenkit starts a fake endpoint and a Genkit with the TypeSafe plugin

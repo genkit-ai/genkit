@@ -22,8 +22,8 @@ import (
 	"sync"
 	"testing"
 
-	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	a2uix "genkit.dev/genkit/plugins/a2ui/exp"
+	"genkit.dev/genkit/v2"
 )
 
 func TestSurfaces_ConcurrentGenerate(t *testing.T) {

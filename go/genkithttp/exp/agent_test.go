@@ -28,12 +28,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	"genkit.dev/genkit/v2/genkithttp"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
+	"genkit.dev/genkit/v2/status"
 )
 
 type agentHTTPResult struct {

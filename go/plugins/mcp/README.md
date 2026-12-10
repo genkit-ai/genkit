@@ -16,7 +16,7 @@ official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk).
 > [genkit-ai/skills](https://github.com/genkit-ai/skills).
 
 ```bash
-go get github.com/genkit-ai/genkit-go/plugins/mcp
+go get genkit.dev/genkit/plugins/mcp
 ```
 
 ## Use an MCP server's tools
@@ -161,4 +161,4 @@ reach clients as its MCP annotations.
 - [`basic-mcp/elicitation`](../../samples/basic-mcp/elicitation): standalone
   `mcp.Connect` over HTTP with durable elicitation interrupts.
 
-Reference: [pkg.go.dev](https://pkg.go.dev/github.com/genkit-ai/genkit-go/plugins/mcp).
+Reference: [pkg.go.dev](https://pkg.go.dev/genkit.dev/genkit/plugins/mcp).

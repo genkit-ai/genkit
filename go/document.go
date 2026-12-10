@@ -27,8 +27,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/status"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/status"
 )
 
 // A Document is a piece of data that can be embedded (see [Embed]) or passed
@@ -87,13 +87,13 @@ type ToolInterrupt struct {
 	// middleware's name (suffixed "#n" when the name repeats in the chain), and
 	// is empty when the tool itself did. A restart answers the stage named
 	// here: the hook reads the payload with
-	// [github.com/genkit-ai/genkit-go/v2/tool.ResumeData] and the tool then runs
+	// [genkit.dev/genkit/v2/tool.ResumeData] and the tool then runs
 	// as a fresh call, while [ResumableTool.Interrupted] claims only
 	// the tool's own interrupts. Carried on the wire as "interruptedBy".
 	RaisedBy string
 	// ReleasedBy names, in chain order, the WrapTool hooks that let the call
 	// through before it interrupted. A restart that keeps the call's input
-	// reports [github.com/genkit-ai/genkit-go/v2/tool.Released] to exactly
+	// reports [genkit.dev/genkit/v2/tool.Released] to exactly
 	// these hooks, so a hook that approved the call is not asked again, while
 	// a hook added to the chain since, or one facing a replaced input, decides
 	// afresh. Carried on the wire as "releasedBy".

@@ -27,10 +27,10 @@ import (
 	"sync"
 	"time"
 
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 // provider prefixes the action name of every model this plugin serves.

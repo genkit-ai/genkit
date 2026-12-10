@@ -29,7 +29,7 @@ import (
 // Config is the top-level YAML configuration for jsonschemagen.
 // Generation is opt-in: only schema types listed under Packages are emitted.
 type Config struct {
-	// Module is the Go module path (e.g. "github.com/genkit-ai/genkit-go/v2").
+	// Module is the Go module path (e.g. "genkit.dev/genkit/v2").
 	// Required when generated types reference types in other packages.
 	Module string `yaml:"module,omitempty"`
 

@@ -40,10 +40,10 @@ import (
 	"fmt"
 	"strings"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tool"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tool"
 )
 
 // BaristaOrder is the agent's session state: what the customer has ordered so

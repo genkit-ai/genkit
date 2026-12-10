@@ -24,11 +24,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/internal/genkittest"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
-	"github.com/genkit-ai/genkit-go/v2/tool"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/genkittest"
+	"genkit.dev/genkit/v2/internal/tracingtest"
+	"genkit.dev/genkit/v2/tool"
 )
 
 // TestConcurrentGenerateAndPromptIsolation hammers one shared Genkit instance,

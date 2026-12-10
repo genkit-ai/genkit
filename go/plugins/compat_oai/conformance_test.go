@@ -20,16 +20,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/anthropic"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/dashscope"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
-	"github.com/genkit-ai/genkit-go/plugins/compat_oai/zai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
+	"genkit.dev/genkit/plugins/compat_oai/anthropic"
+	"genkit.dev/genkit/plugins/compat_oai/dashscope"
+	"genkit.dev/genkit/plugins/compat_oai/deepseek"
+	"genkit.dev/genkit/plugins/compat_oai/kimi"
+	"genkit.dev/genkit/plugins/compat_oai/mistral"
+	"genkit.dev/genkit/plugins/compat_oai/openrouter"
+	"genkit.dev/genkit/plugins/compat_oai/xai"
+	"genkit.dev/genkit/plugins/compat_oai/zai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 // canonicalTypes is the JSON type each shared config field must have wherever

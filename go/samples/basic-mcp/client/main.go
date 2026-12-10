@@ -61,10 +61,10 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/mcp"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/mcp"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 )
 
 type (
@@ -88,7 +88,7 @@ func main() {
 	mcpPlugin := &mcp.MCP{
 		Servers: map[string]mcp.ServerConfig{
 			"library": {
-				Transport: mcp.Stdio("go", "run", "github.com/genkit-ai/genkit-go/samples/basic-mcp/server").
+				Transport: mcp.Stdio("go", "run", "genkit.dev/genkit/samples/basic-mcp/server").
 					WithEnv("GENKIT_ENV", "prod"),
 				Options: []mcp.ClientOption{mcp.WithTrustedHints()},
 			},

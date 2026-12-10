@@ -1,21 +1,21 @@
-module github.com/genkit-ai/genkit-go/samples
+module genkit.dev/genkit/samples
 
 go 1.25.0
 
 require (
+	genkit.dev/genkit/plugins/a2ui v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/anthropic v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/compat_oai v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/firebase v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/googlegenai v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/mcp v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/ollama v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/otelgenai v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/postgresql v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/systemone v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/vertexai v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/anthropics/anthropic-sdk-go v1.23.0
-	github.com/genkit-ai/genkit-go/plugins/a2ui v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/anthropic v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/compat_oai v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/firebase v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/googlegenai v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/mcp v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/ollama v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/otelgenai v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/postgresql v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/systemone v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/vertexai v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
 	github.com/jackc/pgx/v5 v5.7.5
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/openai/openai-go v1.8.2
@@ -43,6 +43,7 @@ require (
 	cloud.google.com/go/storage v1.56.0 // indirect
 	cloud.google.com/go/trace v1.11.7 // indirect
 	firebase.google.com/go/v4 v4.15.2 // indirect
+	genkit.dev/genkit/plugins/googlecloud v0.0.0-00010101000000-000000000000 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.33.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.53.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/trace v1.27.0 // indirect
@@ -58,7 +59,6 @@ require (
 	github.com/envoyproxy/go-control-plane/envoy v1.37.0 // indirect
 	github.com/envoyproxy/protoc-gen-validate v1.3.3 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	github.com/genkit-ai/genkit-go/plugins/googlecloud v0.0.0-00010101000000-000000000000 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.4 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -137,30 +137,30 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/genkit-ai/genkit-go/v2 => ..
+replace genkit.dev/genkit/v2 => ..
 
-replace github.com/genkit-ai/genkit-go/plugins/a2ui => ../plugins/a2ui
+replace genkit.dev/genkit/plugins/a2ui => ../plugins/a2ui
 
-replace github.com/genkit-ai/genkit-go/plugins/anthropic => ../plugins/anthropic
+replace genkit.dev/genkit/plugins/anthropic => ../plugins/anthropic
 
-replace github.com/genkit-ai/genkit-go/plugins/compat_oai => ../plugins/compat_oai
+replace genkit.dev/genkit/plugins/compat_oai => ../plugins/compat_oai
 
-replace github.com/genkit-ai/genkit-go/plugins/firebase => ../plugins/firebase
+replace genkit.dev/genkit/plugins/firebase => ../plugins/firebase
 
-replace github.com/genkit-ai/genkit-go/plugins/googlecloud => ../plugins/googlecloud
+replace genkit.dev/genkit/plugins/googlecloud => ../plugins/googlecloud
 
-replace github.com/genkit-ai/genkit-go/plugins/googlegenai => ../plugins/googlegenai
+replace genkit.dev/genkit/plugins/googlegenai => ../plugins/googlegenai
 
-replace github.com/genkit-ai/genkit-go/plugins/mcp => ../plugins/mcp
+replace genkit.dev/genkit/plugins/mcp => ../plugins/mcp
 
-replace github.com/genkit-ai/genkit-go/plugins/ollama => ../plugins/ollama
+replace genkit.dev/genkit/plugins/ollama => ../plugins/ollama
 
-replace github.com/genkit-ai/genkit-go/plugins/otelgenai => ../plugins/otelgenai
+replace genkit.dev/genkit/plugins/otelgenai => ../plugins/otelgenai
 
-replace github.com/genkit-ai/genkit-go/plugins/postgresql => ../plugins/postgresql
+replace genkit.dev/genkit/plugins/postgresql => ../plugins/postgresql
 
-replace github.com/genkit-ai/genkit-go/plugins/systemone => ../plugins/systemone
+replace genkit.dev/genkit/plugins/systemone => ../plugins/systemone
 
-replace github.com/genkit-ai/genkit-go/plugins/vertexai => ../plugins/vertexai
+replace genkit.dev/genkit/plugins/vertexai => ../plugins/vertexai
 
-replace github.com/genkit-ai/genkit-go/plugins/internal => ../plugins/internal
+replace genkit.dev/genkit/plugins/internal => ../plugins/internal

@@ -29,15 +29,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/action"
-	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/wire"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/schema"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	actionx "genkit.dev/genkit/v2/action/exp"
+	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/internal/wire"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/schema"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // regBinder is an unexported alias of [base.RegisterBinder] embedded in
@@ -1119,7 +1119,7 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *actionx.BidiJSONOp
 // compile time.
 //
 // The returned agent is a [actionx.AnyBidi]; mount the routes that
-// [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] returns to
+// [genkit.dev/genkit/v2/genkithttp/exp.AgentRoutes] returns to
 // serve it (and its snapshot companion actions) over HTTP, one turn per
 // request.
 //
@@ -1350,8 +1350,8 @@ func newCustomAgent[State any](
 // registering it, use [NewCustomAgent] directly.
 //
 // Like [DefineAgent], the returned agent is a [actionx.AnyBidi] servable
-// via [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] (or
-// [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler]), with companion
+// via [genkit.dev/genkit/v2/genkithttp/exp.AgentRoutes] (or
+// [genkit.dev/genkit/v2/genkithttp.NewHandler]), with companion
 // actions on [Agent.GetSnapshotAction], [Agent.WaitForSnapshotAction], and
 // [Agent.AbortAction].
 //

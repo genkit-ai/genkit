@@ -2,7 +2,7 @@
 
 OpenTelemetry GenAI semantic-conventions instrumentation for Genkit Go.
 
-Import path: `github.com/genkit-ai/genkit-go/plugins/otelgenai`
+Import path: `genkit.dev/genkit/plugins/otelgenai`
 
 This plugin maps Genkit actions to the [OpenTelemetry GenAI semantic
 conventions](https://github.com/open-telemetry/semantic-conventions-genai):
@@ -28,10 +28,10 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/otelgenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/tracing"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/otelgenai"
 )
 
 // 1. The app owns the OTel SDK (point the exporter at your OTLP collector).

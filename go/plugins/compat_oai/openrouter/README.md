@@ -30,8 +30,8 @@ The plugin uses `https://openrouter.ai/api/v1` by default. Set
 import (
     "context"
 
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/compat_oai/openrouter"
 )
 
 ctx := context.Background()

@@ -26,7 +26,7 @@ import (
 	"fmt"
 	"strings"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"genkit.dev/genkit/v2"
 
 	"github.com/xeipuuv/gojsonschema"
 )

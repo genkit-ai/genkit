@@ -26,7 +26,7 @@ import (
 	"google.golang.org/api/oauth2/v2"
 	"google.golang.org/api/option"
 
-	"github.com/genkit-ai/genkit-go/plugins/postgresql/internal/pgengine"
+	"genkit.dev/genkit/plugins/postgresql/internal/pgengine"
 )
 
 // IpType type of IP address, public or private

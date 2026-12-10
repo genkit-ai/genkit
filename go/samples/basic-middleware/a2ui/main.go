@@ -53,14 +53,14 @@ import (
 	"net/http"
 	"strings"
 
-	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
-	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
-	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
-	"github.com/genkit-ai/genkit-go/v2/middleware"
+	a2uix "genkit.dev/genkit/plugins/a2ui/exp"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	"genkit.dev/genkit/v2/genkithttp"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
+	"genkit.dev/genkit/v2/middleware"
 )
 
 // weatherInput is the getWeather tool's input.

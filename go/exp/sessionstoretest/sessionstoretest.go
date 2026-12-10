@@ -45,7 +45,7 @@ import (
 	"testing"
 	"time"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	genkitx "genkit.dev/genkit/v2/exp"
 )
 
 const (
