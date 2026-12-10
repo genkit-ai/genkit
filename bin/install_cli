@@ -11,31 +11,36 @@
 :   Introduction
 : ==========================================
 
-# This script allows you to install the latest version of the "genkit" command by running:
+# This script allows you to install the latest version of the "genkit" command
+# into $HOME/.local/bin/genkit (no sudo required) with SHA-256 verification by running:
 #
 :   curl -sL cli.genkit.dev | bash
 #
-# If you do not want to use this script, you can manually download the latest "genkit" binary.
+# To pin a specific version:
 #
-# Linux:
+:   curl -sL cli.genkit.dev | version=1.46.0 bash
 #
-:   curl -Lo ./genkit_bin https://storage.googleapis.com/genkit-assets-cli/prod/linux-x64/latest
+# If you do not want to use this script, you can manually download a versioned
+# binary and verify its SHA-256 checksum against the GitHub Release SHA256SUMS:
 #
-# macOS:
+# Linux (x64):
 #
-:   curl -Lo ./genkit_bin https://storage.googleapis.com/genkit-assets-cli/prod/darwin-arm64/latest
+#   curl -fsSLo genkit-linux-x64 https://storage.googleapis.com/genkit-assets-cli/prod/linux-x64/v1.46.0/genkit
+#   curl -fsSLo SHA256SUMS https://github.com/genkit-ai/genkit/releases/download/genkit-cli@1.46.0/SHA256SUMS
+#   grep ' genkit-linux-x64$' SHA256SUMS | sha256sum -c -
 #
-# Windows:
+# macOS (arm64):
 #
-:   curl -Lo ./genkit_bin.exe https://storage.googleapis.com/genkit-assets-cli/prod/win32-x64/latest.exe
+#   curl -fsSLo genkit-darwin-arm64 https://storage.googleapis.com/genkit-assets-cli/prod/darwin-arm64/v1.46.0/genkit
+#   curl -fsSLo SHA256SUMS https://github.com/genkit-ai/genkit/releases/download/genkit-cli@1.46.0/SHA256SUMS
+#   grep ' genkit-darwin-arm64$' SHA256SUMS | shasum -a 256 -c -
 #
-# Alternatively, you can download a specific version.
+# Windows (x64, PowerShell):
 #
-:   curl -Lo ./genkit_bin https://storage.googleapis.com/genkit-assets-cli/prod/darwin-arm64/v1.15.5/genkit
-#
-# For Windows append ".exe" to the URL.
-#
-:   curl -Lo ./genkit_bin.exe https://storage.googleapis.com/genkit-assets-cli/prod/win32-x64/v1.15.5/genkit.exe
+#   curl.exe -fsSLo genkit-win32-x64.exe https://storage.googleapis.com/genkit-assets-cli/prod/win32-x64/v1.46.0/genkit.exe
+#   curl.exe -fsSLo SHA256SUMS https://github.com/genkit-ai/genkit/releases/download/genkit-cli@1.46.0/SHA256SUMS
+#   (Get-FileHash genkit-win32-x64.exe -Algorithm SHA256).Hash.ToLower()
+#   Select-String "genkit-win32-x64.exe" SHA256SUMS
 #
 # Supported architectures: darwin-x64, darwin-arm64, linux-x64, linux-arm64, win32-x64
 #
@@ -60,6 +65,17 @@
 #
 # These arguments are optional, but be aware that explicitly setting them will help
 # ensure consistent behavior if / when defaults are changed.
+#
+
+: -----------------------------------------
+:  Version pinning - default: latest from channel metadata
+: -----------------------------------------
+
+# By default, this script resolves the latest released version from channel
+# metadata and downloads that immutable versioned binary. You can pin a specific
+# version with the "version" variable:
+#
+: curl -sL cli.genkit.dev | version=1.46.0 bash
 #
 
 : -----------------------------------------
@@ -88,19 +104,21 @@
 #
 
 : -----------------------------------------
-:  Local install switch
+:  Install location - default: $HOME/.local/bin/genkit
 : -----------------------------------------
 
-# To force a user-local install into $HOME/.local/bin (useful on systems without sudo),
-# you can pass the following:
+# By default, the binary is installed for the current user at
+# $HOME/.local/bin/genkit without invoking sudo.
 #
-: curl -sL cli.genkit.dev | local=true bash
+# You can explicitly set a custom target path:
 #
-# You can also explicitly set a target path:
+: curl -sL cli.genkit.dev | GENKIT_BINARY="$HOME/bin/genkit" bash
 #
-: curl -sL cli.genkit.dev | GENKIT_BINARY="$HOME/.local/bin/genkit" bash
+# If you want a system-wide installation (e.g. /usr/local/bin/genkit),
+# explicitly elevate when running the script:
 #
-
+#   curl -sL cli.genkit.dev | sudo GENKIT_BINARY="/usr/local/bin/genkit" bash
+#
 
 : -----------------------------------------
 :  Analytics - default true
@@ -124,14 +142,32 @@
 # Options: prod, next
 channel="${channel:-prod}"
 
-# Environment variable defaults (these can be overridden when piping the script)
+# Environment variable defaults
+version="${version:-}"            # Optional version pin (e.g. "1.46.0")
 analytics="${analytics:-true}"    # Set to "false" to disable analytics
 uninstall="${uninstall:-false}"   # Set to "true" to uninstall
 upgrade="${upgrade:-false}"       # Set to "true" to upgrade existing install
 
+# Validate channel name to prevent unexpected URL paths
+case "$channel" in
+    prod|next) ;;
+    *)
+        echo "Error: Unsupported channel '$channel'. Expected 'prod' or 'next'." >&2
+        exit 1
+        ;;
+esac
+
+# Validate optional version pin early
+if [ -n "$version" ]; then
+    version="${version#v}"
+    if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z._-]+)?$ ]]; then
+        echo "Error: Invalid version '$version' (expected semver like 1.46.0)." >&2
+        exit 1
+    fi
+fi
+
 # This script contains a large amount of comments so you can understand
-# how it interacts with your system. If you're not interested in the
-# technical details, you can just run the command above.
+# how it interacts with your system.
 
 # We begin by generating a unique ID for tracking the anonymous session.
 CID=$(head -80 /dev/urandom | LC_ALL=c tr -dc 'a-zA-Z0-9' | fold -w 32 | head -n 1)
@@ -151,11 +187,30 @@ send_analytics_event()
             -d "ea=$1" \
             -d "v=1" \
             -d "cid=$CID" \
-            -o /dev/null
+            -o /dev/null || true
     fi
 
     # For now, just return success
     return 0
+}
+
+# Helper: compute lowercase SHA-256 hex digest of a file using available tools.
+compute_sha256() {
+    local file="$1"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$file" | awk '{print tolower($1)}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$file" | awk '{print tolower($1)}'
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 "$file" | awk '{print tolower($NF)}'
+    else
+        return 1
+    fi
+}
+
+# Helper: validate a 64-character lowercase hex SHA-256 digest.
+is_valid_sha256() {
+    [[ "$1" =~ ^[0-9a-f]{64}$ ]]
 }
 
 # We send one event to count the number of times this script is ran. At the
@@ -170,47 +225,34 @@ else
     VERBOSE_STDERR="/dev/null"
 fi
 
-# Helper: check whether sudo exists *and* is usable (non-interactive).
-has_usable_sudo() {
-    if command -v sudo >/dev/null 2>&1; then
-        sudo -n true >/dev/null 2>&1 || return 1
-        return 0
-    fi
-    return 1
-}
-
-# Helper: get effective UID in shells where $EUID may not be set.
-get_euid() {
-    if [ -n "${EUID-}" ]; then
-        printf '%s' "$EUID"
-    else
-        id -u
-    fi
-}
+# Detect OS early so Windows installs preserve the .exe extension.
+UNAME=$(uname -s | tr '[:upper:]' '[:lower:]')
+BINARY_EXT=""
+case "$UNAME" in
+    mingw*|msys*|cygwin*) BINARY_EXT=".exe" ;;
+esac
 
 # Capture any user-provided desired install target, but keep detection separate.
-DESIRED_BINARY="$GENKIT_BINARY"
+DESIRED_BINARY="${GENKIT_BINARY:-}"
 
-# Explicit local-install switch.
+# Explicit local-install switch (kept for backwards compatibility; local is now default).
 if [ "${local:-}" = "true" ]; then
-    DESIRED_BINARY="$HOME/.local/bin/genkit"
+    DESIRED_BINARY="$HOME/.local/bin/genkit${BINARY_EXT}"
 fi
 
 # We try to detect any existing binaries on $PATH or two common locations.
-EXISTING_BINARY="$(command -v genkit 2>/dev/null)"
-LOCAL_BINARY="$HOME/.local/bin/genkit"
-# For info about why we place the binary at this location, see
-# https://unix.stackexchange.com/a/8658
-GLOBAL_BINARY="/usr/local/bin/genkit"
+EXISTING_BINARY="$(command -v genkit 2>/dev/null || true)"
+LOCAL_BINARY="$HOME/.local/bin/genkit${BINARY_EXT}"
+GLOBAL_BINARY="/usr/local/bin/genkit${BINARY_EXT}"
 if [[ -z "$EXISTING_BINARY" ]]; then
-    if [ -e "$LOCAL_BINARY" ]; then
+    if [ -e "$LOCAL_BINARY" ] || [ -L "$LOCAL_BINARY" ]; then
         EXISTING_BINARY="$LOCAL_BINARY"
-    elif [ -e "$GLOBAL_BINARY" ]; then
+    elif [ -e "$GLOBAL_BINARY" ] || [ -L "$GLOBAL_BINARY" ]; then
         EXISTING_BINARY="$GLOBAL_BINARY"
     fi
 fi
 
-# If the user asked for us to uninstall genkit, then do so.
+# If the user asked for us to uninstall genkit, then do so (never invoking sudo).
 if [ "$uninstall" = "true" ]; then
     if [[ -z "$DESIRED_BINARY" ]]; then
         TARGET="$EXISTING_BINARY"
@@ -222,14 +264,18 @@ if [ "$uninstall" = "true" ]; then
         echo "Cannot detect any Genkit CLI installations."
         echo "Please manually remove any \"genkit\" binaries not in \$PATH."
     else
-        echo "-- Removing binary file: $TARGET"
-        uninstall_sudo=""
         uninstall_dir="$(dirname -- "$TARGET")"
-        euid="$(get_euid)"
-        if [ "$euid" -ne 0 ] && [ ! -w "$uninstall_dir" ] && has_usable_sudo; then
-            uninstall_sudo="sudo"
+        if ([ -e "$TARGET" ] || [ -L "$TARGET" ]) && [ ! -w "$uninstall_dir" ]; then
+            echo "Error: Cannot remove '$TARGET' because '$uninstall_dir' is not writable." >&2
+            echo "If this is a system-wide installation, remove it manually with elevated privileges:" >&2
+            echo "  sudo rm -f -- \"$TARGET\"" >&2
+            exit 1
         fi
-        $uninstall_sudo rm -f -- "$TARGET" 2>/dev/null || true
+        echo "-- Removing binary file: $TARGET"
+        if ! rm -f -- "$TARGET"; then
+            echo "Error: Failed to remove '$TARGET'." >&2
+            exit 1
+        fi
     fi
     echo "-- Removing genkit cache..."
     rm -rf ~/.cache/genkit
@@ -246,18 +292,18 @@ fi
 # has "genkit" installed and if so, we exit out.
 echo "-- Checking for existing genkit installation..."
 
-if [[ ! -z "$EXISTING_BINARY" ]]; then
+if [[ -n "$EXISTING_BINARY" ]]; then
     # Only treat as installed if the detected binary actually exists and is executable
     if [ -x "$EXISTING_BINARY" ]; then
-        INSTALLED_GENKIT_VERSION=$("$EXISTING_BINARY" --version 2>"$VERBOSE_STDERR")
+        INSTALLED_GENKIT_VERSION=$("$EXISTING_BINARY" --version 2>"$VERBOSE_STDERR" || true)
     else
         INSTALLED_GENKIT_VERSION=""
     fi
 
-    # In the case of a corrupt genkit install, we wont be able to
+    # In the case of a corrupt genkit install, we won't be able to
     # retrieve a version number, so to keep the logs correct, we refer to
     # your existing install as either the CLI version or as a "corrupt install"
-    if [[ ! -z "$INSTALLED_GENKIT_VERSION" ]]; then
+    if [[ -n "$INSTALLED_GENKIT_VERSION" ]]; then
         GENKIT_NICKNAME="genkit@$INSTALLED_GENKIT_VERSION"
     else
         GENKIT_NICKNAME="a corrupted genkit binary"
@@ -281,14 +327,7 @@ fi
 
 echo "-- Checking your machine type..."
 
-# Now we need to detect the platform we're running on (Linux / Mac / Other)
-# so we can fetch the correct binary and place it in the correct location
-# on the machine.
-
-# We use "tr" to translate the uppercase "uname" output into lowercase
-UNAME=$(uname -s | tr '[:upper:]' '[:lower:]')
-
-# Detect architecture
+# Detect architecture (UNAME was detected above)
 ARCH=$(uname -m)
 case "$ARCH" in
     x86_64)     ARCH_SUFFIX="x64";;
@@ -296,7 +335,8 @@ case "$ARCH" in
     *)          ARCH_SUFFIX="x64";;  # Default to x64
 esac
 
-# Then we map the output to the names used on the GitHub releases page
+# Then we map the output to the names used for CLI releases
+MACHINE=""
 case "$UNAME" in
     linux*)     MACHINE="linux-${ARCH_SUFFIX}";;
     darwin*)    MACHINE="darwin-${ARCH_SUFFIX}";;
@@ -315,71 +355,174 @@ if [[ -z "$MACHINE" ]]; then
     exit 0
 fi
 
-# We have enough information to generate the binary's download URL.
-DOWNLOAD_URL="https://storage.googleapis.com/genkit-assets-cli/$channel/$MACHINE/latest"
+# Create a private temporary directory for downloads and checksum verification.
+TMP_DIR=$(mktemp -d)
+if [ -z "$TMP_DIR" ] || [ ! -d "$TMP_DIR" ]; then
+    echo "Error: Failed to create a temporary directory." >&2
+    exit 1
+fi
+trap 'rm -rf "$TMP_DIR"' EXIT
+trap 'rm -rf "$TMP_DIR"; exit 130' INT
+trap 'rm -rf "$TMP_DIR"; exit 143' TERM
+
+# Resolve the exact immutable version to download (avoiding mutable /latest binary URLs).
+if [ -n "$version" ]; then
+    RESOLVED_VERSION="$version"
+    echo "-- Using pinned version v$RESOLVED_VERSION"
+else
+    if [ "$channel" = "prod" ]; then
+        METADATA_FILE="latest.json"
+    else
+        METADATA_FILE="${channel}.json"
+    fi
+    METADATA_URL="https://storage.googleapis.com/genkit-assets-cli/${METADATA_FILE}"
+    echo "-- Resolving latest version from $METADATA_URL"
+
+    if ! curl -fsSL -o "$TMP_DIR/metadata.json" "$METADATA_URL"; then
+        echo "Something went wrong. Failed to fetch release metadata from $METADATA_URL" >&2
+        send_analytics_event metadata_failure
+        exit 1
+    fi
+
+    if command -v jq >/dev/null 2>&1; then
+        RESOLVED_VERSION=$(jq -r '.latestVersion // empty' "$TMP_DIR/metadata.json")
+    else
+        RESOLVED_VERSION=$(sed -n 's/.*"latestVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP_DIR/metadata.json" | head -n 1)
+    fi
+
+    RESOLVED_VERSION="${RESOLVED_VERSION#v}"
+    if [[ ! "$RESOLVED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z._-]+)?$ ]]; then
+        echo "Error: Could not resolve a valid version from $METADATA_URL (got '$RESOLVED_VERSION')." >&2
+        send_analytics_event metadata_failure
+        exit 1
+    fi
+    echo "-- Resolved version v$RESOLVED_VERSION"
+fi
+
+if [ "$MACHINE" = "win32-x64" ]; then
+    BINARY_NAME="genkit.exe"
+    ASSET_NAME="genkit-${MACHINE}.exe"
+else
+    BINARY_NAME="genkit"
+    ASSET_NAME="genkit-${MACHINE}"
+fi
+
+# Download the immutable versioned binary into the private temp directory.
+DOWNLOAD_URL="https://storage.googleapis.com/genkit-assets-cli/${channel}/${MACHINE}/v${RESOLVED_VERSION}/${BINARY_NAME}"
+TMP_BINARY="${TMP_DIR}/${BINARY_NAME}"
 echo "-- Downloading binary from $DOWNLOAD_URL"
 
-# We use "curl" to download the binary with a flag set to follow redirects
-# (GitHub download URLs redirect to CDNs) and a flag to show a progress bar.
-if ! curl -o "/tmp/genkit_standalone.tmp" --fail -L --progress-bar "$DOWNLOAD_URL"; then
-    echo "Something went wrong. Failed to download binary from $DOWNLOAD_URL"
-    echo "Please file a bug with your system information on GitHub."
-    echo "https://github.com/genkit-ai/genkit/"
+if ! curl -o "$TMP_BINARY" --fail -L --progress-bar "$DOWNLOAD_URL"; then
+    echo "Something went wrong. Failed to download binary from $DOWNLOAD_URL" >&2
+    echo "Please file a bug with your system information on GitHub." >&2
+    echo "https://github.com/genkit-ai/genkit/" >&2
 
     send_analytics_event download_failure
-
     exit 1
 fi
 
-# Determine install target: prefer user-provided location, otherwise global default.
-GENKIT_BINARY=${DESIRED_BINARY:-$GLOBAL_BINARY}
-INSTALL_DIR=$(dirname -- "$GENKIT_BINARY")
-
-# We need to ensure that the INSTALL_DIR exists.
-# On some platforms like the Windows Subsystem for Linux it may not.
-# We created it using a non-destructive mkdir command.
-mkdir -p -- "$INSTALL_DIR" 2> /dev/null
-
-# If the directory does not exist or is not writable, we resort to sudo when available and usable.
-sudo_cmd=""
-if [ ! -w "$INSTALL_DIR" ]; then
-    euid="$(get_euid)"
-    if [ "$euid" -eq 0 ]; then
-        sudo_cmd=""  # already root
-    elif has_usable_sudo; then
-        sudo_cmd="sudo"
-    else
-        echo "-- '$INSTALL_DIR' is not writable and 'sudo' is not available; falling back to a user-local install."
-        GENKIT_BINARY="$LOCAL_BINARY"
-        INSTALL_DIR=$(dirname -- "$GENKIT_BINARY")
-        mkdir -p -- "$INSTALL_DIR" 2> /dev/null
-        sudo_cmd=""
+# Verify SHA-256 checksum before installing or executing the binary (fail closed).
+# For prod releases, verify against SHA256SUMS published on the GitHub Release
+# so the checksum comes from an independently authenticated channel separate from GCS.
+# For next channel builds (no GitHub Release tag), verify against the versioned .sha256 in GCS.
+if [ "$channel" = "prod" ]; then
+    CHECKSUM_URL="https://github.com/genkit-ai/genkit/releases/download/genkit-cli@${RESOLVED_VERSION}/SHA256SUMS"
+    echo "-- Fetching SHA-256 checksum from $CHECKSUM_URL"
+    if ! curl -fsSL -o "$TMP_DIR/SHA256SUMS" "$CHECKSUM_URL"; then
+        echo "Error: Failed to download SHA256SUMS from $CHECKSUM_URL" >&2
+        echo "Refusing to install an unverified binary." >&2
+        send_analytics_event checksum_download_failure
+        exit 1
     fi
+
+    EXPECTED_SHA256=$(awk -v target="$ASSET_NAME" '
+        NF >= 2 {
+            name = $2
+            sub(/\r$/, "", name)
+            sub(/^\*/, "", name)
+            if (name == target) {
+                print tolower($1)
+                exit
+            }
+        }
+    ' "$TMP_DIR/SHA256SUMS")
+else
+    CHECKSUM_URL="${DOWNLOAD_URL}.sha256"
+    echo "-- Fetching SHA-256 checksum from $CHECKSUM_URL"
+    if ! curl -fsSL -o "$TMP_DIR/binary.sha256" "$CHECKSUM_URL"; then
+        echo "Error: Failed to download checksum from $CHECKSUM_URL" >&2
+        echo "Refusing to install an unverified binary." >&2
+        send_analytics_event checksum_download_failure
+        exit 1
+    fi
+
+    EXPECTED_SHA256=$(awk 'NF {print tolower($1); exit}' "$TMP_DIR/binary.sha256")
 fi
 
-$sudo_cmd mkdir -p -- "$INSTALL_DIR"
-$sudo_cmd mv -f "/tmp/genkit_standalone.tmp" "$GENKIT_BINARY"
+if ! is_valid_sha256 "$EXPECTED_SHA256"; then
+    echo "Error: Could not find a valid SHA-256 checksum for $ASSET_NAME in $CHECKSUM_URL" >&2
+    echo "Refusing to install an unverified binary." >&2
+    send_analytics_event checksum_download_failure
+    exit 1
+fi
 
-# Once the download is complete, we mark the binary file as readable
-# and executable (+rx).
+if ! ACTUAL_SHA256=$(compute_sha256 "$TMP_BINARY") || ! is_valid_sha256 "$ACTUAL_SHA256"; then
+    echo "Error: Could not compute SHA-256 checksum (need sha256sum, shasum, or openssl)." >&2
+    echo "Refusing to install an unverified binary." >&2
+    send_analytics_event checksum_tool_missing
+    exit 1
+fi
+
+if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+    echo "Error: SHA-256 checksum verification failed for $ASSET_NAME!" >&2
+    echo "  Expected: $EXPECTED_SHA256" >&2
+    echo "  Actual:   $ACTUAL_SHA256" >&2
+    echo "Refusing to install a binary that failed integrity verification." >&2
+    send_analytics_event checksum_mismatch
+    exit 1
+fi
+
+echo "-- Verified SHA-256 checksum: $ACTUAL_SHA256"
+
+# Determine install target: prefer user-provided location, otherwise user-local default.
+# Never invoke sudo automatically.
+GENKIT_BINARY="${DESIRED_BINARY:-$LOCAL_BINARY}"
+INSTALL_DIR=$(dirname -- "$GENKIT_BINARY")
+
+if [ -d "$GENKIT_BINARY" ]; then
+    echo "Error: Target path '$GENKIT_BINARY' is an existing directory." >&2
+    send_analytics_event install_dir_not_writable
+    exit 1
+fi
+
+if ! mkdir -p -- "$INSTALL_DIR" 2>/dev/null || [ ! -w "$INSTALL_DIR" ]; then
+    echo "Error: Install directory '$INSTALL_DIR' is not writable." >&2
+    echo "Use a user-writable path (default: $LOCAL_BINARY), or explicitly re-run with elevated privileges if you want a system-wide install." >&2
+    send_analytics_event install_dir_not_writable
+    exit 1
+fi
+
+# Mark executable before moving into place, and fail closed on placement errors.
 echo "-- Setting permissions on binary... $GENKIT_BINARY"
-$sudo_cmd chmod +rx "$GENKIT_BINARY"
+if ! chmod +rx "$TMP_BINARY"; then
+    echo "Error: Failed to set executable permissions on '$TMP_BINARY'." >&2
+    send_analytics_event install_failure
+    exit 1
+fi
 
-# If all went well, the "genkit" binary should be located on our PATH so
-# we'll run it once, asking it to print out the version. This is helpful as
-# standalone genkit binaries do a small amount of setup on the initial run
-# so this not only allows us to make sure we got the right version, but it
-# also does the setup so the first time the developer runs the binary, it'll
-# be faster.
-VERSION=$("$GENKIT_BINARY" --version 2>"$VERBOSE_STDERR")
+if ! mv -f -- "$TMP_BINARY" "$GENKIT_BINARY"; then
+    echo "Error: Failed to install binary to '$GENKIT_BINARY'." >&2
+    send_analytics_event install_failure
+    exit 1
+fi
 
-# If no version is detected then clearly the binary failed to install for
-# some reason, so we'll log out an error message and report the failure
-# to headquarters via an analytics event.
+# Run the binary once to verify it executes and complete any initial setup.
+VERSION=$("$GENKIT_BINARY" --version 2>"$VERBOSE_STDERR" || true)
+
 if [[ -z "$VERSION" ]]; then
-    echo "Something went wrong, genkit has not been installed."
-    echo "Please file a bug with your system information on GitHub."
-    echo "https://github.com/genkit-ai/genkit/"
+    echo "Something went wrong, genkit has not been installed." >&2
+    echo "Please file a bug with your system information on GitHub." >&2
+    echo "https://github.com/genkit-ai/genkit/" >&2
     echo "-- All done!"
 
     send_analytics_event binary_check_failure
@@ -409,17 +552,16 @@ case ":$PATH:" in
   ;;
 esac
 
-# We also try to upgrade the local binary if it exists.
-# This helps prevent having two mismatching versions of "genkit".
-if [[ "$GENKIT_BINARY" != "$LOCAL_BINARY" ]] && [ -e "$LOCAL_BINARY" ]; then
-  echo "-- Upgrading the local binary installation $LOCAL_BINARY..."
-  cp "$GENKIT_BINARY" "$LOCAL_BINARY" 2>/dev/null || true # best effort, okay if it fails.
-  chmod +x "$LOCAL_BINARY" 2>/dev/null || true
+# Warn if an older installation at a different path (e.g. /usr/local/bin/genkit) still exists.
+if [[ -n "$EXISTING_BINARY" && "$EXISTING_BINARY" != "$GENKIT_BINARY" && -e "$EXISTING_BINARY" && ! "$EXISTING_BINARY" -ef "$GENKIT_BINARY" ]]; then
+    echo ""
+    echo "Note: An existing genkit binary is still present at $EXISTING_BINARY and may shadow $GENKIT_BINARY on your PATH."
+    echo "To remove the old binary, run: rm -f -- \"$EXISTING_BINARY\" (or with sudo if it is in a system directory)."
+    echo ""
 fi
 
-# Since we've gotten this far we know everything succeeded. We'll just
-# let the developer know everything is ready and take our leave.
-echo "-- genkit@$VERSION is now installed"
+# Since we've gotten this far we know everything succeeded.
+echo "-- genkit@$VERSION is now installed at $GENKIT_BINARY"
 echo "-- All Done!"
 
 send_analytics_event success
