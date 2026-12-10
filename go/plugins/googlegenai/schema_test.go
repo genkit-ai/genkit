@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/genai"
@@ -288,7 +287,8 @@ func TestToGeminiSchemaRecursiveRefInGoBuiltAnyOf(t *testing.T) {
 }
 
 // TestToGeminiSchemaManyMutuallyRecursiveRefs checks that definitions which
-// all reference each other convert quickly instead of growing exponentially.
+// all reference each other stop at the expansion cap instead of growing
+// exponentially.
 func TestToGeminiSchemaManyMutuallyRecursiveRefs(t *testing.T) {
 	const n = 10
 	defs := map[string]any{}
@@ -303,15 +303,23 @@ func TestToGeminiSchemaManyMutuallyRecursiveRefs(t *testing.T) {
 	}
 	schema := map[string]any{"$ref": "#/$defs/D0", "$defs": defs}
 
-	start := time.Now()
 	got, err := toGeminiSchema(schema, schema)
 	if err != nil {
 		t.Fatalf("toGeminiSchema() error = %v", err)
 	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Errorf("toGeminiSchema() took %v, want under 1s", elapsed)
+	// Each inlined $ref becomes an object with properties; a cut one is empty.
+	var expanded func(*genai.Schema) int
+	expanded = func(s *genai.Schema) int {
+		if len(s.Properties) == 0 {
+			return 0
+		}
+		n := 1
+		for _, p := range s.Properties {
+			n += expanded(p)
+		}
+		return n
 	}
-	if got.Type != genai.TypeObject || len(got.Properties) != n-1 {
-		t.Errorf("toGeminiSchema() root = %v with %d properties, want an object with %d", got.Type, len(got.Properties), n-1)
+	if n := expanded(got); n != maxRefExpansions {
+		t.Errorf("toGeminiSchema() inlined %d refs, want %d", n, maxRefExpansions)
 	}
 }
