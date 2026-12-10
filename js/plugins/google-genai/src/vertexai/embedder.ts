@@ -39,6 +39,7 @@ import {
 } from './types.js';
 import {
   DEFAULT_NAMESPACE,
+  calculateRequestOptions,
   checkModelName,
   extractVersion,
   type PluginNamespace,
@@ -259,13 +260,16 @@ export function defineEmbedder(
     },
     async (request) => {
       const modelVersion = extractVersion(ref);
+      // A `location` in the options (or the ref's config) overrides the
+      // plugin's.
+      const clientOpt = calculateRequestOptions(clientOptions, request.options);
       if (usesEmbedContent(modelVersion)) {
         return {
           embeddings: await embedWithEmbedContent(
             modelVersion,
             request.input,
             request.options,
-            clientOptions
+            clientOpt
           ),
         };
       }
@@ -282,7 +286,7 @@ export function defineEmbedder(
       const response = await embedPredict(
         modelVersion,
         embedPredictRequest,
-        clientOptions
+        clientOpt
       );
 
       return {
