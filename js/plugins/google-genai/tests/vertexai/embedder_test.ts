@@ -446,4 +446,59 @@ describe('defineEmbedder', () => {
       sinon.assert.notCalled(fetchStub);
     });
   });
+
+  describe('location option', () => {
+    const doc = new Document({ content: [{ text: 'Hello' }] });
+
+    it('sends predict requests to the location in the options', async () => {
+      const embedder = defineEmbedder(
+        'multimodalembedding@001',
+        globalClientOptions
+      );
+      mockFetchResponse({ predictions: [] });
+
+      await embedder.run({
+        input: [doc],
+        options: { location: 'us-central1' },
+      });
+
+      assert.strictEqual(
+        fetchStub.lastCall.args[0],
+        'https://us-central1-aiplatform.googleapis.com/v1beta1/projects/test-project/locations/us-central1/publishers/google/models/multimodalembedding@001:predict'
+      );
+    });
+
+    it('sends embedContent requests to the location in the options', async () => {
+      const embedder = defineEmbedder(
+        'gemini-embedding-2',
+        globalClientOptions
+      );
+      mockFetchResponse({ embedding: { values: [0.1] } });
+
+      await embedder.run({
+        input: [doc],
+        options: { location: 'us-central1' },
+      });
+
+      assert.strictEqual(
+        fetchStub.lastCall.args[0],
+        'https://us-central1-aiplatform.googleapis.com/v1beta1/projects/test-project/locations/us-central1/publishers/google/models/gemini-embedding-2:embedContent'
+      );
+    });
+
+    it('uses the plugin location when the options have none', async () => {
+      const embedder = defineEmbedder(
+        'multimodalembedding@001',
+        globalClientOptions
+      );
+      mockFetchResponse({ predictions: [] });
+
+      await embedder.run({ input: [doc] });
+
+      assert.strictEqual(
+        fetchStub.lastCall.args[0],
+        'https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global/publishers/google/models/multimodalembedding@001:predict'
+      );
+    });
+  });
 });
