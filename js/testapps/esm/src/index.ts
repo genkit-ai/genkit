@@ -21,11 +21,7 @@ import { openAI } from '@genkit-ai/compat-oai/openai';
 import { xAI } from '@genkit-ai/compat-oai/xai';
 import { firebaseContext } from '@genkit-ai/firebase/context';
 import { modelArmor } from '@genkit-ai/google-cloud';
-import {
-  googleAI,
-  googleAI as newGoogleAI,
-  vertexAI,
-} from '@genkit-ai/google-genai';
+import { googleAI, googleGenAI, vertexAI } from '@genkit-ai/google-genai';
 import {
   createMcpServer,
   defineMcpClient,
@@ -40,6 +36,7 @@ import { ollama } from 'genkitx-ollama';
 
 firebaseContext();
 modelArmor;
+googleGenAI;
 googleAI;
 vertexAI;
 vertexModelGarden;
@@ -52,7 +49,6 @@ openAI;
 xAI;
 deepSeek;
 mistral;
-newGoogleAI;
 
 process.env.OPENAI_API_KEY = 'fake';
 process.env.GEMINI_API_KEY = 'fake';
@@ -60,7 +56,7 @@ process.env.GEMINI_API_KEY = 'fake';
 export const ai = genkit({
   plugins: [
     openAI({ apiKey: 'fake-oai-key' }),
-    googleAI({ apiKey: 'fake-goog-key' }),
+    googleGenAI({ enterprise: false, apiKey: 'fake-goog-key' }),
   ],
 });
 const hello = ai.defineFlow('hello', () => 'hello');

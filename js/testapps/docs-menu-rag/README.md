@@ -14,18 +14,19 @@ cd </path/to/genkit>; pnpm run setup; cd -
 
 where `</path/to/genkit>` is the top level of the genkit repo.
 
-## Run setup
+## Index the menu
 
-This will add the `GenkitGrubPub.pdf` to your index:
-
-```
-genkit flow:run setup
-```
-
-or add more pdfs to the index if you want:
+This adds `docs/GenkitGrubPub.pdf` to your index (run it first; `menuQA`
+fails while the index is empty):
 
 ```
-genkit flow:run setup '["./path/to/your/file.pdf"]'
+genkit flow:run indexMenu
+```
+
+or index another pdf:
+
+```
+genkit flow:run indexMenu '"./path/to/your/file.pdf"'
 ```
 
 ## Run the flow via cli

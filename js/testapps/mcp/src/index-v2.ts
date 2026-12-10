@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { defineMcpHost } from '@genkit-ai/mcp';
 import { genkit, z } from 'genkit';
 import { logger } from 'genkit/logging';
@@ -22,8 +22,8 @@ import path from 'path';
 import { clientTransport } from './in-memory-server.js';
 
 export const ai = genkit({
-  plugins: [googleAI()],
-  model: googleAI.model('gemini-flash-latest'),
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
+  model: googleGenAI.model('gemini-flash-latest'),
 });
 
 logger.setLogLevel('debug'); // Set the logging level to debug for detailed output

@@ -14,7 +14,7 @@ Dotprompt templates, custom tools, and middleware.
 | Firebase Functions | `flows-firebase-functions.ts` | Flows wrapped for Firebase Functions compatibility |
 | Dotprompt | `prompts.ts` | Prompt file templates with schemas |
 | Tools | `tools.ts` | Custom tools for model use |
-| Multiple Plugins | `genkit.ts` | Google AI, Vertex AI, Ollama, middleware |
+| Multiple Plugins | `genkit.ts` | googleGenAI (Gemini Developer API; a second instance on the Gemini platform API), Ollama, Vertex AI Model Garden, middleware |
 
 ## Setup
 
@@ -27,6 +27,9 @@ Dotprompt templates, custom tools, and middleware.
 
 ```bash
 export GEMINI_API_KEY='<your-api-key>'
+# For the second instance (Gemini platform API): Google Cloud credentials
+# (gcloud auth application-default login) and a project.
+export GOOGLE_CLOUD_PROJECT='<your-project-id>'
 ```
 
 ### Build and Install

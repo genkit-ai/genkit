@@ -1,5 +1,5 @@
 ---
-model: googleai/gemini-flash-latest
+model: googlegenai/gemini-flash-latest
 tools:
   - getAttractions
   - getFlightInfo

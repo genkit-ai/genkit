@@ -16,9 +16,12 @@
 
 import { z } from 'genkit';
 
+// Defaults let the flows run from the Dev UI with one click. persona is set
+// here too: Genkit JS doesn't apply a .prompt file's `input.default` when
+// the prompt is called from code, so hello.prompt's own default isn't used.
 export const HelloSchema = z.object({
-  name: z.string(),
-  persona: z.string().optional(),
+  name: z.string().default('Ada'),
+  persona: z.string().default('Space Pirate'),
 });
 
 export const HelloFullNameSchema = z.object({
@@ -28,5 +31,5 @@ export const HelloFullNameSchema = z.object({
 });
 
 export const WeatherSchema = z.object({
-  cities: z.array(z.string()),
+  cities: z.array(z.string()).default(['Paris', 'Tokyo']),
 });

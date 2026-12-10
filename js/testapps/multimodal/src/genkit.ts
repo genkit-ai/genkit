@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-import { vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit, type Genkit } from 'genkit';
 
 export const ai: Genkit = genkit({
-  plugins: [
-    vertexAI({
-      location: 'us-central1',
-    }),
-  ],
-  model: vertexAI.model('gemini-4-hydrogen', { location: 'global' }),
+  plugins: [googleGenAI({ enterprise: true, experimental_debugTraces: true })],
+  model: googleGenAI.model('gemini-4-hydrogen'),
 });

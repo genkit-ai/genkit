@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import fs from 'fs';
 import { Document, z } from 'genkit';
 import { chunk } from 'llm-chunk';
@@ -26,14 +26,17 @@ import { vectraStore } from './vector-store.js';
 export const pdfStore = vectraStore({
   ai,
   indexName: 'pdfQA',
-  embedder: googleAI.embedder('gemini-embedding-001'),
+  embedder: googleGenAI.embedder('gemini-embedding-001'),
 });
 
 // Define a simple RAG flow
 export const pdfQA = ai.defineFlow(
   {
     name: 'pdfQA',
-    inputSchema: z.string(),
+    // Run indexPdf first (its default indexes docs/flume-java.pdf).
+    inputSchema: z
+      .string()
+      .default('What is FlumeJava, and what problem does it solve?'),
     outputSchema: z.string(),
   },
   async (query, { sendChunk }) => {
@@ -67,7 +70,10 @@ const chunkingConfig: Parameters<typeof chunk>[1] = {
 export const indexPdf = ai.defineFlow(
   {
     name: 'indexPdf',
-    inputSchema: z.string().describe('PDF file path'),
+    inputSchema: z
+      .string()
+      .describe('PDF file path')
+      .default('./docs/flume-java.pdf'),
   },
   async (filePath) => {
     filePath = path.resolve(filePath);
@@ -97,7 +103,10 @@ async function extractText(filePath: string) {
 export const synthesizeQuestions = ai.defineFlow(
   {
     name: 'synthesizeQuestions',
-    inputSchema: z.string().describe('PDF file path'),
+    inputSchema: z
+      .string()
+      .describe('PDF file path')
+      .default('./docs/flume-java.pdf'),
     outputSchema: z.array(z.string()),
   },
   async (filePath) => {
@@ -111,7 +120,7 @@ export const synthesizeQuestions = ai.defineFlow(
     const questions: string[] = [];
     for (let i = 0; i < chunks.length; i++) {
       const qResponse = await ai.generate({
-        model: googleAI.model('gemini-flash-latest'),
+        model: googleGenAI.model('gemini-flash-latest'),
         prompt: {
           text: `Generate one question about the text below: ${chunks[i]}`,
         },

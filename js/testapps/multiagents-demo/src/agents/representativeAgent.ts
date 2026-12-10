@@ -14,14 +14,14 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { ai } from '../config/genkit';
 import { getStoreInfoTool } from '../tools';
 
 // Simple agent for providing store information
 export const agent = ai.definePrompt({
   name: 'representativeAgent',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   description: 'Representative Agent can provide store info',
   tools: [getStoreInfoTool],
   system: `You are a customer service representative for TechStore Computer Shop.

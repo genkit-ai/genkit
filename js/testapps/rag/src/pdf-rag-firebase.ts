@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { readFile } from 'fs/promises';
@@ -60,7 +60,7 @@ const indexConfig = {
   contentField: 'facts',
   vectorField: 'embedding',
   distanceResultField: 'vector_distance',
-  embedder: googleAI.embedder('gemini-embedding-001'),
+  embedder: googleGenAI.embedder('gemini-embedding-001'),
 };
 
 // Define a simple RAG flow
@@ -121,7 +121,7 @@ export const pdfQAFirebase = ai.defineFlow(
       context: docs.map((d) => d.text).join('\n\n'),
     });
     const llmResponse = await ai.generate({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       prompt: augmentedPrompt,
     });
 

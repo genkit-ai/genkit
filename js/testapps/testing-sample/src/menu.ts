@@ -45,7 +45,7 @@ export const RecommendInputSchema = z.object({
 /**
  * The app's Genkit instance, a plain module-level singleton — the standard
  * Genkit app structure. The default model is referenced by name only: in
- * production you'd register it from a provider plugin (e.g. googleAI), and in
+ * production you'd register it from a provider plugin (e.g. googleGenAI), and in
  * tests you register a mock under the same name. Either way the app code below
  * is unchanged. Test runners (`node --test`, Jest, Vitest) isolate each test
  * file in its own process/module graph, so every test file gets a fresh

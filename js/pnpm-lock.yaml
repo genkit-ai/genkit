@@ -1085,9 +1085,6 @@ importers:
       genkit:
         specifier: workspace:*
         version: link:../../genkit
-      genkitx-ollama:
-        specifier: workspace:*
-        version: link:../../plugins/ollama
     devDependencies:
       '@types/express':
         specifier: 'catalog:'
@@ -1160,9 +1157,6 @@ importers:
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
-      '@genkit-ai/vertexai':
-        specifier: workspace:*
-        version: link:../../plugins/vertexai
       genkit:
         specifier: workspace:*
         version: link:../../genkit
@@ -1294,9 +1288,6 @@ importers:
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
-      '@genkit-ai/vertexai':
-        specifier: workspace:*
-        version: link:../../plugins/vertexai
       colorette:
         specifier: ^2.0.20
         version: 2.0.20

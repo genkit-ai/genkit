@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI, vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import {
   fallback,
   filesystem,
@@ -37,19 +37,24 @@ import {
 
 logger.setLogLevel('debug');
 
-// a second instance, just for fun
+// A second instance, on the Gemini platform API (needs Google Cloud
+// credentials), so the Dev UI shows both backends' models. googleGenAI names
+// models googlegenai/<model> on both, so each instance resolves the same
+// name on its own backend. `name` is what the Dev UI shows for each
+// instance (its runtime ID otherwise).
 export const ai2 = genkit({
-  name: 'Instance Two',
-  model: googleAI.model('gemini-flash-latest'),
-  plugins: [googleAI()],
+  name: 'Instance Two: Gemini platform API',
+  model: googleGenAI.model('gemini-3.8-flash'),
+  plugins: [googleGenAI({ enterprise: true, experimental_debugTraces: true })],
 });
 
 export const ai = genkit({
-  model: googleAI.model('gemini-flash-latest'),
+  name: 'Main: Gemini Developer API, Ollama, Model Garden',
+  model: googleGenAI.model('gemini-flash-latest'),
   // load at least one plugin representing each action type
   plugins: [
     // model providers
-    googleAI(),
+    googleGenAI({ enterprise: false, experimental_debugTraces: true }),
     ollama({
       models: [
         { name: 'llama2' },
@@ -60,9 +65,6 @@ export const ai = genkit({
         },
       ],
       serverAddress: 'http://127.0.0.1:11434', // default local address
-    }),
-    vertexAI({
-      location: 'us-central1',
     }),
     vertexModelGarden({
       location: 'us-central1',

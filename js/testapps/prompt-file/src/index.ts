@@ -14,16 +14,16 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit, z } from 'genkit';
 
 const ai = genkit({
-  plugins: [googleAI()],
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
 });
 
 /*
 title: string, recipe title
-    ingredients(array): 
+    ingredients(array):
       name: string
       quantity: string
     steps(array, the steps required to complete the recipe): string

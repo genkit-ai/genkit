@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { ai } from '../genkit.js';
 import { MenuQuestionInputSchema, type MenuQuestionInput } from '../types.js';
 
@@ -23,6 +23,7 @@ import { MenuQuestionInputSchema, type MenuQuestionInput } from '../types.js';
 
 export const s01_vanillaPrompt = ai.definePrompt({
   name: 's01_vanillaPrompt',
+  model: googleGenAI.model('gemini-flash-latest'),
   input: {
     schema: MenuQuestionInputSchema,
   },
@@ -44,7 +45,7 @@ export const s01_vanillaPrompt = ai.definePrompt({
 
 export const s01_staticMenuDotPrompt = ai.definePrompt({
   name: 's01_staticMenuDotPrompt',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   input: { schema: MenuQuestionInputSchema },
   output: { format: 'text' },
   messages: `

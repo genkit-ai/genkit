@@ -1,5 +1,5 @@
 ---
-model: googleai/gemini-4-hydrogen
+model: googlegenai/gemini-4-hydrogen
 input:
   schema:
     subject: string

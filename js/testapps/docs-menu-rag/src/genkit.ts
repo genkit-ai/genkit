@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-import { vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit } from 'genkit';
 import { vectraStore } from './vector-store.js';
 
 export const ai = genkit({
-  plugins: [vertexAI({ location: 'global' })],
+  plugins: [googleGenAI({ enterprise: true, experimental_debugTraces: true })],
 });
 
 // Local vectra index (.vectra/menuQA, see vector-store.ts), shared by the
@@ -27,5 +27,5 @@ export const ai = genkit({
 export const menuStore = vectraStore({
   ai,
   indexName: 'menuQA',
-  embedder: vertexAI.embedder('gemini-embedding-001'),
+  embedder: googleGenAI.embedder('gemini-embedding-001'),
 });

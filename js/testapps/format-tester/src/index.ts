@@ -14,33 +14,41 @@
  * limitations under the License.
  */
 
-import { googleAI, vertexAI } from '@genkit-ai/google-genai';
-import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
-import { genkit, z, type Flow, type GenerateOptions } from 'genkit';
+import { googleGenAI } from '@genkit-ai/google-genai';
+import { genkit, z, type GenerateOptions, type Genkit } from 'genkit';
 import { logger } from 'genkit/logging';
 
 logger.setLogLevel('debug');
 
-const ai = genkit({
-  plugins: [
-    googleAI(),
-    vertexAI({
-      location: 'global',
-    }),
-    vertexModelGarden({
-      location: 'us-east5',
-    }),
-  ],
-});
+// One Genkit instance per backend. googleGenAI names its models
+// googlegenai/<model> on both backends, so the same model names run on each.
+// TODO: add Vertex AI Model Garden models.
+const backends: Record<string, Genkit> = {
+  'Gemini Developer API': genkit({
+    plugins: [
+      googleGenAI({ enterprise: false, experimental_debugTraces: true }),
+    ],
+  }),
+  'Gemini platform API': genkit({
+    plugins: [
+      googleGenAI({ enterprise: true, experimental_debugTraces: true }),
+    ],
+  }),
+};
 
-function formatFlow(name: string, options: GenerateOptions) {
+function formatFlow(
+  backend: string,
+  ai: Genkit,
+  name: string,
+  options: GenerateOptions
+) {
   return ai.defineFlow(
     {
       name,
       inputSchema: z.string(),
     },
     async (model) => {
-      console.log('\n===', name, 'with model', model);
+      console.log('\n===', backend, name, 'with model', model);
       options.model = model;
       if (model.includes('gemini')) {
         options.config = {
@@ -136,37 +144,47 @@ const prompts: Record<string, GenerateOptions> = {
   },
 };
 
-const flows: Flow<z.ZodString>[] = [];
-for (const format in prompts) {
-  flows.push(formatFlow(format, prompts[format]));
-}
+// Each backend gets its own copy of every format flow.
+const flowsByBackend = Object.entries(backends).map(([backend, ai]) => ({
+  backend,
+  flows: Object.entries(prompts).map(([format, options]) =>
+    formatFlow(backend, ai, format, options)
+  ),
+}));
 
 let models = process.argv.slice(2);
 if (!models.length) {
-  models = [
-    'vertexai/gemini-4-carbon',
-    'vertexai/gemini-4-hydrogen',
-    'googleai/gemini-4-carbon',
-    'googleai/gemini-4-hydrogen',
-  ];
+  models = ['googlegenai/gemini-4-carbon', 'googlegenai/gemini-4-hydrogen'];
 }
 
 async function main() {
-  const fails: { model: string; flow: string; error: string }[] = [];
-  for (const model of models) {
-    for (const flow of flows) {
-      try {
-        await flow(model);
-      } catch (e: any) {
-        console.error('ERROR:', e.stack);
-        fails.push({ model, flow: flow.__action.name, error: e.message });
+  const fails: {
+    backend: string;
+    model: string;
+    flow: string;
+    error: string;
+  }[] = [];
+  for (const { backend, flows } of flowsByBackend) {
+    for (const model of models) {
+      for (const flow of flows) {
+        try {
+          await flow(model);
+        } catch (e: any) {
+          console.error('ERROR:', e.stack);
+          fails.push({
+            backend,
+            model,
+            flow: flow.__action.name,
+            error: e.message,
+          });
+        }
       }
     }
   }
 
   console.log('!!!', fails.length, 'errors');
   for (const fail of fails) {
-    console.log(`${fail.model}: ${fail.flow}: ${fail.error}`);
+    console.log(`${fail.backend}, ${fail.model}: ${fail.flow}: ${fail.error}`);
   }
 }
 main();

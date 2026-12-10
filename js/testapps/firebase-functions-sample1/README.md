@@ -2,6 +2,12 @@
 
 To run this demo, follow the instructions in /docs/firebase.md to deploy.
 
+This app is not part of the pnpm workspace (see `js/pnpm-workspace.yaml`) and
+`functions/package.json` uses published Genkit versions, not `workspace:*`:
+a deployed function installs its dependencies from npm, where workspace
+packages don't exist. So it builds against the latest released Genkit, not the
+code in this repo.
+
 The `jokeFlow` in this package requires Firebase Auth to work. Specifically
 the Auth account must have the `email_verified = true` claim. There is a demo
 page included here to test this out.

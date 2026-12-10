@@ -13,11 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit } from 'genkit';
 
 // Initialize Genkit
 
 export const ai = genkit({
-  plugins: [googleAI()],
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
 });

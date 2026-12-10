@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { serve } from '@hono/node-server';
 import { UserFacingError, genkit, z } from 'genkit';
 import type { ContextProvider } from 'genkit/context';
@@ -22,7 +22,7 @@ import { actionHandler, genkitRouter } from 'genkit/http';
 import { Hono } from 'hono';
 
 const ai = genkit({
-  plugins: [googleAI()],
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
 });
 
 // Example: context provider for auth (require header: Authorization: Bearer open-sesame)
@@ -40,7 +40,7 @@ const authContextProvider: ContextProvider<{ userId: string }> = (req) => {
 // Actions (flows) served over HTTP via genkit/http
 const helloFlow = ai.defineFlow('hello', async (input: string) => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: `Say hello to: ${input}`,
   });
   return text;
@@ -53,7 +53,7 @@ const greetingFlow = ai.defineFlow(
   },
   async (input) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       prompt: `Write a short greeting for someone named ${input.name}.`,
     });
     return text;
@@ -67,7 +67,7 @@ const streamingFlow = ai.defineFlow(
   },
   async (input, { sendChunk }) => {
     const { stream } = ai.generateStream({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       prompt: input.prompt,
     });
     let full = '';
@@ -87,7 +87,7 @@ const secureGreetingFlow = ai.defineFlow(
   },
   async (input, { context }) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       prompt: `Say a short greeting to ${input.name} (user ${context?.userId}).`,
     });
     return text?.trim() ?? '';
@@ -105,7 +105,9 @@ const api = genkitRouter({ basePath: '/api' })
 
 // A model served as a single action. Model routes let any caller spend your
 // quota, so this one requires auth too.
-const flash = await googleAI().model('gemini-flash-latest');
+const flash = await googleGenAI({ enterprise: false }).model(
+  'gemini-flash-latest'
+);
 const flashHandler = actionHandler(flash, {
   contextProvider: authContextProvider,
 });

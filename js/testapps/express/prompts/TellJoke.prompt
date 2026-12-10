@@ -1,7 +1,5 @@
 ---
-model: vertexai/gemini-4-carbon
-config:
-  location: global
+model: googlegenai/gemini-4-carbon
 input:
   schema:
     subject: string

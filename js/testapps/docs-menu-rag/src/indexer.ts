@@ -36,7 +36,10 @@ const chunkingConfig: Parameters<typeof chunk>[1] = {
 export const indexMenu = ai.defineFlow(
   {
     name: 'indexMenu',
-    inputSchema: z.string().describe('PDF file path'),
+    inputSchema: z
+      .string()
+      .describe('PDF file path')
+      .default('./docs/GenkitGrubPub.pdf'),
     outputSchema: z.void(),
   },
   async (filePath: string) => {
