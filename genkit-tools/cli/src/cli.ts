@@ -70,6 +70,12 @@ const commands: Command[] = [
   traceList,
 ];
 
+interface RootCliOptions {
+  nonInteractive?: boolean;
+  updateNotification?: boolean;
+  logLevel?: LogLevel;
+}
+
 /** Main entry point for CLI. */
 export async function startCLI(): Promise<void> {
   program
@@ -107,10 +113,7 @@ export async function startCLI(): Promise<void> {
         commandName = 'unknown';
       }
 
-      const opts = program.opts<{
-        nonInteractive?: boolean;
-        updateNotification?: boolean;
-      }>();
+      const opts = program.opts<RootCliOptions>();
       if (
         isStderrTTY() &&
         !opts.nonInteractive &&
@@ -139,7 +142,7 @@ export async function startCLI(): Promise<void> {
 
       if (
         isStderrTTY() &&
-        !process.argv.includes('--non-interactive') &&
+        !opts.nonInteractive &&
         commandName !== 'mcp' &&
         commandName !== 'config'
       ) {
@@ -160,8 +163,7 @@ export async function startCLI(): Promise<void> {
 
   program.parseOptions(process.argv.slice(2));
   logger.level =
-    program.opts<{ logLevel?: LogLevel }>().logLevel ??
-    resolveInitialLogLevel();
+    program.opts<RootCliOptions>().logLevel ?? resolveInitialLogLevel();
 
   for (const command of commands) {
     program.addCommand(command);
