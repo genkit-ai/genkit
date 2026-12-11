@@ -17,6 +17,7 @@
 import type { TraceQueryFilter } from '@genkit-ai/tools-common';
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import {
+  extractSessionIdFromTrace,
   findProjectRoot,
   logger,
   stackTraceSpans,
@@ -133,7 +134,9 @@ export const traceList = new Command('trace:list')
             outputStr = formatTruncated(attrs['genkit:output']);
           }
 
+          const sessionId = extractSessionIdFromTrace(trace);
           writeStdout(`ID:       ${trace.traceId}`);
+          if (sessionId) writeStdout(`Session:  ${sessionId}`);
           writeStdout(`Type:     ${type}`);
           writeStdout(`Name:     ${trace.displayName || 'unknown'}`);
           writeStdout(`Status:   ${status}`);

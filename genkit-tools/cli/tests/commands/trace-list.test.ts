@@ -15,6 +15,7 @@
  */
 
 import {
+  extractSessionIdFromTrace,
   findProjectRoot,
   logger,
   stackTraceSpans,
@@ -112,6 +113,17 @@ describe('trace:list command', () => {
     expect(output.writeStdout).toHaveBeenCalledWith(
       'Output:   my output string'
     );
+  });
+
+  it('should print session ID when present on a trace', async () => {
+    mockManager.listTraces.mockResolvedValue({
+      traces: [{ traceId: 'trace-sess', displayName: '/agent/assistant' }],
+    });
+    vi.mocked(extractSessionIdFromTrace).mockReturnValueOnce('sess-abc');
+
+    await traceList.parseAsync(['node', 'trace:list']);
+
+    expect(output.writeStdout).toHaveBeenCalledWith('Session:  sess-abc');
   });
 
   it('should list traces with filters and custom limit', async () => {

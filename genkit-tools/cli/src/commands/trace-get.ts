@@ -14,35 +14,152 @@
  * limitations under the License.
  */
 
+import type { TraceData } from '@genkit-ai/tools-common';
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
+import {
+  extractSessionIdFromTrace,
+  extractTrajectoryFromTrace,
+  extractTrajectoryFromTraces,
+  findProjectRoot,
+  logger,
+} from '@genkit-ai/tools-common/utils';
 import { yellow } from 'colorette';
 import { Command, Option } from 'commander';
+import * as fs from 'fs/promises';
+import * as path from 'path';
 import { runWithManager } from '../utils/manager-utils.js';
 import { writeStderr, writeStdout } from '../utils/output.js';
 import { cleanTraceJson, formatTraceTree } from '../utils/trace-formatter.js';
+
+const SESSION_TRACE_PAGE_LIMIT = 100;
 
 /**
  * Options for the `trace:get` CLI command.
  */
 export interface TraceGetOptions {
-  /** Output format: 'tree' (default execution tree) or 'json' (parsed nested telemetry JSON). */
-  format: 'tree' | 'json';
+  /** Output format: 'tree' (default for raw traces) or 'json' (default with --trajectory). */
+  format?: 'tree' | 'json';
   /** If true, preserves raw base64 data instead of sanitizing them with placeholders. */
   keepBase64?: boolean;
+  /** If true, extracts and outputs an agent trajectory instead of raw trace data. */
+  trajectory?: boolean;
+  /** If true (with --trajectory), merges all traces sharing the trace's session ID. */
+  session?: boolean;
+  /** Optional file path to write output instead of stdout. */
+  output?: string;
 }
 
-/** Command to get a trace. */
+async function loadSessionTraces(
+  manager: BaseRuntimeManager,
+  initialTrace: TraceData
+): Promise<TraceData[]> {
+  const sessionId = extractSessionIdFromTrace(initialTrace);
+  if (!sessionId) {
+    writeStderr(
+      `Warning: Trace '${initialTrace.traceId}' has no sessionId; exporting single trace.`
+    );
+    return [initialTrace];
+  }
+
+  const traceIds = new Set<string>([initialTrace.traceId]);
+  const seenTokens = new Set<string>();
+  let continuationToken: string | undefined;
+
+  do {
+    const page = await manager.listTraces({
+      limit: SESSION_TRACE_PAGE_LIMIT,
+      continuationToken,
+      filter: {
+        eq: { sessionId: [sessionId] },
+        neq: { 'genkitx:ignore-trace': ['true'] },
+      },
+    });
+    if (!page) {
+      break;
+    }
+    for (const trace of page.traces ?? []) {
+      if (trace.traceId) {
+        traceIds.add(trace.traceId);
+      }
+    }
+    const nextToken = page.continuationToken;
+    if (!nextToken || seenTokens.has(nextToken)) {
+      break;
+    }
+    seenTokens.add(nextToken);
+    continuationToken = nextToken;
+  } while (continuationToken);
+
+  const siblingIds = Array.from(traceIds).filter(
+    (id) => id !== initialTrace.traceId
+  );
+  const siblingTraces = await Promise.all(
+    siblingIds.map((id) =>
+      manager.getTrace({ traceId: id }).catch((err) => {
+        writeStderr(`Warning: Failed to load sibling trace '${id}': ${err}`);
+        return undefined;
+      })
+    )
+  );
+
+  return [
+    initialTrace,
+    ...siblingTraces.filter((trace): trace is TraceData => Boolean(trace)),
+  ];
+}
+
+async function writeTextOutput(
+  content: string,
+  outputPath?: string
+): Promise<void> {
+  if (!outputPath) {
+    writeStdout(content);
+    return;
+  }
+  const resolved = path.resolve(outputPath);
+  await fs.mkdir(path.dirname(resolved), { recursive: true });
+  await fs.writeFile(resolved, content, 'utf-8');
+  writeStderr(`Wrote output to ${outputPath}`);
+}
+
+/** Command to get a trace or extract its agent trajectory. */
 export const traceGet = new Command('trace:get')
   .description('get a trace by id')
   .argument('<traceId>', 'id of the trace to get')
   .addOption(
-    new Option('-f, --format <format>', 'output format')
-      .choices(['tree', 'json'])
-      .default('tree')
+    new Option(
+      '-f, --format <format>',
+      'output format (default: "tree", or "json" with --trajectory)'
+    ).choices(['tree', 'json'])
   )
   .option('--keep-base64', 'do not strip base64 data URLs in output', false)
+  .option(
+    '--trajectory',
+    'extract and output an agent trajectory instead of raw trace data',
+    false
+  )
+  .option(
+    '--session',
+    'merge all traces sharing the trace session ID (requires --trajectory)',
+    false
+  )
+  .option('-o, --output <path>', 'write output to a file instead of stdout')
   .action(async (traceId: string, options: TraceGetOptions) => {
+    if (options.session && !options.trajectory) {
+      logger.error('The --session flag can only be used with --trajectory.');
+      process.exitCode = 1;
+      return;
+    }
+
+    const format = options.format ?? (options.trajectory ? 'json' : 'tree');
+    if (options.trajectory && format === 'tree') {
+      logger.error(
+        "Format 'tree' is not supported with --trajectory. Use '--format json'."
+      );
+      process.exitCode = 1;
+      return;
+    }
+
     const projectRoot = await findProjectRoot();
 
     const runAction = async (manager: BaseRuntimeManager) => {
@@ -54,18 +171,41 @@ export const traceGet = new Command('trace:get')
           return;
         }
 
+        if (options.trajectory) {
+          const traces = options.session
+            ? await loadSessionTraces(manager, response)
+            : [response];
+          const bundle =
+            traces.length > 1
+              ? extractTrajectoryFromTraces(traces)
+              : extractTrajectoryFromTrace(traces[0]);
+          await writeTextOutput(
+            JSON.stringify(bundle, undefined, 2),
+            options.output
+          );
+          return;
+        }
+
         const keepBase64 = !!options.keepBase64;
         const processedTrace = cleanTraceJson(response, keepBase64);
 
-        if (options.format === 'json') {
-          writeStdout(JSON.stringify(processedTrace, undefined, 2));
-        } else {
-          writeStderr(
-            yellow(
-              'Hint: pass `--format json` flag to get trace data in JSON format\n'
-            )
+        if (format === 'json') {
+          await writeTextOutput(
+            JSON.stringify(processedTrace, undefined, 2),
+            options.output
           );
-          writeStdout(formatTraceTree(processedTrace));
+        } else {
+          if (!options.output) {
+            writeStderr(
+              yellow(
+                'Hint: pass `--format json` flag to get trace data in JSON format\n'
+              )
+            );
+          }
+          await writeTextOutput(
+            formatTraceTree(processedTrace),
+            options.output
+          );
         }
       } catch (e) {
         logger.error(`Error retrieving trace: ${String(e)}`);
