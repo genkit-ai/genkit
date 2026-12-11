@@ -34,10 +34,16 @@ vi.mock('../../../src/utils/manager-utils.js');
 
 describe('flow list command', () => {
   let mockManager: { listActions: ReturnType<typeof vi.fn> };
+  let origArgv: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'flow', 'list'];
     process.exitCode = undefined;
+    flowList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     flowList.args = [];
     flowList.setOptionValue('json', undefined);
     flowList.setOptionValue('fields', undefined);
@@ -53,6 +59,7 @@ describe('flow list command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -138,31 +145,22 @@ describe('flow list command', () => {
 
   it('forwards -- <command...> and ignores trailing --', async () => {
     mockManager.listActions.mockResolvedValue({});
-    const origArgv = process.argv;
     process.argv = ['node', 'genkit', 'flow', 'list', '--', 'go', 'run', '.'];
-    try {
-      await flowList.parseAsync(['node', 'list', '--', 'go', 'run', '.']);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        { runtimeCommand: ['go', 'run', '.'], auth: undefined }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await flowList.parseAsync(['node', 'list', '--', 'go', 'run', '.']);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      { runtimeCommand: ['go', 'run', '.'], auth: undefined }
+    );
 
     vi.clearAllMocks();
     flowList.args = [];
     process.argv = ['node', 'genkit', 'flow', 'list', '--'];
-    try {
-      await flowList.parseAsync(['node', 'list', '--']);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        { runtimeCommand: undefined, auth: undefined }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await flowList.parseAsync(['node', 'list', '--']);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      { runtimeCommand: undefined, auth: undefined }
+    );
   });
 });

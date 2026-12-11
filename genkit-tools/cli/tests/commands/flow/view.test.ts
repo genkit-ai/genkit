@@ -40,10 +40,16 @@ vi.mock('../../../src/utils/manager-utils.js');
 
 describe('flow view command', () => {
   let mockManager: { listActions: ReturnType<typeof vi.fn> };
+  let origArgv: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'flow', 'view'];
     process.exitCode = undefined;
+    flowView
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     flowView.args = [];
     flowView.setOptionValue('json', undefined);
     flowView.setOptionValue('fields', undefined);
@@ -58,6 +64,7 @@ describe('flow view command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -123,7 +130,6 @@ describe('flow view command', () => {
     mockManager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
     });
-    const origArgv = process.argv;
     process.argv = [
       'node',
       'genkit',
@@ -134,26 +140,15 @@ describe('flow view command', () => {
       'npm',
       'start',
     ];
-    try {
-      await flowView.parseAsync([
-        'node',
-        'view',
-        'myFlow',
-        '--',
-        'npm',
-        'start',
-      ]);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        {
-          runtimeCommand: ['npm', 'start'],
-          waitForActionKeys: ['/flow/myFlow'],
-          auth: undefined,
-        }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await flowView.parseAsync(['node', 'view', 'myFlow', '--', 'npm', 'start']);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      {
+        runtimeCommand: ['npm', 'start'],
+        waitForActionKeys: ['/flow/myFlow'],
+        auth: undefined,
+      }
+    );
   });
 });
