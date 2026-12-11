@@ -391,8 +391,7 @@ function replayKind(part: Part, env: OpenAIItemEnvelope | undefined) {
     case 'function_call':
       return part.toolRequest !== undefined ? 'function_call' : undefined;
     case 'image_generation_call':
-      return part.media &&
-        (extractDataFromBase64Url(part.media.url) || typeof env.id === 'string')
+      return part.media && typeof env.id === 'string'
         ? 'image_generation_call'
         : undefined;
     default:
@@ -547,8 +546,8 @@ function fromGenkitParts(parts: Part[], items: Open[]) {
  * from an output item replays that item: the envelope from
  * `metadata.openai.item`, the content from the part, so edits to the content
  * are sent. Other parts are rebuilt from their Genkit fields with no ids. A
- * generated image whose media URL is not a data URL is sent by id only, with
- * `result: null`.
+ * generated image is replayed only with its item id; one whose media URL is
+ * not a data URL is sent by id only, with `result: null`.
  *
  * With `stateless` (`store: false`), a message whose reasoning has no
  * `encrypted_content` (made under `store: true`) drops that reasoning and the
