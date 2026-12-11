@@ -19,14 +19,16 @@ import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
   addRuntimeCommandOptions,
-  findActionByKey,
   formatActionDetail,
   parseRuntimeCommandArgs,
-  resolveActionKey,
-  toActionDetail,
   type ActionDetailSection,
   type RuntimeCommandOptions,
-} from '../../utils/action-utils.js';
+} from '../../utils/action-cli.js';
+import {
+  findActionByKey,
+  resolveActionKey,
+  toActionDetail,
+} from '../../utils/actions.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
 import {
