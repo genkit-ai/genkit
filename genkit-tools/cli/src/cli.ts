@@ -28,6 +28,7 @@ import {
 } from '@genkit-ai/tools-common/utils';
 import type { Command } from 'commander';
 import { Option, program } from 'commander';
+import { action } from './commands/action/index.js';
 import { config } from './commands/config.js';
 import { devTestModel } from './commands/dev-test-model.js';
 import { docs } from './commands/docs/index.js';
@@ -48,7 +49,7 @@ import { version } from './utils/version.js';
 /**
  * Core user-facing commands displayed under CORE COMMANDS in root help.
  */
-const coreCommands: Command[] = [start, flow, trace, log];
+const coreCommands: Command[] = [start, action, flow, trace, log];
 
 /**
  * Additional user-facing commands displayed under ADDITIONAL COMMANDS in root help.
