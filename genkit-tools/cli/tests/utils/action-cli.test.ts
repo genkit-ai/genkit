@@ -21,6 +21,7 @@ import { Command } from 'commander';
 import { writeFile } from 'fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addRuntimeCommandOptions,
   executeActionRun,
   formatActionDetail,
   parseRuntimeCommandArgs,
@@ -166,6 +167,66 @@ describe('action-cli', () => {
       const cmd = new Command();
       cmd.args = cmdArgs;
       expect(parseRuntimeCommandArgs(cmd, argv)).toEqual(expected);
+    });
+  });
+
+  describe('addRuntimeCommandOptions', () => {
+    let origArgv: string[];
+
+    beforeEach(() => {
+      origArgv = process.argv;
+    });
+
+    afterEach(() => {
+      process.argv = origArgv;
+    });
+
+    it('rejects missing required positional arguments before "-- <command>"', async () => {
+      const actionSpy = vi.fn();
+      const cmd = addRuntimeCommandOptions(
+        new Command('view').argument('<key>', 'Action key')
+      )
+        .exitOverride()
+        .configureOutput({ writeOut: () => {}, writeErr: () => {} })
+        .action(actionSpy);
+
+      process.argv = ['node', 'genkit', 'action', 'view', '--', './start.sh'];
+
+      await expect(
+        cmd.parseAsync(['node', 'view', '--', './start.sh'])
+      ).rejects.toThrow(/missing required argument 'key'/);
+      expect(actionSpy).not.toHaveBeenCalled();
+    });
+
+    it('allows "-- <command>" when all required positional arguments are present', async () => {
+      const actionSpy = vi.fn();
+      const cmd = addRuntimeCommandOptions(
+        new Command('view').argument('<key>', 'Action key')
+      )
+        .exitOverride()
+        .configureOutput({ writeOut: () => {}, writeErr: () => {} })
+        .action(actionSpy);
+
+      process.argv = [
+        'node',
+        'genkit',
+        'action',
+        'view',
+        '/flow/myFlow',
+        '--',
+        'npm',
+        'start',
+      ];
+
+      await cmd.parseAsync([
+        'node',
+        'view',
+        '/flow/myFlow',
+        '--',
+        'npm',
+        'start',
+      ]);
+      expect(actionSpy).toHaveBeenCalledTimes(1);
     });
   });
 
