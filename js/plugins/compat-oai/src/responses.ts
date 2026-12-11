@@ -425,7 +425,7 @@ function toFinishInfo(response: OpenAIResponse): {
         finishMessage: `Response incomplete: ${reason ?? 'no reason given'}.`,
       };
     case 'cancelled':
-      return { finishReason: 'other', finishMessage: 'Response cancelled.' };
+      return { finishReason: 'aborted', finishMessage: 'Response cancelled.' };
     default:
       return { finishReason: 'unknown' };
   }
