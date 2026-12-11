@@ -15,6 +15,10 @@
  */
 
 import {
+  ATIF_SCHEMA_VERSION,
+  AtifTrajectorySchema,
+} from '@genkit-ai/tools-common';
+import {
   extractSessionIdFromTrace,
   extractTrajectoryFromTrace,
   extractTrajectoryFromTraces,
@@ -23,6 +27,7 @@ import {
   parseAndSanitizeJson,
   sanitizeBase64DataUrls,
   stackTraceSpans,
+  toAtifTrajectory,
 } from '@genkit-ai/tools-common/utils';
 import * as fs from 'fs/promises';
 import * as os from 'os';
@@ -61,6 +66,7 @@ const {
   stackTraceSpans: actualStackTraceSpans,
   parseAndSanitizeJson: actualParseAndSanitizeJson,
   sanitizeBase64DataUrls: actualSanitizeBase64DataUrls,
+  toAtifTrajectory: actualToAtifTrajectory,
 } = await vi.importActual<typeof import('@genkit-ai/tools-common/utils')>(
   '@genkit-ai/tools-common/utils'
 );
@@ -95,6 +101,9 @@ describe('trace:get', () => {
     );
     (sanitizeBase64DataUrls as MockedFunction<any>).mockImplementation(
       actualSanitizeBase64DataUrls
+    );
+    (toAtifTrajectory as MockedFunction<any>).mockImplementation(
+      actualToAtifTrajectory
     );
 
     // Reset option values on the commander object
@@ -422,7 +431,12 @@ describe('trace:get', () => {
       name: '--format tree with --trajectory',
       args: ['--trajectory', '--format', 'tree'],
       expectedError:
-        "Format 'tree' is not supported with --trajectory. Use '--format json'.",
+        "Format 'tree' is not supported with --trajectory. Use '--format json' or '--format atif'.",
+    },
+    {
+      name: '--format atif without --trajectory',
+      args: ['--format', 'atif'],
+      expectedError: "Format 'atif' requires --trajectory.",
     },
   ])(
     'rejects $name before starting manager',
@@ -434,4 +448,96 @@ describe('trace:get', () => {
       expect(process.exitCode).toBe(1);
     }
   );
+
+  it('outputs valid ATIF v1.8 JSON to stdout with inline media when --format atif is passed without --output', async () => {
+    const pngDataUrl = `data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString('base64')}`;
+    const trace = makeAgentTrace({
+      traceId: 't-atif',
+      sessionId: 'sess-atif',
+      userContent: [
+        { text: 'Look at this' },
+        { media: { url: pngDataUrl, contentType: 'image/png' } },
+      ],
+      modelText: 'Looks good!',
+    });
+    mockedRunWithManager.mockImplementation(async (_root, fn) => {
+      await fn({
+        getTrace: vi.fn<any>().mockResolvedValue(trace),
+        getMostRecentRuntime: vi.fn(() => ({ genkitVersion: 'nodejs/1.46.0' })),
+      } as any);
+    });
+
+    await createCommand().parseAsync([
+      'node',
+      'trace:get',
+      't-atif',
+      '--trajectory',
+      '--format',
+      'atif',
+    ]);
+
+    const parsed = AtifTrajectorySchema.parse(
+      JSON.parse((output.writeStdout as Mock).mock.calls[0][0] as string)
+    );
+    expect(parsed).toMatchObject({
+      schema_version: ATIF_SCHEMA_VERSION,
+      session_id: 'sess-atif',
+      agent: { name: 'assistant', version: 'nodejs/1.46.0' },
+      steps: [
+        {
+          step_id: 1,
+          source: 'user',
+          message: [
+            { type: 'text', text: 'Look at this' },
+            {
+              type: 'image',
+              source: { media_type: 'image/png', path: pngDataUrl },
+            },
+          ],
+        },
+        { step_id: 2, source: 'agent', message: 'Looks good!' },
+      ],
+    });
+  });
+
+  it('writes ATIF JSON and externalized sidecar media files when --format atif and --output are passed', async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'genkit-trace-atif-'));
+    const outFile = path.join(tmpDir, 'export', 'run.atif.json');
+    const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const pngDataUrl = `data:image/png;base64,${pngBytes.toString('base64')}`;
+    const trace = makeAgentTrace({
+      traceId: 't-atif-out',
+      userContent: [
+        { text: 'Check image' },
+        { media: { url: pngDataUrl, contentType: 'image/png' } },
+      ],
+      modelText: 'Checked.',
+    });
+    mockedRunWithManager.mockImplementation(async (_root, fn) => {
+      await fn({ getTrace: vi.fn<any>().mockResolvedValue(trace) } as any);
+    });
+
+    await createCommand().parseAsync([
+      'node',
+      'trace:get',
+      't-atif-out',
+      '--trajectory',
+      '--format',
+      'atif',
+      '--output',
+      outFile,
+    ]);
+
+    expect(output.writeStdout).not.toHaveBeenCalled();
+    expect(output.writeStderr).toHaveBeenCalledWith(
+      `Wrote ATIF trajectory to ${outFile} (with 1 media file)`
+    );
+    const written = AtifTrajectorySchema.parse(
+      JSON.parse(await fs.readFile(outFile, 'utf-8'))
+    );
+    const imagePart = (written.steps[0].message as any[])[1];
+    expect(imagePart.source.path).toMatch(/^images\/[0-9a-f]{64}\.png$/);
+    const sidecarPath = path.join(path.dirname(outFile), imagePart.source.path);
+    expect(await fs.readFile(sidecarPath)).toEqual(pngBytes);
+  });
 });
