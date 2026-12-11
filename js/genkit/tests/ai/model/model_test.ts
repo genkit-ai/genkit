@@ -15,7 +15,7 @@
  */
 
 import assert from 'assert';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import { z } from 'zod';
 import { z as z3 } from 'zod/v3';
 import {
@@ -23,11 +23,13 @@ import {
   GenerateResponseData,
   defineModel,
   model,
+  resolveModel,
 } from '../../../src/ai/model.js';
 import {
   ActionFnArg,
   sentinelNoopStreamingCallback,
 } from '../../../src/core/index.js';
+import { logger } from '../../../src/core/logging.js';
 import { initNodeFeatures } from '../../../src/core/node.js';
 import { Registry } from '../../../src/core/registry.js';
 
@@ -211,5 +213,58 @@ describe('model wire schemas', () => {
 
     assert.deepStrictEqual(seenRequest, request);
     assert.deepStrictEqual(result, response);
+  });
+
+  describe('stage', () => {
+    it('keeps stage in model metadata', () => {
+      const registry = new Registry();
+      const defined = defineModel(
+        registry,
+        { name: 'defined', stage: 'legacy' },
+        async () => GENERATE_RESPONSE
+      );
+      const dynamic = model(
+        { name: 'dynamic', stage: 'unstable' },
+        async () => GENERATE_RESPONSE
+      );
+      const unset = model({ name: 'unset' }, async () => GENERATE_RESPONSE);
+
+      assert.strictEqual(defined.__action.metadata?.model?.stage, 'legacy');
+      assert.strictEqual(dynamic.__action.metadata?.model?.stage, 'unstable');
+      assert.strictEqual(unset.__action.metadata?.model?.stage, undefined);
+    });
+
+    for (const [stage, warns] of [
+      ['deprecated', true],
+      ['legacy', false],
+      ['stable', false],
+      ['unstable', false],
+      [undefined, false],
+    ] as const) {
+      it(`${warns ? 'warns' : 'does not warn'} when resolving a ${stage ?? 'stageless'} model`, async () => {
+        const registry = new Registry();
+        defineModel(
+          registry,
+          { name: 'a/m', stage },
+          async () => GENERATE_RESPONSE
+        );
+        const warn = mock.method(logger, 'warn', () => {});
+        try {
+          await resolveModel(registry, 'a/m', { warnDeprecated: true });
+        } finally {
+          warn.mock.restore();
+        }
+        assert.deepStrictEqual(
+          warn.mock.calls.map((c) => c.arguments),
+          warns
+            ? [
+                [
+                  "Model 'a/m' is deprecated and may be removed in a future release.",
+                ],
+              ]
+            : []
+        );
+      });
+    }
   });
 });
