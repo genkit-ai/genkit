@@ -33,6 +33,9 @@ describe('docs search command', () => {
     vi.spyOn(outputUtils, 'writeStdout').mockImplementation((text = '') => {
       stdoutLines.push(text);
     });
+    docsSearch
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     vi.spyOn(outputUtils, 'writeStderr').mockImplementation((text = '') => {
       stderrLines.push(text);
     });
@@ -118,11 +121,15 @@ describe('docs search command', () => {
   });
 
   it('rejects invalid --fields with the valid field schema', async () => {
-    const cmd = docsSearch
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     await expect(
-      cmd.parseAsync(['node', 'search', 'Flows', '--json', '--fields', 'bad'])
+      docsSearch.parseAsync([
+        'node',
+        'search',
+        'Flows',
+        '--json',
+        '--fields',
+        'bad',
+      ])
     ).rejects.toThrow(/Unknown JSON field: bad/);
   });
 });

@@ -33,6 +33,9 @@ describe('docs list command', () => {
     vi.spyOn(outputUtils, 'writeStdout').mockImplementation((text = '') => {
       stdoutLines.push(text);
     });
+    docsList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     vi.spyOn(outputUtils, 'writeStderr').mockImplementation((text = '') => {
       stderrLines.push(text);
     });
@@ -105,11 +108,8 @@ describe('docs list command', () => {
   });
 
   it('rejects invalid --fields with the valid field schema', async () => {
-    const cmd = docsList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     await expect(
-      cmd.parseAsync(['node', 'list', '--json', '--fields', 'invalid'])
+      docsList.parseAsync(['node', 'list', '--json', '--fields', 'invalid'])
     ).rejects.toThrow(/Unknown JSON field: invalid/);
   });
 });

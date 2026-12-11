@@ -37,6 +37,9 @@ describe('log list command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+    logList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     logList.setOptionValue('limit', 15);
     logList.setOptionValue('traceId', undefined);
     logList.setOptionValue('spanId', undefined);
@@ -251,11 +254,8 @@ describe('log list command', () => {
   it.each(['0', '-1', '1.5', '10abc'])(
     'should reject invalid limit "%s" before starting manager',
     async (limit) => {
-      const cmd = logList
-        .exitOverride()
-        .configureOutput({ writeOut: () => {}, writeErr: () => {} });
       await expect(
-        cmd.parseAsync(['node', 'list', '--limit', limit])
+        logList.parseAsync(['node', 'list', '--limit', limit])
       ).rejects.toThrow(
         /option '-l, --limit <number>' argument '.*' is invalid/
       );
@@ -290,11 +290,8 @@ describe('log list command', () => {
   });
 
   it('should reject invalid --fields before starting manager', async () => {
-    const cmd = logList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     await expect(
-      cmd.parseAsync(['node', 'list', '--json', '--fields', 'badField'])
+      logList.parseAsync(['node', 'list', '--json', '--fields', 'badField'])
     ).rejects.toThrow(/Unknown JSON field: badField/);
     expect(runWithManager).not.toHaveBeenCalled();
   });

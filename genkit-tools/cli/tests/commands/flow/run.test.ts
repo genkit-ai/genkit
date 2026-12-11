@@ -226,7 +226,7 @@ describe('flow run command', () => {
       expect(output.writeStderr).not.toHaveBeenCalled();
     });
 
-    it('outputs flow run result with optional field selection and telemetry traceId fallback', async () => {
+    it('projects requested fields when --json --fields is specified', async () => {
       vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
       vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
       vi.mocked(runWithManager).mockImplementationOnce(
@@ -268,11 +268,8 @@ describe('flow run command', () => {
     });
 
     it('rejects invalid --fields before starting manager', async () => {
-      const cmd = flowRun
-        .exitOverride()
-        .configureOutput({ writeOut: () => {}, writeErr: () => {} });
       await expect(
-        cmd.parseAsync([
+        flowRun.parseAsync([
           'node',
           'run',
           'myFlow',
