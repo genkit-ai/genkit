@@ -401,6 +401,22 @@ describe('toModelTurnItems', () => {
     }
   );
 
+  it('does not send a generated image with no item id', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const { id: _, ...noId } = IMAGE;
+    const parts = persisted(partsOf(noId, MESSAGE));
+    expect(parts[0].media?.url).toMatch(/^data:/);
+    const items = toModelTurnItems(parts, {
+      stateless: false,
+      stored: true,
+    }) as unknown as Item[];
+    expect(items.map((i) => i.type)).toEqual(['message']);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/^Not sending media from a model message/)
+    );
+    warn.mockRestore();
+  });
+
   it.each([
     'function_call_output',
     'custom_tool_call_output',
