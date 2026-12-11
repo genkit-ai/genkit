@@ -85,10 +85,11 @@ class UpstashActionStream<S, O> implements ActionStreamInput<S, O> {
   async error(err: any): Promise<void> {
     // Only keep what subscribers read back. Other properties (and the stack)
     // can carry request details such as headers from HTTP client errors.
-    const serializableError = {
-      message: err?.message,
-      status: err?.status,
-    };
+    // Values thrown that are not objects (strings, numbers) become the message.
+    const serializableError =
+      err !== null && typeof err === 'object'
+        ? { message: err.message, status: err.status }
+        : { message: String(err) };
     await this.push({ type: 'error', err: serializableError });
   }
 }
@@ -133,7 +134,7 @@ export class UpstashStreamManager implements StreamManager {
       throw new StreamNotFoundError(`Stream ${streamId} not found.`);
     }
     let active = true;
-    let timeoutId: NodeJS.Timeout;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     const resetTimeout = () => {
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {

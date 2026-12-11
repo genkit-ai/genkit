@@ -37,7 +37,7 @@ describe(
 
     after(async () => {
       await redis.del(
-        ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(
+        ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(
           (i) => `${keyPrefix}test-stream-${i}`
         )
       );
@@ -99,6 +99,18 @@ describe(
       assert.deepStrictEqual(events[1].err, {
         message: 'test error',
         status: 'INTERNAL',
+      });
+    });
+
+    it('should store a thrown non-object value as the error message', async () => {
+      const streamId = 'test-stream-10';
+      const stream = await streamManager.open(streamId);
+
+      await stream.error('plain string failure');
+
+      const events = await readEvents(streamId);
+      assert.deepStrictEqual(events[1].err, {
+        message: 'plain string failure',
       });
     });
 
