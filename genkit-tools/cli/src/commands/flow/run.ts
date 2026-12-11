@@ -14,53 +14,29 @@
  * limitations under the License.
  */
 
-import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import * as clc from 'colorette';
 import { Command } from 'commander';
-import { writeFile } from 'fs/promises';
-import { RUNTIME_HELP_SECTION, formatHelpSection } from '../../utils/help.js';
 import {
-  EXPERIMENTAL_AUTH_OPTION_HELP,
-  runWithManager,
-} from '../../utils/manager-utils.js';
-import { parseJson } from '../../utils/option-parsers.js';
+  addActionRunOptions,
+  executeActionRun,
+  type ActionRunOptions,
+} from '../../utils/action-cli.js';
 import {
-  addJsonOutputOption,
-  writeJsonOutput,
-  type JsonOutputOptions,
-} from '../../utils/output-format.js';
-import { writeStderr, writeStdout } from '../../utils/output.js';
+  ACTION_RUN_JSON_FIELDS,
+  resolveActionKey,
+} from '../../utils/actions.js';
+import { formatHelpSection } from '../../utils/help.js';
 
-export const FLOW_RUN_JSON_FIELDS = ['result', 'traceId'] as const;
-
-interface FlowRunOptions extends JsonOutputOptions {
-  /** --experimental-auth. */
-  experimentalAuth?: boolean;
-  output?: string;
-  stream?: boolean;
-  context?: Record<string, unknown>;
-}
+export const FLOW_RUN_JSON_FIELDS = ACTION_RUN_JSON_FIELDS;
 
 /** Command to run a flow with provided input data. */
-export const flowRun = addJsonOutputOption(
+export const flowRun = addActionRunOptions(
   new Command('run')
-    .allowExcessArguments(true)
     .usage('[flags] <flowName> [data] [-- <command...>]')
     .description('Run a flow using provided data')
     .argument('<flowName>', 'Name of the flow to run')
-    .argument('[data]', 'JSON data to use to start the flow')
-    .option('-s, --stream', 'Stream output')
-    .option('-c, --context <JSON>', 'JSON object passed to context', parseJson)
-    .option(
-      '--output <filename>',
-      'Name of the output file to write the flow result'
-    ),
-  FLOW_RUN_JSON_FIELDS
+    .argument('[data]', 'JSON data to use to start the flow'),
+  'flow'
 )
-  .optionsGroup('Experimental Flags')
-  .option('--experimental-auth', EXPERIMENTAL_AUTH_OPTION_HELP)
-  .addHelpText('after', RUNTIME_HELP_SECTION)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
@@ -74,102 +50,14 @@ export const flowRun = addJsonOutputOption(
     async (
       flowName: string,
       data: string | undefined,
-      options: FlowRunOptions,
+      options: ActionRunOptions,
       cmd: Command
     ) => {
-      const dashDashIndex = process.argv.indexOf('--');
-      let runtimeCommand: string[] | undefined;
-      let actualData: string | undefined = data;
-
-      // Commander removes the '--' separator from cmd.args.
-      // We find '--' in process.argv to determine which arguments belong to the runtime command
-      // and which belong to the command itself (like the optional [data] argument).
-      if (dashDashIndex !== -1) {
-        const numArgsAfterDashDash = process.argv.length - dashDashIndex - 1;
-        if (numArgsAfterDashDash > 0) {
-          runtimeCommand = cmd.args.slice(-numArgsAfterDashDash);
-          const commandArgs = cmd.args.slice(
-            0,
-            cmd.args.length - numArgsAfterDashDash
-          );
-          if (commandArgs.length === 0) {
-            cmd.error("error: missing required argument 'flowName'");
-          }
-          actualData = commandArgs.length > 1 ? commandArgs[1] : undefined;
-        }
-      }
-
-      if (options.stream && options.json) {
-        logger.error('--stream is not supported with --json.');
-        process.exitCode = 1;
-        return;
-      }
-
-      let parsedInput: unknown;
-      if (actualData !== undefined) {
-        try {
-          parsedInput = parseJson(actualData);
-        } catch (e: unknown) {
-          logger.error(
-            `Invalid JSON in [data]: ${e instanceof Error ? e.message : String(e)}`
-          );
-          process.exitCode = 1;
-          return;
-        }
-      }
-
-      const projectRoot = await findProjectRoot();
-
-      const runAction = async (manager: BaseRuntimeManager) => {
-        let traceId: string | undefined;
-        const response = await manager.runAction(
-          {
-            key: `/flow/${flowName}`,
-            input: parsedInput,
-            context: options.context,
-          },
-          options.stream
-            ? (chunk) => writeStdout(JSON.stringify(chunk, undefined, '  '))
-            : undefined,
-          (tid) => {
-            traceId = tid;
-          }
-        );
-
-        const result = response.result;
-
-        if (options.json) {
-          writeJsonOutput(
-            {
-              result,
-              traceId: traceId ?? response.telemetry?.traceId,
-            },
-            options
-          );
-        } else {
-          writeStderr(clc.green('Result:'));
-          const resultOutput =
-            typeof result === 'string'
-              ? result
-              : JSON.stringify(result, undefined, '  ');
-          writeStdout(resultOutput);
-          if (traceId) {
-            writeStderr(`${clc.cyan('Trace ID:')} ${traceId}`);
-          }
-        }
-
-        if (options.output && result !== undefined) {
-          await writeFile(
-            options.output,
-            JSON.stringify(result, undefined, ' ')
-          );
-        }
-      };
-
-      await runWithManager(projectRoot, runAction, {
-        runtimeCommand,
-        waitForActionKeys: [`/flow/${flowName}`],
-        auth: options.experimentalAuth,
-      });
+      await executeActionRun(
+        resolveActionKey(flowName, 'flow'),
+        data,
+        options,
+        cmd
+      );
     }
   );

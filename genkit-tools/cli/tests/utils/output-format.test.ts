@@ -20,6 +20,7 @@ import {
   addJsonOutputOption,
   formatFieldSchema,
   formatJsonOutput,
+  formatTable,
   parseJsonFields,
   projectFields,
   writeJsonOutput,
@@ -313,6 +314,22 @@ describe('output-format', () => {
         '--json': 'FLAGS',
         '--fields': 'FLAGS',
       });
+    });
+  });
+
+  describe('formatTable', () => {
+    it('aligns columns without trailing whitespace and collapses embedded newlines', () => {
+      const table = formatTable(
+        ['KEY', 'TYPE', 'DESCRIPTION'],
+        [
+          ['/flow/a', 'flow', 'First\nsecond line'],
+          ['/model/googleai/gemini', 'model', ''],
+        ]
+      );
+      const lines = table.split('\n');
+      expect(lines).toHaveLength(3);
+      expect(lines[1]).toBe('/flow/a                 flow   First second line');
+      expect(lines[2]).toBe('/model/googleai/gemini  model');
     });
   });
 });
