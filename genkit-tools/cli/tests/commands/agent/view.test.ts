@@ -40,10 +40,16 @@ vi.mock('../../../src/utils/manager-utils.js');
 
 describe('agent view command', () => {
   let mockManager: { listActions: ReturnType<typeof vi.fn> };
+  let origArgv: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'agent', 'view'];
     process.exitCode = undefined;
+    agentView
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     agentView.args = [];
     agentView.setOptionValue('json', undefined);
     agentView.setOptionValue('fields', undefined);
@@ -58,6 +64,7 @@ describe('agent view command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -148,7 +155,6 @@ describe('agent view command', () => {
         name: 'supportAgent',
       }),
     });
-    const origArgv = process.argv;
     process.argv = [
       'node',
       'genkit',
@@ -159,26 +165,22 @@ describe('agent view command', () => {
       'npm',
       'start',
     ];
-    try {
-      await agentView.parseAsync([
-        'node',
-        'view',
-        'supportAgent',
-        '--',
-        'npm',
-        'start',
-      ]);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        {
-          runtimeCommand: ['npm', 'start'],
-          waitForActionKeys: ['/agent/supportAgent'],
-          auth: undefined,
-        }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await agentView.parseAsync([
+      'node',
+      'view',
+      'supportAgent',
+      '--',
+      'npm',
+      'start',
+    ]);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      {
+        runtimeCommand: ['npm', 'start'],
+        waitForActionKeys: ['/agent/supportAgent'],
+        auth: undefined,
+      }
+    );
   });
 });
