@@ -385,7 +385,7 @@ describe('Vertex AI Veo', () => {
     it('lists Veo models with background-model actionType', () => {
       const actions = listActions([
         { name: 'veo-3.1-generate-001', launchStage: 'GA' },
-        { name: 'gemini-2.5-flash', launchStage: 'GA' },
+        { name: 'gemini-4-carbon', launchStage: 'GA' },
       ]);
       assert.deepStrictEqual(
         actions.map((a) => ({ name: a.name, actionType: a.actionType })),
