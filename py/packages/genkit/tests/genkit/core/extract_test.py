@@ -31,7 +31,7 @@ from genkit._core._extract_json import (
 )
 
 # TODO(#4356): consider extracting these tests into shared yaml spec. They are already
-# duplicated in js/ai/tests/extract_test.ts
+# duplicated in js/genkit/tests/ai/extract_test.ts
 
 test_cases_extract_json_array_from_text = [
     (
@@ -189,7 +189,7 @@ test_cases_parse_partial_json = [
         '[1,2,3,',
         {'expected': [1, 2, 3]},
     ),
-    # NOTE: this testcase diverges from the one in js/ai/tests/extract_test.ts
+    # NOTE: this testcase diverges from the one in js/genkit/tests/ai/extract_test.ts
     # Specifically, python partial json parser lib doesn't like malformed json.
     # JS one handles input: '{"a":{"b":1,"c":]}}',
     (

@@ -32,7 +32,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: 'Genkit Next.js sample app',
-  description: 'Test app for the @genkit-ai/next plugin',
+  description: 'Genkit flows served from Next.js route handlers',
 };
 
 export default function RootLayout({

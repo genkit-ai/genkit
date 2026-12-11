@@ -21,12 +21,12 @@ import type {
   ChatCompletion,
   ChatCompletionChunk,
 } from 'openai/resources/index.mjs';
-import { LlamaConfigSchema } from '../../../src/modelgarden/v2/llama';
+import { LlamaConfigSchema } from '../../../src/modelgarden/v2/llama.js';
 import {
   fromOpenAiChoice,
   fromOpenAiChunkChoice,
   toRequestBody,
-} from '../../../src/modelgarden/v2/openai_compatibility';
+} from '../../../src/modelgarden/v2/openai_compatibility.js';
 
 const fakeModel = modelRef({
   name: 'vertex-model-garden/meta/llama-4-maverick-17b-128e-instruct-maas',

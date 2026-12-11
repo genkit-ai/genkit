@@ -1203,16 +1203,6 @@ describe('Interaction Converters', () => {
       assert.deepStrictEqual(dropped, ['thinkingConfig.thinking_budget']);
     });
 
-    it('should drop contextCache and report it', () => {
-      const dropped: string[] = [];
-      const result = toInteractionGenerationConfig(
-        { contextCache: true, temperature: 0.5 },
-        (field) => dropped.push(field)
-      );
-      assert.deepStrictEqual(result, { temperature: 0.5 });
-      assert.deepStrictEqual(dropped, ['contextCache']);
-    });
-
     it('should drop topK (no top_k in generation_config) and report it', () => {
       // vertexAI rejects `top_k` with a 400 ("Unknown parameter 'top_k' at
       // 'generation_config'", seen live Oct 2026); the Gemini API ignores it.
@@ -1570,6 +1560,117 @@ describe('Interaction Converters', () => {
         type: 'url_context',
         my_url_param: 1,
       });
+    });
+
+    it('keeps MCP header names as given', () => {
+      const result = toInteractionConfigTool({
+        mcpServer: {
+          url: 'https://mcp.example.com',
+          headers: { Authorization: 'Bearer x', 'X-Api-Key': 'k' },
+        },
+      });
+      assert.deepStrictEqual(result, {
+        type: 'mcp_server',
+        url: 'https://mcp.example.com',
+        headers: { Authorization: 'Bearer x', 'X-Api-Key': 'k' },
+      });
+    });
+
+    it("keeps a passed-through tool's nested values as given", () => {
+      const parameters = {
+        type: 'object',
+        properties: { userName: { type: 'string' } },
+        required: ['userName'],
+      };
+      const result = toInteractionConfigTool({
+        type: 'function',
+        name: 'lookup',
+        parameters,
+        deferLoading: true,
+      });
+      assert.deepStrictEqual(result, {
+        type: 'function',
+        name: 'lookup',
+        parameters,
+        defer_loading: true,
+      });
+    });
+
+    it('converts nested retrieval configs to snake_case', () => {
+      const ragCorpus = 'projects/p/locations/global/ragCorpora/c';
+      const snakeCase = {
+        retrieval_types: ['rag_store'],
+        rag_store_config: {
+          rag_resources: [{ rag_corpus: ragCorpus, rag_file_ids: ['f1'] }],
+          similarity_top_k: 3,
+          rag_retrieval_config: {
+            top_k: 3,
+            filter: { vector_distance_threshold: 0.3 },
+          },
+        },
+      };
+      const expected = { type: 'retrieval', ...snakeCase };
+      assert.deepStrictEqual(
+        toInteractionConfigTool({
+          retrieval: {
+            retrievalTypes: ['rag_store'],
+            ragStoreConfig: {
+              ragResources: [{ ragCorpus, ragFileIds: ['f1'] }],
+              similarityTopK: 3,
+              ragRetrievalConfig: {
+                topK: 3,
+                filter: { vectorDistanceThreshold: 0.3 },
+              },
+            },
+          },
+        }),
+        expected
+      );
+      assert.deepStrictEqual(
+        toInteractionConfigTool({ retrieval: snakeCase }),
+        expected
+      );
+    });
+
+    it("keeps retrieval custom_config keys as given (the provider's own)", () => {
+      assert.deepStrictEqual(
+        toInteractionConfigTool({
+          retrieval: {
+            retrievalTypes: ['exa_ai_search', 'parallel_ai_search'],
+            exaAiSearchConfig: {
+              apiKey: 'k',
+              customConfig: { numResults: 2, includeDomains: ['a.com'] },
+            },
+            parallel_ai_search_config: {
+              custom_config: { maxResults: 1 },
+            },
+          },
+        }),
+        {
+          type: 'retrieval',
+          retrieval_types: ['exa_ai_search', 'parallel_ai_search'],
+          exa_ai_search_config: {
+            api_key: 'k',
+            custom_config: { numResults: 2, includeDomains: ['a.com'] },
+          },
+          parallel_ai_search_config: {
+            custom_config: { maxResults: 1 },
+          },
+        }
+      );
+    });
+
+    it('sends snake_case input unchanged', () => {
+      const tool = {
+        type: 'mcp_server',
+        url: 'https://mcp.example.com',
+        allowed_tools: [{ mode: 'validated', tools: ['a'] }],
+      };
+      assert.deepStrictEqual(toInteractionConfigTool(tool), tool);
+      assert.deepStrictEqual(
+        toInteractionConfigTool({ googleMaps: { enable_widget: true } }),
+        { type: 'google_maps', enable_widget: true }
+      );
     });
 
     it('should handle mcpServer tool configuration and normalize string array allowed_tools to objects', () => {
@@ -2089,16 +2190,15 @@ describe('Interaction Converters', () => {
       );
     });
 
-    it('throws GenkitError when tool output contains non-text/image content', () => {
+    it('maps document, audio, text and unsupported tool content', () => {
       const messages: MessageData[] = [
         {
           role: 'tool',
           content: [
             {
               toolResponse: {
-                name: 'pdfTool',
+                name: 'filesTool',
                 ref: 'call-1',
-                output: undefined,
                 content: [
                   {
                     media: {
@@ -2106,23 +2206,98 @@ describe('Interaction Converters', () => {
                       contentType: 'application/pdf',
                     },
                   },
+                  {
+                    media: {
+                      url: 'data:audio/wav;base64,UklG',
+                      contentType: 'audio/wav',
+                    },
+                  },
+                  {
+                    media: {
+                      url: `data:text/plain;base64,${Buffer.from('the password is KIWI9').toString('base64')}`,
+                      contentType: 'text/plain',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:application/gzip;base64,H4sI',
+                      contentType: 'application/gzip',
+                    },
+                  },
+                  { resource: { uri: 'demo://resource/1' } },
                 ],
               },
             },
           ],
         },
       ];
-      assert.throws(
-        () => toInteractionSteps(messages),
-        (err: any) => {
-          assert.strictEqual(err.status, 'INVALID_ARGUMENT');
-          assert.strictEqual(
-            err.originalMessage,
-            'Tool output for pdfTool may only contain text or image content.'
-          );
-          return true;
-        }
-      );
+      const steps = toInteractionSteps(messages);
+      assert.deepStrictEqual(steps, [
+        {
+          type: 'function_result',
+          name: 'filesTool',
+          call_id: 'call-1',
+          result: [
+            {
+              type: 'text',
+              text: [
+                'the password is KIWI9',
+                '[application/gzip content omitted: not supported by the model]',
+                'Resource: demo://resource/1',
+              ].join('\n\n'),
+            },
+            { type: 'document', mime_type: 'application/pdf', data: 'ABC' },
+            { type: 'audio', mime_type: 'audio/wav', data: 'UklG' },
+          ],
+        },
+      ]);
+    });
+
+    it('coalesces structured output and content text ahead of media', () => {
+      const messages: MessageData[] = [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                name: 'paperTool',
+                ref: 'call-2',
+                output: { docId: 'paper-1' },
+                content: [
+                  {
+                    media: {
+                      url: 'data:application/pdf;base64,ABC',
+                      contentType: 'application/pdf',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:text/plain,PASSCODE-KIWI9',
+                      contentType: 'text/plain',
+                    },
+                  },
+                  { resource: { uri: 'demo://doc/alpha' } },
+                ],
+              },
+            },
+          ],
+        },
+      ];
+      const steps = toInteractionSteps(messages);
+      assert.deepStrictEqual(steps, [
+        {
+          type: 'function_result',
+          name: 'paperTool',
+          call_id: 'call-2',
+          result: [
+            {
+              type: 'text',
+              text: '{"docId":"paper-1"}\n\nPASSCODE-KIWI9\n\nResource: demo://doc/alpha',
+            },
+            { type: 'document', mime_type: 'application/pdf', data: 'ABC' },
+          ],
+        },
+      ]);
     });
 
     it('wraps plain array tool output in result object', () => {
@@ -3036,6 +3211,16 @@ describe('Interaction Converters', () => {
       assert.strictEqual(result.output, undefined);
       assert.ok(result.error?.message.includes('[api_error] boom'));
       assert.strictEqual(result.error?.code, 'api_error');
+    });
+
+    it('should map a failed operation error code to a Genkit status', () => {
+      const result = fromInteraction({
+        id: '123',
+        status: 'failed',
+        errors: [{ code: 'ABORTED', message: 'try again' }],
+      });
+      assert.strictEqual(result.error?.status, 'ABORTED');
+      assert.strictEqual(result.error?.code, 'ABORTED');
     });
 
     it('should finish a failed operation without errors[] with a generic error', () => {

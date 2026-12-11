@@ -43,8 +43,8 @@ import {
   GenerateContentRequest,
   GenerateContentResponse,
   GenerateContentStreamResult,
-  ListModelsResponse,
   Model,
+  ModelSchema,
 } from './types.js';
 
 export const tracingHooks = { runInNewSpan };
@@ -175,10 +175,11 @@ export async function cancelInteraction(
     });
   } catch (e: any) {
     if (e instanceof GenkitError && e.status === 'CANCELLED') {
-      return {
+      const cancelled: GeminiInteraction = {
         id: interactionId,
         status: 'cancelled',
-      } as GeminiInteraction;
+      };
+      return cancelled;
     }
     throw e;
   }
@@ -208,8 +209,21 @@ export async function listModels(
     clientOptions,
   });
   const response = await makeRequest(url, fetchOptions);
-  const modelResponse = JSON.parse(await response.text()) as ListModelsResponse;
-  return modelResponse.models;
+  const body: unknown = JSON.parse(await response.text());
+  const models =
+    isObject(body) && Array.isArray(body.models) ? body.models : [];
+  // Each model is checked on its own, so one unexpected entry can't drop
+  // the whole list.
+  return models.flatMap((m: unknown) => {
+    const parsed = ModelSchema.safeParse(m);
+    if (!parsed.success) {
+      logger.debug(
+        `Skipping an invalid ListModels entry: ${parsed.error.message}`
+      );
+      return [];
+    }
+    return [parsed.data];
+  });
 }
 
 /**
@@ -521,22 +535,6 @@ async function makeRequest(
           apiError.message
         ) {
           errorMessage = apiError.message;
-          if (Array.isArray(apiError.details)) {
-            const detailsText = apiError.details
-              .map((d: any) => {
-                if (d.detail && typeof d.detail === 'string') {
-                  const match = d.detail.match(/\[ORIGINAL ERROR\]\s*([^[]+)/);
-                  const detailText = match ? match[1].trim() : d.detail;
-                  return `${detailText}\nRaw: ${JSON.stringify(d, null, 2)}`;
-                }
-                return JSON.stringify(d, null, 2);
-              })
-              .filter(Boolean)
-              .join('\n');
-            if (detailsText) {
-              errorMessage += `\nDetails:\n${detailsText}`;
-            }
-          }
         }
       } catch (e) {
         // Not JSON or expected format, use the raw text

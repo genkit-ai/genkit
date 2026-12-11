@@ -14,53 +14,43 @@
  * limitations under the License.
  */
 
-import { modelRef, type ModelMiddleware } from '@genkit-ai/ai/model';
-import { stripUndefinedProps } from '@genkit-ai/core';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import { genkit, z, type GenkitBeta } from '../src/beta';
-import type { PromptAction } from '../src/index';
+import { modelRef } from '../src/ai/model.js';
+import { generateMiddleware, genkit, z, type GenkitBeta } from '../src/beta.js';
+import { stripUndefinedProps } from '../src/core/index.js';
+import type { PromptAction } from '../src/index.js';
 import {
   defineEchoModel,
   defineProgrammableModel,
   defineStaticResponseModel,
   type ProgrammableModel,
-} from './helpers';
+} from './helpers.js';
 
-const wrapRequest: ModelMiddleware = async (req, next) => {
-  return next({
-    ...req,
-    messages: [
+const wrapRequest = generateMiddleware({ name: 'wrapRequest' }, () => ({
+  model: (req, ctx, next) => {
+    const text = req.messages
+      .map((m) => m.content.map((c) => c.text).join())
+      .join();
+    return next(
       {
-        role: 'user',
-        content: [
-          {
-            text:
-              '(' +
-              req.messages
-                .map((m) => m.content.map((c) => c.text).join())
-                .join() +
-              ')',
-          },
-        ],
+        ...req,
+        messages: [{ role: 'user', content: [{ text: `(${text})` }] }],
       },
-    ],
-  });
-};
-const wrapResponse: ModelMiddleware = async (req, next) => {
-  const res = await next(req);
-  return {
-    message: {
-      role: 'model',
-      content: [
-        {
-          text: '[' + res.message!.content.map((c) => c.text).join() + ']',
-        },
-      ],
-    },
-    finishReason: res.finishReason,
-  };
-};
+      ctx
+    );
+  },
+}));
+const wrapResponse = generateMiddleware({ name: 'wrapResponse' }, () => ({
+  model: async (req, ctx, next) => {
+    const res = await next(req, ctx);
+    const text = res.message!.content.map((c) => c.text).join();
+    return {
+      message: { role: 'model', content: [{ text: `[${text}]` }] },
+      finishReason: res.finishReason,
+    };
+  },
+}));
 
 describe('definePrompt', () => {
   let ai: GenkitBeta;
@@ -122,7 +112,7 @@ describe('definePrompt', () => {
 
     const response = await prompt(
       { name: 'Genkit' },
-      { use: [wrapRequest, wrapResponse] }
+      { use: [wrapRequest(), wrapResponse()] }
     );
     assert.strictEqual(response.text, '[Echo: (hi Genkit),; config: {}]');
   });
@@ -135,7 +125,7 @@ describe('definePrompt', () => {
           name: z.string(),
         }),
       },
-      use: [wrapRequest, wrapResponse],
+      use: [wrapRequest(), wrapResponse()],
       messages: async (input) => {
         return [
           {
@@ -158,7 +148,7 @@ describe('definePrompt', () => {
           name: z.string(),
         }),
       },
-      use: [wrapRequest, wrapResponse],
+      use: [wrapRequest(), wrapResponse()],
       messages: async (input) => {
         return [
           {
@@ -197,7 +187,7 @@ describe('definePrompt', () => {
 
     const response = await prompt(
       { name: 'Genkit' },
-      { use: [wrapRequest, wrapResponse] }
+      { use: [wrapRequest(), wrapResponse()] }
     );
     assert.strictEqual(response.text, '[Echo: (hi Genkit),; config: {}]');
   });
@@ -280,7 +270,7 @@ describe('definePrompt', () => {
 
       const response = await prompt(
         { name: 'Genkit' },
-        { use: [wrapRequest, wrapResponse] }
+        { use: [wrapRequest(), wrapResponse()] }
       );
       assert.strictEqual(response.text, '[Echo: (hi Genkit),; config: {}]');
     });
@@ -293,7 +283,7 @@ describe('definePrompt', () => {
             name: z.string(),
           }),
         },
-        use: [wrapRequest, wrapResponse],
+        use: [wrapRequest(), wrapResponse()],
         prompt: 'hi {{ name }}',
       });
 
@@ -309,7 +299,7 @@ describe('definePrompt', () => {
             name: z.string(),
           }),
         },
-        use: [wrapRequest, wrapResponse],
+        use: [wrapRequest(), wrapResponse()],
         prompt: 'hi {{ name }}',
       });
 
@@ -334,7 +324,7 @@ describe('definePrompt', () => {
 
       const response = await prompt(
         { name: 'Genkit' },
-        { use: [wrapRequest, wrapResponse] }
+        { use: [wrapRequest(), wrapResponse()] }
       );
       assert.strictEqual(response.text, '[Echo: (hi Genkit),; config: {}]');
     });
@@ -679,7 +669,8 @@ describe('definePrompt', () => {
 
       const response = hi({ name: 'Genkit' });
       await assert.rejects(response, {
-        message: "NOT_FOUND: Model 'modelThatDoesNotExist' not found",
+        message:
+          "NOT_FOUND: Model 'modelThatDoesNotExist' not found. If it is a background model, pass `background: true`.",
       });
     });
   });
@@ -738,63 +729,6 @@ describe('definePrompt', () => {
 
       const response = await hi({ name: 'Genkit' });
       assert.strictEqual(response.text, 'Echo: hi Genkit; config: {}');
-    });
-
-    it('calls legacy prompt with default model', async () => {
-      const hi = ai.definePrompt(
-        {
-          name: 'hi',
-          input: {
-            schema: z.object({
-              name: z.string(),
-            }),
-          },
-        },
-        async (input) => {
-          return {
-            messages: [
-              { role: 'user', content: [{ text: `hi ${input.name}` }] },
-            ],
-          };
-        }
-      );
-
-      const response = await hi({ name: 'Genkit' });
-      assert.strictEqual(response.text, 'Echo: hi Genkit; config: {}');
-    });
-
-    it('calls legacy prompt with default model', async () => {
-      const hi = ai.definePrompt(
-        {
-          name: 'hi',
-          input: {
-            schema: z.object({
-              name: z.string(),
-            }),
-          },
-        },
-        'hi {{ name }}'
-      );
-
-      const response = await hi({ name: 'Genkit' });
-      assert.strictEqual(response.text, 'Echo: hi Genkit; config: {}');
-    });
-
-    it('thrown on prompt with both legacy template and messages', async () => {
-      assert.throws(() =>
-        ai.definePrompt(
-          {
-            name: 'hi',
-            input: {
-              schema: z.object({
-                name: z.string(),
-              }),
-            },
-            messages: 'something',
-          },
-          'hi {{ name }}'
-        )
-      );
     });
 
     it('calls prompt with default model with config', async () => {
@@ -1025,11 +959,21 @@ describe('definePrompt', () => {
 describe('prompt', () => {
   let ai: GenkitBeta;
   let pm: ProgrammableModel;
+  // Referenced by name from tests/prompts/test.variant.prompt.
+  let myMiddlewareCalls = 0;
+  const myMiddleware = generateMiddleware({ name: 'myMiddleware' }, () => ({
+    model: (req, ctx, next) => {
+      myMiddlewareCalls++;
+      return next(req, ctx);
+    },
+  }));
 
   beforeEach(() => {
+    myMiddlewareCalls = 0;
     ai = genkit({
       model: 'echoModel',
       promptDir: './tests/prompts',
+      plugins: [myMiddleware.plugin()],
     });
     defineEchoModel(ai);
     pm = defineProgrammableModel(ai);
@@ -1276,7 +1220,7 @@ describe('prompt', () => {
       },
       returnToolRequests: true,
       toolChoice: 'required',
-      tools: ['/tool/toolA', '/tool/toolB'],
+      tools: ['/tool.v2/toolA', '/tool.v2/toolB'],
     });
   });
 
@@ -1286,7 +1230,6 @@ describe('prompt', () => {
     const rendered = await prompt.render({ foo: 'bar' });
     assert.deepStrictEqual(rendered.output?.jsonSchema, {
       $schema: 'http://json-schema.org/draft-07/schema#',
-      additionalProperties: true,
       properties: {
         output: {
           type: 'string',
@@ -1296,15 +1239,12 @@ describe('prompt', () => {
       type: 'object',
     });
 
-    assert.deepStrictEqual(
-      (await (await prompt.asTool())({ foo: 'bar' })).messages,
-      [
-        {
-          role: 'user',
-          content: [{ text: 'Write a poem about bar.' }],
-        },
-      ]
-    );
+    assert.deepStrictEqual((await prompt.render({ foo: 'bar' })).messages, [
+      {
+        role: 'user',
+        content: [{ text: 'Write a poem about bar.' }],
+      },
+    ]);
   });
 
   it('lazily resolved schema refs', async () => {
@@ -1324,6 +1264,8 @@ describe('prompt', () => {
       text,
       'Echo: Hello from a variant of the hello prompt; config: {"temperature":13}'
     );
+    // `use: [myMiddleware]` in the .prompt file resolves registered middleware.
+    assert.strictEqual(myMiddlewareCalls, 1);
   });
 
   it('includes metadata expected by the dev ui', async () => {
@@ -1425,7 +1367,6 @@ describe('prompt', () => {
               },
             },
             required: ['name'],
-            additionalProperties: true,
             $schema: 'http://json-schema.org/draft-07/schema#',
           },
         },

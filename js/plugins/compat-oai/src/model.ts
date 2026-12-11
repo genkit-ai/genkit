@@ -19,6 +19,7 @@ import type {
   GenerateRequest,
   GenerateResponseChunkData,
   GenerateResponseData,
+  GenkitSchema,
   MessageData,
   ModelReference,
   Part,
@@ -27,7 +28,6 @@ import type {
   ToolRequestPart,
 } from 'genkit';
 import {
-  GenerationCommonConfigSchema,
   GenkitError,
   Message,
   StatusName,
@@ -84,14 +84,39 @@ export type ModelRequestBuilder = (
   params: ChatCompletionCreateParams
 ) => void;
 
-export const ChatCompletionCommonConfigSchema =
-  GenerationCommonConfigSchema.extend({
-    temperature: z.number().min(0).max(2).optional(),
-    frequencyPenalty: z.number().min(-2).max(2).optional(),
-    logProbs: z.boolean().optional(),
-    presencePenalty: z.number().min(-2).max(2).optional(),
-    topLogProbs: z.number().int().min(0).max(20).optional(),
-  });
+// Unknown keys are forwarded to the Chat Completions request body.
+export const ChatCompletionCommonConfigSchema = z.looseObject({
+  version: z
+    .string()
+    .describe('A specific model version to call instead of the selected model.')
+    .optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  topP: z
+    .number()
+    .describe(
+      'Decides how many possible words to consider. A higher value means ' +
+        'that the model looks at more possible words, even the less likely ' +
+        'ones, which makes the generated text more diverse.'
+    )
+    .optional(),
+  stopSequences: z
+    .array(z.string())
+    .max(5)
+    .describe(
+      'Set of character sequences (up to 5) that will stop output generation.'
+    )
+    .optional(),
+  apiKey: z
+    .string()
+    .describe(
+      'API Key to use for the model call, overrides API key provided in plugin config.'
+    )
+    .optional(),
+  frequencyPenalty: z.number().min(-2).max(2).optional(),
+  logProbs: z.boolean().optional(),
+  presencePenalty: z.number().min(-2).max(2).optional(),
+  topLogProbs: z.number().int().min(0).max(20).optional(),
+});
 
 export function toOpenAIRole(role: Role): ChatCompletionRole {
   switch (role) {
@@ -244,6 +269,52 @@ export function toOpenAITextAndMedia(
 }
 
 /**
+ * Converts a tool response content part to either text (folded into the tool
+ * message) or a user message content part (images, PDFs, wav/mp3 audio).
+ * Anything else becomes a text note.
+ */
+function toOpenAIToolResultContent(
+  part: Part,
+  visualDetailLevel: VisualDetailLevel,
+  mediaSupported: boolean
+): string | ChatCompletionContentPart {
+  if (part.text !== undefined) return part.text;
+  if (part.resource) return `Resource: ${part.resource.uri}`;
+  if (!part.media) return JSON.stringify(part.data ?? part);
+  const inline = extractDataFromBase64Url(part.media.url);
+  const contentType = part.media.contentType || inline?.contentType || '';
+  const note = `[${contentType || 'media'} content omitted: not supported by the model]`;
+  if (contentType.startsWith('text/') && inline) {
+    // atob/TextDecoder rather than Buffer: Genkit also runs outside Node.
+    try {
+      return new TextDecoder().decode(
+        Uint8Array.from(atob(inline.data), (c) => c.charCodeAt(0))
+      );
+    } catch {
+      return note;
+    }
+  }
+  if (!mediaSupported) return note;
+  if (inline && (contentType === 'audio/wav' || contentType === 'audio/mpeg')) {
+    return {
+      type: 'input_audio',
+      input_audio: {
+        data: inline.data,
+        format: contentType === 'audio/wav' ? 'wav' : 'mp3',
+      },
+    };
+  }
+  if (
+    !contentType ||
+    isImageContentType(contentType) ||
+    (inline && contentType === 'application/pdf')
+  ) {
+    return toOpenAITextAndMedia(part, visualDetailLevel);
+  }
+  return note;
+}
+
+/**
  * Converts a Genkit MessageData array to an OpenAI ChatCompletionMessageParam array.
  * @param messages The Genkit MessageData array to convert.
  * @param visualDetailLevel The visual detail level to use for media parts.
@@ -251,7 +322,14 @@ export function toOpenAITextAndMedia(
  */
 export function toOpenAIMessages(
   messages: MessageData[],
-  visualDetailLevel: VisualDetailLevel = 'auto'
+  visualDetailLevel: VisualDetailLevel = 'auto',
+  options?: {
+    /**
+     * Whether the model accepts media. Tool response media is sent in a user
+     * message when true, as a text note otherwise. Defaults to true.
+     */
+    media?: boolean;
+  }
 ): ChatCompletionMessageParam[] {
   const apiMessages: ChatCompletionMessageParam[] = [];
   for (const message of messages) {
@@ -332,17 +410,44 @@ export function toOpenAIMessages(
         break;
       }
       case 'tool': {
-        const toolResponseParts = msg.toolResponseParts();
-        toolResponseParts.map((part) => {
+        // Tool messages only carry text: text content is appended to the
+        // output, and media is sent in a user message right after the tool
+        // messages.
+        const media: ChatCompletionContentPart[] = [];
+        for (const part of msg.toolResponseParts()) {
+          const { name, ref, output, content = [] } = part.toolResponse;
+          const text: string[] =
+            output === undefined
+              ? []
+              : [typeof output === 'string' ? output : JSON.stringify(output)];
+          const toolMedia: ChatCompletionContentPart[] = [];
+          for (const p of content) {
+            const converted = toOpenAIToolResultContent(
+              p,
+              visualDetailLevel,
+              options?.media ?? true
+            );
+            if (typeof converted === 'string') text.push(converted);
+            else toolMedia.push(converted);
+          }
+          if (toolMedia.length) {
+            media.push(
+              { type: 'text', text: `Media returned by tool "${name}":` },
+              ...toolMedia
+            );
+            text.push(
+              `[${toolMedia.length} media part(s) follow in the next message]`
+            );
+          }
           apiMessages.push({
             role: role,
-            tool_call_id: part.toolResponse.ref ?? '',
-            content:
-              typeof part.toolResponse.output === 'string'
-                ? part.toolResponse.output
-                : JSON.stringify(part.toolResponse.output),
+            tool_call_id: ref ?? '',
+            content: text.join('\n\n'),
           });
-        });
+        }
+        if (media.length) {
+          apiMessages.push({ role: 'user', content: media });
+        }
         break;
       }
     }
@@ -738,16 +843,19 @@ export function toOpenAIRequestBody(
   modelName: string,
   request: GenerateRequest,
   requestBuilder?: ModelRequestBuilder,
-  pluginOptions?: InternalModelOptions
+  pluginOptions?: InternalModelOptions,
+  mediaSupported = true
 ) {
   const messages = toOpenAIMessages(
     request.messages,
-    request.config?.visualDetailLevel
+    request.config?.visualDetailLevel,
+    { media: mediaSupported }
   );
   const {
     temperature,
-    maxOutputTokens, // unused
-    topK, // unused
+    // Not in the schema and not mapped; stripped so they aren't forwarded.
+    maxOutputTokens,
+    topK,
     topP: top_p,
     frequencyPenalty: frequency_penalty,
     logProbs: logprobs,
@@ -963,7 +1071,8 @@ export function openAIModelRunner(
   defaultClient: OpenAI,
   requestBuilder?: ModelRequestBuilder,
   pluginOptions?: Omit<PluginOptions, 'apiKey'> & InternalModelOptions,
-  runnerOptions?: ModelRunnerOptions
+  runnerOptions?: ModelRunnerOptions,
+  info?: ModelInfo
 ) {
   const streamOptions = runnerOptions?.streamOptions ?? {
     include_usage: true,
@@ -987,7 +1096,8 @@ export function openAIModelRunner(
         name,
         request,
         requestBuilder,
-        pluginOptions
+        pluginOptions,
+        info?.supports?.media !== false
       );
       const unwrapRoot = needsRootWrapper(request, pluginOptions);
       if (options?.streamingRequested) {
@@ -1137,7 +1247,7 @@ export function openAIModelRunner(
  * @returns the created {@link ModelAction}
  */
 export function defineCompatOpenAIModel<
-  CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(params: {
   name: string;
   client: OpenAI;
@@ -1169,7 +1279,8 @@ export function defineCompatOpenAIModel<
       client,
       requestBuilder,
       pluginOptions,
-      runnerOptions
+      runnerOptions,
+      modelRef?.info
     )
   );
 }
@@ -1186,7 +1297,7 @@ const GENERIC_MODEL_INFO: ModelInfo = {
 
 /** ModelRef helper, with reasonable defaults for OpenAI-compatible providers */
 export function compatOaiModelRef<
-  CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(params: {
   name: string;
   info?: ModelInfo;
@@ -1203,7 +1314,11 @@ export function compatOaiModelRef<
   } = params;
   return modelRef({
     name,
-    configSchema: configSchema || (ChatCompletionCommonConfigSchema as any),
+    // When configSchema is omitted, CustomOptions is its default (untyped), so the
+    // common schema is a valid stand-in.
+    configSchema:
+      configSchema ??
+      (ChatCompletionCommonConfigSchema as unknown as CustomOptions),
     info: info,
     config,
     namespace,

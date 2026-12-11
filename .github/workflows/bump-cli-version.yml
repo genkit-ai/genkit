@@ -37,6 +37,10 @@ on:
         type: string
         default: rc
         required: true
+      dryRun:
+        description: Dry run (preview version bumps and tags without committing or pushing)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,7 +57,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
           cache: 'pnpm'
@@ -69,8 +73,10 @@ jobs:
           js/scripts/bump_and_tag_cli.sh ${{ inputs.releaseType }} ${INPUTS_PREID}
         env:
           INPUTS_PREID: ${{ inputs.preid }}
+          DRY_RUN: ${{ inputs.dryRun }}
 
       - name: Push
+        if: ${{ !inputs.dryRun }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GENKIT_RELEASER_GITHUB_TOKEN }}

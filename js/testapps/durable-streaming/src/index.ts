@@ -14,16 +14,16 @@
  * limitations under the License.
  */
 
-import { expressHandler } from '@genkit-ai/express';
 import {
   FirestoreStreamManager,
   RtdbStreamManager,
 } from '@genkit-ai/firebase/beta';
-import express from 'express';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { genkit, z } from 'genkit';
 import { InMemoryStreamManager } from 'genkit/beta';
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 
 const ai = genkit({});
 
@@ -76,26 +76,30 @@ export const firestore = new FirestoreStreamManager({
 });
 
 const inMemory = new InMemoryStreamManager();
-const app = express();
-app.use(express.json());
 
-app.post('/streamy', expressHandler(streamy, { streamManager: inMemory }));
-app.post(
-  '/streamyFirestore',
-  expressHandler(streamy, { streamManager: firestore })
-);
-app.post('/streamyRtdb', expressHandler(streamy, { streamManager: rtdb }));
-app.post(
-  '/streamyThrowy',
-  expressHandler(streamyThrowy, { streamManager: inMemory })
-);
-app.post(
-  '/streamyThrowyFirestore',
-  expressHandler(streamyThrowy, { streamManager: firestore })
-);
-app.post(
-  '/streamyThrowyRtdb',
-  expressHandler(streamyThrowy, { streamManager: rtdb })
-);
+// Each flow is served once per stream manager. The routes are public because
+// this is a local demo; real apps should pass a contextProvider, since anyone
+// holding a stream id can resubscribe to that stream.
+const api = genkitRouter()
+  .add(streamy, { public: true, streamManager: inMemory })
+  .add(streamy, {
+    path: '/streamyFirestore',
+    public: true,
+    streamManager: firestore,
+  })
+  .add(streamy, { path: '/streamyRtdb', public: true, streamManager: rtdb })
+  .add(streamyThrowy, { public: true, streamManager: inMemory })
+  .add(streamyThrowy, {
+    path: '/streamyThrowyFirestore',
+    public: true,
+    streamManager: firestore,
+  })
+  .add(streamyThrowy, {
+    path: '/streamyThrowyRtdb',
+    public: true,
+    streamManager: rtdb,
+  });
 
-app.listen(3500);
+serve(api, { port: 3500 }).then((server) => {
+  console.log(`Listening on ${server.url}`);
+});

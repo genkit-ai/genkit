@@ -1034,7 +1034,7 @@ describe('Vertex AI Client', () => {
             );
           });
 
-          it('adds the error details to the message', async () => {
+          it('uses error.message without appending error.details', async () => {
             mockFetchResponse(
               {
                 error: {
@@ -1056,12 +1056,8 @@ describe('Vertex AI Client', () => {
               createInteraction(request, currentOptions),
               (err) => {
                 assert.ok(err instanceof Error);
-                assert.ok(
-                  err.message.endsWith(
-                    '] Bad request\nDetails: field x is invalid'
-                  ),
-                  err.message
-                );
+                assert.ok(err.message.endsWith('] Bad request'), err.message);
+                assert.ok(!err.message.includes('Details:'), err.message);
                 return true;
               }
             );

@@ -22,17 +22,17 @@ import {
   modelRef,
 } from 'genkit/model';
 import { backgroundModel as pluginBackgroundModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import {
   ensureToolIds,
   fromInteraction,
+  toInteractionConfigTool,
   toInteractionResponseFormat,
   toInteractionSteps,
   toInteractionTool,
 } from '../common/interaction-converters.js';
-import {
-  InteractionAllowedTools,
-  InteractionTool,
-} from '../common/interaction-types.js';
+import { InteractionTool } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { cleanSchema, isKnownKey } from '../common/utils.js';
 import {
   cancelInteraction,
@@ -46,13 +46,14 @@ import {
   Model,
 } from './types.js';
 import {
+  DEFAULT_NAMESPACE,
   applyContextOverrides,
   calculateApiKey,
   checkApiKey,
   checkModelName,
   extractVersion,
-  isStringArray,
   modelName,
+  type PluginNamespace,
 } from './utils.js';
 
 export const DeepResearchConfigSchema = z
@@ -88,7 +89,7 @@ export const DeepResearchConfigSchema = z
       )
       .optional(),
     responseModalities: z
-      .array(z.enum(['TEXT', 'IMAGE', 'AUDIO']))
+      .array(openEnum(['TEXT', 'IMAGE', 'AUDIO']))
       .describe('The modalities to be used in response.')
       .optional(),
     visualization: z
@@ -101,91 +102,51 @@ export const DeepResearchConfigSchema = z
         'Whether to enable multi-turn plan review before research begins.'
       )
       .optional(),
-    // TODO(V2): Remove googleSearch, urlContext, and codeExecution wrappers
-    // and rely entirely on `config.tools` being passed through.
-    googleSearch: z
-      .union([z.boolean(), z.object({}).passthrough()])
+    tools: z
+      .array(z.record(z.string(), z.unknown()))
       .describe(
-        'Search the public web. Enabled by default if no tools are provided.'
-      )
-      .optional(),
-    urlContext: z
-      .union([z.boolean(), z.object({}).passthrough()])
-      .describe(
-        'Read and summarize web page content. Enabled by default if no tools are provided.'
-      )
-      .optional(),
-    codeExecution: z
-      .union([z.boolean(), z.object({}).passthrough()])
-      .describe(
-        'Execute code to perform calculations and data analysis. Enabled by default if no tools are provided.'
-      )
-      .optional(),
-    fileSearch: z
-      .object({
-        fileSearchStoreNames: z.array(z.string()),
-      })
-      .passthrough()
-      .optional(),
-    mcpServers: z
-      .array(
-        z
-          .object({
-            name: z.string().optional(),
-            url: z.string().optional(),
-            headers: z.record(z.string()).optional(),
-            allowedTools: z
-              .union([
-                z.array(z.string()),
-                z.array(
-                  z.object({
-                    mode: z
-                      .enum(['auto', 'any', 'none', 'validated'])
-                      .optional(),
-                    tools: z.array(z.string()).optional(),
-                  })
-                ),
-              ])
-              .optional(),
-          })
-          .passthrough()
+        'Built-in tools, e.g. [{ googleSearch: {} }, { urlContext: {} }, ' +
+          '{ codeExecution: {} }, { fileSearch: { fileSearchStoreNames } }, ' +
+          '{ mcpServer: { name, url, headers, allowedTools } }]. Without ' +
+          'tools the agent uses Google Search, URL context and code ' +
+          'execution; any tool given replaces them.'
       )
       .optional(),
   })
   .passthrough();
 export type DeepResearchConfigSchemaType = typeof DeepResearchConfigSchema;
-export type DeepResearchConfig = z.infer<DeepResearchConfigSchemaType>;
+export type DeepResearchConfig = InferOutput<DeepResearchConfigSchemaType>;
 
 // This contains all the DeepResearch config schema types
 type ConfigSchemaType = DeepResearchConfigSchemaType;
 
+const DEEP_RESEARCH_INFO: ModelInfo = {
+  supports: {
+    multiturn: true,
+    media: false,
+    tools: false,
+    toolChoice: false,
+    systemRole: false,
+    output: ['text'],
+  },
+};
+
 function commonRef(
   name: string,
-  info?: ModelInfo,
+  info: ModelInfo = DEEP_RESEARCH_INFO,
   configSchema: ConfigSchemaType = DeepResearchConfigSchema
 ): ModelReference<ConfigSchemaType> {
+  // `model()` re-creates known refs under the requested namespace.
   return modelRef({
-    name: `googleai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
-    info:
-      info ??
-      ({
-        supports: {
-          multiturn: true,
-          media: false,
-          tools: false,
-          toolChoice: false,
-          systemRole: false,
-          output: ['text'],
-          longRunning: true,
-        },
-      } as ModelInfo),
+    info,
   });
 }
 
 const GENERIC_MODEL = commonRef('deep-research');
 
-const ADVANCED_DEEP_RESEARCH_INFO = {
+const ADVANCED_DEEP_RESEARCH_INFO: ModelInfo = {
   supports: {
     multiturn: true,
     media: true,
@@ -193,9 +154,8 @@ const ADVANCED_DEEP_RESEARCH_INFO = {
     toolChoice: false,
     systemRole: false,
     output: ['text', 'media'],
-    longRunning: true,
   },
-} as ModelInfo;
+};
 
 const KNOWN_MODELS = {
   'deep-research-preview-04-2026': commonRef(
@@ -212,17 +172,8 @@ export type KnownModels = keyof typeof KNOWN_MODELS; // For autocomplete
 // Models we no longer suggest, but that still work: they still resolve and
 // are still registered as actions, but aren't in the KnownModels type, so
 // they don't show up in autocomplete. Set `stage` on each one (keeping the
-// default `supports`).
-const HIDDEN_MODELS = {
-  // Deprecated; the shutdown date was Oct 23 2026 (changelog, Oct 8 2026),
-  // but it still accepted requests on Oct 27 2026. Remove it once the server
-  // returns 404. Replaced by deep-research-preview-04-2026 and
-  // deep-research-max-preview-04-2026.
-  'deep-research-pro-preview-12-2025': commonRef(
-    'deep-research-pro-preview-12-2025',
-    { ...GENERIC_MODEL.info, stage: 'deprecated' }
-  ),
-} as const;
+// default `supports`). Remove a model once the server returns 404 for it.
+const HIDDEN_MODELS = {} as const;
 
 const ALL_MODELS = {
   ...HIDDEN_MODELS,
@@ -238,30 +189,42 @@ export function isDeepResearchModelName(
 
 export function model(
   version: string,
-  config: DeepResearchConfig = {}
+  config: DeepResearchConfig = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, ALL_MODELS)) {
-    return ALL_MODELS[name].withConfig(config);
+    const known = ALL_MODELS[name];
+    return modelRef({
+      name: `${namespace}/${name}`,
+      config,
+      configSchema: known.configSchema,
+      info: known.info,
+    });
   }
 
   return modelRef({
-    name: `googleai/${name}`,
+    name: `${namespace}/${name}`,
     config,
     configSchema: DeepResearchConfigSchema,
     info: { ...GENERIC_MODEL.info },
   });
 }
 
-export function listActions(models: Model[]): ActionMetadata[] {
+export function listActions(
+  models: Model[],
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+): ActionMetadata[] {
   return (
     models
       .filter((m) => isDeepResearchModelName(modelName(m.name)))
+      // Every callable Deep Research model lists generateContent.
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
       // Filter out deprecated
       .filter((m) => !m.description || !m.description.includes('deprecated'))
       .map((m) => {
-        const ref = model(m.name);
+        const ref = model(m.name, {}, namespace);
         return modelActionMetadata({
           name: ref.name,
           info: ref.info,
@@ -271,18 +234,22 @@ export function listActions(models: Model[]): ActionMetadata[] {
   );
 }
 
-export function listKnownModels(options?: GoogleAIPluginOptions) {
+export function listKnownModels(
+  options?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+) {
   return Object.keys(ALL_MODELS).map((name: string) =>
-    defineModel(name, options)
+    defineModel(name, options, namespace)
   );
 }
 
 export function defineModel(
   name: string,
-  pluginOptions?: GoogleAIPluginOptions
+  pluginOptions?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): BackgroundModelAction<DeepResearchConfigSchemaType> {
   checkApiKey(pluginOptions?.apiKey);
-  const ref = model(name);
+  const ref = model(name, {}, namespace);
   const clientOptions: ClientOptions = {
     apiVersion: pluginOptions?.apiVersion,
     baseUrl: pluginOptions?.baseUrl,
@@ -305,11 +272,8 @@ export function defineModel(
         previousInteractionId,
         store,
         responseModalities,
-        googleSearch,
-        urlContext,
-        codeExecution,
-        fileSearch,
-        mcpServers,
+        // Built-in tools, e.g. [{ googleSearch: {} }, { mcpServer: {...} }].
+        tools: toolsFromConfig,
         ...rest
       } = request.config || {};
       const newClientOptions = applyContextOverrides(
@@ -331,58 +295,14 @@ export function defineModel(
         }
       }
 
-      const tools: InteractionTool[] = [];
-      if (request.tools?.length) {
-        for (const tool of request.tools) {
-          tools.push(toInteractionTool(tool));
-        }
-      }
-
-      // TODO(v2): Remove these explicit tool pushes for googleSearch, urlContext, and codeExecution.
-      if (googleSearch) {
-        tools.push({
-          type: 'google_search',
-          ...(googleSearch === true ? {} : googleSearch),
-        } as InteractionTool);
-      }
-      if (urlContext) {
-        tools.push({
-          type: 'url_context',
-          ...(urlContext === true ? {} : urlContext),
-        } as InteractionTool);
-      }
-      if (codeExecution) {
-        tools.push({
-          type: 'code_execution',
-          ...(codeExecution === true ? {} : codeExecution),
-        } as InteractionTool);
-      }
-      if (fileSearch) {
-        const { fileSearchStoreNames, ...restFileSearch } = fileSearch;
-        tools.push({
-          type: 'file_search',
-          file_search_store_names: fileSearchStoreNames,
-          ...restFileSearch,
-        } as InteractionTool);
-      }
-      if (mcpServers) {
-        for (const mcpServer of mcpServers) {
-          const { allowedTools, ...restMcp } = mcpServer;
-          let allowed_tools: InteractionAllowedTools[] | undefined = undefined;
-          if (allowedTools && allowedTools.length > 0) {
-            // A plain list of tool names is shorthand for one entry with no
-            // mode.
-            allowed_tools = isStringArray(allowedTools)
-              ? [{ tools: allowedTools }]
-              : allowedTools;
-          }
-          tools.push({
-            type: 'mcp_server',
-            ...restMcp,
-            ...(allowed_tools ? { allowed_tools } : {}),
-          });
-        }
-      }
+      // Without tools, the agent uses its defaults (Google Search, URL context
+      // and code execution); any tool given replaces them.
+      const tools: InteractionTool[] = [
+        ...(Array.isArray(toolsFromConfig)
+          ? toolsFromConfig.map(toInteractionConfigTool)
+          : []),
+        ...(request.tools ?? []).map(toInteractionTool),
+      ];
 
       // JSON output and the requested output types, as `response_format`
       // entries.

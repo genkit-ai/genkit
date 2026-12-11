@@ -44,3 +44,42 @@ minimumReleaseAgeExclude:
   - 'firebase'
   - 'firebase-admin'
   - 'firebase-functions'
+
+catalogMode: prefer
+cleanupUnusedCatalogs: true
+
+catalog:
+  '@ai-sdk/react': ^4.0.181
+  '@anthropic-ai/sdk': ^0.97.1
+  '@google/genai': ^1.52.0
+  '@types/express': ^5.0.6
+  '@types/node': ^22.20.5
+  '@types/pdf-parse': ^1.1.5
+  '@types/react': ^19.3.0
+  '@types/react-dom': ^19.3.0
+  '@types/wav': ^1.0.4
+  '@valibot/to-json-schema': ^1.8.0
+  ai: ^7.0.177
+  arktype: ^2.2.10
+  cross-env: ^10.1.0
+  dotenv: ^18.0.10
+  express: ^5.3.0
+  firebase-admin: ^14.6.0
+  firebase-functions: ^7.4.0
+  firebase-tools: ^15.37.0
+  get-port: ^7.2.0
+  google-auth-library: ^11.4.0
+  llm-chunk: ^0.0.1
+  next: ^16.4.6
+  partial-json: ^0.1.7
+  pdf-parse: ^1.1.4
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  rimraf: ^6.1.4
+  tsx: ^4.23.15
+  typescript: ^7.0.2
+  valibot: ^1.5.0
+  vectra: ^0.15.0
+  vite: ^8.3.8
+  vitest: ^5.1.1
+  wav: ^1.0.2

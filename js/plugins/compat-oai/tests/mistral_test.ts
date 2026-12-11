@@ -14,18 +14,11 @@
  * limitations under the License.
  */
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  jest,
-} from '@jest/globals';
 import * as fs from 'fs';
 import { genkit, z, type Genkit, type MessageData } from 'genkit';
 import { logger } from 'genkit/logging';
 import * as path from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mistral } from '../src/mistral';
 import { MistralChatCompletionConfigSchema } from '../src/mistral/mistral';
 import { FakeOpenAIServer } from './fake_openai_server';
@@ -265,14 +258,14 @@ describe('mistral plugin', () => {
   it('refuses topK before the request goes out', async () => {
     // Mistral's models answer top_k with "top_k sampling is not enabled for
     // this model".
-    await expect(
-      ai.generate({
-        model: mistral.model('mistral-small-latest'),
-        prompt: 'hi',
-        // `topK` isn't in the config schema, but untyped config can carry it.
-        config: { topK: 40 } as any,
-      })
-    ).rejects.toThrow(/topK/);
+    const res = await ai.generate({
+      model: mistral.model('mistral-small-latest'),
+      prompt: 'hi',
+      // `topK` isn't in the config schema, but untyped config can carry it.
+      config: { topK: 40 } as any,
+    });
+    expect(res.finishReason).toBe('failed');
+    expect(res.error?.message).toMatch(/topK/);
     expect(server.requests).toHaveLength(0);
   });
 
@@ -322,14 +315,14 @@ describe('mistral plugin', () => {
       { topLogProbs: 2 },
       { logProbs: true, topLogProbs: 2 },
     ]) {
-      await expect(
-        ai.generate({
-          model: mistral.model('mistral-small-latest'),
-          prompt: 'hi',
-          // Not in the config schema, but untyped config can carry them.
-          config: config as any,
-        })
-      ).rejects.toThrow(/logProbs/);
+      const res = await ai.generate({
+        model: mistral.model('mistral-small-latest'),
+        prompt: 'hi',
+        // Not in the config schema, but untyped config can carry them.
+        config: config as any,
+      });
+      expect(res.finishReason).toBe('failed');
+      expect(res.error?.message).toMatch(/logProbs/);
     }
     expect(server.requests).toHaveLength(0);
   });
@@ -374,20 +367,20 @@ describe('mistral plugin', () => {
   });
 
   it('refuses non-image media before the request goes out', async () => {
-    await expect(
-      ai.generate({
-        model: mistral.model('mistral-small-latest'),
-        prompt: [
-          { text: 'Summarize this.' },
-          {
-            media: {
-              url: 'data:application/pdf;base64,JVBERi0xLjQK',
-              contentType: 'application/pdf',
-            },
+    const res = await ai.generate({
+      model: mistral.model('mistral-small-latest'),
+      prompt: [
+        { text: 'Summarize this.' },
+        {
+          media: {
+            url: 'data:application/pdf;base64,JVBERi0xLjQK',
+            contentType: 'application/pdf',
           },
-        ],
-      })
-    ).rejects.toMatchObject({
+        },
+      ],
+    });
+    expect(res.finishReason).toBe('failed');
+    expect(res.error).toMatchObject({
       status: 'INVALID_ARGUMENT',
       message: expect.stringContaining('application/pdf'),
     });
@@ -414,9 +407,12 @@ describe('mistral plugin', () => {
     it('reports an unknown model as NOT_FOUND', async () => {
       server.setNextResponse(NO_MODELS);
       server.setNextResponse(INVALID_MODEL);
-      await expect(
-        ai.generate({ model: 'mistral/no-such-model-xyz', prompt: 'hi' })
-      ).rejects.toMatchObject({
+      const res = await ai.generate({
+        model: 'mistral/no-such-model-xyz',
+        prompt: 'hi',
+      });
+      expect(res.finishReason).toBe('failed');
+      expect(res.error).toMatchObject({
         status: 'NOT_FOUND',
         message: expect.stringContaining('Invalid model: no-such-model-xyz'),
       });
@@ -429,14 +425,11 @@ describe('mistral plugin', () => {
         model: 'mistral/no-such-model-xyz',
         prompt: 'hi',
       });
-      await expect(
-        (async () => {
-          for await (const _ of stream) {
-          }
-          return response;
-        })()
-      ).rejects.toMatchObject({ status: 'NOT_FOUND' });
-      await expect(response).rejects.toMatchObject({ status: 'NOT_FOUND' });
+      for await (const _ of stream) {
+      }
+      const res = await response;
+      expect(res.finishReason).toBe('failed');
+      expect(res.error).toMatchObject({ status: 'NOT_FOUND' });
     });
 
     it('reports an unknown embedder as NOT_FOUND', async () => {
@@ -458,9 +451,12 @@ describe('mistral plugin', () => {
         },
       };
       server.setNextResponse(badRequest);
-      await expect(
-        ai.generate({ model: 'mistral/mistral-small-latest', prompt: 'hi' })
-      ).rejects.toMatchObject({
+      const res = await ai.generate({
+        model: 'mistral/mistral-small-latest',
+        prompt: 'hi',
+      });
+      expect(res.finishReason).toBe('failed');
+      expect(res.error).toMatchObject({
         status: 'INVALID_ARGUMENT',
         message: expect.stringContaining('Something else is wrong.'),
       });
@@ -1418,9 +1414,12 @@ describe('mistral plugin', () => {
         },
       });
 
-      await expect(
-        ai.generate({ model: 'mistral/mistral-small-latest', prompt: 'hi' })
-      ).rejects.toMatchObject({
+      const res = await ai.generate({
+        model: 'mistral/mistral-small-latest',
+        prompt: 'hi',
+      });
+      expect(res.finishReason).toBe('failed');
+      expect(res.error).toMatchObject({
         status: 'INVALID_ARGUMENT',
         message: expect.stringContaining('less than or equal to 1.5'),
       });
@@ -1441,9 +1440,12 @@ describe('mistral plugin', () => {
         },
       });
 
-      await expect(
-        ai.generate({ model: 'mistral/mistral-small-latest', prompt: 'hi' })
-      ).rejects.toMatchObject({
+      const res = await ai.generate({
+        model: 'mistral/mistral-small-latest',
+        prompt: 'hi',
+      });
+      expect(res.finishReason).toBe('failed');
+      expect(res.error).toMatchObject({
         status: 'INVALID_ARGUMENT',
         message: expect.stringContaining('Extra inputs are not permitted'),
       });
@@ -1794,7 +1796,7 @@ describe('mistral plugin', () => {
         statusCode: 500,
         body: { object: 'error', message: 'boom', type: 'internal' },
       });
-      const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
       const getWeather = noRetryAi.defineTool(
         {
           name: 'getWeather',

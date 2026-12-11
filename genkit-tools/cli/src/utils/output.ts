@@ -53,3 +53,55 @@ export function isInteractive(): boolean {
     !process.argv.includes('--non-interactive')
   );
 }
+
+/**
+ * Waits for all queued writes on a writable stream to flush to the underlying
+ * file descriptor or pipe. Safe to call on already-closed or broken pipes.
+ */
+export function flushStream(
+  stream?: NodeJS.WritableStream & {
+    destroyed?: boolean;
+    writableEnded?: boolean;
+  }
+): Promise<void> {
+  if (!stream || stream.destroyed || stream.writableEnded) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const onClose = () => done();
+    const onError = () => done();
+    const done = (err?: Error | null) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      stream.off('close', onClose);
+      // Keep the one-shot error listener when the write callback receives an
+      // error (e.g. EPIPE) so the subsequent nextTick 'error' event is handled.
+      if (!err) {
+        stream.off('error', onError);
+      }
+      resolve();
+    };
+    stream.once('close', onClose);
+    stream.once('error', onError);
+    try {
+      // Node has no stdout.flush() and stdout.end() throws; a zero-byte write
+      // acts as a FIFO sentinel whose callback fires only after all earlier
+      // queued chunks have drained into the pipe.
+      stream.write('', done);
+    } catch {
+      done();
+    }
+  });
+}
+
+/**
+ * Flushes buffered writes on `process.stdout` and `process.stderr` so piped
+ * output exceeding the OS pipe buffer (e.g. 64 KB) is not truncated when
+ * calling `process.exit()`.
+ */
+export async function flushStdio(): Promise<void> {
+  await Promise.all([flushStream(process.stdout), flushStream(process.stderr)]);
+}

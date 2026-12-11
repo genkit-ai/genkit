@@ -26,17 +26,14 @@ import {
 import { logger } from 'genkit/logging';
 import {
   CandidateData,
-  GenerationCommonConfigDescriptions,
-  GenerationCommonConfigSchema,
   ModelAction,
   ModelInfo,
-  ModelMiddleware,
   ModelReference,
   getBasicUsageStats,
   modelRef,
 } from 'genkit/model';
-import { downloadRequestMedia } from 'genkit/model/middleware';
 import { model as pluginModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import {
   fromGeminiCandidate,
   toGeminiFunctionModeEnum,
@@ -65,6 +62,7 @@ import {
   InteractionTool,
   ModelGenerationConfig,
 } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { isKnownKey, warnDroppedConfigField } from '../common/utils.js';
 import {
   createInteraction,
@@ -80,14 +78,12 @@ import {
   GenerateContentResponse,
   GenerationConfig,
   GoogleAIPluginOptions,
-  GoogleSearchRetrievalTool,
   Model,
-  SafetySetting,
   Tool,
   ToolConfig,
-  UrlContextTool,
 } from './types.js';
 import {
+  DEFAULT_NAMESPACE,
   calculateApiKey,
   calculateRequestOptions,
   checkApiKey,
@@ -96,23 +92,22 @@ import {
   extractVersion,
   isObject,
   removeClientOptionOverrides,
+  type PluginNamespace,
 } from './utils.js';
-
-const MAX_INLINE_MEDIA_BYTES = 1024 * 1024 * 100; // 100 MB
 
 /**
  * See https://ai.google.dev/gemini-api/docs/safety-settings#safety-filters.
  */
 const SafetySettingsSchema = z
   .object({
-    category: z.enum([
+    category: openEnum([
       'HARM_CATEGORY_UNSPECIFIED',
       'HARM_CATEGORY_HATE_SPEECH',
       'HARM_CATEGORY_SEXUALLY_EXPLICIT',
       'HARM_CATEGORY_HARASSMENT',
       'HARM_CATEGORY_DANGEROUS_CONTENT',
     ]),
-    threshold: z.enum([
+    threshold: openEnum([
       'BLOCK_LOW_AND_ABOVE',
       'BLOCK_MEDIUM_AND_ABOVE',
       'BLOCK_ONLY_HIGH',
@@ -127,54 +122,88 @@ const VoiceConfigSchema = z
       .object({
         // TODO: Make this an array of objects so we can also specify the description
         // for each voiceName.
-        voiceName: z
-          .union([
-            z.enum([
-              'Zephyr',
-              'Puck',
-              'Charon',
-              'Kore',
-              'Fenrir',
-              'Leda',
-              'Orus',
-              'Aoede',
-              'Callirrhoe',
-              'Autonoe',
-              'Enceladus',
-              'Iapetus',
-              'Umbriel',
-              'Algieba',
-              'Despina',
-              'Erinome',
-              'Algenib',
-              'Rasalgethi',
-              'Laomedeia',
-              'Achernar',
-              'Alnilam',
-              'Schedar',
-              'Gacrux',
-              'Pulcherrima',
-              'Achird',
-              'Zubenelgenubi',
-              'Vindemiatrix',
-              'Sadachbia',
-              'Sadaltager',
-              'Sulafat',
-            ]),
-            // To allow any new string values
-            z.string(),
-          ])
+        voiceName: openEnum([
+          'Zephyr',
+          'Puck',
+          'Charon',
+          'Kore',
+          'Fenrir',
+          'Leda',
+          'Orus',
+          'Aoede',
+          'Callirrhoe',
+          'Autonoe',
+          'Enceladus',
+          'Iapetus',
+          'Umbriel',
+          'Algieba',
+          'Despina',
+          'Erinome',
+          'Algenib',
+          'Rasalgethi',
+          'Laomedeia',
+          'Achernar',
+          'Alnilam',
+          'Schedar',
+          'Gacrux',
+          'Pulcherrima',
+          'Achird',
+          'Zubenelgenubi',
+          'Vindemiatrix',
+          'Sadachbia',
+          'Sadaltager',
+          'Sulafat',
+        ])
           .describe('Name of the preset voice to use')
           .optional(),
       })
-      .describe('Configuration for the prebuilt speaker to use')
       .passthrough()
+      .describe('Configuration for the prebuilt speaker to use')
       .optional(),
   })
-  .describe('Configuration for the voice to use')
-  .passthrough();
+  .passthrough()
+  .describe('Configuration for the voice to use');
 
-export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
+export const GeminiConfigSchema = z.looseObject({
+  version: z
+    .string()
+    .describe('A specific version of a model family, e.g. `gemini-3.6-flash`.')
+    .optional(),
+  // No range checks on these fields: limits and defaults depend on the
+  // model, so values are sent as given and the server validates them.
+  temperature: z
+    .number()
+    .describe(
+      'Controls the degree of randomness in token selection. A lower value is ' +
+        'good for a more predictable response. A higher value leads to more ' +
+        'diverse or unexpected results. Usually 0.0 to 2.0; the default ' +
+        'depends on the model. Ignored on Gemini 3.6 Flash and newer.'
+    )
+    .optional(),
+  maxOutputTokens: z
+    .number()
+    .describe('The maximum number of tokens to include in the response.')
+    .optional(),
+  topK: z
+    .number()
+    .describe('The maximum number of tokens to consider when sampling.')
+    .optional(),
+  topP: z
+    .number()
+    .describe(
+      'Decides how many possible words to consider. A higher value means ' +
+        'that the model looks at more possible words, even the less likely ' +
+        'ones, which makes the generated text more diverse. 0.0 to 1.0; the ' +
+        'default depends on the model.'
+    )
+    .optional(),
+  stopSequences: z
+    .array(z.string())
+    .describe(
+      'Set of character sequences (usually up to 5) that will stop output ' +
+        'generation.'
+    )
+    .optional(),
   apiKey: z
     .string()
     .describe('Overrides the plugin-configured API key, if specified.')
@@ -202,27 +231,15 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
     { [GENKIT_UI_METADATA.WIDGET]: GENKIT_UI_WIDGETS.SAFETY_SETTINGS }
   ),
   codeExecution: z
-    .union([z.boolean(), z.object({}).strict()])
+    .union([z.boolean(), z.strictObject({})])
     .describe('Enables the model to generate and run code.')
-    .optional(),
-  // TODO(v2): Remove. This plugin does not implement context caching, so this
-  // field has no effect (it is passed through on generateContent models and
-  // dropped with a warning on Interactions models, which reject it). Kept for
-  // now because removing it is a breaking change.
-  /** @deprecated Not implemented by this plugin. Will be removed in v2. */
-  contextCache: z
-    .boolean()
-    .describe(
-      'Context caching allows you to save and reuse precomputed input ' +
-        'tokens that you wish to use repeatedly. Not currently implemented ' +
-        'by this plugin.'
-    )
     .optional(),
   functionCallingConfig: z
     .object({
-      mode: z.enum(['MODE_UNSPECIFIED', 'AUTO', 'ANY', 'NONE']).optional(),
+      mode: openEnum(['MODE_UNSPECIFIED', 'AUTO', 'ANY', 'NONE']).optional(),
       allowedFunctionNames: z.array(z.string()).optional(),
     })
+    .passthrough()
     .describe(
       'Controls how the model uses the provided tools (function declarations). ' +
         'With AUTO (Default) mode, the model decides whether to generate a ' +
@@ -231,22 +248,35 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
         'predict a function call and guarantee function schema adherence. ' +
         'With NONE, the model is prohibited from making function calls.'
     )
-    .passthrough()
     .optional(),
   responseModalities: z
-    .array(z.enum(['TEXT', 'IMAGE', 'AUDIO']))
+    .array(openEnum(['TEXT', 'IMAGE', 'AUDIO']))
     .describe('The modalities to be used in response.')
     .optional(),
-  googleSearchRetrieval: z // some models use this, some use just googleSearch
-    .union([z.boolean(), z.object({}).passthrough()])
-    .describe(
-      'Retrieve public web data for grounding, powered by Google Search.'
-    )
-    .optional(),
   googleSearch: z
-    .union([z.boolean(), z.object({}).passthrough()])
+    .union([
+      z.boolean(),
+      z
+        .object({
+          searchTypes: z
+            .object({
+              webSearch: z.object({}).optional(),
+              imageSearch: z.object({}).optional(),
+            })
+            // Other search types (e.g. `enterpriseWebSearch`) are sent as
+            // given.
+            .passthrough()
+            .describe(
+              'The search types to use. Web search is used if not set; ' +
+                'image search is for image generation models.'
+            )
+            .optional(),
+        })
+        .passthrough(),
+    ])
     .describe(
-      'Retrieve public web data for grounding, powered by Google Search.'
+      'Retrieve public web data for grounding, powered by Google Search. ' +
+        '`true` or `{}` for the defaults.'
     )
     .optional(),
   fileSearch: z
@@ -271,7 +301,7 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
     .passthrough()
     .optional(),
   urlContext: z
-    .union([z.boolean(), z.object({}).passthrough()])
+    .union([z.boolean(), z.looseObject({})])
     .describe('Return grounding metadata from links included in the query')
     .optional(),
   retrievalConfig: z
@@ -287,25 +317,7 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
     .passthrough()
     .describe('Configuration for retrieval tools.')
     .optional(),
-  temperature: z
-    .number()
-    .min(0)
-    .max(2)
-    .describe(
-      GenerationCommonConfigDescriptions.temperature +
-        ' The default value is 1.0.'
-    )
-    .optional(),
-  topP: z
-    .number()
-    .min(0)
-    .max(1)
-    .describe(
-      GenerationCommonConfigDescriptions.topP + ' The default value is 0.95.'
-    )
-    .optional(),
-  serviceTier: z
-    .union([z.enum(['standard', 'flex', 'priority']), z.string()])
+  serviceTier: openEnum(['standard', 'flex', 'priority'])
     .describe('Service tier for the Gemini API.')
     .optional(),
   previousInteractionId: z
@@ -331,34 +343,24 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
             'thought and thoughts are available.'
         )
         .optional(),
-      thinkingBudget: z
-        .number()
-        .min(0)
-        .max(24576)
+      // thinkingBudget (Gemini 2.5 only) isn't in the schema, but it's still
+      // passed through to generateContent; the server converts it to a
+      // thinking level for the models it routes 2.5 requests to.
+      thinkingLevel: openEnum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
         .describe(
-          'For Gemini 2.5 - Indicates the thinking budget in tokens. 0 is DISABLED. ' +
-            '-1 is AUTOMATIC. The default values and allowed ranges are model ' +
-            'dependent. The thinking budget parameter gives the model guidance ' +
-            'on the number of thinking tokens it can use when generating a ' +
-            'response. A greater number of tokens is typically associated with ' +
-            'more detailed thinking, which is needed for solving more complex ' +
-            'tasks. '
-        )
-        .optional(),
-      thinkingLevel: z
-        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'])
-        .describe(
-          'For Gemini 3.0 - Indicates the thinking level. A higher level ' +
-            'is associated with more detailed thinking, which is needed for solving ' +
-            'more complex tasks.'
+          'For Gemini 3 and later - Indicates the thinking level. A higher ' +
+            'level is associated with more detailed thinking, which is ' +
+            'needed for solving more complex tasks. The supported levels ' +
+            'depend on the model (e.g. XHIGH on gemini-4-neon and ' +
+            'gemini-4-hydrogen; no MINIMAL on Gemini 4 models).'
         )
         .optional(),
     })
     .passthrough()
     .optional(),
-}).passthrough();
+});
 export type GeminiConfigSchemaType = typeof GeminiConfigSchema;
-export type GeminiConfig = z.infer<GeminiConfigSchemaType>;
+export type GeminiConfig = InferOutput<GeminiConfigSchemaType>;
 
 export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
   speechConfig: z
@@ -373,29 +375,28 @@ export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
                   speaker: z.string().describe('Name of the speaker to use'),
                   voiceConfig: VoiceConfigSchema,
                 })
+                .passthrough()
                 .describe(
                   'Configuration for a single speaker in a multi speaker setup'
                 )
-                .passthrough()
             )
             .describe('Configuration for all the enabled speaker voices'),
         })
-        .describe('Configuration for multi-speaker setup')
         .passthrough()
+        .describe('Configuration for multi-speaker setup')
         .optional(),
     })
-    .describe('Speech generation config')
     .passthrough()
+    .describe('Speech generation config')
     .optional(),
   audioFormat: z
     .object({
-      mimeType: z
-        .union([
-          z.enum(['audio/wav', 'audio/l16', 'audio/mulaw', 'audio/alaw']),
-          // Allows other formats. `string & {}` (rather than z.string()) keeps
-          // the listed ones in TypeScript autocomplete.
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      mimeType: openEnum([
+        'audio/wav',
+        'audio/l16',
+        'audio/mulaw',
+        'audio/alaw',
+      ])
         .describe(
           'Audio encoding. Defaults to audio/wav (with a header) for ' +
             'non-streamed requests and audio/l16 (raw PCM, no header) for ' +
@@ -408,127 +409,164 @@ export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
         .describe('Sample rate in Hz, for example 24000, 16000 or 8000.')
         .optional(),
     })
+    .passthrough()
     .describe(
       'Format of the generated audio. Supported by models that use the ' +
         'Interactions API (for example gemini-3.8-flash-tts).'
     )
+    .optional(),
+});
+export type GeminiTtsConfigSchemaType = typeof GeminiTtsConfigSchema;
+export type GeminiTtsConfig = InferOutput<GeminiTtsConfigSchemaType>;
+
+/**
+ * Config for speech-to-text models such as gemini-3.5-transcribe.
+ * See https://ai.google.dev/gemini-api/docs/transcribe
+ */
+export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
+  transcriptionConfig: z
+    .object({
+      languageCodes: z
+        .array(z.string())
+        .describe(
+          'BCP-47 language codes of the audio (e.g. ["en-US"]). If not set ' +
+            'or empty, the language is detected automatically.'
+        )
+        .optional(),
+      customVocabulary: z
+        .array(z.string())
+        .describe(
+          'Terms, acronyms or names to bias recognition toward (up to ' +
+            '1,000). Not combinable with speaker diarization or word ' +
+            'timestamps.'
+        )
+        .optional(),
+      mode: z
+        .union([
+          openEnum(['smart', 'verbatim']),
+          z
+            .object({
+              type: z.literal('smart'),
+              sourceText: z
+                .string()
+                .describe(
+                  'Existing text (up to 64 KiB) to edit or rewrite with ' +
+                    'spoken instructions.'
+                )
+                .optional(),
+            })
+            .passthrough(),
+          z
+            .object({
+              type: z.literal('verbatim'),
+              timestampGranularities: z
+                .array(openEnum(['word']))
+                .describe(
+                  'Timestamps to return: ["word"] adds word start and end ' +
+                    'offsets (word_info annotations).'
+                )
+                .optional(),
+              diarizationMode: openEnum(['speaker'])
+                .describe(
+                  '"speaker" labels each word with its speaker (word_info ' +
+                    'annotations).'
+                )
+                .optional(),
+            })
+            .passthrough(),
+        ])
+        .describe(
+          'Transcription mode. Verbatim (the default) or "smart" (removes ' +
+            'disfluencies, applies formatting and voice editing). Use the ' +
+            'object form for mode options.'
+        )
+        .optional(),
+    })
+    .describe('Speech recognition settings.')
     .passthrough()
     .optional(),
-}).passthrough();
-export type GeminiTtsConfigSchemaType = typeof GeminiTtsConfigSchema;
-export type GeminiTtsConfig = z.infer<GeminiTtsConfigSchemaType>;
+});
+export type GeminiTranscribeConfigSchemaType =
+  typeof GeminiTranscribeConfigSchema;
+export type GeminiTranscribeConfig =
+  InferOutput<GeminiTranscribeConfigSchemaType>;
 
 export const GeminiImageConfigSchema = GeminiConfigSchema.extend({
   imageConfig: z
     .object({
-      aspectRatio: z
-        .enum([
-          '1:1',
-          '1:4',
-          '1:8',
-          '2:3',
-          '3:2',
-          '3:4',
-          '4:1',
-          '4:3',
-          '4:5',
-          '5:4',
-          '8:1',
-          '9:16',
-          '16:9',
-          '21:9',
-        ])
-        .optional(),
-      imageSize: z
-        .enum([
-          '256',
-          '256P',
-          '256PX',
-          '512',
-          '512P',
-          '512PX',
-          '1K',
-          '2K',
-          '4K',
-        ])
-        .optional(),
+      // The documented values; which ones a model supports depends on the
+      // model, and the server rejects the others.
+      aspectRatio: openEnum([
+        '1:1',
+        '1:4',
+        '1:8',
+        '2:3',
+        '3:2',
+        '3:4',
+        '4:1',
+        '4:3',
+        '4:5',
+        '5:4',
+        '8:1',
+        '9:16',
+        '16:9',
+        '21:9',
+      ]).optional(),
+      imageSize: openEnum(['512', '1K', '2K', '4K']).optional(),
     })
     .passthrough()
     .optional(),
-  google_search: z
-    .object({
-      searchTypes: z
-        .object({
-          webSearch: z.object({}).optional(),
-          imageSearch: z.object({}).optional(),
-        })
-        .optional(),
-    })
-    .describe(
-      'Retrieve public web data for grounding, powered by Google Search.'
-    )
-    .passthrough()
-    .optional(),
-}).passthrough();
+});
 export type GeminiImageConfigSchemaType = typeof GeminiImageConfigSchema;
-export type GeminiImageConfig = z.infer<GeminiImageConfigSchemaType>;
+export type GeminiImageConfig = InferOutput<GeminiImageConfigSchemaType>;
 
 /**
- * Config for video generation models such as gemini-omni-1.1-flash.
+ * Config for video generation models such as gemini-omni-1.2-flash.
  * See https://ai.google.dev/gemini-api/docs/omni
  */
 export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
   videoFormat: z
     .object({
-      aspectRatio: z
-        .union([
-          z.enum(['16:9', '9:16']),
-          // Allows other values. `string & {}` (rather than z.string()) keeps
-          // the listed ones in TypeScript autocomplete.
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      aspectRatio: openEnum(['16:9', '9:16'])
         .describe(
           'Aspect ratio of the generated video. Defaults to 16:9 (landscape).'
         )
         .optional(),
-      resolution: z
-        .union([
-          z.enum(['360p', '720p', '1080p', '4k']),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      resolution: openEnum(['360p', '720p', '1080p', '4k'])
         .describe(
           'Resolution of the generated video. Defaults to 720p. 1080p and ' +
             '4k are upscaled.'
         )
         .optional(),
-      delivery: z
-        .union([
-          z.enum(['uri']),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      delivery: openEnum(['uri'])
         .describe(
           'How the video is returned. By default it is returned inline. ' +
             '"uri" returns a Files API URI instead, which is recommended ' +
             'for large videos (requires store: true).'
         )
         .optional(),
+      duration: z
+        .string()
+        .describe(
+          'Length of the generated video in whole seconds, e.g. "8s". ' +
+            'Defaults to 10s. Supported range depends on the model ' +
+            '(gemini-omni-1.2-flash: 3s to 15s, 3s to 10s for first and last ' +
+            'frame interpolation and extension).'
+        )
+        .optional(),
     })
-    .describe('Format of the generated video.')
     .passthrough()
+    .describe('Format of the generated video.')
     .optional(),
   videoConfig: z
     .object({
-      task: z
-        .union([
-          z.enum([
-            'text_to_video',
-            'image_to_video',
-            'reference_to_video',
-            'edit',
-            'extend',
-          ]),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      task: openEnum([
+        'text_to_video',
+        'image_to_video',
+        'reference_to_video',
+        'edit',
+        'extend',
+      ])
         .describe(
           'The kind of generation to perform. If not set, the model infers ' +
             'it from the prompt and inputs. Setting it adds constraints, so ' +
@@ -536,32 +574,28 @@ export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
         )
         .optional(),
     })
-    .describe('Video generation settings.')
     .passthrough()
+    .describe('Video generation settings.')
     .optional(),
-}).passthrough();
+});
 export type GeminiVideoConfigSchemaType = typeof GeminiVideoConfigSchema;
-export type GeminiVideoConfig = z.infer<GeminiVideoConfigSchemaType>;
+export type GeminiVideoConfig = InferOutput<GeminiVideoConfigSchemaType>;
 
-export const GemmaConfigSchema = GeminiConfigSchema.extend({
-  // No range check: the accepted range depends on the model, so the value is
-  // sent as is and the server validates it.
-  temperature: z
-    .number()
-    .describe(GenerationCommonConfigDescriptions.temperature)
-    .optional(),
-}).passthrough();
+// Gemma takes the same options as Gemini. Kept as its own export so code
+// that names it keeps working.
+export const GemmaConfigSchema = GeminiConfigSchema.extend({});
 export type GemmaConfigSchemaType = typeof GemmaConfigSchema;
-export type GemmaConfig = z.infer<GemmaConfigSchemaType>;
+export type GemmaConfig = InferOutput<GemmaConfigSchemaType>;
 
 // This contains all the Gemini config schema types
 type ConfigSchemaType =
   | GeminiConfigSchemaType
   | GeminiTtsConfigSchemaType
+  | GeminiTranscribeConfigSchemaType
   | GeminiImageConfigSchemaType
   | GeminiVideoConfigSchemaType
   | GemmaConfigSchemaType;
-type ConfigSchema = z.infer<ConfigSchemaType>;
+type ConfigSchema = InferOutput<ConfigSchemaType>;
 
 const modelInteractionsMap = new Map<string, boolean>();
 
@@ -573,8 +607,9 @@ function commonRef(
 ): ModelReference<ConfigSchemaType> {
   modelInteractionsMap.set(name, useInteractions);
 
+  // `model()` re-creates known refs under the requested namespace.
   return modelRef({
-    name: `googleai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
     info: info ?? {
       supports: {
@@ -605,6 +640,24 @@ const GENERIC_TTS_MODEL = commonRef(
     },
   },
   GeminiTtsConfigSchema
+);
+// Speech-to-text: audio in, the transcript out as text (with word_info
+// annotations when word timestamps or diarization are on). No tools,
+// thinking or structured output (per the model page).
+const GENERIC_TRANSCRIBE_MODEL = commonRef(
+  'gemini-transcribe',
+  {
+    supports: {
+      multiturn: true,
+      media: true,
+      tools: false,
+      toolChoice: false,
+      systemRole: true,
+      constrained: 'none',
+      output: ['text'],
+    },
+  },
+  GeminiTranscribeConfigSchema
 );
 const GENERIC_IMAGE_MODEL = commonRef(
   'gemini-image',
@@ -649,6 +702,9 @@ const KNOWN_GEMINI_MODELS = {
   'gemini-pro-latest': commonRef('gemini-pro-latest'),
   'gemini-flash-latest': commonRef('gemini-flash-latest'),
   'gemini-flash-lite-latest': commonRef('gemini-flash-lite-latest'),
+  'gemini-4-carbon': commonRef('gemini-4-carbon'),
+  'gemini-4-neon': commonRef('gemini-4-neon'),
+  'gemini-4-hydrogen': commonRef('gemini-4-hydrogen'),
   'gemini-4-argon': commonRef('gemini-4-argon'),
   'gemini-3.8-flash': commonRef('gemini-3.8-flash'),
   'gemini-3.6-flash': commonRef('gemini-3.6-flash'),
@@ -685,6 +741,7 @@ export function isGeminiModelName(value: string): value is GeminiModelName {
   return (
     value.startsWith('gemini-') &&
     !isTTSModelName(value) &&
+    !isTranscribeModelName(value) &&
     !isImageModelName(value) &&
     !isVideoModelName(value)
   );
@@ -706,6 +763,21 @@ export type KnownTtsModels = keyof typeof KNOWN_TTS_MODELS;
 export type TTSModelName = `gemini-${string}-tts${string}`;
 export function isTTSModelName(value: string): value is TTSModelName {
   return value.startsWith('gemini-') && value.includes('-tts');
+}
+
+const KNOWN_TRANSCRIBE_MODELS = {
+  'gemini-3.5-transcribe': commonRef(
+    'gemini-3.5-transcribe',
+    { ...GENERIC_TRANSCRIBE_MODEL.info },
+    GeminiTranscribeConfigSchema
+  ),
+} as const;
+export type KnownTranscribeModels = keyof typeof KNOWN_TRANSCRIBE_MODELS;
+export type TranscribeModelName = `gemini-${string}-transcribe${string}`;
+export function isTranscribeModelName(
+  value: string
+): value is TranscribeModelName {
+  return value.startsWith('gemini-') && value.includes('-transcribe');
 }
 
 const KNOWN_IMAGE_MODELS = {
@@ -731,6 +803,12 @@ const KNOWN_IMAGE_MODELS = {
     GeminiImageConfigSchema,
     false
   ),
+  'gemini-3.1-flash-image': commonRef(
+    'gemini-3.1-flash-image',
+    { ...GENERIC_IMAGE_MODEL.info },
+    GeminiImageConfigSchema,
+    false
+  ),
 } as const;
 export type KnownImageModels = keyof typeof KNOWN_IMAGE_MODELS;
 export type ImageModelName =
@@ -744,8 +822,8 @@ export function isImageModelName(value: string): value is ImageModelName {
 }
 
 const KNOWN_VIDEO_MODELS = {
-  'gemini-omni-1.1-flash': commonRef(
-    'gemini-omni-1.1-flash',
+  'gemini-omni-1.2-flash': commonRef(
+    'gemini-omni-1.2-flash',
     { ...GENERIC_VIDEO_MODEL.info },
     GeminiVideoConfigSchema
   ),
@@ -780,23 +858,30 @@ export function isGemmaModelName(value: string): value is GemmaModelName {
 // are still registered as actions, but aren't in the Known*Models types, so
 // they don't show up in autocomplete. Set `stage` on each one (keeping the
 // default `supports`):
-// - 'deprecated': deprecated by Google, or < 1 month from shutdown.
+// - 'deprecated': < 30 days from its shutdown date, or the server already
+//   routes it to another model. (A recommended replacement without a
+//   shutdown date doesn't hide a model.)
 // - 'legacy': not deprecated, but no longer offered to new projects.
 const HIDDEN_MODELS = {
-  // Gemini 2.5: Google limits access to accounts that used it before; new
-  // projects should use newer models.
+  // Deprecated: from Dec 1 2026 the server routes requests for these to
+  // gemini-3.8-flash (2.5 Pro) and gemini-3.5-flash-lite (2.5 Flash). Still
+  // sent through generateContent, as before: the routing happens on the
+  // server.
   'gemini-2.5-pro': commonRef(
     'gemini-2.5-pro',
-    { ...GENERIC_MODEL.info, stage: 'legacy' },
+    { ...GENERIC_MODEL.info, stage: 'deprecated' },
     GeminiConfigSchema,
     false
   ),
   'gemini-2.5-flash': commonRef(
     'gemini-2.5-flash',
-    { ...GENERIC_MODEL.info, stage: 'legacy' },
+    { ...GENERIC_MODEL.info, stage: 'deprecated' },
     GeminiConfigSchema,
     false
   ),
+
+  // Gemini 2.5: Google limits access to accounts that used it before; new
+  // projects should use newer models.
   'gemini-2.5-flash-lite': commonRef(
     'gemini-2.5-flash-lite',
     { ...GENERIC_MODEL.info, stage: 'legacy' },
@@ -810,7 +895,8 @@ const HIDDEN_MODELS = {
     false
   ),
 
-  // Shut down on Nov 17 2026.
+  // Deprecated; shutdown date Dec 18 2026 (deprecations page, Nov 30 2026).
+  // Still answered on Nov 30 2026. Remove once the server returns 404.
   'gemini-2.5-flash-preview-tts': commonRef(
     'gemini-2.5-flash-preview-tts',
     { ...GENERIC_TTS_MODEL.info, stage: 'deprecated' },
@@ -839,19 +925,12 @@ const HIDDEN_MODELS = {
     GeminiConfigSchema,
     false
   ),
-
-  // Deprecated (no shutdown date yet); replaced by gemini-nano-banana-2.1.
-  'gemini-3.1-flash-image': commonRef(
-    'gemini-3.1-flash-image',
-    { ...GENERIC_IMAGE_MODEL.info, stage: 'deprecated' },
-    GeminiImageConfigSchema,
-    false
-  ),
 } as const;
 
 const KNOWN_MODELS = {
   ...KNOWN_GEMINI_MODELS,
   ...KNOWN_TTS_MODELS,
+  ...KNOWN_TRANSCRIBE_MODELS,
   ...KNOWN_IMAGE_MODELS,
   ...KNOWN_VIDEO_MODELS,
   ...KNOWN_GEMMA_MODELS,
@@ -864,26 +943,42 @@ const ALL_MODELS = {
 
 export function model(
   version: string,
-  config: ConfigSchema = {}
+  config: ConfigSchema = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, ALL_MODELS)) {
-    return ALL_MODELS[name].withConfig(config);
+    const known = ALL_MODELS[name];
+    return modelRef({
+      name: `${namespace}/${name}`,
+      config,
+      configSchema: known.configSchema,
+      info: known.info,
+    });
   }
 
   if (isTTSModelName(name)) {
     return modelRef({
-      name: `googleai/${name}`,
+      name: `${namespace}/${name}`,
       config,
       configSchema: GeminiTtsConfigSchema,
       info: { ...GENERIC_TTS_MODEL.info },
     });
   }
 
-  if (isImageModelName(name)) {
+  if (isTranscribeModelName(name)) {
     return modelRef({
       name: `googleai/${name}`,
+      config,
+      configSchema: GeminiTranscribeConfigSchema,
+      info: { ...GENERIC_TRANSCRIBE_MODEL.info },
+    });
+  }
+
+  if (isImageModelName(name)) {
+    return modelRef({
+      name: `${namespace}/${name}`,
       config,
       configSchema: GeminiImageConfigSchema,
       info: { ...GENERIC_IMAGE_MODEL.info },
@@ -892,7 +987,7 @@ export function model(
 
   if (isVideoModelName(name)) {
     return modelRef({
-      name: `googleai/${name}`,
+      name: `${namespace}/${name}`,
       config,
       configSchema: GeminiVideoConfigSchema,
       info: { ...GENERIC_VIDEO_MODEL.info },
@@ -901,7 +996,7 @@ export function model(
 
   if (isGemmaModelName(name)) {
     return modelRef({
-      name: `googleai/${name}`,
+      name: `${namespace}/${name}`,
       config,
       configSchema: GemmaConfigSchema,
       info: { ...GENERIC_GEMMA_MODEL.info },
@@ -909,7 +1004,7 @@ export function model(
   }
 
   return modelRef({
-    name: `googleai/${name}`,
+    name: `${namespace}/${name}`,
     config,
     configSchema: GeminiConfigSchema,
     info: { ...GENERIC_MODEL.info },
@@ -918,14 +1013,18 @@ export function model(
 
 // Takes a full list of models, filters for current Gemini models only
 // and returns a modelActionMetadata for each.
-export function listActions(models: Model[]): ActionMetadata[] {
+export function listActions(
+  models: Model[],
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+): ActionMetadata[] {
   return (
     models
-      .filter((m) => m.supportedGenerationMethods.includes('generateContent'))
+      // Models without the list (e.g. genie-4) don't support generateContent.
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
       // Filter out deprecated
       .filter((m) => !m.description || !m.description.includes('deprecated'))
       .map((m) => {
-        const ref = model(m.name);
+        const ref = model(m.name, {}, namespace);
         return modelActionMetadata({
           name: ref.name,
           info: ref.info,
@@ -935,9 +1034,12 @@ export function listActions(models: Model[]): ActionMetadata[] {
   );
 }
 
-export function listKnownModels(options?: GoogleAIPluginOptions) {
+export function listKnownModels(
+  options?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+) {
   return Object.keys(ALL_MODELS).map((name: string) =>
-    defineModel(name, options)
+    defineModel(name, options, namespace)
   );
 }
 
@@ -946,10 +1048,11 @@ export function listKnownModels(options?: GoogleAIPluginOptions) {
  */
 export function defineModel(
   name: string,
-  pluginOptions?: GoogleAIPluginOptions
+  pluginOptions?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelAction {
   checkApiKey(pluginOptions?.apiKey);
-  const ref = model(name);
+  const ref = model(name, {}, namespace);
   const clientOptions: ClientOptions = {
     apiVersion: pluginOptions?.apiVersion,
     baseUrl: pluginOptions?.baseUrl,
@@ -957,33 +1060,11 @@ export function defineModel(
     experimental_debugTraces: pluginOptions?.experimental_debugTraces,
   };
 
-  const middleware: ModelMiddleware[] = [];
-  if (ref.info?.supports?.media) {
-    middleware.push(
-      downloadRequestMedia({
-        maxBytes: MAX_INLINE_MEDIA_BYTES,
-        // don't download files that have been uploaded using the Files API
-        // or external URLs supported by the model
-        filter: (part) => {
-          try {
-            const url = new URL(part.media.url);
-            // Allow http/https URLs to pass through
-            if (url.protocol === 'https:' || url.protocol === 'http:') {
-              return false;
-            }
-          } catch {}
-          return true;
-        },
-      })
-    );
-  }
-
   return pluginModel(
     {
       name: ref.name,
       ...ref.info,
       configSchema: ref.configSchema,
-      use: middleware,
     },
     async (request, { streamingRequested, sendChunk, abortSignal }) => {
       const clientOpt = calculateRequestOptions(
@@ -1060,8 +1141,6 @@ export function defineModel(
         version: versionFromConfig,
         toolConfig: toolConfigConfig,
         functionCallingConfig,
-        googleSearchRetrieval,
-        google_search,
         googleSearch,
         fileSearch,
         urlContext,
@@ -1102,17 +1181,10 @@ export function defineModel(
         tools.push(...(toolsFromConfig as any[]));
       }
 
-      if (googleSearchRetrieval) {
+      if (googleSearch) {
         tools.push({
-          googleSearch:
-            googleSearchRetrieval === true ? {} : googleSearchRetrieval,
-        } as GoogleSearchRetrievalTool);
-      }
-
-      if (googleSearch || google_search) {
-        tools.push({
-          google_search: google_search || googleSearch,
-        }) as GoogleSearchRetrievalTool;
+          googleSearch: googleSearch === true ? {} : googleSearch,
+        });
       }
 
       if (fileSearch) {
@@ -1124,7 +1196,7 @@ export function defineModel(
       if (urlContext) {
         tools.push({
           urlContext: urlContext === true ? {} : urlContext,
-        } as UrlContextTool);
+        });
       }
 
       if (useInteractions) {
@@ -1148,16 +1220,8 @@ export function defineModel(
             toInteractionConfigTool({ codeExecution: codeExecutionFromConfig })
           );
         }
-        if (googleSearchRetrieval) {
-          interactionsTools.push(
-            toInteractionConfigTool({ googleSearch: googleSearchRetrieval })
-          );
-        }
-        if (googleSearch || google_search) {
-          const gs = google_search || googleSearch;
-          interactionsTools.push(
-            toInteractionConfigTool({ google_search: gs })
-          );
+        if (googleSearch) {
+          interactionsTools.push(toInteractionConfigTool({ googleSearch }));
         }
         if (fileSearch) {
           interactionsTools.push(toInteractionConfigTool({ fileSearch }));
@@ -1204,22 +1268,24 @@ export function defineModel(
         };
       }
 
-      if (toolConfigConfig) {
+      if (isObject(toolConfigConfig)) {
+        // A copy: toolConfigConfig is the caller's own object (request.config
+        // is only copied one level deep), and the key is renamed below.
+        const userToolConfig = { ...toolConfigConfig };
         // We need it in snake case or it doesn't work
-        const toolConfigRecord = toolConfigConfig as Record<string, unknown>;
         if (
           Object.hasOwnProperty.call(
-            toolConfigRecord,
+            userToolConfig,
             'includeServerSideToolInvocations'
           )
         ) {
-          toolConfigRecord['include_server_side_tool_invocations'] =
-            toolConfigRecord['includeServerSideToolInvocations'];
-          delete toolConfigRecord['includeServerSideToolInvocations'];
+          userToolConfig['include_server_side_tool_invocations'] =
+            userToolConfig['includeServerSideToolInvocations'];
+          delete userToolConfig['includeServerSideToolInvocations'];
         }
         toolConfig = {
           ...toolConfig,
-          ...toolConfigRecord,
+          ...userToolConfig,
         };
       }
 
@@ -1493,7 +1559,7 @@ export function defineModel(
         toolConfig,
         safetySettings: safetySettingsFromConfig?.filter(
           (setting) => setting.category !== 'HARM_CATEGORY_UNSPECIFIED'
-        ) as SafetySetting[],
+        ),
         contents: messages.map((message) => toGeminiMessage(message, ref)),
         serviceTier,
         store: generateContentStore,
@@ -1530,9 +1596,6 @@ export function defineModel(
       }
 
       const candidates = response.candidates || [];
-      if ((response.candidates as any)?.['undefined']) {
-        candidates.push((response.candidates as any)['undefined']);
-      }
       if (!candidates.length) {
         throw new GenkitError({
           status: 'FAILED_PRECONDITION',
@@ -1544,7 +1607,7 @@ export function defineModel(
 
       return {
         candidates: candidateData,
-        custom: response,
+        raw: response,
         usage: {
           ...getBasicUsageStats(request.messages, candidateData),
           inputTokens: response.usageMetadata?.promptTokenCount,

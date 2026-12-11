@@ -15,14 +15,6 @@
  * limitations under the License.
  */
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  jest,
-} from '@jest/globals';
 import type {
   GenerateRequest,
   GenerateResponseChunkData,
@@ -38,7 +30,8 @@ import type {
   ChatCompletionMessageToolCall,
   ChatCompletionRole,
 } from 'openai/resources/index.mjs';
-import { defineCompatOpenAIEmbedder } from '../src/embedder';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineCompatOpenAIEmbedder } from '../src/embedder.js';
 import {
   ModelRequestBuilder,
   fromOpenAIChoice,
@@ -50,15 +43,15 @@ import {
   toOpenAIRole,
   toOpenAITextAndMedia,
   toOpenAITool,
-} from '../src/model';
-import { FakeOpenAIServer } from './fake_openai_server';
+} from '../src/model.js';
+import { FakeOpenAIServer } from './fake_openai_server.js';
 
-jest.mock('genkit/model', () => {
+vi.mock('genkit/model', async () => {
   const originalModule =
-    jest.requireActual<typeof import('genkit/model')>('genkit/model');
+    await vi.importActual<typeof import('genkit/model')>('genkit/model');
   return {
     ...originalModule,
-    defineModel: jest.fn((_, runner) => {
+    defineModel: vi.fn((_, runner) => {
       return runner;
     }),
   };
@@ -372,6 +365,62 @@ describe('toOpenAiMessages', () => {
       ],
     },
     {
+      should: 'transform tool response multipart content correctly',
+      inputMessages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                ref: 'call_1',
+                name: 'screenshot',
+                output: { title: 'Home' },
+                content: [
+                  { text: 'caption' },
+                  {
+                    media: {
+                      url: 'data:image/png;base64,AAA',
+                      contentType: 'image/png',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:application/gzip;base64,H4sI',
+                      contentType: 'application/gzip',
+                    },
+                  },
+                  { resource: { uri: 'demo://resource/1' } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      expectedOutput: [
+        {
+          role: 'tool',
+          tool_call_id: 'call_1',
+          content: [
+            '{"title":"Home"}',
+            'caption',
+            '[application/gzip content omitted: not supported by the model]',
+            'Resource: demo://resource/1',
+            '[1 media part(s) follow in the next message]',
+          ].join('\n\n'),
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Media returned by tool "screenshot":' },
+            {
+              type: 'image_url',
+              image_url: { url: 'data:image/png;base64,AAA', detail: 'auto' },
+            },
+          ],
+        },
+      ],
+    },
+    {
       should: 'transform text content correctly',
       inputMessages: [
         { role: 'user', content: [{ text: 'hi' }] },
@@ -433,6 +482,112 @@ describe('toOpenAiMessages', () => {
       expect(actualOutput).toStrictEqual(test.expectedOutput);
     });
   }
+
+  it('orders parallel tool messages before a single trailing user message for media', () => {
+    const actualOutput = toOpenAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            toolResponse: {
+              ref: 'call_1',
+              name: 'firstShot',
+              output: { ok: true },
+              content: [
+                {
+                  media: {
+                    url: 'data:image/png;base64,AAA',
+                    contentType: 'image/png',
+                  },
+                },
+              ],
+            },
+          },
+          {
+            toolResponse: {
+              ref: 'call_2',
+              name: 'secondShot',
+              output: { ok: true },
+              content: [
+                {
+                  media: {
+                    url: 'data:image/jpeg;base64,BBB',
+                    contentType: 'image/jpeg',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(actualOutput).toStrictEqual([
+      {
+        role: 'tool',
+        tool_call_id: 'call_1',
+        content: '{"ok":true}\n\n[1 media part(s) follow in the next message]',
+      },
+      {
+        role: 'tool',
+        tool_call_id: 'call_2',
+        content: '{"ok":true}\n\n[1 media part(s) follow in the next message]',
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Media returned by tool "firstShot":' },
+          {
+            type: 'image_url',
+            image_url: { url: 'data:image/png;base64,AAA', detail: 'auto' },
+          },
+          { type: 'text', text: 'Media returned by tool "secondShot":' },
+          {
+            type: 'image_url',
+            image_url: { url: 'data:image/jpeg;base64,BBB', detail: 'auto' },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('degrades tool response images to notes when media is disabled', () => {
+    const actualOutput = toOpenAIMessages(
+      [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                ref: 'call_1',
+                name: 'screenshot',
+                output: { ok: true },
+                content: [
+                  {
+                    media: {
+                      url: 'data:image/png;base64,AAA',
+                      contentType: 'image/png',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      'auto',
+      { media: false }
+    );
+
+    expect(actualOutput).toStrictEqual([
+      {
+        role: 'tool',
+        tool_call_id: 'call_1',
+        content:
+          '{"ok":true}\n\n[image/png content omitted: not supported by the model]',
+      },
+    ]);
+  });
 });
 
 describe('fromOpenAiToolCall', () => {
@@ -1950,7 +2105,7 @@ describe('openAIModelRunner', () => {
     const openaiClient = {
       chat: {
         completions: {
-          create: jest.fn(async () => ({
+          create: vi.fn(async () => ({
             choices: [{ message: { content: 'response' } }],
           })),
         },
@@ -1990,7 +2145,7 @@ describe('openAIModelRunner', () => {
       ],
     };
     const openaiClient = {
-      chat: { completions: { create: jest.fn(async () => reply) } },
+      chat: { completions: { create: vi.fn(async () => reply) } },
     } as unknown as OpenAI;
 
     const unmarked = await openAIModelRunner(
@@ -2022,7 +2177,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 // Simulate OpenAI SDK request streaming
                 new (class {
@@ -2052,8 +2207,8 @@ describe('openAIModelRunner', () => {
         },
       },
     };
-    const sendChunk = jest.fn();
-    const abortSignal = jest.fn();
+    const sendChunk = vi.fn();
+    const abortSignal = vi.fn();
     const runner = openAIModelRunner(
       'gpt-4o',
       openaiClient as unknown as OpenAI
@@ -2114,7 +2269,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2213,7 +2368,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2298,7 +2453,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2414,7 +2569,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2489,7 +2644,7 @@ describe('openAIModelRunner', () => {
     const openaiClient = {
       chat: {
         completions: {
-          create: jest.fn(async () => ({
+          create: vi.fn(async () => ({
             choices: [{ message: { content: 'response' } }],
           })),
         },
@@ -2729,7 +2884,7 @@ describe('openAIModelRunner', () => {
         const openaiClient = {
           chat: {
             completions: {
-              create: jest.fn(async () => {
+              create: vi.fn(async () => {
                 throw tc.error;
               }),
             },
@@ -2752,7 +2907,7 @@ describe('openAIModelRunner', () => {
       const openaiClient = {
         chat: {
           completions: {
-            create: jest.fn(async () => {
+            create: vi.fn(async () => {
               throw error;
             }),
           },
@@ -2978,7 +3133,7 @@ describe('openAIModelRunner runner options', () => {
 
 describe('defineCompatOpenAIEmbedder', () => {
   function fakeEmbeddingsClient() {
-    const create = jest.fn(async (_body: unknown) => ({
+    const create = vi.fn(async (_body: unknown) => ({
       data: [{ embedding: [0.1, 0.2] }],
     }));
     return {

@@ -22,6 +22,7 @@ import {
   Operation,
   Part,
   z,
+  type MediaPart,
 } from 'genkit';
 import { ToolDefinition, getBasicUsageStats } from 'genkit/model';
 import {
@@ -35,6 +36,7 @@ import {
   FunctionCallStep,
   FunctionResultContent,
   FunctionResultStep,
+  FunctionResultSubcontent,
   GeminiInteraction,
   GoogleSearchCallStep,
   GoogleSearchResultStep,
@@ -59,6 +61,12 @@ import {
   Usage,
   VideoContent,
 } from './interaction-types.js';
+import {
+  decodeDataUrlText,
+  isGeminiToolResultMimeType,
+  mediaMimeType,
+  toolContentNote,
+} from './tool-response-content.js';
 import { isObject } from './types.js';
 import {
   appendToWavData,
@@ -71,6 +79,7 @@ import {
   isInteractionContentBlockCode,
   snakeToCamelCase,
   stripLeadingId3Tags,
+  toSnakeCaseKeys,
   toSnakeCaseObj,
 } from './utils.js';
 
@@ -90,7 +99,7 @@ export function ensureToolIds(messages: MessageData[]): MessageData[] {
   let nextIdCounter = 0;
 
   // Deep copy to avoid mutating original request messages
-  const newMessages = structuredClone(messages) as MessageData[];
+  const newMessages = structuredClone(messages);
 
   // First pass: find ToolRequests without ref
   for (const message of newMessages) {
@@ -143,6 +152,43 @@ export function toInteractionTool(tool: ToolDefinition): InteractionTool {
   return func;
 }
 
+/**
+ * Converts a `retrieval` tool config's keys to snake_case at every level.
+ * The server accepts only the snake_case names, nested ones included
+ * (`rag_store_config.rag_resources`, `rag_retrieval_config.top_k`; camelCase
+ * gets 400 "Unknown parameter"). The exception is `custom_config` (Exa and
+ * Parallel search): its keys are the search provider's own parameters,
+ * forwarded as given, so its value is kept unchanged.
+ */
+function toRetrievalSnakeCase(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(toRetrievalSnakeCase);
+  }
+  if (!isObject(value)) {
+    return value;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, inner] of Object.entries(value)) {
+    const snakeKey = camelToSnakeCase(key);
+    result[snakeKey] =
+      snakeKey === 'custom_config' ? inner : toRetrievalSnakeCase(inner);
+  }
+  return result;
+}
+
+/**
+ * Converts a built-in tool from `config.tools` (e.g. `{ googleSearch: {} }`,
+ * `{ mcpServer: {...} }`, or a tool that names its own `type`) to the
+ * Interactions tool format.
+ *
+ * Only a tool's own keys are converted to snake_case (they're API field
+ * names). Values are sent as given, including nested objects: some hold
+ * keys chosen by the user, such as MCP `headers` or a function's
+ * `parameters` schema, and converting those would break input that's
+ * already correct. `retrieval` is the exception: its nested configs are
+ * API objects too, so they're converted all the way down (see
+ * {@link toRetrievalSnakeCase}).
+ */
 export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
   if (!isObject(toolRaw)) {
     throw new Error(
@@ -166,7 +212,7 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
     }
     return {
       type: 'code_execution',
-      ...toSnakeCaseObj(config),
+      ...toSnakeCaseKeys(config),
     };
   }
   if ('fileSearch' in tool || 'file_search' in tool) {
@@ -198,7 +244,7 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
     }
     return {
       ...result,
-      ...toSnakeCaseObj(restFileSearch),
+      ...toSnakeCaseKeys(restFileSearch),
     };
   }
   if ('urlContext' in tool) {
@@ -213,7 +259,7 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
     }
     return {
       type: 'url_context',
-      ...toSnakeCaseObj(config),
+      ...toSnakeCaseKeys(config),
     };
   }
   if ('googleMaps' in tool) {
@@ -228,7 +274,7 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
     }
     return {
       type: 'google_maps',
-      ...toSnakeCaseObj(config),
+      ...toSnakeCaseKeys(config),
     };
   }
   if ('computerUse' in tool) {
@@ -243,7 +289,7 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
     }
     return {
       type: 'computer_use',
-      ...toSnakeCaseObj(config),
+      ...toSnakeCaseKeys(config),
     };
   }
   if ('retrieval' in tool) {
@@ -256,9 +302,10 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
         `Invalid configuration for retrieval tool: Expected object or true, got ${typeof config}`
       );
     }
+    const converted = toRetrievalSnakeCase(config);
     return {
       type: 'retrieval',
-      ...toSnakeCaseObj(config),
+      ...(isObject(converted) ? converted : {}),
     };
   }
   if ('mcpServer' in tool) {
@@ -271,7 +318,8 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
         `Invalid configuration for mcpServer tool: Expected object or true, got ${typeof config}`
       );
     }
-    const snakeConfig = toSnakeCaseObj(config);
+    // `headers` keeps its keys: they're header names.
+    const snakeConfig = toSnakeCaseKeys(config);
     if (
       Array.isArray(snakeConfig.allowed_tools) &&
       snakeConfig.allowed_tools.length > 0 &&
@@ -285,8 +333,9 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
     };
   }
 
-  // Pass through any other tool that names its own `type`, in snake_case.
-  const { type, ...rest } = toSnakeCaseObj(tool);
+  // Pass through any other tool that names its own `type`, with its keys in
+  // snake_case (values, e.g. a function's `parameters`, as given).
+  const { type, ...rest } = toSnakeCaseKeys(tool);
   if (typeof type !== 'string') {
     throw new Error(
       `Unsupported tool configuration: ${JSON.stringify(tool)}. ` +
@@ -489,7 +538,7 @@ export function toInteractionGoogleSearch(
   delete restConfig.searchTypes;
   delete restConfig.search_types;
 
-  Object.assign(result, toSnakeCaseObj(restConfig));
+  Object.assign(result, toSnakeCaseKeys(restConfig));
 
   return result;
 }
@@ -596,7 +645,6 @@ export function toInteractionSpeechConfig(
  *    so other thinking fields (e.g. `thinkingBudget`) are dropped; a budget
  *    of 0 is reported as `thinkingConfig.thinkingBudget: 0` (it can't turn
  *    thinking off here, which deserves its own warning);
- *  - `contextCache` (not implemented by this plugin) is dropped;
  *  - `topK` is dropped: there's no `top_k` in the Interactions
  *    `generation_config` (Gemini Enterprise Agent Platform rejects it with a
  *    400; the Gemini API accepts and ignores it);
@@ -616,8 +664,6 @@ export function toInteractionGenerationConfig(
     speechConfig,
     thinkingConfig,
     thinking_config,
-    contextCache,
-    context_cache,
     topK,
     top_k,
     // Sent as `response_format` entries (see toInteractionResponseFormat).
@@ -655,10 +701,6 @@ export function toInteractionGenerationConfig(
         onDropped?.(`thinkingConfig.${key}`);
       }
     }
-  }
-
-  if (contextCache !== undefined || context_cache !== undefined) {
-    onDropped?.('contextCache');
   }
 
   if (topK !== undefined || top_k !== undefined) {
@@ -849,7 +891,30 @@ function videoProcessingOf(part: Part): Pick<VideoContent, 'processing'> {
   return typeof processing === 'string' ? { processing } : {};
 }
 
-function toInteractionMedia(part: Part): Content {
+/**
+ * Converts a tool response content part to a function result block. Parts the
+ * API doesn't accept in function results are degraded to text instead of
+ * failing the request.
+ */
+function toInteractionToolResultContent(part: Part): FunctionResultSubcontent {
+  if (part.text !== undefined) return { type: 'text', text: part.text };
+  if (part.media) {
+    const mimeType = mediaMimeType(part as MediaPart);
+    // Only CSV is accepted as a text document; send other text files as text.
+    const plainText = mimeType.startsWith('text/') && mimeType !== 'text/csv';
+    if (plainText && part.media.url.startsWith('data:')) {
+      return { type: 'text', text: decodeDataUrlText(part.media.url) };
+    }
+    if (!plainText && isGeminiToolResultMimeType(mimeType)) {
+      return toInteractionMedia(part);
+    }
+  }
+  return { type: 'text', text: toolContentNote(part) };
+}
+
+function toInteractionMedia(
+  part: Part
+): ImageContent | AudioContent | VideoContent | DocumentContent {
   if (!part.media) throw new Error('Media part missing media');
   const { url } = part.media;
   const contentType = part.media.contentType || extractMimeType(url);
@@ -921,7 +986,7 @@ export function toInteractionRole(role: MessageData['role']): string {
 const GoogleSearchArgsSchema = z
   .object({ queries: z.array(z.string()).optional() })
   .passthrough();
-const RecordUnknownSchema = z.record(z.unknown());
+const RecordUnknownSchema = z.record(z.string(), z.unknown());
 
 const MediaResolutionSchema = z.enum(['low', 'medium', 'high', 'ultra_high']);
 
@@ -939,8 +1004,14 @@ const ImageContentSchema = z.object({
   resolution: MediaResolutionSchema.optional(),
 });
 
+// Audio, video and document blocks are built by toInteractionMedia; they're
+// only checked for their type here.
+const MediaContentSchema = z
+  .object({ type: z.enum(['audio', 'video', 'document']) })
+  .passthrough();
+
 const FunctionResultArraySchema = z.array(
-  z.union([ImageContentSchema, TextContentSchema])
+  z.union([ImageContentSchema, TextContentSchema, MediaContentSchema])
 );
 
 const RecordUnknownOrStringOrArraySchema = z.union([
@@ -1156,18 +1227,28 @@ export function toInteractionSteps(messages: MessageData[]): Step[] {
         let result: unknown = part.toolResponse.output;
 
         if (part.toolResponse.content && part.toolResponse.content.length > 0) {
-          const contentParts: Content[] = [];
+          // Vertex AI Interactions parses a JSON-shaped text block as the whole
+          // function response and drops subsequent text blocks in the array, so
+          // coalesce all text parts into one block ahead of the media parts.
+          const texts: string[] = [];
+          const mediaParts: FunctionResultSubcontent[] = [];
           if (result !== undefined) {
-            const outputText =
-              typeof result === 'string' ? result : JSON.stringify(result);
-            contentParts.push({ type: 'text', text: outputText });
+            texts.push(
+              typeof result === 'string' ? result : JSON.stringify(result)
+            );
           }
           for (const p of part.toolResponse.content) {
-            const mapped = toInteractionContent(p);
-            if (mapped) {
-              contentParts.push(mapped);
-            }
+            const converted = toInteractionToolResultContent(p);
+            if (converted.type === 'text') {
+              if (converted.text !== undefined) texts.push(converted.text);
+            } else mediaParts.push(converted);
           }
+          const contentParts: FunctionResultSubcontent[] = [
+            ...(texts.length
+              ? [{ type: 'text' as const, text: texts.join('\n\n') }]
+              : []),
+            ...mediaParts,
+          ];
           result = contentParts;
         } else if (
           (typeof result !== 'object' && typeof result !== 'string') ||
@@ -1176,14 +1257,15 @@ export function toInteractionSteps(messages: MessageData[]): Step[] {
           result = { result: result };
         }
 
-        let parsedResult:
-          Record<string, unknown> | string | (ImageContent | TextContent)[];
+        let parsedResult: FunctionResultStep['result'];
         try {
-          parsedResult = RecordUnknownOrStringOrArraySchema.parse(result ?? {});
+          parsedResult = RecordUnknownOrStringOrArraySchema.parse(
+            result ?? {}
+          ) as FunctionResultStep['result'];
         } catch {
           throw new GenkitError({
             status: 'INVALID_ARGUMENT',
-            message: `Tool output for ${part.toolResponse.name} may only contain text or image content.`,
+            message: `Tool output for ${part.toolResponse.name} must be an object, a string, or a list of text, image, audio, video or document content.`,
           });
         }
         steps.push({
@@ -1995,7 +2077,6 @@ function fromFailedInteraction(
         content: [],
         ...interactionMessageMetadata(interaction),
       },
-      custom: interaction,
       raw: interaction,
       ...(interaction.usage
         ? { usage: fromInteractionUsage(interaction.usage) }
@@ -2077,7 +2158,6 @@ export function fromInteractionSync(
           }
         : {}),
     },
-    custom: interaction,
     raw: interaction,
     ...(interaction.usage
       ? { usage: fromInteractionUsage(interaction.usage) }
@@ -2251,11 +2331,14 @@ export function fromInteraction(
     if (isInteractionContentBlockCode(interaction.errors?.[0]?.code)) {
       op.output = fromFailedInteraction(interaction);
     } else {
+      const code = interaction.errors?.[0]?.code;
+      // `status` is what callers (e.g. `operation.wait()`) read to build a
+      // GenkitError; `code` is the raw Interactions API code.
+      const status = interactionErrorCodeToGenkitStatus(code);
       op.error = {
         message: interactionFailureMessage(interaction),
-        ...(interaction.errors?.[0]?.code
-          ? { code: interaction.errors[0].code }
-          : {}),
+        ...(code ? { code } : {}),
+        ...(status ? { status } : {}),
       };
     }
   } else if (interaction.status === 'cancelled') {
@@ -2330,7 +2413,6 @@ export function fromInteraction(
               }
             : {}),
         },
-        custom: interaction,
         raw: interaction,
         ...(interaction.usage
           ? { usage: fromInteractionUsage(interaction.usage) }

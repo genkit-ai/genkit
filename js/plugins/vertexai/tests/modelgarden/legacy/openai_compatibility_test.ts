@@ -24,7 +24,7 @@ import {
   fromOpenAiChoice,
   fromOpenAiChunkChoice,
   toOpenAiMessages,
-} from '../../../src/modelgarden/legacy/openai_compatibility';
+} from '../../../src/modelgarden/legacy/openai_compatibility.js';
 
 const toolCall = {
   index: 0,

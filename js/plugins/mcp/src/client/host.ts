@@ -17,17 +17,20 @@
 import { Root } from '@modelcontextprotocol/sdk/types.js';
 import {
   type DynamicActionProviderAction,
-  type DynamicResourceAction,
   type ExecutablePrompt,
   type Genkit,
-  type MultipartToolAction,
   type PromptGenerateOptions,
+  type ResourceAction,
   type ToolAction,
 } from 'genkit';
 import { logger } from 'genkit/logging';
+import {
+  warnRemovedToolResponseOptions,
+  type McpToolResponseMode,
+} from '../util/tools.js';
 import { GenkitMcpClient, McpServerConfig } from './client.js';
 
-export interface McpHostOptions<M extends boolean = false> {
+export interface McpHostOptions {
   /**
    * An optional client name for this MCP host. This name is advertised to MCP Servers
    * as the connecting client name. Defaults to 'genkit-mcp'.
@@ -47,14 +50,11 @@ export interface McpHostOptions<M extends boolean = false> {
   mcpServers?: Record<string, McpServerConfig>;
 
   /**
-   * If true, tool responses from the MCP server will be returned in their raw
-   * MCP format. Otherwise (default), they are processed and potentially
-   * simplified for better compatibility with Genkit's typical data structures.
+   * How tool results are mapped to Genkit tool responses, for every server.
+   * Defaults to `'content'`; servers can override it in their `mcpServers`
+   * config. See {@link McpToolResponseMode}.
    */
-  rawToolResponses?: boolean;
-
-  /** If true, tools will be registered as multipart tool.v2 actions. */
-  multipart?: M;
+  toolResponseMode?: McpToolResponseMode;
 
   /**
    * When provided, each connected MCP server will be sent the roots specified here. Overridden by any specific roots sent in the `mcpServers` config for a given server.
@@ -62,10 +62,7 @@ export interface McpHostOptions<M extends boolean = false> {
   roots?: Root[];
 }
 
-export type McpHostOptionsWithCache<M extends boolean = false> = Omit<
-  McpHostOptions<M>,
-  'name'
-> & {
+export type McpHostOptionsWithCache = Omit<McpHostOptions, 'name'> & {
   /**
    * A client name for this MCP host. This name is advertised to MCP Servers
    * as the connecting client name.
@@ -80,7 +77,7 @@ export type McpHostOptionsWithCache<M extends boolean = false> = Omit<
    *   Zero or undefined = use the default 3000 millis (3 seconds)
    *   Positive: The number of milliseconds to keep the cache.
    */
-  cacheTTLMillis?: number;
+  cacheTtlMillis?: number;
 };
 
 /** Internal representation of client state for logging. */
@@ -99,9 +96,9 @@ interface ClientState {
  * It allows for dynamic registration of tools from all connected and enabled MCP servers
  * into a Genkit instance.
  */
-export class GenkitMcpHost<Multipart extends boolean = false> {
+export class GenkitMcpHost {
   name: string;
-  private _clients: Record<string, GenkitMcpClient<Multipart>> = {};
+  private _clients: Record<string, GenkitMcpClient> = {};
   private _clientStates: Record<string, ClientState> = {};
   private _readyListeners: {
     resolve: () => void;
@@ -110,13 +107,12 @@ export class GenkitMcpHost<Multipart extends boolean = false> {
   private _ready = false;
   private _dynamicActionProvider: DynamicActionProviderAction | undefined;
   private roots: Root[] | undefined;
-  rawToolResponses?: boolean;
-  multipart?: Multipart;
+  toolResponseMode?: McpToolResponseMode;
 
-  constructor(options: McpHostOptions<Multipart>) {
+  constructor(options: McpHostOptions) {
+    warnRemovedToolResponseOptions(options);
     this.name = options.name || 'genkit-mcp';
-    this.rawToolResponses = options.rawToolResponses;
-    this.multipart = options.multipart;
+    this.toolResponseMode = options.toolResponseMode;
     this.roots = options.roots;
 
     if (options.mcpServers) {
@@ -174,12 +170,11 @@ export class GenkitMcpHost<Multipart extends boolean = false> {
       `[MCP Host] Connecting to MCP server '${serverName}' in host '${this.name}'.`
     );
     try {
-      const client = new GenkitMcpClient<Multipart>({
+      const client = new GenkitMcpClient({
         name: this.name,
         serverName: serverName,
         mcpServer: { ...config, roots: config.roots || this.roots },
-        rawToolResponses: this.rawToolResponses,
-        multipart: this.multipart,
+        toolResponseMode: this.toolResponseMode,
       });
       this._clients[serverName] = client;
     } catch (e) {
@@ -348,14 +343,15 @@ export class GenkitMcpHost<Multipart extends boolean = false> {
    * not disabled, it calls the client's `getTools` method to fetch its
    * available tools. These are then aggregated into a single array.
    *
-   * This is useful for dynamically providing a list of all available MCP tools
-   * to Genkit, for example, when setting up a Genkit plugin.
+   * The returned tools are not registered with Genkit and can be passed
+   * directly to `generate`.
    *
    * ```ts
-   * const mcpHost = createMcpHost({ ... });
-   * // In your Genkit configuration:
-   * // const allMcpTools = await McpHost.getActiveTools(ai);
-   * // Then, these tools can be used or registered with Genkit.
+   * const mcpHost = defineMcpHost(ai, { ... });
+   * const { text } = await ai.generate({
+   *   prompt: '...',
+   *   tools: await mcpHost.getActiveTools(ai),
+   * });
    * ```
    *
    * @param ai The Genkit instance, used by individual clients to define dynamic
@@ -363,13 +359,9 @@ export class GenkitMcpHost<Multipart extends boolean = false> {
    * @returns A Promise that resolves to an array of `ToolAction` from all
    * active MCP clients.
    */
-  async getActiveTools(
-    ai: Genkit
-  ): Promise<(Multipart extends true ? MultipartToolAction : ToolAction)[]> {
+  async getActiveTools(ai: Genkit): Promise<ToolAction[]> {
     await this.ready();
-    let allTools: (Multipart extends true
-      ? MultipartToolAction
-      : ToolAction)[] = [];
+    let allTools: ToolAction[] = [];
 
     for (const serverName in this._clients) {
       const client = this._clients[serverName];
@@ -402,12 +394,12 @@ export class GenkitMcpHost<Multipart extends boolean = false> {
    *
    * @param ai The Genkit instance, used by individual clients to define dynamic
    * resources.
-   * @returns A Promise that resolves to an array of `DynamicResourceAction` from all
+   * @returns A Promise that resolves to an array of `ResourceAction` from all
    * active MCP clients.
    */
-  async getActiveResources(ai: Genkit): Promise<DynamicResourceAction[]> {
+  async getActiveResources(ai: Genkit): Promise<ResourceAction[]> {
     await this.ready();
-    let allResources: DynamicResourceAction[] = [];
+    let allResources: ResourceAction[] = [];
 
     for (const serverName in this._clients) {
       const client = this._clients[serverName];
@@ -524,7 +516,7 @@ export class GenkitMcpHost<Multipart extends boolean = false> {
   /**
    * Returns an array of all active clients.
    */
-  get activeClients(): GenkitMcpClient<Multipart>[] {
+  get activeClients(): GenkitMcpClient[] {
     return Object.values(this._clients).filter((c) => c.isEnabled());
   }
 
