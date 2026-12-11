@@ -81,6 +81,9 @@ export const flowRun = new Command('run')
             0,
             cmd.args.length - numArgsAfterDashDash
           );
+          if (commandArgs.length === 0) {
+            cmd.error("error: missing required argument 'flowName'");
+          }
           actualData = commandArgs.length > 1 ? commandArgs[1] : undefined;
         }
       }
