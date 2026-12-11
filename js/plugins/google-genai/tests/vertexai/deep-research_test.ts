@@ -24,6 +24,7 @@ import {
   DeepResearchConfigSchema,
   TEST_ONLY,
   defineModel,
+  listActions,
   model,
 } from '../../src/vertexai/deep-research.js';
 import {
@@ -326,6 +327,24 @@ describe('Vertex AI Deep Research', () => {
       assert.strictEqual(
         fetchStub.lastCall.args[0],
         'https://aiplatform.googleapis.com/v1beta1/locations/global/interactions/v1_abc123'
+      );
+    });
+  });
+
+  describe('listActions', () => {
+    it('lists Deep Research models with background-model actionType', () => {
+      const actions = listActions([
+        { name: 'deep-research-preview-04-2026', launchStage: 'PREVIEW' },
+        { name: 'gemini-2.5-flash', launchStage: 'GA' },
+      ]);
+      assert.deepStrictEqual(
+        actions.map((a) => ({ name: a.name, actionType: a.actionType })),
+        [
+          {
+            name: 'vertexai/deep-research-preview-04-2026',
+            actionType: 'background-model',
+          },
+        ]
       );
     });
   });
