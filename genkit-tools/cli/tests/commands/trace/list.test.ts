@@ -46,6 +46,9 @@ describe('trace list command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+    traceList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     traceList.setOptionValue('limit', 15);
     traceList.setOptionValue('status', undefined);
     traceList.setOptionValue('type', undefined);
@@ -220,11 +223,8 @@ describe('trace list command', () => {
   it.each(['0', '-1', '1.5', '10abc'])(
     'should reject invalid limit "%s" before starting manager',
     async (limit) => {
-      const cmd = traceList
-        .exitOverride()
-        .configureOutput({ writeOut: () => {}, writeErr: () => {} });
       await expect(
-        cmd.parseAsync(['node', 'list', '--limit', limit])
+        traceList.parseAsync(['node', 'list', '--limit', limit])
       ).rejects.toThrow(
         /option '-l, --limit <number>' argument '.*' is invalid/
       );
@@ -235,11 +235,8 @@ describe('trace list command', () => {
   it.each(['invalid-status', '1.5', ' ', '-1'])(
     'should reject invalid status "%s" before starting manager',
     async (status) => {
-      const cmd = traceList
-        .exitOverride()
-        .configureOutput({ writeOut: () => {}, writeErr: () => {} });
       await expect(
-        cmd.parseAsync(['node', 'list', '--status', status])
+        traceList.parseAsync(['node', 'list', '--status', status])
       ).rejects.toThrow(/option '--status <status>' argument '.*' is invalid/);
       expect(runWithManager).not.toHaveBeenCalled();
     }
@@ -362,21 +359,21 @@ describe('trace list command', () => {
   });
 
   it('should reject invalid --fields before starting manager', async () => {
-    const cmd = traceList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     await expect(
-      cmd.parseAsync(['node', 'list', '--json', '--fields', 'invalidField'])
+      traceList.parseAsync([
+        'node',
+        'list',
+        '--json',
+        '--fields',
+        'invalidField',
+      ])
     ).rejects.toThrow(/Unknown JSON field: invalidField/);
     expect(runWithManager).not.toHaveBeenCalled();
   });
 
   it('should reject --fields without --json before starting manager', async () => {
-    const cmd = traceList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     await expect(
-      cmd.parseAsync(['node', 'list', '--fields', 'traceId'])
+      traceList.parseAsync(['node', 'list', '--fields', 'traceId'])
     ).rejects.toThrow(/cannot use `--fields` without `--json`/);
     expect(runWithManager).not.toHaveBeenCalled();
   });
