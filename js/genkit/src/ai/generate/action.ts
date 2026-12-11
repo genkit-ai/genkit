@@ -1046,52 +1046,70 @@ function getRoleFromPart(part: Part): Role {
   throw new Error('No recognized fields in content');
 }
 
+function hasToolResource(part: Part): boolean {
+  return !!part.toolResponse?.content?.some((c) => c.resource);
+}
+
+function hasResource(part: Part): boolean {
+  return !!part.resource || hasToolResource(part);
+}
+
 async function applyResources(
   registry: Registry,
   rawRequest: GenerateActionOptions,
   resources: ResourceAction[]
 ): Promise<GenerateActionOptions> {
-  // quick check, if no resources bail.
-  if (!rawRequest.messages.find((m) => !!m.content.find((c) => c.resource))) {
+  if (!rawRequest.messages.some((m) => m.content?.some(hasResource))) {
     return rawRequest;
   }
 
   const updatedMessages = [] as MessageData[];
   for (const m of rawRequest.messages) {
-    if (!m.content.find((c) => c.resource)) {
+    if (!m.content?.some(hasResource)) {
       updatedMessages.push(m);
       continue;
     }
     const updatedContent = [] as Part[];
     for (const p of m.content) {
-      if (!p.resource) {
-        updatedContent.push(p);
-        continue;
-      }
-
-      const resource = await findMatchingResource(
-        registry,
-        resources,
-        p.resource
-      );
-      if (!resource) {
-        throw new GenkitError({
-          status: 'NOT_FOUND',
-          message: `failed to find matching resource for ${p.resource.uri}`,
-        });
-      }
-      const resourceParts = await resource(p.resource);
-      updatedContent.push(...resourceParts.content);
+      updatedContent.push(...(await expandPart(registry, resources, p)));
     }
-
-    updatedMessages.push({
-      ...m,
-      content: updatedContent,
-    });
+    updatedMessages.push({ ...m, content: updatedContent });
   }
 
   return {
     ...rawRequest,
     messages: updatedMessages,
   };
+}
+
+async function expandPart(
+  registry: Registry,
+  resources: ResourceAction[],
+  part: Part
+): Promise<Part[]> {
+  if (part.resource) {
+    const resource = await findMatchingResource(
+      registry,
+      resources,
+      part.resource
+    );
+    if (!resource) {
+      throw new GenkitError({
+        status: 'NOT_FOUND',
+        message: `failed to find matching resource for ${part.resource.uri}`,
+      });
+    }
+    return (await resource(part.resource)).content;
+  }
+  if (!part.toolResponse?.content || !hasToolResource(part)) {
+    return [part];
+  }
+  const content = [] as Part[];
+  for (const c of part.toolResponse.content) {
+    const resource =
+      c.resource &&
+      (await findMatchingResource(registry, resources, c.resource));
+    content.push(...(resource ? (await resource(c.resource!)).content : [c]));
+  }
+  return [{ ...part, toolResponse: { ...part.toolResponse, content } }];
 }
