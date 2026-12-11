@@ -646,7 +646,7 @@ describe('fromOpenAIResponse', () => {
 
   it('explains a cancelled response', () => {
     const result = fromOpenAIResponse(fakeResponse({ status: 'cancelled' }));
-    expect(result.finishReason).toBe('other');
+    expect(result.finishReason).toBe('aborted');
     expect(result.finishMessage).toBe('Response cancelled.');
   });
 
