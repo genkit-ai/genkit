@@ -86,7 +86,7 @@ export const flowRun = new Command('run')
       }
 
       let parsedInput: unknown;
-      if (actualData) {
+      if (actualData !== undefined) {
         try {
           parsedInput = parseJson(actualData);
         } catch (e: unknown) {

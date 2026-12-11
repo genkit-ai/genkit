@@ -192,34 +192,27 @@ export const start = new Command('start')
     // Always start the manager.
     let manager: BaseRuntimeManager;
     let processPromise: Promise<void> | undefined;
-    if (options.flutter) {
-      const dartDefines = Object.entries(envVars).map(
-        ([key, value]) => `--dart-define=${key}=${value}`
-      );
-      const flutterArgs = ['run', ...dartDefines, ...cmd.args];
+    const runtimeSpec: [string, string[]] | undefined = options.flutter
+      ? [
+          'flutter',
+          [
+            'run',
+            ...Object.entries(envVars).map(
+              ([key, value]) => `--dart-define=${key}=${value}`
+            ),
+            ...cmd.args,
+          ],
+        ]
+      : cmd.args.length > 0
+        ? [cmd.args[0], cmd.args.slice(1)]
+        : undefined;
+
+    if (runtimeSpec) {
+      const [runtimeCmd, runtimeArgs] = runtimeSpec;
       const result = await startDevProcessManager(
         projectRoot,
-        'flutter',
-        flutterArgs,
-        {
-          disableRealtimeTelemetry: options.disableRealtimeTelemetry,
-          corsOrigin: options.corsOrigin,
-          experimentalReflectionV2: true,
-          experimentalUseOtel: options.experimentalUseOtel,
-          envVars,
-          telemetryServerUrl,
-          reflectionV2Port,
-          reflectionV2Host: options.reflectionV2Host,
-          auth,
-        }
-      );
-      manager = result.manager;
-      processPromise = result.processPromise;
-    } else if (cmd.args.length > 0) {
-      const result = await startDevProcessManager(
-        projectRoot,
-        cmd.args[0],
-        cmd.args.slice(1),
+        runtimeCmd,
+        runtimeArgs,
         {
           disableRealtimeTelemetry: options.disableRealtimeTelemetry,
           corsOrigin: options.corsOrigin,

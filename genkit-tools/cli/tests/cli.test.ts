@@ -435,7 +435,7 @@ describe('startCLI', () => {
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr).toContain(
-      "'flow:batchRun' has been removed. Run `genkit flow run <flowName> [data]` in a loop instead."
+      "'flow:batchRun' has been removed. Run 'genkit flow run <flowName> [data]' in a loop instead."
     );
   });
 
