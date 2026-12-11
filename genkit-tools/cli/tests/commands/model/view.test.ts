@@ -40,10 +40,16 @@ vi.mock('../../../src/utils/manager-utils.js');
 
 describe('model view command', () => {
   let mockManager: { listActions: ReturnType<typeof vi.fn> };
+  let origArgv: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'model', 'view'];
     process.exitCode = undefined;
+    modelView
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     modelView.args = [];
     modelView.setOptionValue('json', undefined);
     modelView.setOptionValue('fields', undefined);
@@ -58,6 +64,7 @@ describe('model view command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -199,7 +206,6 @@ describe('model view command', () => {
         name: 'googleai/gemini-4-hydrogen',
       }),
     });
-    const origArgv = process.argv;
     process.argv = [
       'node',
       'genkit',
@@ -211,27 +217,23 @@ describe('model view command', () => {
       'run',
       'main.py',
     ];
-    try {
-      await modelView.parseAsync([
-        'node',
-        'view',
-        'googleai/gemini-4-hydrogen',
-        '--',
-        'uv',
-        'run',
-        'main.py',
-      ]);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        {
-          runtimeCommand: ['uv', 'run', 'main.py'],
-          waitForActionKeys: ['/model/googleai/gemini-4-hydrogen'],
-          auth: undefined,
-        }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await modelView.parseAsync([
+      'node',
+      'view',
+      'googleai/gemini-4-hydrogen',
+      '--',
+      'uv',
+      'run',
+      'main.py',
+    ]);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      {
+        runtimeCommand: ['uv', 'run', 'main.py'],
+        waitForActionKeys: ['/model/googleai/gemini-4-hydrogen'],
+        auth: undefined,
+      }
+    );
   });
 });
