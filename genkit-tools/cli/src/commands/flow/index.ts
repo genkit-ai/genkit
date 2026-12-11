@@ -29,6 +29,5 @@ export const flow = new Command('flow')
     formatHelpSection('EXAMPLES', [
       `$ genkit flow run myFlow '{"topic": "pizza"}'`,
       `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm start`,
-      '$ genkit flow run myFlow --batch inputs.json',
     ])
   );

@@ -256,7 +256,8 @@ function getFullCommandName(cmd: Command): string {
 export function formatUnknownCommand(
   cmd: Command,
   unknownArg: string,
-  renamedCommands?: Record<string, string>
+  renamedCommands?: Record<string, string>,
+  removedCommands?: Record<string, string>
 ): string {
   const helper = cmd.createHelp();
   const outputConfig = cmd.configureOutput();
@@ -276,11 +277,17 @@ export function formatUnknownCommand(
     renamedCommands && Object.hasOwn(renamedCommands, unknownArg)
       ? renamedCommands[unknownArg]
       : undefined;
+  const removedHint =
+    removedCommands && Object.hasOwn(removedCommands, unknownArg)
+      ? removedCommands[unknownArg]
+      : undefined;
   if (renamedTarget) {
     lines.push(
       '',
       `'${unknownArg}' has been renamed. Use '${renamedTarget}' instead.`
     );
+  } else if (removedHint) {
+    lines.push('', `'${unknownArg}' has been removed. ${removedHint}`);
   } else {
     const suggestions = suggestCommands(unknownArg, availableNames);
     if (suggestions.length > 0) {
@@ -313,6 +320,8 @@ const configuredUnknownCommandHandlers = new WeakSet<Command>();
 export interface HelpConfigOptions {
   /** Map of retired command names to their replacement usage hints (applied to `cmd` only). */
   renamedCommands?: Record<string, string>;
+  /** Map of removed command names to migration guidance messages (applied to `cmd` only). */
+  removedCommands?: Record<string, string>;
 }
 
 /**
@@ -331,6 +340,7 @@ export function applyHelpConfig(
   if (cmd.commands.length > 0 && !configuredUnknownCommandHandlers.has(cmd)) {
     configuredUnknownCommandHandlers.add(cmd);
     const renamedCommands = options?.renamedCommands;
+    const removedCommands = options?.removedCommands;
     cmd.on('command:*', (operands: string[]) => {
       const outputConfig = cmd.configureOutput();
       const writeErr =
@@ -338,7 +348,9 @@ export function applyHelpConfig(
         ((str: string) => {
           process.stderr.write(str);
         });
-      writeErr(formatUnknownCommand(cmd, operands[0], renamedCommands));
+      writeErr(
+        formatUnknownCommand(cmd, operands[0], renamedCommands, removedCommands)
+      );
       process.exit(1);
     });
   }

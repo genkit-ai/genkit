@@ -431,6 +431,27 @@ describe('formatUnknownCommand', () => {
     );
     expect(output).not.toContain('Did you mean this?');
   });
+
+  it('prints a removal hint when an unknown command is in removedCommands', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    root.command('flow').description('Run flows');
+    applyHelpConfig(root);
+
+    const output = formatUnknownCommand(
+      root,
+      'flow:batchRun',
+      {},
+      {
+        'flow:batchRun':
+          'Run `genkit flow run <flowName> [data]` in a loop instead.',
+      }
+    );
+
+    expect(output).toContain(
+      "'flow:batchRun' has been removed. Run `genkit flow run <flowName> [data]` in a loop instead."
+    );
+    expect(output).not.toContain('Did you mean this?');
+  });
 });
 
 describe('applyHelpConfig', () => {

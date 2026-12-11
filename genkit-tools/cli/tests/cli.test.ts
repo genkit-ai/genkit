@@ -425,6 +425,20 @@ describe('startCLI', () => {
     );
   });
 
+  it('prints a removal hint on stderr for removed 1.x batch commands', async () => {
+    const { stderr, exitSpy } = await runAndCaptureStderr(startCLI, [
+      'node',
+      'genkit',
+      'flow:batchRun',
+      'myFlow',
+    ]);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain(
+      "'flow:batchRun' has been removed. Run `genkit flow run <flowName> [data]` in a loop instead."
+    );
+  });
+
   it('renders grouped help with CORE COMMANDS, ADDITIONAL COMMANDS, EXAMPLES, and LEARN MORE on --help', async () => {
     let stdout = '';
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
