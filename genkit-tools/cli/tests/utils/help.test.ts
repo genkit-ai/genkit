@@ -443,12 +443,12 @@ describe('formatUnknownCommand', () => {
       {},
       {
         'flow:batchRun':
-          'Run `genkit flow run <flowName> [data]` in a loop instead.',
+          "Run 'genkit flow run <flowName> [data]' in a loop instead.",
       }
     );
 
     expect(output).toContain(
-      "'flow:batchRun' has been removed. Run `genkit flow run <flowName> [data]` in a loop instead."
+      "'flow:batchRun' has been removed. Run 'genkit flow run <flowName> [data]' in a loop instead."
     );
     expect(output).not.toContain('Did you mean this?');
   });

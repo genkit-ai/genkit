@@ -85,8 +85,8 @@ const RENAMED_COMMANDS: Record<string, string> = {
  */
 const REMOVED_COMMANDS: Record<string, string> = {
   'flow:batch-run':
-    'Run `genkit flow run <flowName> [data]` in a loop instead.',
-  'flow:batchRun': 'Run `genkit flow run <flowName> [data]` in a loop instead.',
+    "Run 'genkit flow run <flowName> [data]' in a loop instead.",
+  'flow:batchRun': "Run 'genkit flow run <flowName> [data]' in a loop instead.",
 };
 
 function getCommandPath(cmd: Command): string[] {

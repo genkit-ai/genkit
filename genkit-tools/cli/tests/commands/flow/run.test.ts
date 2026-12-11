@@ -173,4 +173,14 @@ describe('flow run command', () => {
       expect.stringContaining('Trace ID:')
     );
   });
+
+  it('rejects empty string [data] as invalid JSON before starting manager', async () => {
+    await flowRun.parseAsync(['node', 'run', 'myFlow', '']);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('Invalid JSON in [data]:')
+    );
+    expect(process.exitCode).toBe(1);
+    expect(runWithManager).not.toHaveBeenCalled();
+  });
 });
