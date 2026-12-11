@@ -39,6 +39,7 @@ import {
   TEST_ONLY,
   VeoConfigSchema,
   defineModel,
+  listActions,
   model,
 } from '../../src/vertexai/veo.js';
 
@@ -377,6 +378,24 @@ describe('Vertex AI Veo', () => {
           'context-api-key'
         );
       });
+    });
+  });
+
+  describe('listActions', () => {
+    it('lists Veo models with background-model actionType', () => {
+      const actions = listActions([
+        { name: 'veo-3.1-generate-001', launchStage: 'GA' },
+        { name: 'gemini-4-carbon', launchStage: 'GA' },
+      ]);
+      assert.deepStrictEqual(
+        actions.map((a) => ({ name: a.name, actionType: a.actionType })),
+        [
+          {
+            name: 'vertexai/veo-3.1-generate-001',
+            actionType: 'background-model',
+          },
+        ]
+      );
     });
   });
 });

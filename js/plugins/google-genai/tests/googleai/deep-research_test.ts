@@ -158,9 +158,15 @@ describe('Deep Research', () => {
         name: 'models/deep-research-streaming-preview',
         supportedGenerationMethods: ['bidiGenerateContent'],
       };
+      const actions = listActions([preview, noGenerate]);
       assert.deepStrictEqual(
-        listActions([preview, noGenerate]).map((a) => a.name),
-        ['googleai/deep-research-preview-04-2026']
+        actions.map((a) => ({ name: a.name, actionType: a.actionType })),
+        [
+          {
+            name: 'googleai/deep-research-preview-04-2026',
+            actionType: 'background-model',
+          },
+        ]
       );
     });
   });
