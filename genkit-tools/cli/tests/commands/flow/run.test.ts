@@ -45,10 +45,17 @@ vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
 vi.mock('../../../src/utils/manager-utils.js');
 
 describe('flow run command', () => {
+  let origArgv: string[];
+
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'flow', 'run'];
     process.exitCode = undefined;
     (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
+    flowRun
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     flowRun.args = [];
     flowRun.setOptionValue('stream', false);
     flowRun.setOptionValue('output', undefined);
@@ -57,16 +64,14 @@ describe('flow run command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
 
   it('rejects invalid --context JSON before starting manager', async () => {
-    const cmd = flowRun
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     await expect(
-      cmd.parseAsync(['node', 'run', 'myFlow', '-c', '{not-json}'])
+      flowRun.parseAsync(['node', 'run', 'myFlow', '-c', '{not-json}'])
     ).rejects.toThrow(
       /option '-c, --context <JSON>' argument '\{not-json\}' is invalid/
     );
@@ -83,7 +88,6 @@ describe('flow run command', () => {
   });
 
   it('does not treat "-- <command>" as [data] when [data] is omitted', async () => {
-    const origArgv = process.argv;
     process.argv = [
       'node',
       'genkit',
@@ -94,37 +98,36 @@ describe('flow run command', () => {
       'npm',
       'start',
     ];
-    try {
-      await flowRun.parseAsync(['node', 'run', 'myFlow', '--', 'npm', 'start']);
-      expect(logger.error).not.toHaveBeenCalled();
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        expect.objectContaining({
-          runtimeCommand: ['npm', 'start'],
-        })
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await flowRun.parseAsync(['node', 'run', 'myFlow', '--', 'npm', 'start']);
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      expect.objectContaining({
+        runtimeCommand: ['npm', 'start'],
+      })
+    );
+  });
+
+  it('rejects missing <flowName> before "-- <command>" without spawning runtime', async () => {
+    process.argv = ['node', 'genkit', 'flow', 'run', '--', 'npm', 'start'];
+    await expect(
+      flowRun.parseAsync(['node', 'run', '--', 'npm', 'start'])
+    ).rejects.toThrow(/missing required argument 'flowName'/);
+    expect(runWithManager).not.toHaveBeenCalled();
   });
 
   it('ignores a trailing "--" with no runtime command arguments', async () => {
-    const origArgv = process.argv;
     process.argv = ['node', 'genkit', 'flow', 'run', 'myFlow', '--'];
-    try {
-      await flowRun.parseAsync(['node', 'run', 'myFlow', '--']);
-      expect(logger.error).not.toHaveBeenCalled();
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        expect.objectContaining({
-          runtimeCommand: undefined,
-        })
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await flowRun.parseAsync(['node', 'run', 'myFlow', '--']);
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      expect.objectContaining({
+        runtimeCommand: undefined,
+      })
+    );
   });
 
   it('propagates flow execution errors so runWithManager formats GenkitToolsError', async () => {
