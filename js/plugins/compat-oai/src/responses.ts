@@ -339,7 +339,8 @@ export function toOpenAIResponsesInput(
  * The message a request chained onto `previousResponseId` continues from: the
  * newest model message with a stored `metadata.openai.responseId` at or after
  * the newest model message whose `responseId` or `previousResponseId` is
- * `previousResponseId`, else that message if its `responseId` matches.
+ * `previousResponseId`. Failing that, the same search from the newest model
+ * message whose `responseId` is `previousResponseId`, else that message.
  * Undefined when no model message matches.
  */
 function chainPoint(
@@ -350,21 +351,31 @@ function chainPoint(
     message.role === 'model'
       ? (message.metadata?.openai as OpenAIMessageMetadata | undefined)
       : undefined;
-  const matches = (metadata: OpenAIMessageMetadata | undefined) =>
-    metadata?.responseId === previousResponseId ||
-    metadata?.previousResponseId === previousResponseId;
-  let start = messages.length - 1;
-  while (start >= 0 && !matches(metadataOf(messages[start]))) start--;
-  if (start < 0) return undefined;
-  for (let i = messages.length - 1; i >= start; i--) {
-    const metadata = metadataOf(messages[i]);
-    if (metadata?.responseId && metadata.stored === true) {
-      return { index: i, responseId: metadata.responseId };
+  const newest = (test: (m: OpenAIMessageMetadata | undefined) => boolean) => {
+    let i = messages.length - 1;
+    while (i >= 0 && !test(metadataOf(messages[i]))) i--;
+    return i;
+  };
+  const storedFrom = (start: number) => {
+    for (let i = messages.length - 1; i >= start; i--) {
+      const metadata = metadataOf(messages[i]);
+      if (metadata?.responseId && metadata.stored === true) {
+        return { index: i, responseId: metadata.responseId };
+      }
     }
-  }
-  return metadataOf(messages[start])?.responseId === previousResponseId
-    ? { index: start, responseId: previousResponseId }
-    : undefined;
+    return undefined;
+  };
+  const start = newest(
+    (m) =>
+      m?.responseId === previousResponseId ||
+      m?.previousResponseId === previousResponseId
+  );
+  if (start < 0) return undefined;
+  const fromStart = storedFrom(start);
+  if (fromStart) return fromStart;
+  const own = newest((m) => m?.responseId === previousResponseId);
+  if (own < 0) return undefined;
+  return storedFrom(own) ?? { index: own, responseId: previousResponseId };
 }
 
 /**
