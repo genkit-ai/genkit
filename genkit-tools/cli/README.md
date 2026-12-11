@@ -28,6 +28,10 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
   start your app in Genkit dev mode with the Developer UI (use `--flutter` for Flutter apps)
 
+- `action list [flags] [-- <command...>]`, `action view [flags] <key> [-- <command...>]`, `action run [flags] <key> [data] [-- <command...>]`
+
+  list, inspect, and run any registered Genkit action
+
 - `flow run [flags] <flowName> [data] [-- <command...>]`
 
   run a flow using provided data
