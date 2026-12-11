@@ -34,10 +34,16 @@ vi.mock('../../../src/utils/manager-utils.js');
 
 describe('model list command', () => {
   let mockManager: { listActions: ReturnType<typeof vi.fn> };
+  let origArgv: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'model', 'list'];
     process.exitCode = undefined;
+    modelList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     modelList.args = [];
     modelList.setOptionValue('json', undefined);
     modelList.setOptionValue('fields', undefined);
@@ -53,6 +59,7 @@ describe('model list command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -154,7 +161,6 @@ describe('model list command', () => {
 
   it('forwards -- <command...> and ignores trailing --', async () => {
     mockManager.listActions.mockResolvedValue({});
-    const origArgv = process.argv;
     process.argv = [
       'node',
       'genkit',
@@ -165,36 +171,28 @@ describe('model list command', () => {
       'npm',
       'start',
     ];
-    try {
-      await modelList.parseAsync([
-        'node',
-        'list',
-        '--json',
-        '--',
-        'npm',
-        'start',
-      ]);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        { runtimeCommand: ['npm', 'start'], auth: undefined }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await modelList.parseAsync([
+      'node',
+      'list',
+      '--json',
+      '--',
+      'npm',
+      'start',
+    ]);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      { runtimeCommand: ['npm', 'start'], auth: undefined }
+    );
 
     vi.clearAllMocks();
     modelList.args = [];
     process.argv = ['node', 'genkit', 'model', 'list', '--'];
-    try {
-      await modelList.parseAsync(['node', 'list', '--']);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        { runtimeCommand: undefined, auth: undefined }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await modelList.parseAsync(['node', 'list', '--']);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      { runtimeCommand: undefined, auth: undefined }
+    );
   });
 });
