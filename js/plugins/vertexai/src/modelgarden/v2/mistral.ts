@@ -170,7 +170,7 @@ export function defineModel(
       ...ref.info,
       configSchema: ref.configSchema,
     },
-    async (request, { streamingRequested, sendChunk }) => {
+    async (request, { streamingRequested, sendChunk, abortSignal }) => {
       const client = getClient(
         request.config?.location || clientOptions.location
       );
@@ -181,6 +181,7 @@ export function defineModel(
           headers: {
             'X-Goog-Api-Client': getGenkitClientHeader(),
           },
+          signal: abortSignal,
         },
       };
       if (!streamingRequested) {
