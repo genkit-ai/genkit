@@ -84,12 +84,6 @@ export const agentRun = addActionRunOptions(
         return;
       }
 
-      if (options.batch && options.prompt !== undefined) {
-        logger.error('Cannot specify both --prompt <text> and --batch <file>.');
-        process.exitCode = 1;
-        return;
-      }
-
       const init: Record<string, unknown> = {};
       if (options.sessionId) {
         init['sessionId'] = options.sessionId;

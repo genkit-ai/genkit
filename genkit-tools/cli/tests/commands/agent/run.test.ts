@@ -47,8 +47,6 @@ describe('agent run command', () => {
     agentRun.setOptionValue('sessionId', undefined);
     agentRun.setOptionValue('snapshotId', undefined);
     agentRun.setOptionValue('stream', false);
-    agentRun.setOptionValue('batch', undefined);
-    agentRun.setOptionValue('label', undefined);
     agentRun.setOptionValue('output', undefined);
     agentRun.setOptionValue('context', undefined);
     agentRun.setOptionValue('json', undefined);
@@ -152,24 +150,6 @@ describe('agent run command', () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       'Cannot specify both [data] and --prompt <text>.'
-    );
-    expect(process.exitCode).toBe(1);
-    expect(runWithManager).not.toHaveBeenCalled();
-  });
-
-  it('rejects specifying both --batch and --prompt before starting manager', async () => {
-    await agentRun.parseAsync([
-      'node',
-      'run',
-      'supportAgent',
-      '--batch',
-      'batch.json',
-      '--prompt',
-      'Hello',
-    ]);
-
-    expect(logger.error).toHaveBeenCalledWith(
-      'Cannot specify both --prompt <text> and --batch <file>.'
     );
     expect(process.exitCode).toBe(1);
     expect(runWithManager).not.toHaveBeenCalled();
