@@ -495,7 +495,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 	ctx = withoutToolCall(ctx)
 
 	if opts.Model == "" {
-		if defaultModel, ok := g.reg.lookupValue(base.DefaultModelKey).(ModelArg); ok && defaultModel != nil && defaultModel.Name() != "" {
+		if defaultModel, ok := g.reg.lookupValue(base.DefaultModelKey).(ModelArg); ok && !base.IsNil(defaultModel) && defaultModel.Name() != "" {
 			opts.Model = defaultModel.Name()
 			model = defaultModel
 			if modelRef, ok := defaultModel.(ModelRef); ok && opts.Config == nil {
@@ -3130,14 +3130,37 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionO
 		sem = make(chan struct{}, genOpts.MaxToolConcurrency)
 	}
 
+	launched := 0
+	unlaunchedIdx := -1
 	for i := range lastMessage.Content {
 		step, ok := steps[i]
 		if !ok {
 			continue
 		}
 		if sem != nil {
-			sem <- struct{}{}
+			if ctx.Err() != nil {
+				unlaunchedIdx = i
+				break
+			}
+			select {
+			case sem <- struct{}{}:
+				if ctx.Err() != nil {
+					<-sem
+					unlaunchedIdx = i
+					break
+				}
+			case <-ctx.Done():
+				unlaunchedIdx = i
+				break
+			}
+			if unlaunchedIdx != -1 {
+				break
+			}
+		} else if ctx.Err() != nil {
+			unlaunchedIdx = i
+			break
 		}
+		launched++
 		go func(idx int, step *resumeStep) {
 			if sem != nil {
 				defer func() { <-sem }()
@@ -3157,16 +3180,16 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionO
 		}(i, step)
 	}
 
-	// Unlike a first run, a resume waits for every restarted sibling even
-	// after one fails: the caller approved these calls, and the failure
-	// below records how the others ended, so a retry of the resume does not
-	// run a finished one again.
+	// Unlike a first run, a resume waits for every launched sibling even after
+	// one fails: the caller approved these calls, and the failure below records
+	// how the others ended, so a retry of the resume does not run a finished
+	// one again.
 	respByIndex := make(map[int]*Part, toolReqCount)
 	interrupted := false
 	failedIndex := -1
 	var failure error
 
-	for range toolReqCount {
+	for range launched {
 		res := <-resultChan
 		if res.err != nil {
 			// The earliest failing request in the message is reported,
@@ -3183,6 +3206,13 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionO
 		} else {
 			respByIndex[res.index] = res.value.toolResponse
 			newContent[res.index] = res.value.toolRequest
+		}
+	}
+
+	if unlaunchedIdx != -1 {
+		cancelErr := toolFailureError(ctx, steps[unlaunchedIdx].request.ToolRequest.Name, ctx.Err())
+		if failure == nil || unlaunchedIdx < failedIndex {
+			failedIndex, failure = unlaunchedIdx, cancelErr
 		}
 	}
 

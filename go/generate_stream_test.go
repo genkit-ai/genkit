@@ -1379,4 +1379,160 @@ func TestToolConcurrencyAndSiblingCancellation(t *testing.T) {
 			t.Error("sibling context was cancelled by a soft tool error")
 		}
 	})
+
+	t.Run("WithMaxToolConcurrency(1) bounds resumed tools in request order", func(t *testing.T) {
+		r := genkittest.MustInit(t)
+		type stepIn struct {
+			ID string `json:"id"`
+		}
+		type confirm struct {
+			OK bool `json:"ok"`
+		}
+
+		var mu sync.Mutex
+		var active, maxActive int
+		var order []string
+
+		gate := genkit.DefineResumableTool[stepIn, string, confirm](r, "gate", "pauses then runs",
+			func(callCtx context.Context, in stepIn, c *confirm) (string, error) {
+				if c == nil {
+					return "", tool.Interrupt(callCtx, nil)
+				}
+				mu.Lock()
+				active++
+				if active > maxActive {
+					maxActive = active
+				}
+				order = append(order, "start:"+in.ID)
+				mu.Unlock()
+
+				time.Sleep(15 * time.Millisecond)
+
+				mu.Lock()
+				order = append(order, "end:"+in.ID)
+				active--
+				mu.Unlock()
+				return in.ID, nil
+			},
+		)
+
+		sm := genkittest.DefineScriptModel(t, r, "test/seq-resume",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "gate", Ref: "1", Input: map[string]any{"id": "a"}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "gate", Ref: "2", Input: map[string]any{"id": "b"}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "gate", Ref: "3", Input: map[string]any{"id": "c"}}),
+				},
+			}},
+			genkittest.Turn{Text: "done"},
+		)
+
+		first, err := genkit.Generate(t.Context(), r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(gate),
+			genkit.WithPrompt("go"),
+		)
+		if err != nil {
+			t.Fatalf("Generate(initial): %v", err)
+		}
+		var resumeParts []*genkit.Part
+		for _, p := range first.Interrupts() {
+			call, ok := gate.Interrupted(p)
+			if !ok {
+				t.Fatalf("Interrupted did not claim %+v", p)
+			}
+			resumeParts = append(resumeParts, call.Restart(confirm{OK: true}))
+		}
+
+		resp, err := genkit.Generate(t.Context(), r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(gate),
+			genkit.WithMessages(first.History()...),
+			genkit.WithResume(resumeParts...),
+			genkit.WithMaxToolConcurrency(1),
+		)
+		if err != nil {
+			t.Fatalf("Generate(resume): %v", err)
+		}
+		if resp.Text() != "done" {
+			t.Fatalf("Text() = %q, want done", resp.Text())
+		}
+		if maxActive != 1 {
+			t.Errorf("maxActive = %d, want 1", maxActive)
+		}
+		want := []string{"start:a", "end:a", "start:b", "end:b", "start:c", "end:c"}
+		if diff := cmp.Diff(want, order); diff != "" {
+			t.Errorf("resume order mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("bounded resume stops launching queued tools on context cancellation", func(t *testing.T) {
+		r := genkittest.MustInit(t)
+		type stepIn struct {
+			ID string `json:"id"`
+		}
+		type confirm struct {
+			OK bool `json:"ok"`
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		var secondRan atomic.Bool
+		gate := genkit.DefineResumableTool[stepIn, string, confirm](r, "cancelGate", "pauses then cancels",
+			func(callCtx context.Context, in stepIn, c *confirm) (string, error) {
+				if c == nil {
+					return "", tool.Interrupt(callCtx, nil)
+				}
+				if in.ID == "a" {
+					cancel()
+					return "", callCtx.Err()
+				}
+				secondRan.Store(true)
+				return in.ID, nil
+			},
+		)
+
+		sm := genkittest.DefineScriptModel(t, r, "test/cancel-resume",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "cancelGate", Ref: "1", Input: map[string]any{"id": "a"}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "cancelGate", Ref: "2", Input: map[string]any{"id": "b"}}),
+				},
+			}},
+		)
+
+		first, err := genkit.Generate(t.Context(), r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(gate),
+			genkit.WithPrompt("go"),
+		)
+		if err != nil {
+			t.Fatalf("Generate(initial): %v", err)
+		}
+		var resumeParts []*genkit.Part
+		for _, p := range first.Interrupts() {
+			call, ok := gate.Interrupted(p)
+			if !ok {
+				t.Fatalf("Interrupted did not claim %+v", p)
+			}
+			resumeParts = append(resumeParts, call.Restart(confirm{OK: true}))
+		}
+
+		_, err = genkit.Generate(ctx, r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(gate),
+			genkit.WithMessages(first.History()...),
+			genkit.WithResume(resumeParts...),
+			genkit.WithMaxToolConcurrency(1),
+		)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Generate(resume) err = %v, want context.Canceled", err)
+		}
+		if secondRan.Load() {
+			t.Error("second resumed tool ran after context cancellation")
+		}
+	})
 }

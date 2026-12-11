@@ -433,12 +433,15 @@ func LookupDataPrompt[In, Out any](g *Genkit, name string) *DataPrompt[In, Out] 
 //
 //   - [WithModel], [WithModelName]: Call a different model
 //   - [WithConfig]: Replace the generation config
-//   - [WithDocs], [WithTextDocs]: Replace the context documents, skipping any [WithDocsFn]
-//   - [WithTools], [WithToolChoice], [WithMaxTurns], [WithReturnToolRequests], [WithFailOnToolError]: Change tool behavior
+//   - [WithToolChoice], [WithMaxTurns], [WithMaxToolConcurrency], [WithReturnToolRequests], [WithFailOnToolError]: Change tool behavior
 //   - [WithStreaming]: Receive streamed chunks
 //
-// [WithUse] adds middleware for this execution. It runs inside the
-// prompt's own middleware, which still applies.
+// Additions, each appending to what the prompt was defined with:
+//
+//   - [WithTools]: Append tools (identical tools are deduplicated)
+//   - [WithDocs], [WithTextDocs]: Append context documents after the prompt's own docs and [WithDocsFn]
+//   - [WithResources]: Append resources (later resources win on matching URIs)
+//   - [WithUse]: Append middleware (runs inside the prompt's own middleware)
 func (p *Prompt[In, Out, Stream]) Execute(ctx context.Context, input In, opts ...PromptExecuteOption) (Out, *ModelResponse, error) {
 	resp, err := p.execute(ctx, input, opts)
 	if err != nil {
@@ -673,10 +676,6 @@ func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, o
 			var value Stream
 			if rawChunks {
 				value = any(chunk).(Stream)
-			} else if text, ok := any(chunk.Text()).(Stream); ok {
-				// A string stream type takes the chunk's text, as a string
-				// output takes the response's.
-				value = text
 			} else {
 				parsed, ok, err := chunkOutput[Stream](chunk)
 				if err != nil {

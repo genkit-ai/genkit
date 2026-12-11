@@ -1256,15 +1256,23 @@ the interaction and continue it on the next turn.
   read one with `action.ContextValue[T]`; `action.ContextValue[any]`
   returns a value as stored. `core.FromContext` returned the stored map, so a
   flow that wrote to it changed the values its caller's context held.
-- **`WithPlugins` accumulates.** A second `genkit.WithPlugins` option adds to
-  the first instead of making `genkit.Init` return an error, so a helper can
-  extend a base option list.
+- **`WithDefaultModel` takes a `ModelArg`, and `Init` options follow standard merge rules.**
+  `genkit.WithDefaultModel` now accepts a `genkit.ModelArg` (`*Model`, `*BackgroundModel`,
+  or `ModelRef`, whose config applies when the request sets none), matching `WithModel`.
+  Pass a string model name with `genkit.WithDefaultModelName`. Use `genkit.WithDefaultUse`
+  to attach global middleware on `genkit.Init`. Single-value `InitOption`s take the last
+  value set instead of returning an error when repeated, and `WithPlugins` and
+  `WithDefaultUse` accumulate.
 - **A nil model or embedder sets nothing.** `genkit.WithModel` and
   `genkit.WithEmbedder` ignore the nil `*genkit.Model`, `*genkit.BackgroundModel`, or
   `*genkit.Embedder` of a lookup that found nothing. It no longer replaces a model
   set by an earlier option.
-- **Tools have a typed `Run`.** `(*genkit.Tool[In, Out]).Run(ctx, in)` returns an
-  `Out`. `RunRaw` stays for a tool looked up by name.
+- **Tools have a typed `Run`, and `RunRaw` returns `*ToolResult`.** `(*genkit.Tool[In, Out]).Run(ctx, in)`
+  returns an `Out`. `MultipartToolResponse` is renamed to `genkit.ToolResult`,
+  `RunRawMultipart` is removed, and `RunRaw` returns `(*genkit.ToolResult, error)` directly.
+- **`Prompt.Execute` list options append.** `WithTools` appends and deduplicates identical
+  tools, `WithDocs` / `WithTextDocs` append after the prompt's own docs and `WithDocsFn`,
+  and `WithResources` appends with last-wins matching on URI.
 - **`(*ai.Tool).IsMultipart` is removed.** No Go tool is multipart, so it
   always returned false.
 - **`genkit.ListFlows` returns `[]genkit.AnyFlow`.** `genkit.ListFlows(g)`
