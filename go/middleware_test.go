@@ -62,7 +62,7 @@ func (c counterConfig) New(ctx context.Context) (*Hooks, error) {
 			}
 			return next(ctx, p)
 		},
-		WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+		WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 			if c.sharedToolCalls != nil {
 				atomic.AddInt32(c.sharedToolCalls, 1)
 			}
@@ -347,7 +347,7 @@ func TestMiddlewareToolHook(t *testing.T) {
 	var called int32
 	tracker := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
-			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				atomic.AddInt32(&called, 1)
 				return next(ctx, p)
 			},
@@ -786,7 +786,7 @@ func TestWrapToolInterrupts(t *testing.T) {
 
 	interrupter := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
-			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				return nil, &base.ToolInterruptError{Data: map[string]any{"reason": "blocked"}}
 			},
 		}, nil
@@ -829,7 +829,7 @@ func defineCountingTool(t *testing.T, r *Genkit, name string, calls *int32) AnyT
 func TestWrapToolShortCircuitEmitsToolSpan(t *testing.T) {
 	tests := []struct {
 		name      string
-		hook      func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error)
+		hook      func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error)
 		wantState string
 		// wantGenerateErr is true for the case that fails the whole call
 		// rather than resolving the turn; the span is recorded either way.
@@ -837,21 +837,21 @@ func TestWrapToolShortCircuitEmitsToolSpan(t *testing.T) {
 	}{
 		{
 			name: "cached response",
-			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
-				return &MultipartToolResponse{Output: "from cache"}, nil
+			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
+				return &ToolResult{Output: "from cache"}, nil
 			},
 			wantState: "success",
 		},
 		{
 			name: "interrupt",
-			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				return nil, &base.ToolInterruptError{Data: map[string]any{"reason": "blocked"}}
 			},
 			wantState: "error",
 		},
 		{
 			name: "injected error",
-			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				return nil, &base.ToolFailError{Err: errors.New("denied")}
 			},
 			wantState:       "error",
@@ -859,7 +859,7 @@ func TestWrapToolShortCircuitEmitsToolSpan(t *testing.T) {
 		},
 		{
 			name: "soft injected error",
-			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				return nil, errors.New("denied softly")
 			},
 			wantState: "error",
@@ -922,18 +922,18 @@ func TestWrapToolPassThroughEmitsSingleToolSpan(t *testing.T) {
 
 	tests := []struct {
 		name string
-		hook func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error)
+		hook func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error)
 	}{
 		{
 			name: "mutates the params it was handed",
-			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				p.Request = &ToolRequest{Name: p.Request.Name, Ref: p.Request.Ref, Input: rewritten}
 				return next(ctx, p)
 			},
 		},
 		{
 			name: "hands next a params struct of its own",
-			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				return next(ctx, &ToolParams{
 					Request: &ToolRequest{Name: p.Request.Name, Ref: p.Request.Ref, Input: rewritten},
 					Tool:    p.Tool,
@@ -1040,10 +1040,10 @@ func TestWrapToolValidationErrorReturnedToModel(t *testing.T) {
 
 	errorHandler := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
-			WrapTool: func(ctx context.Context, params *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, params *ToolParams, next ToolNext) (*ToolResult, error) {
 				resp, err := next(ctx, params)
 				if errors.Is(err, status.ErrInvalidInput) {
-					return &MultipartToolResponse{
+					return &ToolResult{
 						Content: []*Part{NewTextPart(fmt.Sprintf("Validation error: %v", err))},
 						Output:  "tool call failed; see content for details",
 					}, nil
@@ -1113,7 +1113,7 @@ func TestWrapToolPreservesMetadata(t *testing.T) {
 	var sawMetadata map[string]any
 	reader := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
-			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				resp, err := next(ctx, p)
 				if err != nil {
 					return nil, err
@@ -1211,7 +1211,7 @@ func TestMiddlewareHookOrderOnToolRestart(t *testing.T) {
 				record("model")
 				return next(ctx, p)
 			},
-			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				record("tool")
 				return next(ctx, p)
 			},
@@ -1284,6 +1284,67 @@ func TestMiddlewareRefArg_NewErrors(t *testing.T) {
 	// of silently producing nil hooks.
 	if _, err := (middlewareRefArg{name: "x"}).New(testCtx); err == nil {
 		t.Fatal("expected middlewareRefArg.New to return an error")
+	}
+}
+
+func TestHooksImplementsMiddleware(t *testing.T) {
+	r := newTestRegistry(t)
+	var seen []string
+
+	m := defineFakeModel(t, r, fakeModelConfig{
+		name: "test/hooks-mw",
+		handler: func(ctx context.Context, req *ModelRequest, _ ModelStreamCallback) (*ModelResponse, error) {
+			if len(req.Messages) == 1 {
+				return &ModelResponse{
+					Request: req,
+					Message: &Message{
+						Role:    RoleModel,
+						Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "helper", Ref: "1", Input: map[string]any{}})},
+					},
+				}, nil
+			}
+			return &ModelResponse{Request: req, Message: NewModelTextMessage("done")}, nil
+		},
+	})
+	helper := NewTool("helper", "contributed by Hooks", func(context.Context, struct{}) (string, error) {
+		seen = append(seen, "tool-body")
+		return "ok", nil
+	})
+
+	resp, err := Generate(testCtx, r,
+		WithModel(m),
+		WithPrompt("hi"),
+		WithUse(Hooks{
+			Tools: []AnyTool{helper},
+			WrapGenerate: func(ctx context.Context, p *GenerateParams, next GenerateNext) (*ModelResponse, error) {
+				seen = append(seen, "gen")
+				return next(ctx, p)
+			},
+			WrapModel: func(ctx context.Context, p *ModelParams, next ModelNext) (*ModelResponse, error) {
+				seen = append(seen, "model")
+				return next(ctx, p)
+			},
+			WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
+				seen = append(seen, "tool")
+				return next(ctx, p)
+			},
+		}),
+	)
+	assertNoError(t, err)
+	if resp.Text() != "done" {
+		t.Fatalf("Text() = %q, want done", resp.Text())
+	}
+	want := []string{"gen", "model", "tool", "tool-body", "gen", "model"}
+	if !slices.Equal(seen, want) {
+		t.Errorf("hook order = %v, want %v", seen, want)
+	}
+
+	// Typed nil *Hooks and nil MiddlewareFunc are rejected rather than panicking.
+	if _, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse((*Hooks)(nil))); !errors.Is(err, status.ErrInvalidArgument) {
+		t.Errorf("typed nil *Hooks err = %v, want INVALID_ARGUMENT", err)
+	}
+	if _, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse(MiddlewareFunc(nil))); !errors.Is(err, status.ErrInvalidArgument) {
+		t.Errorf("nil MiddlewareFunc err = %v, want INVALID_ARGUMENT", err)
 	}
 }
 

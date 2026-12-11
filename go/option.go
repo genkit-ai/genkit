@@ -159,7 +159,8 @@ type commonGenOptions struct {
 	Tools              []ToolArg     // References to tools to use.
 	Resources          []ResourceArg // Resources available during generation.
 	ToolChoice         ToolChoice    // Whether tool calls are required, disabled, or optional.
-	MaxTurns           int           // Maximum number of tool call iterations.
+	MaxTurns           *int          // Maximum number of tool call iterations.
+	MaxToolConcurrency *int          // Maximum number of tools executed concurrently per turn (0 = unbounded).
 	ReturnToolRequests *bool         // Whether to return tool requests instead of making the tool calls and continuing the generation.
 	FailOnToolError    *bool         // Whether a tool execution error fails the generation instead of returning to the model.
 	Use                []Middleware  // Middleware to apply to generation (Generate, Model, and Tool hooks).
@@ -189,8 +190,11 @@ func (o *commonGenOptions) applyCommonGen(opts *commonGenOptions) {
 	if o.ToolChoice != "" {
 		opts.ToolChoice = o.ToolChoice
 	}
-	if o.MaxTurns > 0 {
+	if o.MaxTurns != nil {
 		opts.MaxTurns = o.MaxTurns
+	}
+	if o.MaxToolConcurrency != nil {
+		opts.MaxToolConcurrency = o.MaxToolConcurrency
 	}
 	if o.ReturnToolRequests != nil {
 		opts.ReturnToolRequests = o.ReturnToolRequests
@@ -274,8 +278,9 @@ func WithMessagesFn[In any](fn func(context.Context, In) ([]*Message, error)) Co
 
 // WithTools adds tools to use for the generate request: tools ([AnyTool]),
 // tool names ([ToolName]), and [Toolset] values, which are expanded into their
-// tools when the request runs. Repeating this option appends; duplicate tool
-// names are rejected when the request runs.
+// tools when the request runs. Repeating this option appends and deduplicates
+// identical tools; distinct tools with the same name are rejected when the
+// request runs.
 func WithTools(tools ...ToolArg) CommonGenOption {
 	return &commonGenOptions{Tools: tools}
 }
@@ -315,9 +320,9 @@ func WithModelName(name string) CommonGenOption {
 // generate loop, model calls, and tool executions. Repeating this option
 // appends to the chain.
 //
-// Accepts either a middleware config struct (produced by a plugin) or an
-// inline adapter via [MiddlewareFunc]. The chain applies outer-to-inner, so
-// WithUse(A, B) expands to A { B { ... } }.
+// Accepts a middleware config struct (produced by a plugin), a [Hooks] value
+// for stateless inline hooks, or a [MiddlewareFunc] for per-call inline state.
+// The chain applies outer-to-inner, so WithUse(A, B) expands to A { B { ... } }.
 func WithUse(middleware ...Middleware) CommonGenOption {
 	return &commonGenOptions{Use: middleware}
 }
@@ -330,9 +335,25 @@ func WithStepName(name string) GenerateOption {
 // WithMaxTurns sets the maximum number of tool call iterations before erroring.
 // A tool call happens when tools are provided in the request and a model decides to call one or more as a response.
 // Each round trip, including multiple tools in parallel, counts as one turn.
-// Defaults to 50.
+// Defaults to 50 when 0 or unset. Repeating this option takes the last value set.
 func WithMaxTurns(maxTurns int) CommonGenOption {
-	return &commonGenOptions{MaxTurns: maxTurns}
+	return &commonGenOptions{MaxTurns: &maxTurns}
+}
+
+// WithMaxToolConcurrency bounds how many tool calls execute concurrently in a
+// single turn. Pass 1 to run tools sequentially in request order, or 0 for
+// unbounded concurrency (the default). Negative values fail with
+// [status.ErrInvalidArgument]. Repeating this option takes the last value set.
+func WithMaxToolConcurrency(n int) CommonGenOption {
+	return &commonGenOptions{MaxToolConcurrency: &n}
+}
+
+// intVal dereferences p, returning 0 when nil.
+func intVal(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
 }
 
 // WithReturnToolRequests configures whether to return tool requests instead of making the tool calls and continuing the generation.

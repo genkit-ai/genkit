@@ -537,9 +537,10 @@ func expandResourceEntries(ctx context.Context, entries []resourceEntry) ([]*Res
 }
 
 // processResources validates args and replaces any resource parts in messages
-// with their resolved content. Explicit args are checked in order before
-// registered resources. When no message contains a resource part, messages is
-// returned unchanged without expanding any [ResourceSet].
+// with their resolved content. Explicit args are checked last-to-first (so
+// later resources override earlier ones with the same URI) before registered
+// resources. When no message contains a resource part, messages is returned
+// unchanged without expanding any [ResourceSet].
 func processResources(ctx context.Context, g *Genkit, messages []*Message, args []ResourceArg) ([]*Message, error) {
 	entries, err := validateResourceArgs(g, args)
 	if err != nil {
@@ -594,9 +595,9 @@ func processResources(ctx context.Context, g *Genkit, messages []*Message, args 
 }
 
 func matchExplicitResource(resources []*Resource, uri string) *Resource {
-	for _, res := range resources {
-		if res.Matches(uri) {
-			return res
+	for i := len(resources) - 1; i >= 0; i-- {
+		if resources[i].Matches(uri) {
+			return resources[i]
 		}
 	}
 	return nil

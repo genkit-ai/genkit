@@ -201,10 +201,8 @@ type AnyTool interface {
 	ToolArg
 	// Definition returns the definition for this tool to be passed to models.
 	Definition() *ToolDefinition
-	// RunRaw runs this tool using the provided raw input and returns just the output.
-	RunRaw(ctx context.Context, input any) (any, error)
-	// RunRawMultipart runs this tool and returns the full [MultipartToolResponse].
-	RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error)
+	// RunRaw runs this tool using the provided raw input and returns the full [ToolResult].
+	RunRaw(ctx context.Context, input any) (*ToolResult, error)
 	// registerTool registers the tool with the given registry. Generation uses it
 	// to make a tool passed to [WithTools] or [Hooks.Tools] reachable for the
 	// call; a tool from [LookupTool] is registered already.
@@ -432,13 +430,13 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 	}
 	metadata := toolMetadata(name, description, toolOpts.Metadata, resumeSchemaFor[Res]())
 	applyStrictMetadata(metadata, toolOpts.StrictSchema)
-	wrapped := func(ctx context.Context, input In) (*MultipartToolResponse, error) {
-		return runToolFunc(ctx, name, func(ctx context.Context) (*MultipartToolResponse, error) {
+	wrapped := func(ctx context.Context, input In) (*ToolResult, error) {
+		return runToolFunc(ctx, name, func(ctx context.Context) (*ToolResult, error) {
 			output, err := run(ctx, input)
 			if err != nil {
 				return nil, err
 			}
-			return &MultipartToolResponse{Output: output}, nil
+			return &ToolResult{Output: output}, nil
 		})
 	}
 	act := action.New(action.TypeToolV2, name, &action.Options{
@@ -501,14 +499,14 @@ func toolMetadata(name, description string, own, resumeSchema map[string]any) ma
 // that calls another tool directly. It gets its own sink, folded here, and
 // none of the enclosing call's restart state, so the enclosing call's
 // attachments and resume stay with that call.
-func runToolFunc(ctx context.Context, name string, run func(ctx context.Context) (*MultipartToolResponse, error)) (*MultipartToolResponse, error) {
+func runToolFunc(ctx context.Context, name string, run func(ctx context.Context) (*ToolResult, error)) (*ToolResult, error) {
 	if base.ToolPartSinkKey.FromContext(ctx) != nil && base.ToolCallKey.FromContext(ctx).Claim(name) {
 		resp, err := run(ctx)
 		if err != nil {
 			return nil, err
 		}
 		if resp == nil {
-			resp = &MultipartToolResponse{}
+			resp = &ToolResult{}
 		}
 		return resp, nil
 	}
@@ -533,9 +531,9 @@ func runToolFunc(ctx context.Context, name string, run func(ctx context.Context)
 // its metadata, an attached key replacing the one resp carries. A function may
 // return a nil response with no error, which the envelope treats as an empty
 // one, so the attachments still have a response to land on.
-func foldAttachedParts(resp *MultipartToolResponse, sink *base.PartSink) *MultipartToolResponse {
+func foldAttachedParts(resp *ToolResult, sink *base.PartSink) *ToolResult {
 	if resp == nil {
-		resp = &MultipartToolResponse{}
+		resp = &ToolResult{}
 	}
 	parts, metadata := sink.Close()
 	for _, p := range parts {
@@ -672,8 +670,8 @@ func (t *ResumableTool[In, Out, Res]) Run(ctx context.Context, input In) (Out, e
 	if t == nil {
 		return base.Zero[Out](), errNilTool("Run")
 	}
-	var resp *MultipartToolResponse
-	if a, ok := t.action.(*action.Action[In, *MultipartToolResponse, struct{}]); ok {
+	var resp *ToolResult
+	if a, ok := t.action.(*action.Action[In, *ToolResult, struct{}]); ok {
 		r, err := a.Run(ctx, input, nil)
 		if err != nil {
 			return base.Zero[Out](), &toolCallError{name: t.Name(), err: err}
@@ -681,7 +679,7 @@ func (t *ResumableTool[In, Out, Res]) Run(ctx context.Context, input In) (Out, e
 		resp = r
 	} else {
 		// A tool wrapped from a registered action of another input type.
-		r, err := t.RunRawMultipart(ctx, input)
+		r, err := t.RunRaw(ctx, input)
 		if err != nil {
 			return base.Zero[Out](), err
 		}
@@ -695,19 +693,10 @@ func (t *ResumableTool[In, Out, Res]) Run(ctx context.Context, input In) (Out, e
 }
 
 // RunRaw runs this tool using the provided raw map format data (JSON parsed as map[string]any).
-func (t *ResumableTool[In, Out, Res]) RunRaw(ctx context.Context, input any) (any, error) {
-	resp, err := t.RunRawMultipart(ctx, input)
-	if err != nil {
-		return nil, err
-	}
-	return resp.Output, nil
-}
-
-// RunRawMultipart runs this tool using the provided raw map format data (JSON parsed as map[string]any).
-// It returns the full multipart response.
-func (t *ResumableTool[In, Out, Res]) RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error) {
+// It returns the full [ToolResult] including structured output, content parts, and metadata.
+func (t *ResumableTool[In, Out, Res]) RunRaw(ctx context.Context, input any) (*ToolResult, error) {
 	if t == nil {
-		return nil, errNilTool("RunRawMultipart")
+		return nil, errNilTool("RunRaw")
 	}
 	mi, err := json.Marshal(input)
 	if err != nil {
@@ -718,7 +707,7 @@ func (t *ResumableTool[In, Out, Res]) RunRawMultipart(ctx context.Context, input
 		return nil, &toolCallError{name: t.Name(), err: err}
 	}
 
-	var resp MultipartToolResponse
+	var resp ToolResult
 	if err := json.Unmarshal(output.Output, &resp); err != nil {
 		return nil, status.Errorf(status.ErrInvalidOutput, "parsing output of tool %q: %w", t.Name(), err)
 	}
@@ -1042,19 +1031,40 @@ func newResponsePart(interruptPart *Part, output any, metadata map[string]any) *
 // A [Toolset] is expanded into its tools. Unregistered tools from a toolset
 // must not shadow a different registered tool of the same name; a toolset may
 // return registered tools directly.
-// Returns an error if there are tool refs with duplicate names.
+// Repeated references to the same tool are deduplicated in declaration order;
+// distinct tools with the same name return an error.
 func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
-	toolMap := make(map[string]bool)
-	add := func(name string) error {
-		if toolMap[name] {
-			return status.Errorf(status.ErrInvalidArgument, "duplicate tool %q", name)
+	seen := make(map[string]bool)
+	seenAction := make(map[string]action.Any)
+	add := func(name string, act action.Any) (deduped bool, err error) {
+		if seen[name] {
+			prev := seenAction[name]
+			if prev == nil {
+				if reg := LookupTool(g, name); reg != nil {
+					prev = reg.toolAction()
+				}
+			}
+			cur := act
+			if cur == nil {
+				if reg := LookupTool(g, name); reg != nil {
+					cur = reg.toolAction()
+				}
+			}
+			if prev == cur {
+				return true, nil
+			}
+			return false, status.Errorf(status.ErrInvalidArgument, "duplicate tool %q", name)
 		}
-		toolMap[name] = true
+		seen[name] = true
+		seenAction[name] = act
 		toolNames = append(toolNames, name)
-		return nil
+		return false, nil
 	}
 
 	for _, toolRef := range toolRefs {
+		if base.IsNil(toolRef) {
+			continue
+		}
 		if ts, ok := toolRef.(Toolset); ok {
 			tools, err := ts.Tools(ctx)
 			if err != nil {
@@ -1065,8 +1075,12 @@ func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (too
 					return nil, nil, fmt.Errorf("toolset %q: returned a nil tool", ts.Name())
 				}
 				name := tool.Name()
-				if err := add(name); err != nil {
+				deduped, err := add(name, tool.toolAction())
+				if err != nil {
 					return nil, nil, err
+				}
+				if deduped {
+					continue
 				}
 				if existing := LookupTool(g, name); existing != nil {
 					if existing.toolAction() == tool.toolAction() {
@@ -1080,8 +1094,16 @@ func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (too
 		}
 
 		name := toolRef.Name()
-		if err := add(name); err != nil {
+		var act action.Any
+		if tool, ok := toolRef.(AnyTool); ok {
+			act = tool.toolAction()
+		}
+		deduped, err := add(name, act)
+		if err != nil {
 			return nil, nil, err
+		}
+		if deduped {
+			continue
 		}
 		if LookupTool(g, name) == nil {
 			if tool, ok := toolRef.(AnyTool); ok {

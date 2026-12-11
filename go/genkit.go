@@ -137,11 +137,12 @@ func (g *Genkit) isChild() bool {
 
 // genkitOptions are options for configuring the Genkit instance.
 type genkitOptions struct {
-	DefaultModel string   // Default model to use if no other model is specified.
-	PromptDir    string   // Directory where dotprompts are stored. Will be loaded automatically on initialization.
-	PromptFS     fs.FS    // Embedded filesystem containing prompts (alternative to PromptDir).
-	Plugins      []Plugin // Plugin to initialize automatically.
-	Experimental bool     // Whether the experimental genkitx surface is allowed to be used.
+	DefaultModel ModelArg     // Default model to use if no other model is specified.
+	DefaultUse   []Middleware // Default middleware to apply to every generation.
+	PromptDir    string       // Directory where dotprompts are stored. Will be loaded automatically on initialization.
+	PromptFS     fs.FS        // Embedded filesystem containing prompts (alternative to PromptDir).
+	Plugins      []Plugin     // Plugin to initialize automatically.
+	Experimental bool         // Whether the experimental genkitx surface is allowed to be used.
 	// ReflectionPort is the exact reflection API port; nil means unset (probe
 	// from 3100) and 0 lets the OS pick. A pointer so that 0 is not mistaken
 	// for unset. See [WithReflectionPort].
@@ -153,42 +154,31 @@ type InitOption interface {
 	apply(g *genkitOptions) error
 }
 
-// apply applies the options to the Genkit options.
+// apply applies the options to the Genkit options. Single-value options take
+// the last value set; collection options (Plugins, DefaultUse) append in order.
 func (o *genkitOptions) apply(gOpts *genkitOptions) error {
-	if o.DefaultModel != "" {
-		if gOpts.DefaultModel != "" {
-			return errors.New("cannot set default model more than once (WithDefaultModel)")
-		}
+	if o.DefaultModel != nil {
 		gOpts.DefaultModel = o.DefaultModel
 	}
 
+	gOpts.DefaultUse = append(gOpts.DefaultUse, o.DefaultUse...)
+
 	if o.PromptDir != "" {
-		if gOpts.PromptDir != "" {
-			return errors.New("cannot set prompt directory more than once (WithPromptDir)")
-		}
 		gOpts.PromptDir = o.PromptDir
 	}
 
 	if o.PromptFS != nil {
-		if gOpts.PromptFS != nil {
-			return errors.New("cannot set prompt filesystem more than once (WithPromptFS)")
-		}
 		gOpts.PromptFS = o.PromptFS
 	}
 
 	// Plugins accumulate, so a helper can add to a base option list.
 	gOpts.Plugins = append(gOpts.Plugins, o.Plugins...)
 
-	// Experimental is a pure opt-in toggle, so applying it more than once is
-	// harmless and idempotent rather than an error.
 	if o.Experimental {
 		gOpts.Experimental = true
 	}
 
 	if o.ReflectionPort != nil {
-		if gOpts.ReflectionPort != nil {
-			return errors.New("cannot set reflection port more than once (WithReflectionPort)")
-		}
 		gOpts.ReflectionPort = o.ReflectionPort
 	}
 
@@ -202,16 +192,50 @@ func WithPlugins(plugins ...Plugin) InitOption {
 	return &genkitOptions{Plugins: plugins}
 }
 
-// WithDefaultModel sets the default model name to use for generation tasks
-// when no specific model is provided in the request options, typically
-// formatted as "<provider>/<model-id>" (for example,
-// "googleai/gemini-flash-latest").
+// WithDefaultModel sets the default model to use for generation tasks when no
+// model is provided in the request options. Accepts a [*Model],
+// [*BackgroundModel], or [ModelRef] (whose default config also applies when the
+// request sets no [WithConfig]).
 //
-// The name may refer to a model registered via [DefineModel] or one
-// resolved on demand by a dynamic plugin via its provider prefix. This option
-// can only be applied once.
-func WithDefaultModel(model string) InitOption {
+// Repeating this option, or mixing it with [WithDefaultModelName], takes the
+// last model set. A nil model sets no default and does not replace an earlier
+// one.
+func WithDefaultModel(model ModelArg) InitOption {
+	switch m := model.(type) {
+	case *Model:
+		if m == nil {
+			model = nil
+		}
+	case *BackgroundModel:
+		if m == nil {
+			model = nil
+		}
+	}
 	return &genkitOptions{DefaultModel: model}
+}
+
+// WithDefaultModelName sets the default model name to use for generation tasks
+// when no model is provided in the request options, typically formatted as
+// "<provider>/<model-id>" (for example, "googleai/gemini-flash-latest").
+//
+// Repeating this option, or mixing it with [WithDefaultModel], takes the last
+// model set.
+func WithDefaultModelName(name string) InitOption {
+	if name == "" {
+		return &genkitOptions{}
+	}
+	return WithDefaultModel(NewModelRef(name, nil))
+}
+
+// WithDefaultUse configures middleware applied automatically to every
+// generation run on this [Genkit] instance (via [Generate], [Prompt.Execute],
+// [GenerateWithRequest], or the generate action). Repeating this option appends
+// in order.
+//
+// Default middleware runs outermost, wrapping prompt-level and per-call [WithUse]
+// middleware (Init defaults -> Prompt -> Call).
+func WithDefaultUse(middleware ...Middleware) InitOption {
+	return &genkitOptions{DefaultUse: middleware}
 }
 
 // WithPromptDir specifies the directory where `.prompt` files are located.
@@ -275,8 +299,8 @@ func WithExperimental() InitOption {
 //
 // The GENKIT_REFLECTION_PORT environment variable overrides this. The option
 // does not start the server by itself: the server runs under GENKIT_ENV=dev
-// or with GENKIT_REFLECTION_ENABLED=true.
-// This option can only be applied once.
+// or with GENKIT_REFLECTION_ENABLED=true. Repeating this option takes the last
+// port set.
 func WithReflectionPort(port int) InitOption {
 	return &genkitOptions{ReflectionPort: &port}
 }
@@ -304,7 +328,7 @@ func WithReflectionPort(port int) InitOption {
 //
 //	g, err := genkit.Init(ctx,
 //		genkit.WithPlugins(&googlegenai.GoogleAI{}),
-//		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
+//		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
 //		genkit.WithPromptDir("./prompts"),
 //	)
 //	if err != nil {
@@ -336,6 +360,11 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 		if err := opt.apply(gOpts); err != nil {
 			return nil, fmt.Errorf("Init: error applying options: %w", err)
 		}
+	}
+
+	defaultUseRefs, err := configsToRefs(gOpts.DefaultUse)
+	if err != nil {
+		return nil, fmt.Errorf("Init: %w", err)
 	}
 
 	// The reflection API runs under GENKIT_ENV=dev, or in any environment with
@@ -402,6 +431,7 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 	}
 
 	r.registerValue(base.DefaultModelKey, gOpts.DefaultModel)
+	r.registerValue(base.DefaultUseKey, defaultUseRefs)
 	r.registerValue(base.PromptDirKey, gOpts.PromptDir)
 	r.registerValue(base.ExperimentalKey, gOpts.Experimental)
 

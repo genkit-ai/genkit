@@ -189,7 +189,8 @@ packages:
             doc: OutputSchema is a valid JSON Schema describing the output of the tool.
 
       MultipartToolResponse:
-        doc: MultipartToolResponse represents a tool response with both structured output and content parts.
+        name: ToolResult
+        doc: ToolResult represents a tool execution result with both structured output and content parts.
         fields:
           content:
             doc: Content holds additional message parts providing context or details.
@@ -403,6 +404,8 @@ packages:
 
       GenerateActionOptions:
         doc: GenerateActionOptions holds configuration for a generate action request.
+        extra_fields:
+          MaxToolConcurrency: 'int `json:"maxToolConcurrency,omitempty"`'
         fields:
           background:
             doc: |-

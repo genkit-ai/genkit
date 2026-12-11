@@ -138,18 +138,18 @@ logRequests := func(next ai.ModelFunc) ai.ModelFunc {
 resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"), ai.WithMiddleware(logRequests))
 
 // v2
-logRequests := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
-	return &genkit.Hooks{
-		WrapModel: func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
-			log.Printf("model request: %d messages", len(params.Request.Messages))
-			return next(ctx, params)
-		},
-	}, nil
-})
+logRequests := genkit.Hooks{
+	WrapModel: func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
+		log.Printf("model request: %d messages", len(params.Request.Messages))
+		return next(ctx, params)
+	},
+}
 resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi"), genkit.WithUse(logRequests))
 ```
 
-To make a middleware available by name to the Developer UI and to prompt
+For inline middleware that allocates per-call state, use `genkit.MiddlewareFunc`.
+To apply middleware globally to every generation, pass `genkit.WithDefaultUse` to
+`genkit.Init`. To make a middleware available by name to the Developer UI and to prompt
 files, define it as a struct and register it with `genkit.DefineMiddleware` or
 a plugin's `Middlewares` method.
 
@@ -697,7 +697,7 @@ plugin interfaces and application primitives live in `genkit`.
 | `api.BidiJSONOptions`, `api.BidiJSONConnection` | Same names in `action/exp` (`actionx`) |
 | `api.Registerable` | Removed. `genkit.RegisterAction` takes an `action.Any`. |
 | `api.Environment`, `api.CurrentEnvironment`, `api.EnvironmentDev`, `api.EnvironmentProd` | Removed. Read the `GENKIT_ENV` environment variable: `os.Getenv("GENKIT_ENV") == "dev"`. |
-| `api.DefaultModelKey`, `api.PromptDirKey`, `api.ExperimentalKey` | Removed. Use `genkit.WithDefaultModel`, `genkit.WithPromptDir`, and `genkit.WithExperimental`. |
+| `api.DefaultModelKey`, `api.PromptDirKey`, `api.ExperimentalKey` | Removed. Use `genkit.WithDefaultModel` / `genkit.WithDefaultModelName`, `genkit.WithPromptDir`, and `genkit.WithExperimental`. |
 
 ```go
 // v1
@@ -806,7 +806,8 @@ file, err := genkit.Run(ctx, "upload", func(ctx context.Context) (*File, error) 
 
 `core.StreamingFlowValue` is renamed `genkit.FlowStreamValue`, to match
 `genkit.ModelStreamValue`, and its `Stream` field is renamed `Chunk`, to match
-`genkit.GenerateStreamValue`:
+`genkit.GenerateStreamValue`. Both `FlowStreamValue` and `GenerateStreamValue`
+are yielded by value (`iter.Seq2[V, error]`) instead of pointer:
 
 ```go
 // v1

@@ -871,7 +871,7 @@ func TestAgentsWaitBoundInSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bounded wait with no arguments: %v", err)
 	}
-	if res := decodeToolOutput[backgroundTasksResult](t, out); res.Note == "" {
+	if res := decodeToolOutput[backgroundTasksResult](t, out.Output); res.Note == "" {
 		t.Errorf("Note is empty; want the guidance that tells the model what to pass")
 	}
 }
@@ -1628,7 +1628,7 @@ func TestBackgroundTaskToolsAcceptNoArguments(t *testing.T) {
 			if err != nil {
 				t.Fatalf("calling %q with no arguments returned an error, which fails the whole generate: %v", name, err)
 			}
-			res := decodeToolOutput[backgroundTasksResult](t, out)
+			res := decodeToolOutput[backgroundTasksResult](t, out.Output)
 			if res.Note == "" {
 				t.Errorf("Note is empty; want the guidance that tells the model what to pass")
 			}

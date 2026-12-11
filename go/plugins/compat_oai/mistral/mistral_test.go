@@ -288,7 +288,7 @@ func TestStreamingOmitsStreamOptions(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModelName("mistral/mistral-small-latest"))
 
 	var streamed strings.Builder
 	resp, err := genkit.Generate(ctx, g,
@@ -475,7 +475,7 @@ func TestReasoningGoesBackAsThinkingChunk(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-large-4"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModelName("mistral/mistral-large-4"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ context.Context, input struct {
@@ -535,7 +535,7 @@ func TestStreamedReasoningKeepsSignedBlocks(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-large-4"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModelName("mistral/mistral-large-4"))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ context.Context, input struct {
 			Value string `json:"value"`
@@ -585,7 +585,7 @@ func TestStructuredOutputRequest(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModelName("mistral/mistral-small-latest"))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ context.Context, input struct {
 			Value string `json:"value"`
@@ -647,7 +647,7 @@ func TestModelLengthFinishReason(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModelName("mistral/mistral-small-latest"))
 	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi"))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)

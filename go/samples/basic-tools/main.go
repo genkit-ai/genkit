@@ -18,7 +18,7 @@
 // context, without changing its signature:
 //
 //   - tool.AttachParts attaches the chart, so the tool returns a plain *Rollout
-//     instead of an *[genkit.MultipartToolResponse]. The signature stops having to
+//     instead of a *[genkit.ToolResult]. The signature stops having to
 //     announce that the tool sometimes has more to say.
 //   - tool.SendChunk streams progress while the rollout runs, so a slow tool
 //     does not look like a hang.

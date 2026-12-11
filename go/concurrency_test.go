@@ -343,7 +343,7 @@ func TestGeneratePipeline_EndToEnd(t *testing.T) {
 				modelHooks++
 				return next(ctx, p)
 			},
-			WrapTool: func(ctx context.Context, p *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, p *genkit.ToolParams, next genkit.ToolNext) (*genkit.ToolResult, error) {
 				toolHooks++
 				return next(ctx, p)
 			},

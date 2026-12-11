@@ -37,7 +37,7 @@ ctx := context.Background()
 plugin := &deepseek.DeepSeek{}
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
-    genkit.WithDefaultModel("deepseek/deepseek-v4-flash"),
+    genkit.WithDefaultModelName("deepseek/deepseek-v4-flash"),
 )
 if err != nil {
     log.Fatal(err)

@@ -333,7 +333,7 @@ func TestDataPromptAbnormalFinish(t *testing.T) {
 						break
 					}
 					if v.Done {
-						final = v
+						final = &v
 					}
 				}
 				if tt.wantParseErr {
@@ -467,7 +467,7 @@ func TestDataPromptNoTextOutput(t *testing.T) {
 				break
 			}
 			if v.Done {
-				final = v
+				final = &v
 			}
 		}
 		if err != nil {

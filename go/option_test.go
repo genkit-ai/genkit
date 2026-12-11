@@ -502,3 +502,106 @@ func TestWithInputTypeAppliesToTools(t *testing.T) {
 		t.Errorf("InputSchema = %v, want the schema derived from withInputTypeQuery", tl.Definition().InputSchema)
 	}
 }
+
+func TestOptionNormalization(t *testing.T) {
+	t.Parallel()
+
+	t.Run("WithMaxTurns and WithMaxToolConcurrency allow zero reset and reject negative", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		sm := genkittest.DefineScriptModel(t, g, "test/int-opts", genkittest.Turn{Text: "ok"})
+
+		if _, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithPrompt("go"),
+			genkit.WithMaxTurns(5),
+			genkit.WithMaxTurns(-1),
+		); err == nil {
+			t.Error("expected error when last WithMaxTurns is negative")
+		}
+
+		if _, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithPrompt("go"),
+			genkit.WithMaxToolConcurrency(2),
+			genkit.WithMaxToolConcurrency(-1),
+		); err == nil {
+			t.Error("expected error when last WithMaxToolConcurrency is negative")
+		}
+
+		// Resetting to 0 succeeds (default maxTurns=50 / unbounded concurrency).
+		if _, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithPrompt("go"),
+			genkit.WithMaxTurns(1),
+			genkit.WithMaxTurns(0),
+			genkit.WithMaxToolConcurrency(1),
+			genkit.WithMaxToolConcurrency(0),
+		); err != nil {
+			t.Fatalf("Generate with 0 reset failed: %v", err)
+		}
+	})
+
+	t.Run("WithResources matches last-wins within a call and across prompt execute", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		sm := genkittest.DefineScriptModel(t, g, "test/res-last",
+			genkittest.Turn{Text: "ok"},
+			genkittest.Turn{Text: "ok"},
+		)
+		resFirst := genkit.NewResource("first", "doc://x", func(context.Context, *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("from-first")}}, nil
+		})
+		resSecond := genkit.NewResource("second", "doc://x", func(context.Context, *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("from-second")}}, nil
+		})
+
+		if _, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithPromptParts(genkit.NewResourcePart("doc://x")),
+			genkit.WithResources(resFirst),
+			genkit.WithResources(resSecond),
+		); err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if got := sm.Requests()[0].Messages[0].Text(); got != "from-second" {
+			t.Errorf("Generate resource text = %q, want from-second", got)
+		}
+
+		p := genkit.DefinePrompt[any](g, "resPrompt",
+			genkit.WithModel(sm.Model),
+			genkit.WithPromptParts(genkit.NewResourcePart("doc://x")),
+			genkit.WithResources(resFirst),
+		)
+		if _, _, err := p.Execute(t.Context(), nil, genkit.WithResources(resSecond)); err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		if got := sm.Requests()[1].Messages[0].Text(); got != "from-second" {
+			t.Errorf("Execute resource text = %q, want from-second", got)
+		}
+	})
+
+	t.Run("WithTools deduplicates identical tools while preserving order", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		sm := genkittest.DefineScriptModel(t, g, "test/tool-dedupe", genkittest.Turn{Text: "ok"})
+		t1 := genkit.DefineTool(g, "t1", "first", func(context.Context, struct{}) (string, error) { return "1", nil })
+		t2 := genkit.NewTool("t2", "second", func(context.Context, struct{}) (string, error) { return "2", nil })
+
+		if _, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithPrompt("go"),
+			genkit.WithTools(t1, t2),
+			genkit.WithTools(genkit.ToolName("t1"), t2),
+		); err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		var names []string
+		for _, td := range sm.Requests()[0].Tools {
+			names = append(names, td.Name)
+		}
+		if diff := cmp.Diff([]string{"t1", "t2"}, names); diff != "" {
+			t.Errorf("tool names mismatch (-want +got):\n%s", diff)
+		}
+	})
+}

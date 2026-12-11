@@ -431,6 +431,9 @@ func (j *jsonlHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
 		return nil, err
 	}
 	j.cursor = cursor
+	if len(items) == 0 {
+		return nil, nil
+	}
 	return items, nil
 }
 
@@ -496,7 +499,7 @@ func (a arrayFormatter) Name() string {
 // Handler returns a new formatter handler for the given schema.
 func (a arrayFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 	if schema == nil || !base.ValidateIsJSONArray(schema) {
-		return nil, status.Errorf(status.ErrInvalidSchema, "schema must be an array of objects for array format")
+		return nil, status.Errorf(status.ErrInvalidSchema, "schema must be an array for array format")
 	}
 
 	jsonBytes, err := json.Marshal(schema["items"])
@@ -520,14 +523,37 @@ type arrayHandler struct{ baseHandler }
 
 // ParseMessage parses the final message and returns the parsed array.
 func (a *arrayHandler) ParseMessage(m *Message) (any, error) {
-	result := base.ExtractItems(m.Text(), 0)
-	return result.Items, nil
+	extracted := base.ExtractJSONFromMarkdown(m.Text())
+	arrayStart := strings.Index(extracted, "[")
+	if arrayStart == -1 {
+		return nil, status.Errorf(status.ErrInvalidOutput, "no JSON array found in message")
+	}
+
+	var items []any
+	dec := json.NewDecoder(strings.NewReader(extracted[arrayStart:]))
+	if err := dec.Decode(&items); err != nil {
+		return nil, status.Errorf(status.ErrInvalidOutput, "invalid JSON array: %w", err)
+	}
+	if items == nil {
+		items = []any{}
+	}
+
+	if a.config.Schema != nil {
+		if err := base.ValidateValue(items, a.config.Schema); err != nil {
+			return nil, err
+		}
+	}
+
+	return items, nil
 }
 
 // ParseChunk processes a streaming chunk and returns parsed output.
 func (a *arrayHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
 	result := base.ExtractItems(a.accumulate(chunk), a.cursor)
 	a.cursor = result.Cursor
+	if len(result.Items) == 0 {
+		return nil, nil
+	}
 	return result.Items, nil
 }
 
@@ -574,7 +600,10 @@ func (e *enumHandler) ParseMessage(m *Message) (any, error) {
 // ParseChunk processes a streaming chunk and returns parsed output.
 func (e *enumHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
 	// Ignore the error: a partial stream is not yet a whole enum value.
-	enum, _ := e.parseEnum(e.accumulate(chunk))
+	enum, err := e.parseEnum(e.accumulate(chunk))
+	if err != nil {
+		return nil, nil
+	}
 	return enum, nil
 }
 

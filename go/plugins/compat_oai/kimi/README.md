@@ -38,7 +38,7 @@ ctx := context.Background()
 plugin := &kimi.Kimi{}
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
-    genkit.WithDefaultModel("kimi/kimi-k3"),
+    genkit.WithDefaultModelName("kimi/kimi-k3"),
 )
 if err != nil {
     log.Fatal(err)

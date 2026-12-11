@@ -96,9 +96,9 @@ func TestMCP_ConcurrentClientServerRoundTrip(t *testing.T) {
 				errCh <- fmt.Errorf("worker %d: LookupTool returned nil", id)
 				return
 			}
-			resp, err := tool.RunRawMultipart(ctx, map[string]any{"text": tag})
+			resp, err := tool.RunRaw(ctx, map[string]any{"text": tag})
 			if err != nil {
-				errCh <- fmt.Errorf("worker %d: tool.RunRawMultipart: %w", id, err)
+				errCh <- fmt.Errorf("worker %d: tool.RunRaw: %w", id, err)
 				return
 			}
 			var sb strings.Builder

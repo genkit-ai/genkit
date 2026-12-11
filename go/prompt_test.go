@@ -482,7 +482,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 		},
 		{
-			name:       "execute with tools overriding prompt-level tools",
+			name:       "execute with tools appending to prompt-level tools",
 			model:      model,
 			config:     &testGenConfig{Temperature: 11},
 			inputType:  HelloPromptInput{},
@@ -491,9 +491,9 @@ func TestValidPrompt(t *testing.T) {
 			tools:      []ToolArg{testTool(reg, "promptTool")},
 			input:      HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{
-				WithTools(testTool(reg, "executeOverrideTool")),
+				WithTools(testTool(reg, "executeAppendTool")),
 			},
-			wantTextOutput: "Echo: system: tool: say hello; my name is foo; ; Bar; ; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -511,18 +511,25 @@ func TestValidPrompt(t *testing.T) {
 						Role:    RoleUser,
 						Content: []*Part{NewTextPart("my name is foo")},
 					},
-					{
-						Role:    RoleModel,
-						Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "executeOverrideTool", Input: map[string]any{"Test": "Bar"}})},
-					},
-					{
-						Role:    RoleTool,
-						Content: []*Part{NewToolResponsePart(&ToolResponse{Output: "Bar"})},
-					},
 				},
 				Tools: []*ToolDefinition{
 					{
-						Name:        "executeOverrideTool",
+						Name:        "promptTool",
+						Description: "use when need to execute a test",
+						InputSchema: map[string]any{
+							"additionalProperties": bool(false),
+							"properties":           map[string]any{"Test": map[string]any{"type": string("string")}},
+							"required":             []any{string("Test")},
+							"type":                 string("object"),
+						},
+						OutputSchema: map[string]any{"type": string("string")},
+						Metadata: map[string]any{
+							"multipart":    false,
+							"resumeSchema": map[string]any{"type": string("object")},
+						},
+					},
+					{
+						Name:        "executeAppendTool",
 						Description: "use when need to execute a test",
 						InputSchema: map[string]any{
 							"additionalProperties": bool(false),
@@ -1472,12 +1479,12 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		}
 	})
 
-	t.Run("Tools complete replacement", func(t *testing.T) {
+	t.Run("Tools append and deduplicate", func(t *testing.T) {
 		r := newTestRegistry(t)
 		var captured *ModelRequest
 
 		model := defineFakeModel(t, r, fakeModelConfig{
-			name:    "test/toolsReplaceModel",
+			name:    "test/toolsAppendModel",
 			handler: capturingModelHandler(&captured),
 		})
 
@@ -1486,25 +1493,25 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		toolC := defineFakeTool(t, r, "toolC", "tool C")
 
 		// Define with tools A and B
-		p := DefinePrompt[any](r, "toolsReplacePrompt",
+		p := DefinePrompt[any](r, "toolsAppendPrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithTools(toolA, toolB),
 			WithMaxTurns(1),
 		)
 
-		// Execute with tool C - should REPLACE (not merge) define-time tools
+		// Execute with tool B (duplicate) and tool C - should append and dedupe
 		_, _, err := p.Execute(context.Background(),
 			nil,
-			WithTools(toolC))
+			WithTools(toolB, toolC))
 		assertNoError(t, err)
 
-		// Should only have tool C
-		if len(captured.Tools) != 1 {
-			t.Errorf("len(Tools) = %d, want 1", len(captured.Tools))
+		var got []string
+		for _, td := range captured.Tools {
+			got = append(got, td.Name)
 		}
-		if len(captured.Tools) > 0 && captured.Tools[0].Name != "toolC" {
-			t.Errorf("Tool name = %q, want %q", captured.Tools[0].Name, "toolC")
+		if diff := cmp.Diff([]string{"toolA", "toolB", "toolC"}, got); diff != "" {
+			t.Errorf("Tools mismatch (-want +got):\n%s", diff)
 		}
 	})
 

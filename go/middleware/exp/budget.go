@@ -378,7 +378,7 @@ func (s *budgetState) count(_ context.Context, call *genkitx.ModelCall) {
 // wrapTool holds the call once the run reached its limit. A restart answering
 // a later stage, such as the tool's own question, passes a call this hook
 // already let through.
-func (s *budgetState) wrapTool(ctx context.Context, params *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
+func (s *budgetState) wrapTool(ctx context.Context, params *genkit.ToolParams, next genkit.ToolNext) (*genkit.ToolResult, error) {
 	msg, over := s.exceeded()
 	if !over || tool.Released(ctx) {
 		return next(ctx, params)

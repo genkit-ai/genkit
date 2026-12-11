@@ -27,6 +27,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -1071,4 +1073,310 @@ func TestModelResponseChunk_TextIgnoresNonTextParts(t *testing.T) {
 	if got := (*genkit.ModelResponseChunk)(nil).Text(); got != "" {
 		t.Errorf("nil chunk Text() = %q, want empty", got)
 	}
+}
+
+func TestGenerateDataStream_NoEmptyChunks(t *testing.T) {
+	t.Run("array format skips empty chunks for strings", func(t *testing.T) {
+		r := genkittest.MustInit(t)
+		strModel := genkittest.DefineScriptModel(t, r, "test/arr-str", genkittest.Turn{
+			Text:   `["alpha", "beta"]`,
+			Chunks: []string{`[`, `"al`, `pha"`, `, "be`, `ta"`, `]`},
+		})
+
+		var chunks [][]string
+		var final []string
+		for v, err := range genkit.GenerateDataStream[[]string](t.Context(), r,
+			genkit.WithModel(strModel.Model),
+			genkit.WithPrompt("list"),
+			genkit.WithOutputFormat(genkit.OutputFormatArray),
+		) {
+			if err != nil {
+				t.Fatalf("GenerateDataStream error: %v", err)
+			}
+			if v.Done {
+				final = v.Output
+				continue
+			}
+			if len(v.Chunk) == 0 {
+				t.Error("received empty array chunk")
+			}
+			chunks = append(chunks, v.Chunk)
+		}
+		if diff := cmp.Diff([][]string{{"alpha"}, {"beta"}}, chunks); diff != "" {
+			t.Errorf("chunks mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]string{"alpha", "beta"}, final); diff != "" {
+			t.Errorf("final mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("jsonl format skips empty chunks", func(t *testing.T) {
+		type item struct {
+			ID int `json:"id"`
+		}
+		r := genkittest.MustInit(t)
+		m := genkittest.DefineScriptModel(t, r, "test/jsonl-stream", genkittest.Turn{
+			Text:   "{\"id\":1}\n{\"id\":2}",
+			Chunks: []string{`{"id":`, `1}`, "\n", `{"id":`, `2}`},
+		})
+
+		var chunks [][]item
+		for v, err := range genkit.GenerateDataStream[[]item](t.Context(), r,
+			genkit.WithModel(m.Model),
+			genkit.WithPrompt("list"),
+			genkit.WithOutputFormat(genkit.OutputFormatJSONL),
+		) {
+			if err != nil {
+				t.Fatalf("GenerateDataStream error: %v", err)
+			}
+			if v.Done {
+				continue
+			}
+			if len(v.Chunk) == 0 {
+				t.Error("received empty jsonl chunk")
+			}
+			chunks = append(chunks, v.Chunk)
+		}
+		if diff := cmp.Diff([][]item{{{ID: 1}}, {{ID: 2}}}, chunks); diff != "" {
+			t.Errorf("chunks mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("enum format skips partial chunks", func(t *testing.T) {
+		type color string
+		r := genkittest.MustInit(t)
+		m := genkittest.DefineScriptModel(t, r, "test/enum-stream", genkittest.Turn{
+			Text:   "green",
+			Chunks: []string{"gr", "ee", "n"},
+		})
+
+		var chunks []color
+		var final color
+		for v, err := range genkit.GenerateDataStream[color](t.Context(), r,
+			genkit.WithModel(m.Model),
+			genkit.WithPrompt("pick"),
+			genkit.WithOutputEnums(color("red"), color("green"), color("blue")),
+		) {
+			if err != nil {
+				t.Fatalf("GenerateDataStream error: %v", err)
+			}
+			if v.Done {
+				final = v.Output
+				continue
+			}
+			if v.Chunk == "" {
+				t.Error("received empty enum chunk")
+			}
+			chunks = append(chunks, v.Chunk)
+		}
+		if diff := cmp.Diff([]color{"green"}, chunks); diff != "" {
+			t.Errorf("chunks mismatch (-want +got):\n%s", diff)
+		}
+		if final != "green" {
+			t.Errorf("final = %q, want green", final)
+		}
+	})
+}
+
+func TestToolConcurrencyAndSiblingCancellation(t *testing.T) {
+	t.Run("WithMaxToolConcurrency(1) runs tools sequentially in request order", func(t *testing.T) {
+		r := genkittest.MustInit(t)
+		var mu sync.Mutex
+		var active, maxActive int
+		var order []string
+
+		step := genkit.DefineTool(r, "step", "records order", func(_ context.Context, in struct {
+			ID string `json:"id"`
+		}) (string, error) {
+			mu.Lock()
+			active++
+			if active > maxActive {
+				maxActive = active
+			}
+			order = append(order, "start:"+in.ID)
+			mu.Unlock()
+
+			time.Sleep(15 * time.Millisecond)
+
+			mu.Lock()
+			order = append(order, "end:"+in.ID)
+			active--
+			mu.Unlock()
+			return in.ID, nil
+		})
+
+		sm := genkittest.DefineScriptModel(t, r, "test/seq-tools",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "step", Ref: "1", Input: map[string]any{"id": "a"}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "step", Ref: "2", Input: map[string]any{"id": "b"}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "step", Ref: "3", Input: map[string]any{"id": "c"}}),
+				},
+			}},
+			genkittest.Turn{Text: "done"},
+		)
+
+		resp, err := genkit.Generate(t.Context(), r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(step),
+			genkit.WithPrompt("go"),
+			genkit.WithMaxToolConcurrency(1),
+		)
+		if err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if resp.Text() != "done" {
+			t.Fatalf("Text() = %q, want done", resp.Text())
+		}
+		if maxActive != 1 {
+			t.Errorf("maxActive = %d, want 1", maxActive)
+		}
+		want := []string{"start:a", "end:a", "start:b", "end:b", "start:c", "end:c"}
+		if diff := cmp.Diff(want, order); diff != "" {
+			t.Errorf("order mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("WithMaxToolConcurrency bounds parallel tool calls", func(t *testing.T) {
+		r := genkittest.MustInit(t)
+		var current, peak atomic.Int32
+
+		work := genkit.DefineTool(r, "work", "does work", func(_ context.Context, _ struct{}) (string, error) {
+			n := current.Add(1)
+			for {
+				p := peak.Load()
+				if n <= p || peak.CompareAndSwap(p, n) {
+					break
+				}
+			}
+			time.Sleep(25 * time.Millisecond)
+			current.Add(-1)
+			return "ok", nil
+		})
+
+		sm := genkittest.DefineScriptModel(t, r, "test/bounded-tools",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "work", Ref: "1", Input: map[string]any{}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "work", Ref: "2", Input: map[string]any{}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "work", Ref: "3", Input: map[string]any{}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "work", Ref: "4", Input: map[string]any{}}),
+				},
+			}},
+			genkittest.Turn{Text: "done"},
+		)
+
+		if _, err := genkit.Generate(t.Context(), r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(work),
+			genkit.WithPrompt("go"),
+			genkit.WithMaxToolConcurrency(2),
+		); err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if peak.Load() > 2 {
+			t.Errorf("peak concurrency = %d, want <= 2", peak.Load())
+		}
+	})
+
+	t.Run("hard failure cancels sibling context and skips queued tools", func(t *testing.T) {
+		r := genkittest.MustInit(t)
+		siblingStarted := make(chan struct{})
+		siblingCancelled := make(chan struct{})
+		var queuedRan atomic.Bool
+
+		slow := genkit.DefineTool(r, "slow", "blocks until cancelled", func(ctx context.Context, _ struct{}) (string, error) {
+			close(siblingStarted)
+			<-ctx.Done()
+			close(siblingCancelled)
+			return "", ctx.Err()
+		})
+		hardFail := genkit.DefineTool(r, "hardFail", "hard fails", func(ctx context.Context, _ struct{}) (string, error) {
+			<-siblingStarted
+			return "", tool.Fail(ctx, errors.New("fatal boom"))
+		})
+		queued := genkit.DefineTool(r, "queued", "must not run", func(ctx context.Context, _ struct{}) (string, error) {
+			queuedRan.Store(true)
+			return "ran", nil
+		})
+
+		sm := genkittest.DefineScriptModel(t, r, "test/hard-fail-cancel",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "slow", Ref: "1", Input: map[string]any{}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "hardFail", Ref: "2", Input: map[string]any{}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "queued", Ref: "3", Input: map[string]any{}}),
+				},
+			}},
+		)
+
+		_, err := genkit.Generate(t.Context(), r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(slow, hardFail, queued),
+			genkit.WithPrompt("go"),
+			genkit.WithMaxToolConcurrency(2),
+		)
+		if !errors.Is(err, genkit.ErrToolFailed) || !strings.Contains(err.Error(), "fatal boom") {
+			t.Fatalf("Generate err = %v, want ErrToolFailed with fatal boom", err)
+		}
+
+		select {
+		case <-siblingCancelled:
+		case <-time.After(2 * time.Second):
+			t.Fatal("sibling goroutine context was not cancelled on hard failure")
+		}
+		if queuedRan.Load() {
+			t.Error("queued tool ran despite earlier hard failure")
+		}
+	})
+
+	t.Run("soft tool error does not cancel sibling goroutines", func(t *testing.T) {
+		r := genkittest.MustInit(t)
+		softDone := make(chan struct{})
+		var siblingCancelled atomic.Bool
+
+		softErr := genkit.DefineTool(r, "softErr", "returns soft error", func(ctx context.Context, _ struct{}) (string, error) {
+			defer close(softDone)
+			return "", errors.New("recoverable error")
+		})
+		sibling := genkit.DefineTool(r, "sibling", "waits after soft error", func(ctx context.Context, _ struct{}) (string, error) {
+			<-softDone
+			select {
+			case <-ctx.Done():
+				siblingCancelled.Store(true)
+				return "", ctx.Err()
+			case <-time.After(25 * time.Millisecond):
+				return "sibling-ok", nil
+			}
+		})
+
+		sm := genkittest.DefineScriptModel(t, r, "test/soft-no-cancel",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "softErr", Ref: "1", Input: map[string]any{}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "sibling", Ref: "2", Input: map[string]any{}}),
+				},
+			}},
+			genkittest.Turn{Text: "recovered"},
+		)
+
+		resp, err := genkit.Generate(t.Context(), r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(softErr, sibling),
+			genkit.WithPrompt("go"),
+		)
+		if err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if resp.Text() != "recovered" {
+			t.Errorf("Text() = %q, want recovered", resp.Text())
+		}
+		if siblingCancelled.Load() {
+			t.Error("sibling context was cancelled by a soft tool error")
+		}
+	})
 }

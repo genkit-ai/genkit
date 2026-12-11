@@ -586,28 +586,26 @@ func TestEmptyStringFnEmitsNoMessage(t *testing.T) {
 	}
 }
 
-// TestDocsFnSkippedOnExecuteOverride guards the docs-override marker:
-// execute-time WithDocs replaces the prompt's documents, so the prompt's
-// WithDocsFn (typically a retrieval query) must not run for a result that
-// would be discarded.
-func TestDocsFnSkippedOnExecuteOverride(t *testing.T) {
+// TestDocsFnAppendsWithExecuteDocs verifies that execute-time WithDocs appends
+// after the prompt's own WithDocsFn documents.
+func TestDocsFnAppendsWithExecuteDocs(t *testing.T) {
 	calls := 0
-	_, p, get := capturePrompt(t, "docsOverride",
+	_, p, get := capturePrompt(t, "docsAppend",
 		WithPrompt("q"),
 		WithDocsFn(func(ctx context.Context, _ any) ([]*Document, error) {
 			calls++
-			return []*Document{DocumentFromText("expensive retrieval", nil)}, nil
+			return []*Document{DocumentFromText("prompt retrieval", nil)}, nil
 		}),
 	)
-	if _, _, err := p.Execute(context.Background(), nil, WithDocs(DocumentFromText("override", nil))); err != nil {
+	if _, _, err := p.Execute(context.Background(), nil, WithDocs(DocumentFromText("execute doc", nil))); err != nil {
 		t.Fatal(err)
 	}
 	req := (*get)()
-	if calls != 0 {
-		t.Errorf("DocsFn ran %d times despite execute-time docs override", calls)
+	if calls != 1 {
+		t.Errorf("DocsFn ran %d times, want 1", calls)
 	}
-	if len(req.Docs) != 1 || req.Docs[0].Content[0].Text != "override" {
-		t.Errorf("request docs = %+v, want the override doc", req.Docs)
+	if len(req.Docs) != 2 || req.Docs[0].Content[0].Text != "prompt retrieval" || req.Docs[1].Content[0].Text != "execute doc" {
+		t.Errorf("request docs = %+v, want [prompt retrieval, execute doc]", req.Docs)
 	}
 }
 

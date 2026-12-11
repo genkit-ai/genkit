@@ -255,7 +255,7 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 		"defaultInput": p.opts.DefaultInput,
 		"tools":        tools,
 		"toolChoice":   pOpts.ToolChoice,
-		"maxTurns":     p.opts.MaxTurns,
+		"maxTurns":     intVal(p.opts.MaxTurns),
 	}
 	if len(resources) > 0 {
 		promptMetadata["resources"] = resources
@@ -509,11 +509,6 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 		}
 		renderCtx = withPromptHistory(renderCtx, history)
 	}
-	if len(execOpts.Documents) > 0 {
-		// Documents supplied here replace the prompt's own, so tell Render not
-		// to run a WithDocsFn whose result would be discarded.
-		renderCtx = withPromptDocsOverride(renderCtx)
-	}
 
 	// Render() should populate all data from the prompt. Prompt fields should
 	// *not* be referenced in this function as it may have been loaded from
@@ -534,7 +529,7 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 	}
 
 	if len(execOpts.Documents) > 0 {
-		actionOpts.Docs = execOpts.Documents
+		actionOpts.Docs = slices.Concat(actionOpts.Docs, execOpts.Documents)
 	}
 
 	if execOpts.ToolChoice != "" {
@@ -545,8 +540,12 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 		actionOpts.Model = execOpts.Model.Name()
 	}
 
-	if execOpts.MaxTurns != 0 {
-		actionOpts.MaxTurns = execOpts.MaxTurns
+	if execOpts.MaxTurns != nil {
+		actionOpts.MaxTurns = *execOpts.MaxTurns
+	}
+
+	if execOpts.MaxToolConcurrency != nil {
+		actionOpts.MaxToolConcurrency = *execOpts.MaxToolConcurrency
 	}
 
 	if execOpts.ReturnToolRequests != nil {
@@ -557,28 +556,29 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 		actionOpts.FailOnToolError = *execOpts.FailOnToolError
 	}
 
-	toolRefs := execOpts.Tools
-	if len(toolRefs) == 0 {
-		// Render reports the prompt's tools by name. Where the prompt was
-		// defined in this process, use the tool values it was defined with, so
-		// that an unregistered tool or a toolset still resolves; a prompt
-		// loaded from a file has only names and resolves through the
-		// registry.
+	// Render reports the prompt's tools by name. Where the prompt was
+	// defined in this process, use the tool values it was defined with, so
+	// that an unregistered tool or a toolset still resolves; a prompt
+	// loaded from a file has only names and resolves through the
+	// registry. Execution tools append and deduplicate against them.
+	var promptTools []ToolArg
+	if len(actionOpts.Tools) > 0 {
 		tools := p.definedTools()
 		defined := make(map[string][]ToolArg, len(tools))
 		for _, t := range tools {
 			defined[t.Name()] = append(defined[t.Name()], t)
 		}
-		toolRefs = make([]ToolArg, 0, len(actionOpts.Tools))
+		promptTools = make([]ToolArg, 0, len(actionOpts.Tools))
 		for _, toolName := range actionOpts.Tools {
 			if q := defined[toolName]; len(q) > 0 {
-				toolRefs = append(toolRefs, q[0])
+				promptTools = append(promptTools, q[0])
 				defined[toolName] = q[1:]
 				continue
 			}
-			toolRefs = append(toolRefs, ToolName(toolName))
+			promptTools = append(promptTools, ToolName(toolName))
 		}
 	}
+	toolRefs := slices.Concat(promptTools, execOpts.Tools)
 
 	toolNames, newTools, err := resolveUniqueTools(ctx, p.g, toolRefs)
 	if err != nil {
@@ -597,9 +597,9 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 	}
 
 	// Reconstruct the prompt's own resource arguments from its rendered names
-	// and any recorded values (same FIFO matching as tools), then prepend
-	// execution-level resources so per-call overrides take precedence without
-	// dropping prompt-level resources.
+	// and any recorded values (same FIFO matching as tools), then append
+	// execution-level resources. Resource matching checks last-to-first, so
+	// per-call resources take precedence on matching URIs.
 	var promptResources []ResourceArg
 	if len(actionOpts.Resources) > 0 {
 		defined := make(map[string][]ResourceArg)
@@ -616,7 +616,7 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 			promptResources = append(promptResources, ResourceName(resName))
 		}
 	}
-	resourceRefs := slices.Concat(execOpts.Resources, promptResources)
+	resourceRefs := slices.Concat(promptResources, execOpts.Resources)
 	if len(execOpts.Resources) > 0 {
 		names := make([]string, 0, len(resourceRefs))
 		for _, res := range resourceRefs {
@@ -654,10 +654,10 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 // [DataPrompt], which skips chunks that do not parse yet. Parsed chunks are
 // provisional, for the reason given on [GenerateDataStream]: the Done value is
 // the authoritative one.
-func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, opts ...PromptExecuteOption) iter.Seq2[*GenerateStreamValue[Out, Stream], error] {
-	return func(yield func(*GenerateStreamValue[Out, Stream], error) bool) {
+func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, opts ...PromptExecuteOption) iter.Seq2[GenerateStreamValue[Out, Stream], error] {
+	return func(yield func(GenerateStreamValue[Out, Stream], error) bool) {
 		if p == nil {
-			yield(nil, status.Errorf(status.ErrInvalidArgument, "Prompt.ExecuteStream: prompt is nil"))
+			yield(GenerateStreamValue[Out, Stream]{}, status.Errorf(status.ErrInvalidArgument, "Prompt.ExecuteStream: prompt is nil"))
 			return
 		}
 
@@ -681,7 +681,7 @@ func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, o
 				parsed, ok, err := chunkOutput[Stream](chunk)
 				if err != nil {
 					err = fmt.Errorf("failed to parse output: %w", err)
-					yield(nil, err)
+					yield(GenerateStreamValue[Out, Stream]{}, err)
 					done = true
 					return err
 				}
@@ -691,7 +691,7 @@ func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, o
 				}
 				value = parsed
 			}
-			if !yield(&GenerateStreamValue[Out, Stream]{Chunk: value}, nil) {
+			if !yield(GenerateStreamValue[Out, Stream]{Chunk: value}, nil) {
 				done = true
 				return errStop
 			}
@@ -706,16 +706,16 @@ func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, o
 			return
 		}
 		if err != nil {
-			yield(nil, err)
+			yield(GenerateStreamValue[Out, Stream]{Done: resp != nil, Response: resp}, err)
 			return
 		}
 
 		output, err := promptOutput[Out, Stream](resp)
 		if err != nil {
-			yield(nil, err)
+			yield(GenerateStreamValue[Out, Stream]{Done: resp != nil, Response: resp}, err)
 			return
 		}
-		yield(&GenerateStreamValue[Out, Stream]{Done: true, Output: output, Response: resp}, nil)
+		yield(GenerateStreamValue[Out, Stream]{Done: true, Output: output, Response: resp}, nil)
 	}
 }
 
@@ -906,9 +906,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 	}
 
 	docs := p.opts.Documents
-	// Skipped when the execution supplies its own documents, which replace
-	// these: running a retrieval query for a discarded result is waste.
-	if p.opts.DocsFn != nil && !promptDocsOverridden(ctx) {
+	if p.opts.DocsFn != nil {
 		computed, err := p.opts.DocsFn(ctx, input)
 		if err != nil {
 			return nil, fmt.Errorf("prompt %q: resolving docs: %w", p.Name(), err)
@@ -922,7 +920,8 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		Model:              modelName,
 		Config:             config,
 		ToolChoice:         p.opts.ToolChoice,
-		MaxTurns:           p.opts.MaxTurns,
+		MaxTurns:           intVal(p.opts.MaxTurns),
+		MaxToolConcurrency: intVal(p.opts.MaxToolConcurrency),
 		ReturnToolRequests: p.opts.ReturnToolRequests != nil && *p.opts.ReturnToolRequests,
 		FailOnToolError:    p.opts.FailOnToolError != nil && *p.opts.FailOnToolError,
 		Messages:           messages,
@@ -1450,7 +1449,8 @@ func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 	}
 
 	if maxTurns, ok := metadata.Raw["maxTurns"].(uint64); ok {
-		opts.MaxTurns = int(maxTurns)
+		mt := int(maxTurns)
+		opts.MaxTurns = &mt
 	}
 
 	if returnToolRequests, ok := metadata.Raw["returnToolRequests"].(bool); ok {
@@ -1696,22 +1696,6 @@ func contentType(ct, uri string) (string, []byte, error) {
 // only input is the prompt input, so execution options cannot be threaded
 // through the call directly.
 var promptHistoryKey = base.NewContextKey[[]*Message]()
-
-// promptDocsOverrideKey marks that the execution supplies its own documents,
-// telling buildRequest to skip a [WithDocsFn] whose result would be discarded.
-var promptDocsOverrideKey = base.NewContextKey[bool]()
-
-// withPromptDocsOverride returns ctx marked so that rendering skips the
-// prompt's docs function.
-func withPromptDocsOverride(ctx context.Context) context.Context {
-	return promptDocsOverrideKey.NewContext(ctx, true)
-}
-
-// promptDocsOverridden reports whether the execution supplies its own
-// documents.
-func promptDocsOverridden(ctx context.Context) bool {
-	return promptDocsOverrideKey.FromContext(ctx)
-}
 
 // withPromptHistory returns ctx carrying the messages supplied at execution
 // time, for [HistoryFromContext] to return. Nil messages are dropped on the way

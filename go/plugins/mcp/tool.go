@@ -561,7 +561,7 @@ func (c *Client) answerInput(ctx context.Context, reqs sdk.InputRequestMap) (sdk
 // the Genkit tool. ctx is that of the call. Return an error to report a
 // failure to the model, or an error made with [tool.Fail] to fail the
 // generation.
-type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error)
+type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*genkit.ToolResult, error)
 
 // ContentResult is the [ToolResultFunc] that clients use by default. It
 // gives the model the content of the result, the representation that MCP
@@ -577,7 +577,7 @@ type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*genkit.Mult
 //
 // A result that is an error is returned as a plain error with the text of its
 // content, so the tool loop reports it to the model and lets it retry.
-func ContentResult(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error) {
+func ContentResult(ctx context.Context, res *CallToolResult) (*genkit.ToolResult, error) {
 	resp, err := contentResponse(res, res.Content)
 	if err != nil {
 		return nil, err
@@ -598,7 +598,7 @@ func ContentResult(ctx context.Context, res *CallToolResult) (*genkit.MultipartT
 // output schema. The content is kept as with [ContentResult], except text
 // blocks that only repeat the structured content as JSON. A result with no
 // structured content is handled as by [ContentResult].
-func StructuredResult(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error) {
+func StructuredResult(ctx context.Context, res *CallToolResult) (*genkit.ToolResult, error) {
 	if res.StructuredContent == nil || res.IsError {
 		return ContentResult(ctx, res)
 	}
@@ -619,14 +619,14 @@ func StructuredResult(ctx context.Context, res *CallToolResult) (*genkit.Multipa
 
 // RawResult is a [ToolResultFunc] that gives the model the whole result,
 // errors included, as the output.
-func RawResult(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error) {
-	return &genkit.MultipartToolResponse{Output: res}, nil
+func RawResult(ctx context.Context, res *CallToolResult) (*genkit.ToolResult, error) {
+	return &genkit.ToolResult{Output: res}, nil
 }
 
 // contentResponse returns a response with blocks, content of res, as parts
 // and the details of res as metadata.
-func contentResponse(res *CallToolResult, blocks []sdk.Content) (*genkit.MultipartToolResponse, error) {
-	resp := &genkit.MultipartToolResponse{}
+func contentResponse(res *CallToolResult, blocks []sdk.Content) (*genkit.ToolResult, error) {
+	resp := &genkit.ToolResult{}
 	for _, c := range blocks {
 		p, err := toolPartFromContent(c)
 		if err != nil {

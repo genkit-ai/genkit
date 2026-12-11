@@ -112,7 +112,8 @@ type GenerateActionOptions struct {
 	// Tools is a list of registered tool names for this generation if supported.
 	Tools []string `json:"tools,omitempty"`
 	// Use is middleware to apply to this generation, referenced by name with optional config.
-	Use []*MiddlewareRef `json:"use,omitempty"`
+	Use                []*MiddlewareRef `json:"use,omitempty"`
+	MaxToolConcurrency int              `json:"maxToolConcurrency,omitempty"`
 }
 
 // GenerateActionResume holds options for resuming an interrupted generation.
@@ -360,8 +361,8 @@ type ModelResponseChunk struct {
 	formatHandler FormatHandler
 }
 
-// MultipartToolResponse represents a tool response with both structured output and content parts.
-type MultipartToolResponse struct {
+// ToolResult represents a tool execution result with both structured output and content parts.
+type ToolResult struct {
 	// Content holds additional message parts providing context or details.
 	Content  []*Part        `json:"content,omitempty"`
 	Metadata map[string]any `json:"metadata,omitempty"`

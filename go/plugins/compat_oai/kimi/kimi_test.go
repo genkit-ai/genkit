@@ -143,7 +143,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
-		genkit.WithDefaultModel("kimi/kimi-k3"),
+		genkit.WithDefaultModelName("kimi/kimi-k3"),
 	)
 
 	if plugin.Name() != "kimi" {
@@ -346,7 +346,7 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
-		genkit.WithDefaultModel("kimi/kimi-k3"),
+		genkit.WithDefaultModelName("kimi/kimi-k3"),
 	)
 	lookup := genkit.DefineTool(
 		g,

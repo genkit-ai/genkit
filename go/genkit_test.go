@@ -35,7 +35,7 @@ func TestStreamFlow(t *testing.T) {
 	f := DefineStreamingFlow(g, "count", count)
 	iter := f.Stream(context.Background(), 2)
 	want := 0
-	iter(func(val *FlowStreamValue[int, int], err error) bool {
+	iter(func(val FlowStreamValue[int, int], err error) bool {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -419,8 +419,8 @@ func TestPluginCanReturnTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunRaw() error: %v", err)
 	}
-	if out != "hi!" {
-		t.Errorf("RunRaw() = %v, want %q", out, "hi!")
+	if out.Output != "hi!" {
+		t.Errorf("RunRaw() = %v, want %q", out.Output, "hi!")
 	}
 }
 
@@ -499,7 +499,7 @@ func TestInitReturnsErrors(t *testing.T) {
 		opts []InitOption
 		want string
 	}{
-		{"repeated option", []InitOption{WithDefaultModel("a/b"), WithDefaultModel("c/d")}, "default model more than once"},
+		{"nil default middleware", []InitOption{WithDefaultUse(nil)}, "nil middleware"},
 		{"plugin error", []InitOption{WithPlugins(failingPlugin{})}, `plugin "failing": no credentials`},
 		{"plugin panic", []InitOption{WithPlugins(panickingPlugin{})}, "plugin bug"},
 		{"missing prompt dir", []InitOption{WithPromptDir(t.TempDir() + "/missing")}, "prompt directory"},
@@ -621,4 +621,102 @@ func TestGenkitResources(t *testing.T) {
 	if diff := cmp.Diff([]string{"a-page", "z-doc"}, names); diff != "" {
 		t.Errorf("ListResources() names mismatch (-want +got):\n%s", diff)
 	}
+}
+
+func TestWithDefaultModelAndDefaultUse(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("WithDefaultModel ModelRef supplies model and config unless overridden", func(t *testing.T) {
+		type cfg struct {
+			Temp float64 `json:"temp"`
+		}
+		var captured []*ModelRequest
+		g := MustInit(ctx,
+			WithDefaultModelName("ignored/model"),
+			WithDefaultModel(NewModelRef("test/defaultRef", &cfg{Temp: 0.3})),
+			WithDefaultModel((*Model)(nil)), // nil does not erase default
+		)
+		DefineModel(g, "test/defaultRef", nil, func(ctx context.Context, req *ModelRequest, _ *cfg, _ ModelStreamCallback) (*ModelResponse, error) {
+			captured = append(captured, req)
+			return &ModelResponse{Message: NewModelTextMessage("default")}, nil
+		})
+		DefineModel(g, "test/other", nil, func(ctx context.Context, req *ModelRequest, _ *cfg, _ ModelStreamCallback) (*ModelResponse, error) {
+			captured = append(captured, req)
+			return &ModelResponse{Message: NewModelTextMessage("other")}, nil
+		})
+
+		// Uses default model and its ModelRef config.
+		resp, err := Generate(ctx, g, WithPrompt("a"))
+		if err != nil {
+			t.Fatalf("Generate(default): %v", err)
+		}
+		if resp.Text() != "default" {
+			t.Fatalf("Text() = %q, want default", resp.Text())
+		}
+		if got, ok := captured[0].Config.(*cfg); !ok || got == nil || got.Temp != 0.3 {
+			t.Errorf("Config = %#v, want Temp 0.3", captured[0].Config)
+		}
+
+		// Explicit WithConfig overrides default ModelRef config.
+		if _, err := Generate(ctx, g, WithPrompt("b"), WithConfig(&cfg{Temp: 0.9})); err != nil {
+			t.Fatalf("Generate(override cfg): %v", err)
+		}
+		if got, ok := captured[1].Config.(*cfg); !ok || got == nil || got.Temp != 0.9 {
+			t.Errorf("Config = %#v, want Temp 0.9", captured[1].Config)
+		}
+
+		// Explicit WithModelName does not inherit default ModelRef config.
+		if _, err := Generate(ctx, g, WithModelName("test/other"), WithPrompt("c")); err != nil {
+			t.Fatalf("Generate(other model): %v", err)
+		}
+		if got, ok := captured[2].Config.(*cfg); ok && got != nil {
+			t.Errorf("Config = %#v, want nil when overriding model", captured[2].Config)
+		}
+	})
+
+	t.Run("WithDefaultModel accepts unregistered Model handle", func(t *testing.T) {
+		unreg := NewModel("unreg/model", nil, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+			return &ModelResponse{Message: NewModelTextMessage("from-unreg")}, nil
+		})
+		g := MustInit(ctx, WithDefaultModel(unreg))
+		resp, err := Generate(ctx, g, WithPrompt("hi"))
+		if err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if resp.Text() != "from-unreg" {
+			t.Errorf("Text() = %q, want from-unreg", resp.Text())
+		}
+	})
+
+	t.Run("WithDefaultUse accumulates and wraps prompt and call middleware outermost", func(t *testing.T) {
+		var order []string
+		record := func(label string) Hooks {
+			return Hooks{
+				WrapModel: func(ctx context.Context, p *ModelParams, next ModelNext) (*ModelResponse, error) {
+					order = append(order, label)
+					return next(ctx, p)
+				},
+			}
+		}
+
+		g := MustInit(ctx,
+			WithDefaultModelName("test/m"),
+			WithDefaultUse(record("init1")),
+			WithDefaultUse(record("init2")),
+		)
+		DefineModel(g, "test/m", nil, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+			order = append(order, "model")
+			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
+		})
+
+		p := DefinePrompt[any](g, "p", WithPrompt("hi"), WithUse(record("prompt")))
+		if _, _, err := p.Execute(ctx, nil, WithUse(record("call"))); err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+
+		want := []string{"init1", "init2", "prompt", "call", "model"}
+		if diff := cmp.Diff(want, order); diff != "" {
+			t.Errorf("middleware order mismatch (-want +got):\n%s", diff)
+		}
+	})
 }

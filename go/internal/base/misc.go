@@ -41,6 +41,7 @@ func CurrentEnvironment() Environment {
 // Internal registry value keys shared across Genkit packages.
 const (
 	DefaultModelKey          = "genkit/defaultModel"
+	DefaultUseKey            = "genkit/defaultUse"
 	PromptDirKey             = "genkit/promptDir"
 	ExperimentalKey          = "genkit/experimental"
 	MiddlewareRegistryPrefix = "/middleware/"

@@ -198,7 +198,7 @@ func RunContract(t *testing.T, c Contract) {
 			ctx := t.Context()
 			g := genkit.MustInit(ctx,
 				genkit.WithPlugins(c.NewPlugin("struct-key", right.URL+c.BasePath)),
-				genkit.WithDefaultModel(c.Provider+"/"+c.DefaultModel),
+				genkit.WithDefaultModelName(c.Provider+"/"+c.DefaultModel),
 			)
 			t.Cleanup(func() { _ = g.Close() })
 
@@ -425,7 +425,7 @@ func RunContract(t *testing.T, c Contract) {
 			ctx := t.Context()
 			g := genkit.MustInit(ctx,
 				genkit.WithPlugins(c.NewPlugin("test-key", server.URL+c.BasePath)),
-				genkit.WithDefaultModel(c.Provider+"/"+c.DefaultModel),
+				genkit.WithDefaultModelName(c.Provider+"/"+c.DefaultModel),
 			)
 			t.Cleanup(func() { _ = g.Close() })
 

@@ -30,7 +30,7 @@ Initialize Genkit with a plugin and generate text:
 	ctx := context.Background()
 	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}),
-		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
+		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -56,8 +56,9 @@ with a typed ref via [WithModel]:
 		genkit.WithPrompt("Explain quantum computing in simple terms"),
 	)
 
-Set a default model at initialization with [WithDefaultModel] so callers can
-omit [WithModelName]. For custom models, use [DefineModel].
+Set a default model at initialization with [WithDefaultModel] or
+[WithDefaultModelName] so callers can omit [WithModelName]. For custom models,
+use [DefineModel].
 
 Long-running models (such as video generation) return an operation handle:
 start one with [GenerateOperation] and poll it with [CheckModelOperation], or
@@ -235,10 +236,11 @@ register a custom embedder with [DefineEmbedder].
 # Middleware
 
 Middleware wraps the generate loop, model calls, and tool executions via
-[Hooks] and [WithUse]. Use built-in middleware from
-[genkit.dev/genkit/v2/middleware] (retry, fallback, tool approval,
-soft tool errors, skills), write inline hooks with [MiddlewareFunc], or
-register reusable middleware with [DefineMiddleware].
+[Hooks] and [WithUse] (or globally with [WithDefaultUse]). Use built-in
+middleware from [genkit.dev/genkit/v2/middleware] (retry, fallback, tool
+approval, skills), pass [Hooks] directly for stateless inline hooks, use
+[MiddlewareFunc] for per-call state, or register reusable middleware with
+[DefineMiddleware].
 
 # Messages and Parts
 
@@ -274,7 +276,8 @@ options:
   - Prompting: [WithPrompt], [WithPromptParts], [WithSystem], [WithSystemParts],
     [WithMessages], and their ...Fn variants
   - Tools & resources: [WithTools], [WithToolChoice], [WithMaxTurns],
-    [WithReturnToolRequests], [WithFailOnToolError], [WithResources], [WithResume]
+    [WithMaxToolConcurrency], [WithReturnToolRequests], [WithFailOnToolError],
+    [WithResources], [WithResume]
   - Output: [WithOutputType], [WithOutputSchema], [WithOutputSchemaName],
     [WithOutputFormat], [WithOutputEnums], [WithOutputInstructions]
   - Context, streaming & middleware: [WithDocs], [WithTextDocs],
@@ -282,13 +285,15 @@ options:
 
 Options merge left to right:
 
-  - Collection options accumulate in call order: [WithMessages], [WithTools],
-    [WithResources], [WithUse], and [WithDocs] (and their variants) append.
-  - Single-value options take the last non-zero value set: [WithConfig],
-    [WithModel], [WithSystem], [WithPrompt], and the output-schema options
+  - Collection options accumulate in call order: [WithMessages], [WithTools]
+    (deduplicated), [WithResources], [WithUse], and [WithDocs] (and their
+    variants) append.
+  - Single-value options take the last value set: [WithConfig],
+    [WithModel], [WithSystem], [WithPrompt], [WithMaxTurns],
+    [WithMaxToolConcurrency], and the output-schema options
     overwrite earlier values. Options sharing a slot (for example [WithSystem],
     [WithSystemParts], [WithSystemFn], and [WithSystemPartsFn]) overwrite one
-    another. Zero values (such as WithMaxTurns(0), WithToolChoice(""), or
+    another. Nil or empty string values (such as WithToolChoice("") or
     WithConfig(nil)) are no-ops.
 
 The one refused combination is [WithMessagesTemplate] alongside [WithMessages]

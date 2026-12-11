@@ -159,7 +159,7 @@ func (t ToolApproval) New(ctx context.Context) (*genkit.Hooks, error) {
 	return hooks, nil
 }
 
-func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
+func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, next genkit.ToolNext) (*genkit.ToolResult, error) {
 	name := params.Tool.Name()
 	if slices.Contains(t.AllowedTools, name) || t.AllowReadOnly && toolHints(params.Tool.Definition()).ReadOnly {
 		return next(ctx, params)
@@ -209,8 +209,8 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, 
 // deniedResponse builds a tool error response in the shape [genkit.Part.IsToolError]
 // recognizes so approval denials always answer the model instead of failing the
 // loop, even when [genkit.WithFailOnToolError] is enabled.
-func deniedResponse(msg string) *genkit.MultipartToolResponse {
-	return &genkit.MultipartToolResponse{
+func deniedResponse(msg string) *genkit.ToolResult {
+	return &genkit.ToolResult{
 		Output:   map[string]any{"error": msg},
 		Metadata: map[string]any{"isError": true},
 	}

@@ -316,8 +316,8 @@ func TestMultipartTools(t *testing.T) {
 		r := &Genkit{reg: newRegistry()}
 
 		defineMultipartTool(r, "multipartTest", "a multipart tool",
-			func(ctx context.Context, input struct{ Query string }) (*MultipartToolResponse, error) {
-				return &MultipartToolResponse{
+			func(ctx context.Context, input struct{ Query string }) (*ToolResult, error) {
+				return &ToolResult{
 					Output:  "main output",
 					Content: []*Part{NewTextPart("content part 1")},
 				}, nil
@@ -331,7 +331,7 @@ func TestMultipartTools(t *testing.T) {
 		}
 
 		// Should be able to produce response with content
-		resp, err := tool.RunRawMultipart(context.Background(), struct{ Query string }{Query: "Q"})
+		resp, err := tool.RunRaw(context.Background(), struct{ Query string }{Query: "Q"})
 		if err != nil {
 			t.Fatalf("failed running multipart tool: %v", err)
 		}
@@ -356,7 +356,7 @@ func TestMultipartTools(t *testing.T) {
 		}
 
 		// Should produce response without content by default
-		resp, err := tool.RunRawMultipart(context.Background(), struct{ Value int }{Value: 21})
+		resp, err := tool.RunRaw(context.Background(), struct{ Value int }{Value: 21})
 		if err != nil {
 			t.Fatalf("failed running regular tool: %v", err)
 		}
@@ -371,8 +371,8 @@ func TestMultipartTools(t *testing.T) {
 		defineGenerateAction(r)
 
 		multipartTool := defineMultipartTool(r, "imageGenerator", "generates images",
-			func(ctx context.Context, input struct{ Prompt string }) (*MultipartToolResponse, error) {
-				return &MultipartToolResponse{
+			func(ctx context.Context, input struct{ Prompt string }) (*ToolResult, error) {
+				return &ToolResult{
 					Output:   map[string]any{"description": "generated image"},
 					Metadata: map[string]any{"size": 1},
 					Content: []*Part{
@@ -433,7 +433,7 @@ func TestMultipartTools(t *testing.T) {
 		}
 	})
 
-	t.Run("RunRawMultipart returns MultipartToolResponse for regular tool", func(t *testing.T) {
+	t.Run("RunRaw returns ToolResult for regular tool", func(t *testing.T) {
 		r := &Genkit{reg: newRegistry()}
 
 		tool := defineTool(r, "multipartWrapperTest", "test multipart wrapper",
@@ -442,12 +442,12 @@ func TestMultipartTools(t *testing.T) {
 			},
 		)
 
-		resp, err := tool.RunRawMultipart(context.Background(), map[string]any{"Value": 5})
+		resp, err := tool.RunRaw(context.Background(), map[string]any{"Value": 5})
 		if err != nil {
-			t.Fatalf("RunRawMultipart failed: %v", err)
+			t.Fatalf("RunRaw failed: %v", err)
 		}
 
-		// Output should be wrapped in MultipartToolResponse
+		// Output should be wrapped in ToolResult
 		output, ok := resp.Output.(float64) // JSON unmarshals numbers as float64
 		if !ok {
 			t.Fatalf("expected output to be float64, got %T", resp.Output)
@@ -462,21 +462,21 @@ func TestMultipartTools(t *testing.T) {
 		}
 	})
 
-	t.Run("RunRawMultipart returns full response for multipart tool", func(t *testing.T) {
+	t.Run("RunRaw returns full response for multipart tool", func(t *testing.T) {
 		r := &Genkit{reg: newRegistry()}
 
 		tool := defineMultipartTool(r, "multipartFullTest", "test multipart",
-			func(ctx context.Context, input struct{ Query string }) (*MultipartToolResponse, error) {
-				return &MultipartToolResponse{
+			func(ctx context.Context, input struct{ Query string }) (*ToolResult, error) {
+				return &ToolResult{
 					Output:  "result",
 					Content: []*Part{NewTextPart("additional content")},
 				}, nil
 			},
 		)
 
-		resp, err := tool.RunRawMultipart(context.Background(), map[string]any{"Query": "test"})
+		resp, err := tool.RunRaw(context.Background(), map[string]any{"Query": "test"})
 		if err != nil {
-			t.Fatalf("RunRawMultipart failed: %v", err)
+			t.Fatalf("RunRaw failed: %v", err)
 		}
 
 		if resp.Output != "result" {
@@ -667,8 +667,8 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 				return "", interruptErr(map[string]any{"reason": "approval"})
 			})
 		media := newMultipartTool("mediaTool", "returns a chart",
-			func(ctx context.Context, in map[string]any) (*MultipartToolResponse, error) {
-				return &MultipartToolResponse{
+			func(ctx context.Context, in map[string]any) (*ToolResult, error) {
+				return &ToolResult{
 					Output:  "described",
 					Content: []*Part{NewMediaPart("image/png", "data:image/png;base64,AAA")},
 				}, nil
@@ -762,12 +762,12 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 		r := newTestRegistry(t)
 		aCalls := 0
 		multiA := newMultipartTool("multiA", "interrupts once, then returns media",
-			func(ctx context.Context, in map[string]any) (*MultipartToolResponse, error) {
+			func(ctx context.Context, in map[string]any) (*ToolResult, error) {
 				aCalls++
 				if aCalls == 1 {
 					return nil, interruptErr(map[string]any{"which": "A"})
 				}
-				return &MultipartToolResponse{
+				return &ToolResult{
 					Output:  "A done",
 					Content: []*Part{NewMediaPart("image/png", "data:image/png;base64,BBB")},
 				}, nil
@@ -1054,7 +1054,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 	t.Run("a plain error from a hook answers the call", func(t *testing.T) {
 		ran := false
 		refuse := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				return nil, errors.New("pick a city in Europe")
 			}}, nil
 		})
@@ -1078,7 +1078,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 	// A WrapTool hook returning a ToolFailError hard-fails the loop.
 	t.Run("a ToolFailError from a hook fails the loop", func(t *testing.T) {
 		denied := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				if _, err := next(ctx, p); err != nil {
 					return nil, &base.ToolFailError{Err: errors.New("budget exhausted")}
 				}
@@ -1099,7 +1099,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 	t.Run("hooks see the tool's error before it becomes a response", func(t *testing.T) {
 		var seen error
 		observer := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 				resp, err := next(ctx, p)
 				seen = err
 				return resp, fmt.Errorf("observed: %w", err)
@@ -1337,7 +1337,7 @@ func TestToolPanic(t *testing.T) {
 	const secret = "sk-secret"
 	panicking := func(ctx context.Context, in map[string]any) (string, error) { panic(secret) }
 	panicHook := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-		return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+		return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*ToolResult, error) {
 			panic(secret)
 		}}, nil
 	})

@@ -366,74 +366,106 @@ type ExtractItemsResult struct {
 	Cursor int
 }
 
-// ExtractItems extracts complete objects from the first array found in the text.
-// Processes text from the cursor position and returns both complete items
-// and the new cursor position.
+// ExtractItems extracts complete JSON values from the first array found in the
+// text. It processes text from the cursor position and returns both complete
+// items (objects, arrays, strings, numbers, booleans, or null) and the new
+// cursor position. Incomplete values at the end of text are left unparsed so
+// the next streaming chunk can complete them.
 func ExtractItems(text string, cursor int) ExtractItemsResult {
 	items := []any{}
 	currentCursor := cursor
 
-	// Find the first array start if we haven't already processed any text
+	// Find the first array start if we haven't already entered one. Keeping
+	// cursor at 0 when '[' has not arrived yet lets leading prose stream
+	// before the array begins.
 	if cursor == 0 {
 		arrayStart := strings.Index(text, "[")
 		if arrayStart == -1 {
-			return ExtractItemsResult{Items: items, Cursor: len(text)}
+			return ExtractItemsResult{Items: items, Cursor: 0}
 		}
 		currentCursor = arrayStart + 1
 	}
 
-	objectStart := -1
-	braceCount := 0
-	inString := false
-	escapeNext := false
-
-	// Process the text from the cursor position
-	for i := currentCursor; i < len(text); i++ {
-		char := rune(text[i])
-
-		if escapeNext {
-			escapeNext = false
-			continue
+	i := currentCursor
+	for i < len(text) {
+		// Skip whitespace and element separators between items.
+		for i < len(text) && (text[i] == ' ' || text[i] == '\t' || text[i] == '\n' || text[i] == '\r' || text[i] == ',') {
+			i++
 		}
-
-		if char == '\\' {
-			escapeNext = true
-			continue
-		}
-
-		if char == '"' {
-			inString = !inString
-			continue
-		}
-
-		if inString {
-			continue
-		}
-
-		if char == '{' {
-			if braceCount == 0 {
-				objectStart = i
-			}
-			braceCount++
-		} else if char == '}' {
-			braceCount--
-			if braceCount == 0 && objectStart != -1 {
-				var obj any
-				err := json.Unmarshal([]byte(text[objectStart:i+1]), &obj)
-				if err == nil {
-					items = append(items, obj)
-					currentCursor = i + 1
-					objectStart = -1
-				}
-			}
-		} else if char == ']' && braceCount == 0 {
-			// End of array
+		if i >= len(text) || text[i] == ']' {
 			break
 		}
+
+		var end int
+		switch text[i] {
+		case '{', '[':
+			closePos := scanJSONContainer(text, i)
+			if closePos == -1 {
+				return ExtractItemsResult{Items: items, Cursor: currentCursor}
+			}
+			end = closePos + 1
+		case '"':
+			end, _ = scanJSONString(text, i)
+			if end == -1 {
+				return ExtractItemsResult{Items: items, Cursor: currentCursor}
+			}
+		default:
+			end = scanJSONAtom(text, i)
+			// A primitive (number, boolean, null) that reaches the end of text
+			// may still be truncated (e.g. "12" before "3" or "tru" before "e").
+			// Wait for a delimiter (whitespace, ',', or ']') before emitting it.
+			if end >= len(text) {
+				return ExtractItemsResult{Items: items, Cursor: currentCursor}
+			}
+		}
+
+		var item any
+		if err := json.Unmarshal([]byte(text[i:end]), &item); err != nil {
+			break
+		}
+		items = append(items, item)
+		currentCursor = end
+		i = end
 	}
 
 	return ExtractItemsResult{
 		Items:  items,
 		Cursor: currentCursor,
 	}
+}
+
+// scanJSONContainer finds the index of the closing '}' or ']' matching the
+// opening container at text[start], skipping over quoted strings and escapes.
+// Returns -1 if the container is not closed before the end of text.
+func scanJSONContainer(text string, start int) int {
+	depth := 0
+	inString := false
+	escapeNext := false
+	for i := start; i < len(text); i++ {
+		c := text[i]
+		if escapeNext {
+			escapeNext = false
+			continue
+		}
+		if inString {
+			if c == '\\' {
+				escapeNext = true
+			} else if c == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString = true
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
 }

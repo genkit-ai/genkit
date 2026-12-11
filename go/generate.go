@@ -495,8 +495,14 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 	ctx = withoutToolCall(ctx)
 
 	if opts.Model == "" {
-		if defaultModel, ok := g.reg.lookupValue(base.DefaultModelKey).(string); ok && defaultModel != "" {
-			opts.Model = defaultModel
+		if defaultModel, ok := g.reg.lookupValue(base.DefaultModelKey).(ModelArg); ok && defaultModel != nil && defaultModel.Name() != "" {
+			opts.Model = defaultModel.Name()
+			model = defaultModel
+			if modelRef, ok := defaultModel.(ModelRef); ok && opts.Config == nil {
+				if cfg := modelRef.Config(); !base.IsNil(cfg) {
+					opts.Config = cfg
+				}
+			}
 			logger.Debug(ctx, "no model specified, using default model", "model", opts.Model)
 		}
 		if opts.Model == "" {
@@ -509,7 +515,11 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 		return nil, status.Errorf(ErrModelNotFound, "GenerateWithRequest: model %q not found", opts.Model)
 	}
 
-	mws, err := resolveRefs(ctx, g, opts.Use)
+	useRefs := opts.Use
+	if defaultUse, ok := g.reg.lookupValue(base.DefaultUseKey).([]*MiddlewareRef); ok && len(defaultUse) > 0 {
+		useRefs = slices.Concat(defaultUse, opts.Use)
+	}
+	mws, err := resolveRefs(ctx, g, useRefs)
 	if err != nil {
 		return nil, err
 	}
@@ -525,7 +535,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 	toolDefs := make([]*ToolDefinition, 0, len(opts.Tools))
 	for _, t := range opts.Tools {
 		if toolNames[t] {
-			return nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: duplicate tool %q", t)
+			continue
 		}
 
 		tool := LookupTool(g, t)
@@ -580,6 +590,10 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 	}
 	if maxTurns == 0 {
 		maxTurns = 50 // Default max turns.
+	}
+
+	if opts.MaxToolConcurrency < 0 {
+		return nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: max tool concurrency must be >= 0, got %d", opts.MaxToolConcurrency)
 	}
 
 	var outputCfg ModelOutputConfig
@@ -831,7 +845,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 			return failurePartial(ctx, resp, req, err), err
 		}
 
-		newReq, revisedMsg, err := handleToolRequests(ctx, g, req, resp, wrappedCb, currentIndex, runTool, opts.FailOnToolError)
+		newReq, revisedMsg, err := handleToolRequests(ctx, g, req, resp, wrappedCb, currentIndex, runTool, opts.FailOnToolError, opts.MaxToolConcurrency)
 		if err != nil {
 			// The whole round goes, the model message that opened it
 			// included: a failed tool leaves its request unanswered, and
@@ -1117,7 +1131,7 @@ var toolRunKey = base.NewContextKey[*toolRun]()
 // middleware's does.
 type toolStage struct {
 	id, name string
-	hook     func(ctx context.Context, params *ToolParams, next ToolNext) (*MultipartToolResponse, error)
+	hook     func(ctx context.Context, params *ToolParams, next ToolNext) (*ToolResult, error)
 }
 
 // toolStages lists the WrapTool hooks of mws in chain order, with their ids.
@@ -1197,13 +1211,13 @@ func toolStageContext(ctx context.Context, toolName string, stages []toolStage, 
 func buildToolRunner(mws []namedHooks, failOnToolError bool) toolRunnerFunc {
 	stages := toolStages(mws)
 	if len(stages) == 0 {
-		return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error) {
+		return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*ToolResult, error) {
 			ctx = base.ToolFailScopeKey.NewContext(ctx, &base.ToolFailScope{})
 			resp, err := runToolRecovered(toolStageContext(ctx, tool.Name(), nil, 0), tool, req.Input)
 			return answerToolError(ctx, tool.Name(), resp, err, failOnToolError)
 		}
 	}
-	chain := func(ctx context.Context, params *ToolParams) (*MultipartToolResponse, error) {
+	chain := func(ctx context.Context, params *ToolParams) (*ToolResult, error) {
 		run := toolRunKey.FromContext(ctx)
 		if run != nil {
 			run.ran = true
@@ -1213,7 +1227,7 @@ func buildToolRunner(mws []namedHooks, failOnToolError bool) toolRunnerFunc {
 	for i := len(stages) - 1; i >= 0; i-- {
 		stage := stages[i]
 		next := chain
-		chain = func(ctx context.Context, params *ToolParams) (*MultipartToolResponse, error) {
+		chain = func(ctx context.Context, params *ToolParams) (*ToolResult, error) {
 			ctx = toolStageContext(ctx, params.Tool.Name(), stages, i)
 			debug := logger.FromContext(ctx).Enabled(ctx, slog.LevelDebug)
 			var start time.Time
@@ -1222,7 +1236,7 @@ func buildToolRunner(mws []namedHooks, failOnToolError bool) toolRunnerFunc {
 				start = time.Now()
 			}
 			var nextCalled atomic.Bool
-			resp, err := stage.hook(ctx, params, func(ctx context.Context, p *ToolParams) (*MultipartToolResponse, error) {
+			resp, err := stage.hook(ctx, params, func(ctx context.Context, p *ToolParams) (*ToolResult, error) {
 				nextCalled.Store(true)
 				return next(ctx, p)
 			})
@@ -1240,7 +1254,7 @@ func buildToolRunner(mws []namedHooks, failOnToolError bool) toolRunnerFunc {
 			return resp, err
 		}
 	}
-	return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error) {
+	return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*ToolResult, error) {
 		ctx = base.ToolFailScopeKey.NewContext(ctx, &base.ToolFailScope{})
 		var run toolRun
 		resp, err := chain(toolRunKey.NewContext(ctx, &run), &ToolParams{Request: req, Tool: tool})
@@ -1257,7 +1271,7 @@ func buildToolRunner(mws []namedHooks, failOnToolError bool) toolRunnerFunc {
 // span wraps the already-known outcome and returns it unchanged, so it records
 // what the tool call resolved to rather than how long the hooks took to
 // resolve it.
-func recordToolShortCircuit(ctx context.Context, name string, input any, resp *MultipartToolResponse, err error) (*MultipartToolResponse, error) {
+func recordToolShortCircuit(ctx context.Context, name string, input any, resp *ToolResult, err error) (*ToolResult, error) {
 	// Mirrors the span core builds for a tool action, subtype included, so the
 	// two are indistinguishable in a trace.
 	spanMeta := &tracing.SpanMetadata{
@@ -1271,7 +1285,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 		spanMeta.Metadata["flow:name"] = flowName
 	}
 	return tracing.RunInNewSpan(ctx, spanMeta, input,
-		func(context.Context, any) (*MultipartToolResponse, error) { return resp, err })
+		func(context.Context, any) (*ToolResult, error) { return resp, err })
 }
 
 // Generate runs a model generation request configured with [GenerateOption]
@@ -1436,7 +1450,8 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 		Messages:           messages,
 		Tools:              toolNames,
 		Resources:          resourceNames,
-		MaxTurns:           genOpts.MaxTurns,
+		MaxTurns:           intVal(genOpts.MaxTurns),
+		MaxToolConcurrency: intVal(genOpts.MaxToolConcurrency),
 		Config:             genOpts.Config,
 		ToolChoice:         genOpts.ToolChoice,
 		Docs:               genOpts.Documents,
@@ -1621,8 +1636,8 @@ type ModelStreamValue = GenerateStreamValue[struct{}, *ModelResponseChunk]
 //			fmt.Print(result.Chunk.Text())
 //		}
 //	}
-func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[*ModelStreamValue, error] {
-	return func(yield func(*ModelStreamValue, error) bool) {
+func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[ModelStreamValue, error] {
+	return func(yield func(ModelStreamValue, error) bool) {
 		done := false
 		cb := func(ctx context.Context, chunk *ModelResponseChunk) error {
 			if done {
@@ -1631,7 +1646,7 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if !yield(&ModelStreamValue{Chunk: chunk}, nil) {
+			if !yield(ModelStreamValue{Chunk: chunk}, nil) {
 				done = true
 				return errStop
 			}
@@ -1649,7 +1664,7 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 		// A failure yields its partial beside the error, the same pair
 		// [Generate] returns, so a consumer that streamed a tool loop can
 		// still read the conversation it should send again.
-		yield(&ModelStreamValue{Done: true, Response: resp}, err)
+		yield(ModelStreamValue{Done: true, Response: resp}, err)
 	}
 }
 
@@ -1702,8 +1717,8 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 //			fmt.Print(result.Chunk.Title)
 //		}
 //	}
-func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[*GenerateStreamValue[Out, Out], error] {
-	return func(yield func(*GenerateStreamValue[Out, Out], error) bool) {
+func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[GenerateStreamValue[Out, Out], error] {
+	return func(yield func(GenerateStreamValue[Out, Out], error) bool) {
 		done := false
 		cb := func(ctx context.Context, chunk *ModelResponseChunk) error {
 			if done {
@@ -1714,7 +1729,7 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 			}
 			streamValue, ok, err := chunkOutput[Out](chunk)
 			if err != nil {
-				yield(nil, err)
+				yield(GenerateStreamValue[Out, Out]{}, err)
 				done = true
 				return err
 			}
@@ -1722,7 +1737,7 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 			if !ok {
 				return nil
 			}
-			if !yield(&GenerateStreamValue[Out, Out]{Chunk: streamValue}, nil) {
+			if !yield(GenerateStreamValue[Out, Out]{Chunk: streamValue}, nil) {
 				done = true
 				return errStop
 			}
@@ -1743,7 +1758,7 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 		if err != nil {
 			// The partial rides along, as on [Generate]; Output stays zero,
 			// since a failed call produced no value to extract.
-			yield(&GenerateStreamValue[Out, Out]{Done: true, Response: resp}, err)
+			yield(GenerateStreamValue[Out, Out]{Done: true, Response: resp}, err)
 			return
 		}
 
@@ -1751,7 +1766,7 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 		// reported rather than handed back as a zero value that reads as success.
 		// [Generate] still returns the response unwrapped.
 		if resp.FinishReason == FinishReasonBlocked {
-			yield(nil, blockedError(resp))
+			yield(GenerateStreamValue[Out, Out]{Done: true, Response: resp}, blockedError(resp))
 			return
 		}
 
@@ -1760,17 +1775,17 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 		// nothing to extract but are not failures. The response goes back unparsed
 		// rather than as a schema error naming the wrong cause.
 		if resp.FinishReason.isAbnormal() || resp.Text() == "" {
-			yield(&GenerateStreamValue[Out, Out]{Done: true, Response: resp}, nil)
+			yield(GenerateStreamValue[Out, Out]{Done: true, Response: resp}, nil)
 			return
 		}
 
 		output, err := extractTypedOutput[Out](resp)
 		if err != nil {
-			yield(&GenerateStreamValue[Out, Out]{Done: true, Response: resp}, err)
+			yield(GenerateStreamValue[Out, Out]{Done: true, Response: resp}, err)
 			return
 		}
 
-		yield(&GenerateStreamValue[Out, Out]{Done: true, Output: output, Response: resp}, nil)
+		yield(GenerateStreamValue[Out, Out]{Done: true, Output: output, Response: resp}, nil)
 	}
 }
 
@@ -1885,9 +1900,9 @@ func recoverToolPanic(ctx context.Context, name string, err *error) {
 // runToolRecovered runs tool on input, and fails with errToolPanicked when
 // the tool panics, so the loop handles the panic as a tool error: WrapTool
 // hooks see it, and it answers the call with the fixed message by default.
-func runToolRecovered(ctx context.Context, tool AnyTool, input any) (resp *MultipartToolResponse, err error) {
+func runToolRecovered(ctx context.Context, tool AnyTool, input any) (resp *ToolResult, err error) {
 	defer recoverToolPanic(ctx, tool.Name(), &err)
-	return tool.RunRawMultipart(ctx, input)
+	return tool.RunRaw(ctx, input)
 }
 
 // toolStreamer lets the tools of one round, which run concurrently, stream
@@ -1899,14 +1914,29 @@ func runToolRecovered(ctx context.Context, tool AnyTool, input any) (resp *Multi
 // error is logged and dropped rather than failing the tool's authoritative
 // return value. The zero value with a nil cb installs no senders.
 type toolStreamer struct {
-	cb ModelStreamCallback
-	mu sync.Mutex
+	cb     ModelStreamCallback
+	mu     sync.Mutex
+	closed bool
+}
+
+// close stops further chunk delivery so a detached sibling cannot invoke cb
+// after the tool round has returned.
+func (s *toolStreamer) close() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
 }
 
 // send streams chunk through cb.
 func (s *toolStreamer) send(ctx context.Context, chunk *ModelResponseChunk) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
 	if err := s.cb(ctx, chunk); err != nil {
 		logger.Debug(ctx, "tool stream callback failed, dropping chunk", "error", err)
 	}
@@ -1926,13 +1956,13 @@ func (s *toolStreamer) context(ctx context.Context) context.Context {
 }
 
 // toolRunnerFunc runs a tool through the WrapTool hook chain and returns the
-// raw [MultipartToolResponse], or the response that answers the call with an
+// raw [ToolResult], or the response that answers the call with an
 // error the loop returns to the model. Returned by [buildToolRunner].
-type toolRunnerFunc = func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error)
+type toolRunnerFunc = func(ctx context.Context, tool AnyTool, req *ToolRequest) (*ToolResult, error)
 
 // answerToolError returns err's answer to the call from [toolErrorAnswer] in
 // place of err when there is one, and resp and err unchanged otherwise.
-func answerToolError(ctx context.Context, name string, resp *MultipartToolResponse, err error, failOnToolError bool) (*MultipartToolResponse, error) {
+func answerToolError(ctx context.Context, name string, resp *ToolResult, err error, failOnToolError bool) (*ToolResult, error) {
 	if err == nil {
 		return resp, nil
 	}
@@ -1951,7 +1981,7 @@ func answerToolError(ctx context.Context, name string, resp *MultipartToolRespon
 //
 // Only a [toolCallError] no hook wrapped loses the tool-name prefix the
 // response already carries; context a hook added by wrapping stays.
-func toolErrorAnswer(ctx context.Context, name string, err error, failOnToolError bool) *MultipartToolResponse {
+func toolErrorAnswer(ctx context.Context, name string, err error, failOnToolError bool) *ToolResult {
 	var tie *base.ToolInterruptError
 	scope := base.ToolFailScopeKey.FromContext(ctx)
 	if failOnToolError || ctx.Err() != nil || errors.As(err, &tie) || isToolFailError(err, scope) {
@@ -1964,7 +1994,7 @@ func toolErrorAnswer(ctx context.Context, name string, err error, failOnToolErro
 		msg = call.err.Error()
 	}
 	logger.Debug(ctx, "tool failed, returning the error to the model", "tool", name, "error", err)
-	return &MultipartToolResponse{
+	return &ToolResult{
 		Output:   map[string]any{"error": msg},
 		Metadata: map[string]any{"isError": true},
 	}
@@ -2045,7 +2075,7 @@ func stripPendingKeys(m map[string]any) map[string]any {
 // request part so a later resume replays it (see handleResumedToolRequest).
 // The response's metadata and content ride under their own keys;
 // pendingOutput itself stays output-only for cross-SDK parity.
-func stampPendingToolOutcome(part *Part, resp *MultipartToolResponse) {
+func stampPendingToolOutcome(part *Part, resp *ToolResult) {
 	if part.Metadata == nil {
 		part.Metadata = make(map[string]any)
 	}
@@ -2061,11 +2091,11 @@ func stampPendingToolOutcome(part *Part, resp *MultipartToolResponse) {
 // handleToolRequests processes any tool requests in the response. On success
 // it returns either a new request to continue the conversation, or, when a
 // tool interrupted, a nil request and the revised model message carrying the
-// interrupt metadata. On error it returns no message: the caller drops the
-// whole round, so the results that did arrive have nowhere to go. The error
-// is reported as soon as it arrives; a still-running sibling is left to
-// finish detached and its result is discarded.
-func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp *ModelResponse, cb ModelStreamCallback, messageIndex int, runTool toolRunnerFunc, failOnToolError bool) (*ModelRequest, *Message, error) {
+// interrupt metadata. On a hard tool error it cancels sibling tool contexts,
+// stops launching queued tools, and returns no message: the caller drops the
+// whole round, so the results that did arrive have nowhere to go. Soft tool
+// errors are returned to the model as tool responses and do not cancel siblings.
+func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp *ModelResponse, cb ModelStreamCallback, messageIndex int, runTool toolRunnerFunc, failOnToolError bool, maxConcurrency int) (*ModelRequest, *Message, error) {
 	toolRequests := resp.ToolRequests()
 	if len(toolRequests) == 0 {
 		return nil, nil, nil
@@ -2079,7 +2109,10 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 		logger.Debug(ctx, "executing tool requests", "tools", toolNames)
 	}
 
-	resultChan := make(chan result[*MultipartToolResponse], len(toolRequests))
+	roundCtx, cancelRound := context.WithCancel(ctx)
+	defer cancelRound()
+
+	resultChan := make(chan result[*ToolResult], len(toolRequests))
 	toolMsg := &Message{Role: RoleTool}
 	// Answers replace elements of revisedMsg and never write to the parts
 	// themselves, so a copy with its own Content slice keeps resp.Message
@@ -2087,16 +2120,55 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 	revisedMsg := resp.Message.Clone()
 
 	stream := &toolStreamer{cb: cb}
+	defer stream.close()
 
+	var sem chan struct{}
+	if maxConcurrency > 0 {
+		sem = make(chan struct{}, maxConcurrency)
+	}
+
+	launched := 0
 	for i, part := range revisedMsg.Content {
 		if !part.IsToolRequest() {
 			continue
 		}
+		if sem != nil {
+			if roundCtx.Err() != nil {
+				break
+			}
+			select {
+			case sem <- struct{}{}:
+				if roundCtx.Err() != nil {
+					<-sem
+					break
+				}
+			case <-roundCtx.Done():
+				break
+			}
+			if roundCtx.Err() != nil {
+				break
+			}
+		} else if roundCtx.Err() != nil {
+			break
+		}
 
+		launched++
 		go func(idx int, p *Part) {
+			if sem != nil {
+				defer func() { <-sem }()
+			}
 			toolReq := p.ToolRequest
-			res := result[*MultipartToolResponse]{index: idx}
-			defer func() { resultChan <- res }()
+			res := result[*ToolResult]{index: idx}
+			defer func() {
+				// Queue the result before cancelling siblings so a failing
+				// tool's error reaches resultChan ahead of any sibling
+				// cancellation triggered by cancelRound.
+				resultChan <- res
+				var tie *base.ToolInterruptError
+				if res.err != nil && !errors.As(res.err, &tie) {
+					cancelRound()
+				}
+			}()
 			// A panic outside the tool itself, in a WrapTool hook say, fails
 			// the call rather than the process.
 			var panicErr error
@@ -2106,7 +2178,7 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 				}
 			}()
 			defer recoverToolPanic(ctx, toolReq.Name, &panicErr)
-			respond := func(resp *MultipartToolResponse) {
+			respond := func(resp *ToolResult) {
 				// p is shared with the model message, and the stamp writes
 				// only its metadata, so a shallow copy with its own map is
 				// enough.
@@ -2120,12 +2192,12 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 			tool := LookupTool(g, p.ToolRequest.Name)
 			if tool == nil {
 				err := status.Errorf(ErrToolNotFound, "tool %q not found", toolReq.Name)
-				if ctx.Err() != nil {
-					res.err = toolFailureError(ctx, toolReq.Name, err)
+				if roundCtx.Err() != nil {
+					res.err = toolFailureError(roundCtx, toolReq.Name, err)
 					return
 				}
-				if resp := toolErrorAnswer(ctx, toolReq.Name, err, failOnToolError); resp != nil {
-					_, _ = recordToolShortCircuit(ctx, toolReq.Name, toolReq.Input, nil, err)
+				if resp := toolErrorAnswer(roundCtx, toolReq.Name, err, failOnToolError); resp != nil {
+					_, _ = recordToolShortCircuit(roundCtx, toolReq.Name, toolReq.Input, nil, err)
 					respond(resp)
 					return
 				}
@@ -2133,7 +2205,7 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 				return
 			}
 
-			toolCtx := stream.context(ctx)
+			toolCtx := stream.context(roundCtx)
 
 			// The part sink spans the whole call, WrapTool hooks included,
 			// so a hook can attach parts before or after running the tool.
@@ -2144,11 +2216,11 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 			toolCtx = base.ToolPartSinkKey.NewContext(toolCtx, sink)
 			toolCtx = base.ToolRestartKey.NewContext(toolCtx, nil)
 
-			multipartResp, err := runTool(toolCtx, tool, toolReq)
+			toolRes, err := runTool(toolCtx, tool, toolReq)
 			if err != nil {
 				var tie *base.ToolInterruptError
 				if errors.As(err, &tie) {
-					logger.Debug(ctx, "tool triggered an interrupt", "tool", toolReq.Name)
+					logger.Debug(roundCtx, "tool triggered an interrupt", "tool", toolReq.Name)
 					interrupt, ierr := interruptedPart(p, tie)
 					if ierr != nil {
 						res.err = toolFailureError(ctx, toolReq.Name, ierr)
@@ -2161,9 +2233,9 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 				res.err = toolFailureError(ctx, toolReq.Name, err)
 				return
 			}
-			multipartResp = foldAttachedParts(multipartResp, sink)
+			toolRes = foldAttachedParts(toolRes, sink)
 
-			respond(multipartResp)
+			respond(toolRes)
 		}(i, part)
 	}
 
@@ -2171,10 +2243,10 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 	// order. Collect them keyed by the request's position in the model message
 	// so they can be re-emitted in request order below.
 	toolRespByIndex := make(map[int]*Part, len(toolRequests))
-	receivedIndexes := make([]int, 0, len(toolRequests))
+	receivedIndexes := make([]int, 0, launched)
 	hasInterrupts := false
 	var toolErr error
-	for len(receivedIndexes) < len(toolRequests) && toolErr == nil {
+	for len(receivedIndexes) < launched && toolErr == nil {
 		res := <-resultChan
 		receivedIndexes = append(receivedIndexes, res.index)
 		if res.err != nil {
@@ -2184,6 +2256,7 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 				continue
 			}
 			toolErr = res.err
+			cancelRound()
 			continue
 		}
 
@@ -2198,13 +2271,17 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 		toolRespByIndex[res.index] = newToolResp
 	}
 
+	if toolErr == nil && launched < len(toolRequests) && ctx.Err() != nil {
+		toolErr = toolFailureError(ctx, toolRequests[0].ToolRequest.Name, ctx.Err())
+	}
+
 	if toolErr != nil {
 		// Nothing rides back with the error. The caller drops the whole
 		// round, the model message that opened it included, because a
 		// conversation ending on a tool request nothing answered is one no
-		// provider accepts. A still-running sibling keeps revising its own
-		// element of revisedMsg after this returns, which nothing reads, and
-		// its send cannot block: resultChan buffers one slot per request.
+		// provider accepts. Siblings have been cancelled via cancelRound; any
+		// still-unwinding sibling's send cannot block because resultChan
+		// buffers one slot per request, and stream.close drops late chunks.
 		return nil, nil, toolErr
 	}
 
@@ -2482,11 +2559,11 @@ func (c *ModelResponseChunk) parseOutput(v any) (bool, error) {
 }
 
 // chunkOutput returns the typed output of a streamed chunk, and false when the
-// chunk has none yet. A string Out takes the chunk's own text, as
-// [extractTypedOutput] does, and is never skipped.
+// chunk has none yet. A string Out takes the chunk's own text for non-enum
+// formats, as [extractTypedOutput] does, and is never skipped.
 func chunkOutput[Out any](c *ModelResponseChunk) (Out, bool, error) {
 	var output Out
-	if _, isString := any(output).(string); isString {
+	if _, isString := any(output).(string); isString && (c.formatHandler == nil || c.formatHandler.Config().Format != OutputFormatEnum) {
 		output, err := extractTypedOutput[Out](c)
 		return output, err == nil, err
 	}
@@ -3031,6 +3108,7 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionO
 	newContent := make([]*Part, len(lastMessage.Content))
 	// Restarted tools stream as the tools of a model turn do.
 	stream := &toolStreamer{cb: cb}
+	defer stream.close()
 
 	// Every request is planned before any tool runs, so a resume that
 	// cannot go through fails without having run part of it.
@@ -3047,8 +3125,23 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionO
 		steps[i] = step
 	}
 
-	for i, step := range steps {
+	var sem chan struct{}
+	if genOpts.MaxToolConcurrency > 0 {
+		sem = make(chan struct{}, genOpts.MaxToolConcurrency)
+	}
+
+	for i := range lastMessage.Content {
+		step, ok := steps[i]
+		if !ok {
+			continue
+		}
+		if sem != nil {
+			sem <- struct{}{}
+		}
 		go func(idx int, step *resumeStep) {
+			if sem != nil {
+				defer func() { <-sem }()
+			}
 			res := result[*resumedToolRequestOutput]{index: idx}
 			defer func() { resultChan <- res }()
 			// A panic outside the tool itself, in a WrapTool hook say, fails
@@ -3106,7 +3199,7 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionO
 		// interrupt preserves completed siblings, so the next resume
 		// replays their outcomes instead of demanding new directives.
 		for idx, respPart := range respByIndex {
-			stampPendingToolOutcome(newContent[idx], &MultipartToolResponse{
+			stampPendingToolOutcome(newContent[idx], &ToolResult{
 				Output:   respPart.ToolResponse.Output,
 				Content:  respPart.ToolResponse.Content,
 				Metadata: respPart.Metadata,
