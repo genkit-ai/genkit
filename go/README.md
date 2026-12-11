@@ -695,7 +695,7 @@ supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
 )
 ```
 
-Every slot has a function form: `WithSystemFn`, `WithPromptFn`, `WithMessagesFn`, and `WithDocsFn`.
+Every slot has a function form: `WithSystemFn`, `WithPromptFn`, `WithPromptPartsFn`, and `WithMessagesFn`.
 
 [Docs](https://genkit.dev/docs/go/dotprompt/#defining-prompts-in-code) &middot; [Example](samples/basic-prompt-content/main.go)
 

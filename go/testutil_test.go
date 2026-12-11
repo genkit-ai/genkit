@@ -146,11 +146,6 @@ func echoModelHandler() func(ctx context.Context, req *ModelRequest, cb ModelStr
 			parts = append(parts, fmt.Sprintf("toolChoice=%s", req.ToolChoice))
 		}
 
-		// Echo docs count
-		if len(req.Docs) > 0 {
-			parts = append(parts, fmt.Sprintf("docs=%d", len(req.Docs)))
-		}
-
 		return &ModelResponse{
 			Request: req,
 			Message: NewModelTextMessage(strings.Join(parts, "; ")),

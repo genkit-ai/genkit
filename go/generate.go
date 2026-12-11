@@ -235,7 +235,6 @@ func NewModel[Config any](
 	rawFn := chainModelMiddleware(
 		normalizeConfig[Config](name, o.Versions),
 		simulateSystemPrompt(&o, nil),
-		augmentWithContext(&o, nil),
 		validateSupport(name, &o),
 		reportUsage(),
 		addAutomaticTelemetry(),
@@ -254,7 +253,6 @@ func modelActionMetadata(actionType action.Type, opts *ModelOptions, configSchem
 		"label": opts.Label,
 		"supports": map[string]any{
 			"media":       opts.Supports.Media,
-			"context":     opts.Supports.Context,
 			"multiturn":   opts.Supports.Multiturn,
 			"systemRole":  opts.Supports.SystemRole,
 			"tools":       opts.Supports.Tools,
@@ -644,7 +642,6 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 	req := &ModelRequest{
 		Messages:   messages,
 		Config:     opts.Config,
-		Docs:       opts.Docs,
 		ToolChoice: opts.ToolChoice,
 		Tools:      toolDefs,
 		Output:     &outputCfg,
@@ -1319,8 +1316,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *T
 //   - [WithOutputFormat], [WithOutputEnums]
 //   - [WithOutputInstructions], [WithCustomConstrainedOutput]
 //
-// Context, Streaming, and Middleware:
-//   - [WithDocs], [WithTextDocs]: Provide context documents
+// Streaming and Middleware:
 //   - [WithStreaming]: Stream chunks via a [ModelStreamCallback]
 //   - [WithUse]: Apply [Middleware] hooks
 //   - [WithStepName]: Override the trace span name (defaults to "generate")
@@ -1457,7 +1453,6 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 		MaxToolConcurrency: intVal(genOpts.MaxToolConcurrency),
 		Config:             genOpts.Config,
 		ToolChoice:         genOpts.ToolChoice,
-		Docs:               genOpts.Documents,
 		ReturnToolRequests: genOpts.ReturnToolRequests != nil && *genOpts.ReturnToolRequests,
 		FailOnToolError:    genOpts.FailOnToolError != nil && *genOpts.FailOnToolError,
 		StepName:           genOpts.StepName,

@@ -168,8 +168,8 @@ where the type parameters drive the input and output schemas:
 	})
 
 When a template is not a good fit, fill any slot with a content function
-([WithSystemFn], [WithPromptFn], [WithPromptPartsFn], [WithMessagesFn],
-[WithDocsFn]). Content functions receive typed input and their output is used
+([WithSystemFn], [WithPromptFn], [WithPromptPartsFn], [WithMessagesFn]).
+Content functions receive typed input and their output is used
 verbatim without escaping:
 
 	supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
@@ -280,14 +280,12 @@ options:
     [WithResources], [WithResume]
   - Output: [WithOutputType], [WithOutputSchema], [WithOutputSchemaName],
     [WithOutputFormat], [WithOutputEnums], [WithOutputInstructions]
-  - Context, streaming & middleware: [WithDocs], [WithTextDocs],
-    [WithStreaming], [WithUse], [WithStepName]
+  - Streaming & middleware: [WithStreaming], [WithUse], [WithStepName]
 
 Options merge left to right:
 
   - Collection options accumulate in call order: [WithMessages], [WithTools]
-    (deduplicated), [WithResources], [WithUse], and [WithDocs] (and their
-    variants) append.
+    (deduplicated), [WithResources], and [WithUse] append.
   - Single-value options take the last value set: [WithConfig],
     [WithModel], [WithSystem], [WithPrompt], [WithMaxTurns],
     [WithMaxToolConcurrency], and the output-schema options

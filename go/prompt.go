@@ -105,7 +105,6 @@ type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 //     [WithPromptPartsFn], [WithSystemFn], [WithSystemPartsFn],
 //     [WithMessagesFn]) produce verbatim content (functions convert input to
 //     their declared type or fail with [ErrInputTypeMismatch]).
-//   - Context documents: [WithDocs], [WithTextDocs], [WithDocsFn]
 //   - Schemas & output: [WithInputType], [WithInputSchema],
 //     [WithInputSchemaName], [WithOutputType], [WithOutputSchema],
 //     [WithOutputSchemaName], [WithOutputFormat], [WithOutputEnums]
@@ -445,7 +444,6 @@ func LookupDataPrompt[In, Out any](g *Genkit, name string) *DataPrompt[In, Out] 
 // Additions, each appending to what the prompt was defined with:
 //
 //   - [WithTools]: Append tools (identical tools are deduplicated)
-//   - [WithDocs], [WithTextDocs]: Append context documents after the prompt's own docs and [WithDocsFn]
 //   - [WithResources]: Append resources (later resources win on matching URIs)
 //   - [WithUse]: Append middleware (runs inside the prompt's own middleware)
 func (p *Prompt[In, Out, Stream]) Execute(ctx context.Context, input In, opts ...PromptExecuteOption) (Out, *ModelResponse, error) {
@@ -538,10 +536,6 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 
 	if execOpts.Config != nil {
 		actionOpts.Config = execOpts.Config
-	}
-
-	if len(execOpts.Documents) > 0 {
-		actionOpts.Docs = slices.Concat(actionOpts.Docs, execOpts.Documents)
 	}
 
 	if execOpts.ToolChoice != "" {
@@ -913,17 +907,6 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		return nil, fmt.Errorf("prompt %q: %w", p.Name(), err)
 	}
 
-	docs := p.opts.Documents
-	if p.opts.DocsFn != nil {
-		computed, err := p.opts.DocsFn(ctx, input)
-		if err != nil {
-			return nil, fmt.Errorf("prompt %q: resolving docs: %w", p.Name(), err)
-		}
-		// Concat rather than append: p.opts.Documents is reused by every execution,
-		// so appending would write into the spare capacity behind it.
-		docs = slices.Concat(docs, computed)
-	}
-
 	return &GenerateActionOptions{
 		Model:              modelName,
 		Config:             config,
@@ -933,7 +916,6 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		ReturnToolRequests: p.opts.ReturnToolRequests != nil && *p.opts.ReturnToolRequests,
 		FailOnToolError:    p.opts.FailOnToolError != nil && *p.opts.FailOnToolError,
 		Messages:           messages,
-		Docs:               docs,
 		Tools:              tools,
 		Resources:          resources,
 		Use:                useRefs,

@@ -110,8 +110,6 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 			)),
 			genkit.WithTools(t1, t2),
 			genkit.WithTools(t3),
-			genkit.WithDocs(genkit.DocumentFromText("doc1", nil)),
-			genkit.WithTextDocs("doc2"),
 			genkit.WithResources(resA),
 			genkit.WithResources(resB),
 			genkit.WithUse(mw("first")),
@@ -129,14 +127,11 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 		if !slices.Equal(toolNames, []string{"t1", "t2", "t3"}) {
 			t.Errorf("tools = %v, want [t1 t2 t3]", toolNames)
 		}
-		if len(req.Docs) != 2 {
-			t.Errorf("len(Docs) = %d, want 2", len(req.Docs))
-		}
 		if !slices.Equal(order, []string{"first", "second", "third"}) {
 			t.Errorf("middleware order = %v, want [first second third]", order)
 		}
-		if got := req.Messages[0].Text(); !strings.Contains(got, "from-afrom-b") || !strings.Contains(got, "doc1") || !strings.Contains(got, "doc2") {
-			t.Errorf("resolved message text = %q, want resources and docs", got)
+		if got := req.Messages[0].Text(); !strings.Contains(got, "from-afrom-b") {
+			t.Errorf("resolved message text = %q, want resources", got)
 		}
 	})
 
@@ -458,7 +453,6 @@ func TestPromptOptions(t *testing.T) {
 			genkit.WithConfig(&testGenConfig{Temperature: 0.7}),
 			genkit.WithTools(tl),
 			genkit.WithToolChoice(genkit.ToolChoiceNone),
-			genkit.WithDocs(genkit.DocumentFromText("doc", nil)),
 			genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error {
 				chunks++
 				return nil
@@ -476,9 +470,6 @@ func TestPromptOptions(t *testing.T) {
 		}
 		if len(req.Tools) != 1 || req.Tools[0].Name != "noop" || req.ToolChoice != genkit.ToolChoiceNone {
 			t.Errorf("tools=%v choice=%q, want [noop] none", req.Tools, req.ToolChoice)
-		}
-		if len(req.Docs) != 1 {
-			t.Errorf("len(Docs) = %d, want 1", len(req.Docs))
 		}
 	})
 }
@@ -654,7 +645,6 @@ func TestOptionNormalization(t *testing.T) {
 			genkit.WithSystemParts(nil, genkit.NewTextPart("sys"), nil),
 			genkit.WithMessages(nil, genkit.NewUserTextMessage("hist"), nil),
 			genkit.WithPromptParts(nil, genkit.NewTextPart("ask "), genkit.NewResourcePart("doc://a"), nil),
-			genkit.WithDocs(nil, genkit.DocumentFromText("doc1", nil), nil),
 			genkit.WithTools(nil, nilTool, realTool),
 			genkit.WithResources(nil, nilRes, realRes),
 			genkit.WithUse(nil, nilHooks, genkit.MiddlewareFunc(nil), realMW),
@@ -674,11 +664,8 @@ func TestOptionNormalization(t *testing.T) {
 		if got := req.Messages[1].Text(); got != "hist" {
 			t.Errorf("history = %q, want hist", got)
 		}
-		if got := req.Messages[2].Text(); !strings.HasPrefix(got, "ask from-res") {
-			t.Errorf("prompt = %q, want prefix %q", got, "ask from-res")
-		}
-		if len(req.Docs) != 1 || req.Docs[0].Content[0].Text != "doc1" {
-			t.Errorf("Docs = %+v, want [doc1]", req.Docs)
+		if got := req.Messages[2].Text(); got != "ask from-res" {
+			t.Errorf("prompt = %q, want %q", got, "ask from-res")
 		}
 		if len(req.Tools) != 1 || req.Tools[0].Name != "real" {
 			t.Errorf("Tools = %+v, want [real]", req.Tools)
@@ -696,7 +683,6 @@ func TestOptionNormalization(t *testing.T) {
 			execOpt,
 			genkit.WithTools(nil, nilTool),
 			genkit.WithResources(nil, nilRes),
-			genkit.WithDocs(nil),
 			genkit.WithMessages(nil),
 			genkit.WithUse(nil, nilHooks),
 		); err != nil {

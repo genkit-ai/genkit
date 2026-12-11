@@ -31,9 +31,8 @@ import (
 	"genkit.dev/genkit/v2/status"
 )
 
-// A Document is a piece of data that can be embedded (see [Embed]) or passed
-// as context to a model (see [WithDocs]). It can contain multiple parts and
-// optional metadata.
+// A Document is a piece of data that can be embedded (see [Embed]). It can
+// contain multiple parts and optional metadata.
 type Document struct {
 	// The data that is part of this document.
 	Content []*Part `json:"content,omitempty"`

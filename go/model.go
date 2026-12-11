@@ -20,10 +20,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -44,16 +42,6 @@ func chainModelMiddleware(middlewares ...modelMiddleware) modelMiddleware {
 		return h
 	}
 }
-
-// augmentWithContextOptions configures how a request is augmented with context.
-type augmentWithContextOptions struct {
-	Preface      *string                                                                // Preceding text to place before the rendered context documents.
-	ItemTemplate func(d Document, index int, options *augmentWithContextOptions) string // A function to render a document into a text part to be included in the message.
-	CitationKey  *string                                                                // Metadata key to use for citation reference. Pass `nil` to provide no citations.
-}
-
-// contextPreface is the default preface for context augmentation.
-const contextPreface = "\n\nUse the following information to complete your task:\n\n"
 
 // CalculateInputOutputUsage fills in the character, image, and video counts on
 // resp.Usage, for providers whose API reports token counts only.
@@ -503,107 +491,6 @@ func validateVersion(model string, versions []string, config any) error {
 	}
 
 	return status.Errorf(ErrUnsupportedByModel, "model %q does not support version %q, supported versions: %v", model, version, versions)
-}
-
-// ContextItemTemplate is the default item template for context augmentation.
-func contextItemTemplate(d Document, index int, options *augmentWithContextOptions) string {
-	out := "- "
-	if options != nil && options.CitationKey != nil {
-		out += fmt.Sprintf("[%v]: ", d.Metadata[*options.CitationKey])
-	} else if options == nil || options.CitationKey == nil {
-		if ref, ok := d.Metadata["ref"]; ok {
-			out += fmt.Sprintf("[%v]: ", ref)
-		} else if id, ok := d.Metadata["id"]; ok {
-			out += fmt.Sprintf("[%v]: ", id)
-		} else {
-			out += fmt.Sprintf("[%v]: ", strconv.Itoa(index))
-		}
-	}
-	out += d.concatText() + "\n"
-	return out
-}
-
-// augmentWithContext augments a request with context documents.
-func augmentWithContext(modelOpts *ModelOptions, augOpts *augmentWithContextOptions) modelMiddleware {
-	return func(next modelFunc) modelFunc {
-		return func(ctx context.Context, input *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			// Short-circuiting middleware if context is supported in model.
-			if modelOpts.Supports.Context {
-				return next(ctx, input, cb)
-			}
-			preface := contextPreface
-			if augOpts != nil && augOpts.Preface != nil {
-				preface = *augOpts.Preface
-			}
-			itemTemplate := contextItemTemplate
-			if augOpts != nil && augOpts.ItemTemplate != nil {
-				itemTemplate = augOpts.ItemTemplate
-			}
-			// if there is no context in the request, no-op
-			if len(input.Docs) == 0 {
-				return next(ctx, input, cb)
-			}
-
-			userMessage := lastUserMessage(input.Messages)
-			// if there are no messages, no-op
-			if userMessage == nil {
-				return next(ctx, input, cb)
-			}
-
-			// if there is already a context part, no-op
-			contextPartIndex := -1
-			for i, part := range userMessage.Content {
-				if part.Metadata != nil && part.Metadata["purpose"] == "context" {
-					contextPartIndex = i
-					break
-				}
-			}
-
-			if contextPartIndex >= 0 && userMessage.Content[contextPartIndex].Metadata["pending"] == nil {
-				return next(ctx, input, cb)
-			}
-
-			out := preface
-			for i, doc := range input.Docs {
-				out += itemTemplate(*doc, i, augOpts)
-			}
-			out += "\n"
-
-			if contextPartIndex >= 0 {
-				userMessage.Content[contextPartIndex] = &Part{
-					Text:     out,
-					Metadata: map[string]any{"purpose": "context"},
-				}
-			} else {
-				userMessage.Content = append(userMessage.Content, &Part{
-					Text:     out,
-					Metadata: map[string]any{"purpose": "context"},
-				})
-			}
-			return next(ctx, input, cb)
-		}
-	}
-}
-
-// lastUserMessage returns the last user message from a list of messages.
-func lastUserMessage(messages []*Message) *Message {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "user" {
-			return messages[i]
-		}
-	}
-	return nil
-}
-
-// concatText returns the concatenated text parts of the document content.
-func (d *Document) concatText() string {
-	var builder strings.Builder
-	for _, part := range d.Content {
-		if part.IsText() {
-			builder.WriteString(part.Text)
-		}
-	}
-	return builder.String()
 }
 
 // Overlay returns o with every field set in override replacing o's. A field

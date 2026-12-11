@@ -96,14 +96,21 @@ Changed plugins:
   and the distance strategies are removed. For AlloyDB, connect with
   `postgresql.WithPool`.
 
-`genkit.Document`, `genkit.Embed`, `genkit.WithDocs`, `genkit.WithTextDocs`, and
-`genkit.WithDocsFn` stay. To ground a prompt in your own search, fetch the
-documents in `WithDocsFn`:
+`genkit.Document`, `genkit.Embed`, `genkit.WithDocs`, and `genkit.WithTextDocs`
+stay for embedding only. Generation context documents (`GenerateActionOptions.Docs`,
+`ModelRequest.Docs`, `ModelSupports.Context`, `DocumentOption`, `WithDocsFn`, and
+`WithDocs`/`WithTextDocs` on `Generate` and prompts) are removed. To ground a
+prompt in your own search, include the retrieved text in `WithSystemFn` or
+`WithPromptPartsFn`:
 
 ```go
-genkit.DefinePrompt(g, "answer",
-	genkit.WithDocsFn(func(ctx context.Context, in Question) ([]*genkit.Document, error) {
-		return myStore.Search(ctx, in.Text, 5)
+genkit.DefinePrompt[Question](g, "answer",
+	genkit.WithSystemFn(func(ctx context.Context, in Question) (string, error) {
+		docs, err := myStore.Search(ctx, in.Text, 5)
+		if err != nil {
+			return "", err
+		}
+		return formatReferenceMaterial(docs), nil
 	}),
 	// ...
 )
@@ -1274,8 +1281,7 @@ the interaction and continue it on the next turn.
   returns an `Out`. `MultipartToolResponse` is renamed to `genkit.ToolResult`,
   `RunRawMultipart` is removed, and `RunRaw` returns `(*genkit.ToolResult, error)` directly.
 - **`Prompt.Execute` list options append.** `WithTools` appends and deduplicates identical
-  tools, `WithDocs` / `WithTextDocs` append after the prompt's own docs and `WithDocsFn`,
-  and `WithResources` appends with last-wins matching on URI.
+  tools, and `WithResources` appends with last-wins matching on URI.
 - **`(*ai.Tool).IsMultipart` is removed.** No Go tool is multipart, so it
   always returned false.
 - **`genkit.ListFlows` returns `[]genkit.AnyFlow`.** `genkit.ListFlows(g)`

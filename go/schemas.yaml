@@ -273,11 +273,10 @@ packages:
 
       ModelRequest:
         doc: A ModelRequest is a request to generate completions from a model.
+        omit_fields: [docs]
         fields:
           config:
             doc: Config holds model-specific configuration parameters.
-          docs:
-            doc: Docs provides retrieved documents to be used as context for this generation.
           messages:
             doc: Messages contains the conversation history for the model.
           output:
@@ -372,13 +371,12 @@ packages:
       ModelInfoSupports:
         name: ModelSupports
         doc: ModelSupports describes the capabilities that a model supports.
+        omit_fields: [context]
         fields:
           constrained:
             doc: Constrained indicates the level of constrained generation support (none, all, or no-tools).
           contentType:
             doc: ContentType lists the content types the model supports for output.
-          context:
-            doc: Context indicates whether the model can natively support document-based context grounding.
           longRunning:
             doc: LongRunning indicates whether the model supports long-running operations.
           media:
@@ -404,8 +402,7 @@ packages:
 
       GenerateActionOptions:
         doc: GenerateActionOptions holds configuration for a generate action request.
-        extra_fields:
-          MaxToolConcurrency: 'int `json:"maxToolConcurrency,omitempty"`'
+        omit_fields: [docs]
         fields:
           background:
             doc: |-
@@ -413,12 +410,15 @@ packages:
               carries an operation instead of a message.
           config:
             doc: Config contains configuration parameters for the generation request.
-          docs:
-            doc: Docs provides retrieved documents to be used as context for this generation.
           failOnToolError:
             doc: |-
               FailOnToolError, when true, causes a tool execution error to fail the generation
               instead of returning the error to the model. Defaults to false.
+          maxToolConcurrency:
+            type: int
+            doc: |-
+              MaxToolConcurrency bounds how many tool calls execute concurrently in a single
+              turn. Zero or omitted means unbounded; 1 runs tools sequentially in request order.
           maxTurns:
             type: int
             doc: |-

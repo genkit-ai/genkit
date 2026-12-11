@@ -163,7 +163,6 @@ func definePromptModel(reg *Genkit) *Model {
 
 			textResponse += strings.Join(contentTexts, "; ")
 			textResponse += "; config: " + base.PrettyJSONString(gr.Config)
-			textResponse += "; context: " + base.PrettyJSONString(gr.Docs)
 
 			return &ModelResponse{
 				Request: gr,
@@ -207,7 +206,7 @@ func TestValidPrompt(t *testing.T) {
 			promptText:     "my name is foo",
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -241,7 +240,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello to foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello to foo; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -277,7 +276,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello; you're history; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; you're history; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -319,7 +318,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -361,7 +360,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -396,7 +395,7 @@ func TestValidPrompt(t *testing.T) {
 			tools:          []ToolArg{testTool(reg, "testTool")},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: tool: say hello; my name is foo; ; Bar; ; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: tool: say hello; my name is foo; ; Bar; ; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -456,7 +455,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{
 				WithMessages(NewModelTextMessage("I remember you said your name is {{Name}}")),
 			},
-			wantTextOutput: "Echo: system: say hello; I remember you said your name is {{Name}}; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; I remember you said your name is {{Name}}; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -493,7 +492,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{
 				WithTools(testTool(reg, "executeAppendTool")),
 			},
-			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -654,7 +653,6 @@ func TestOptionsPatternExecute(t *testing.T) {
 				return nil
 			}),
 			WithModel(testModel),
-			WithDocs(&Document{Content: []*Part{NewTextPart("Banana")}}),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -729,7 +727,7 @@ func TestDefaultsOverride(t *testing.T) {
 			execute: []PromptExecuteOption{
 				WithConfig(&testGenConfig{Temperature: 12}),
 			},
-			wantTextOutput: "Echo: my name is foo; config: {\n  \"temperature\": 12\n}; context: null",
+			wantTextOutput: "Echo: my name is foo; config: {\n  \"temperature\": 12\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 12,
@@ -1541,33 +1539,6 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 
 		if len(captured.Tools) != 2 {
 			t.Errorf("len(Tools) = %d, want 2", len(captured.Tools))
-		}
-	})
-
-	t.Run("Docs at execute time", func(t *testing.T) {
-		r := newTestRegistry(t)
-		var captured *ModelRequest
-
-		model := defineFakeModel(t, r, fakeModelConfig{
-			name:    "test/docsModel",
-			handler: capturingModelHandler(&captured),
-		})
-
-		// Define without docs
-		p := DefinePrompt[any](r, "docsPrompt",
-			WithModel(model),
-			WithPrompt("test"),
-		)
-
-		// Execute with docs
-		doc := DocumentFromText("context document", nil)
-		_, _, err := p.Execute(context.Background(),
-			nil,
-			WithDocs(doc))
-		assertNoError(t, err)
-
-		if len(captured.Docs) != 1 {
-			t.Errorf("len(Docs) = %d, want 1", len(captured.Docs))
 		}
 	})
 

@@ -309,8 +309,8 @@ type judgeToolCall struct {
 }
 
 // userText returns the text the user wrote in m. The framework marks the text
-// it adds to a user message with a "purpose" (retrieved documents are
-// "context", output instructions "output"), so those parts are left out.
+// it adds to a user message with a "purpose" (such as output instructions
+// marked "output"), so those parts are left out.
 func userText(m *genkit.Message) string {
 	var sb strings.Builder
 	for _, p := range m.Content {

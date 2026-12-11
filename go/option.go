@@ -65,9 +65,6 @@ func appendFn[T any](existing, next func(context.Context, any) ([]T, error)) fun
 // partsFn is a function that generates message content from a prompt's input.
 type partsFn = func(context.Context, any) ([]*Part, error)
 
-// docsFn is a function that generates context documents from a prompt's input.
-type docsFn = func(context.Context, any) ([]*Document, error)
-
 // coerceFn adapts a typed content function to the untyped signature the option
 // structs store. option names the option in the error, since a prompt can fill
 // several slots from functions and only one of them rejected the input.
@@ -472,7 +469,6 @@ type promptOptions struct {
 	promptingOptions
 	inputOptions
 	outputOptions
-	documentOptions
 	Description string         // Description of the prompt.
 	Metadata    map[string]any // Arbitrary metadata.
 }
@@ -488,8 +484,6 @@ func (o *promptOptions) applyPrompt(opts *promptOptions) {
 	o.promptingOptions.applyPrompt(opts)
 	o.inputOptions.applyPrompt(opts)
 	o.outputOptions.applyPrompt(opts)
-
-	o.documentOptions.applyPrompt(opts)
 
 	if o.Description != "" {
 		opts.Description = o.Description
@@ -936,79 +930,11 @@ func withChainedStreaming(callback ModelStreamCallback) ExecutionOption {
 	return &executionOptions{Stream: callback, chainStream: true}
 }
 
-// documentOptions are options for providing context documents to a prompt or generate request or as input to an embedder.
-type documentOptions struct {
-	Documents []*Document // Docs to pass as context or input.
-	DocsFn    docsFn      // Function to generate docs from a prompt's input.
-}
-
-// DocumentOption is an option for providing context or input documents.
-// It applies to [DefinePrompt], [Generate], [Prompt.Execute], and [Embed].
-type DocumentOption interface {
-	PromptOption
-	GenerateOption
-	PromptExecuteOption
-	EmbedderOption
-	applyDocument(*documentOptions)
-}
-
-// applyDocument accumulates documents: the fixed ones append in call order and
-// the [WithDocsFn] functions compose the same way.
-func (o *documentOptions) applyDocument(opts *documentOptions) {
-	opts.Documents = append(opts.Documents, o.Documents...)
-	opts.DocsFn = appendFn(opts.DocsFn, o.DocsFn)
-}
-
-func (o *documentOptions) applyPrompt(opts *promptOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-
-func (o *documentOptions) applyGenerate(opts *generateOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-func (o *documentOptions) applyEmbedder(opts *embedderOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-
-func (o *documentOptions) applyPromptExecute(opts *promptExecutionOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-
-// WithTextDocs adds text as context documents for generation or as input to an
-// embedder. Repeating this option (or mixing it with [WithDocs]) appends.
-func WithTextDocs(text ...string) DocumentOption {
-	docs := make([]*Document, len(text))
-	for i, t := range text {
-		docs[i] = DocumentFromText(t, nil)
-	}
-	return WithDocs(docs...)
-}
-
-// WithDocs adds documents as context for generation or as input to an
-// embedder. Repeating this option (or mixing it with [WithTextDocs]) appends.
-// Nil documents are skipped.
-func WithDocs(docs ...*Document) DocumentOption {
-	return &documentOptions{Documents: compactNonNil(docs)}
-}
-
-// WithDocsFn sets the function that selects the context documents for a prompt,
-// such as by searching a vector store. It applies only to [DefinePrompt], since
-// only a prompt has input to give it.
-//
-// fn receives the prompt's input converted to In.
-//
-// Documents accumulate: repeating this option, or combining it with [WithDocs]
-// or [WithTextDocs], adds to the set rather than replacing it. The fixed
-// documents resolve first, then the computed ones, each in call order.
-func WithDocsFn[In any](fn func(context.Context, In) ([]*Document, error)) PromptOption {
-	return &promptOptions{documentOptions: documentOptions{DocsFn: coerceFn("WithDocsFn", fn)}}
-}
-
 // embedderOptions holds configuration and input for an embedder request.
 type embedderOptions struct {
 	configOptions
-	documentOptions
-	Embedder EmbedderArg // Embedder to use.
+	Embedder  EmbedderArg // Embedder to use.
+	Documents []*Document // Documents to embed.
 }
 
 // EmbedderOption is an option for configuring an embedder request.
@@ -1019,11 +945,27 @@ type EmbedderOption interface {
 
 func (o *embedderOptions) applyEmbedder(embedOpts *embedderOptions) {
 	o.applyConfig(&embedOpts.configOptions)
-	o.applyDocument(&embedOpts.documentOptions)
+	embedOpts.Documents = append(embedOpts.Documents, o.Documents...)
 
 	if o.Embedder != nil {
 		embedOpts.Embedder = o.Embedder
 	}
+}
+
+// WithTextDocs adds text as input documents to an embedder. Repeating this
+// option (or mixing it with [WithDocs]) appends.
+func WithTextDocs(text ...string) EmbedderOption {
+	docs := make([]*Document, len(text))
+	for i, t := range text {
+		docs[i] = DocumentFromText(t, nil)
+	}
+	return WithDocs(docs...)
+}
+
+// WithDocs adds documents as input to an embedder. Repeating this option (or
+// mixing it with [WithTextDocs]) appends. Nil documents are skipped.
+func WithDocs(docs ...*Document) EmbedderOption {
+	return &embedderOptions{Documents: compactNonNil(docs)}
 }
 
 // WithEmbedder sets either an [Embedder] or an [EmbedderRef] that may contain
@@ -1054,7 +996,6 @@ type generateOptions struct {
 	promptingOptions
 	outputOptions
 	executionOptions
-	documentOptions
 	RespondParts []*Part // Tool responses to return from interrupted tool calls.
 	RestartParts []*Part // Tool requests to restart interrupted tools with.
 	StepName     string  // Custom name for the generation step in traces.
@@ -1074,7 +1015,6 @@ func (o *generateOptions) applyGenerate(genOpts *generateOptions) {
 	o.promptingOptions.applyGenerate(genOpts)
 	o.outputOptions.applyGenerate(genOpts)
 	o.executionOptions.applyGenerate(genOpts)
-	o.documentOptions.applyGenerate(genOpts)
 
 	genOpts.RespondParts = append(genOpts.RespondParts, o.RespondParts...)
 	genOpts.RestartParts = append(genOpts.RestartParts, o.RestartParts...)
@@ -1177,7 +1117,6 @@ func WithStrictSchema(strict bool) ToolOption {
 type promptExecutionOptions struct {
 	commonGenOptions
 	executionOptions
-	documentOptions
 }
 
 // PromptExecuteOption is an option for executing a prompt. It applies only to [Prompt.Execute] and [Prompt.ExecuteStream].
@@ -1188,5 +1127,4 @@ type PromptExecuteOption interface {
 func (o *promptExecutionOptions) applyPromptExecute(pgOpts *promptExecutionOptions) {
 	o.commonGenOptions.applyPromptExecute(pgOpts)
 	o.executionOptions.applyPromptExecute(pgOpts)
-	o.documentOptions.applyPromptExecute(pgOpts)
 }
