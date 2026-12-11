@@ -19,10 +19,9 @@ import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import * as clc from 'colorette';
 import { Command } from 'commander';
 import { writeFile } from 'fs/promises';
-import { formatHelpSection } from '../../utils/help.js';
+import { RUNTIME_HELP_SECTION, formatHelpSection } from '../../utils/help.js';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
-  RUNTIME_HELP_SECTION,
   runWithManager,
 } from '../../utils/manager-utils.js';
 import { parseJson } from '../../utils/option-parsers.js';

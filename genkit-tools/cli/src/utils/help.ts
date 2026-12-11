@@ -358,3 +358,10 @@ export function applyHelpConfig(
     applyHelpConfig(sub);
   }
 }
+
+/** Shared help section explaining `-- <command...>` for runtime-backed commands. */
+export const RUNTIME_HELP_SECTION = formatHelpSection('RUNTIME', [
+  'Attaches to a running `genkit start` session by default. Pass `-- <command...>`',
+  'to launch your app runtime for a single invocation instead (e.g.',
+  '`-- npx tsx src/index.ts`, `-- go run .`, or `-- uv run main.py`).',
+]);
