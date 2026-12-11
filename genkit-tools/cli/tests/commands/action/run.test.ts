@@ -38,10 +38,17 @@ vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
 vi.mock('../../../src/utils/manager-utils.js');
 
 describe('action run command', () => {
+  let origArgv: string[];
+
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'action', 'run'];
     process.exitCode = undefined;
     vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
+    actionRun
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     actionRun.args = [];
     actionRun.setOptionValue('stream', false);
     actionRun.setOptionValue('output', undefined);
@@ -52,6 +59,7 @@ describe('action run command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -109,6 +117,16 @@ describe('action run command', () => {
       expect.stringContaining("Invalid action key 'missingType'")
     );
     expect(process.exitCode).toBe(1);
+    expect(runWithManager).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing <key> before -- <command...> before key validation', async () => {
+    process.argv = ['node', 'genkit', 'action', 'run', '--', 'npm', 'start'];
+
+    await expect(
+      actionRun.parseAsync(['node', 'run', '--', 'npm', 'start'])
+    ).rejects.toThrow(/missing required argument 'key'/);
+    expect(logger.error).not.toHaveBeenCalled();
     expect(runWithManager).not.toHaveBeenCalled();
   });
 });

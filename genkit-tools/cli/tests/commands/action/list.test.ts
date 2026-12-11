@@ -34,9 +34,12 @@ vi.mock('../../../src/utils/manager-utils.js');
 
 describe('action list command', () => {
   let mockManager: { listActions: ReturnType<typeof vi.fn> };
+  let origArgv: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'action', 'list'];
     process.exitCode = undefined;
     actionList
       .exitOverride()
@@ -57,6 +60,7 @@ describe('action list command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -153,7 +157,6 @@ describe('action list command', () => {
 
   it('forwards -- <command...> and --experimental-auth to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({});
-    const origArgv = process.argv;
     process.argv = [
       'node',
       'genkit',
@@ -164,39 +167,30 @@ describe('action list command', () => {
       'npm',
       'start',
     ];
-    try {
-      await actionList.parseAsync([
-        'node',
-        'list',
-        '--experimental-auth',
-        '--',
-        'npm',
-        'start',
-      ]);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        { runtimeCommand: ['npm', 'start'], auth: true }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await actionList.parseAsync([
+      'node',
+      'list',
+      '--experimental-auth',
+      '--',
+      'npm',
+      'start',
+    ]);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      { runtimeCommand: ['npm', 'start'], auth: true }
+    );
   });
 
   it('ignores a trailing -- with no runtime command arguments', async () => {
     mockManager.listActions.mockResolvedValue({});
-    const origArgv = process.argv;
     process.argv = ['node', 'genkit', 'action', 'list', '--'];
-    try {
-      await actionList.parseAsync(['node', 'list', '--']);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        { runtimeCommand: undefined, auth: undefined }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await actionList.parseAsync(['node', 'list', '--']);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      { runtimeCommand: undefined, auth: undefined }
+    );
   });
 
   it('rejects --fields without --json before starting manager', async () => {
