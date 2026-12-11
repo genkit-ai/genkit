@@ -476,6 +476,15 @@ describe('toOpenAIResponsesRequestBody', () => {
     ]);
   });
 
+  it('rejects a caller include that is not an array', () => {
+    expect(() =>
+      toOpenAIResponsesRequestBody('o3-pro', {
+        messages: [],
+        config: { include: 'reasoning.encrypted_content' },
+      })
+    ).toThrow(expect.objectContaining({ status: 'INVALID_ARGUMENT' }));
+  });
+
   it('leaves include alone without top_logprobs', () => {
     const body = toOpenAIResponsesRequestBody('o3-pro', {
       messages: [],

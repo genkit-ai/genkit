@@ -486,9 +486,15 @@ export function toOpenAIResponsesRequestBody(
     top_logprobs: topLogProbs ?? passthrough.top_logprobs,
     store: store ?? false,
   };
+  if (body.include != null && !Array.isArray(body.include)) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: 'config.include must be an array.',
+    });
+  }
   const include = [
     ...(body.top_logprobs != null ? [LOGPROBS_INCLUDE] : []),
-    ...(Array.isArray(body.include) ? body.include : []),
+    ...(body.include ?? []),
     // Without a stored response, reasoning replays only from its encrypted content.
     ...(body.store === false ? ['reasoning.encrypted_content' as const] : []),
   ];
