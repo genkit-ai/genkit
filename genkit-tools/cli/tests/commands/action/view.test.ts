@@ -40,9 +40,12 @@ vi.mock('../../../src/utils/manager-utils.js');
 
 describe('action view command', () => {
   let mockManager: { listActions: ReturnType<typeof vi.fn> };
+  let origArgv: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'action', 'view'];
     process.exitCode = undefined;
     actionView
       .exitOverride()
@@ -61,6 +64,7 @@ describe('action view command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -135,7 +139,6 @@ describe('action view command', () => {
         name: 'getWeather',
       }),
     });
-    const origArgv = process.argv;
     process.argv = [
       'node',
       'genkit',
@@ -146,27 +149,32 @@ describe('action view command', () => {
       'npm',
       'start',
     ];
-    try {
-      await actionView.parseAsync([
-        'node',
-        'view',
-        '/tool/getWeather',
-        '--',
-        'npm',
-        'start',
-      ]);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        {
-          runtimeCommand: ['npm', 'start'],
-          waitForActionKeys: ['/tool/getWeather'],
-          auth: undefined,
-        }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await actionView.parseAsync([
+      'node',
+      'view',
+      '/tool/getWeather',
+      '--',
+      'npm',
+      'start',
+    ]);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      {
+        runtimeCommand: ['npm', 'start'],
+        waitForActionKeys: ['/tool/getWeather'],
+        auth: undefined,
+      }
+    );
+  });
+
+  it('rejects missing <key> before -- <command...> without spawning runtime', async () => {
+    process.argv = ['node', 'genkit', 'action', 'view', '--', './start.sh'];
+
+    await expect(
+      actionView.parseAsync(['node', 'view', '--', './start.sh'])
+    ).rejects.toThrow(/missing required argument 'key'/);
+    expect(runWithManager).not.toHaveBeenCalled();
   });
 
   it('ignores a trailing -- with no runtime command arguments', async () => {
@@ -176,7 +184,6 @@ describe('action view command', () => {
         name: 'getWeather',
       }),
     });
-    const origArgv = process.argv;
     process.argv = [
       'node',
       'genkit',
@@ -185,20 +192,16 @@ describe('action view command', () => {
       '/tool/getWeather',
       '--',
     ];
-    try {
-      await actionView.parseAsync(['node', 'view', '/tool/getWeather', '--']);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        {
-          runtimeCommand: undefined,
-          waitForActionKeys: ['/tool/getWeather'],
-          auth: undefined,
-        }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await actionView.parseAsync(['node', 'view', '/tool/getWeather', '--']);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      {
+        runtimeCommand: undefined,
+        waitForActionKeys: ['/tool/getWeather'],
+        auth: undefined,
+      }
+    );
   });
 
   it('rejects malformed action keys before starting manager', async () => {
