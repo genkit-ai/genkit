@@ -7,11 +7,13 @@ description: Guide for writing and reviewing CLI commands and MCP server tools i
 
 ## 1. CLI Commands (`cli/src/commands/`)
 
-- **Naming**: Use `noun:verb` or `category:action` in kebab-case (e.g. `flow:run`, `eval:run`, `trace:get`). Use camelCase for code arguments and `<argName>` in help text.
-- **Runtime lifecycle**: Use `runWithManager(projectRoot, async (manager) => ...)` from `../utils/manager-utils.js` (with `findProjectRoot()` from `@genkit-ai/tools-common/utils`) for commands that interact with a project runtime (see `cli/src/commands/flow-run.ts`).
-- **Output channels**: Use `writeStdout` (primary command payload; no ANSI color on machine-readable output) and `writeStderr` (human-facing hints, labels, empty states) from `../utils/output.js`, and `logger.*` from `@genkit-ai/tools-common/utils` strictly for diagnostic/server logs. Gate interactive prompts on `isInteractive()` and TTY-only notices on `isStderrTTY()`.
-- **Flags**: Support `--output` (file/JSON output) and `--stream` where appropriate.
-- **Registration**: Register new commands in the `commands` array in `cli/src/cli.ts`.
+- **Naming & layout**: Use unified `<noun> <verb>` grammar (e.g. `flow run`, `trace list`, `trace view`, `log list`, `docs view`); prefer `view` over `get`/`read` for inspecting resources. Organize noun groups in `cli/src/commands/<noun>/` (`index.ts` for the noun command plus `<verb>.ts` per subcommand), keeping standalone commands (`start.ts`, `mcp.ts`) or tiny groups (`config.ts`) in a single file. Use camelCase for code arguments and `<argName>` in help text.
+- **Runtime lifecycle**: Validate inputs and files before starting a runtime, then use `runWithManager(projectRoot, async (manager) => ...)` from `cli/src/utils/manager-utils.ts` (with `findProjectRoot()` from `@genkit-ai/tools-common/utils`) for commands that interact with a project runtime (see `cli/src/commands/flow/run.ts`).
+- **Parsing `-- <command...>`**: Read `cmd.args` from the Commander action callback parameter (`action(async (..., cmd: Command) => ...)`) rather than referencing module-level `Command` constants.
+- **Output channels**: Use `writeStdout` (primary command payload; no ANSI color on machine-readable output) and `writeStderr` (human-facing hints, labels, empty states) from `cli/src/utils/output.ts`, and `logger.*` from `@genkit-ai/tools-common/utils` strictly for diagnostic/server logs. Gate interactive prompts on `isInteractive()` and TTY-only notices on `isStderrTTY()`.
+- **Flags**: Support `--json` for machine-readable output (emitting canonical JSON, e.g. arrays `[...]` for `list` commands), `--output` and `--stream` where appropriate, and `.optionsGroup('Experimental Flags')` for experimental options. Omit redundant `, false` defaults on boolean `.option()` calls, and check `!== undefined` rather than truthiness on string options when empty strings matter.
+- **Help & descriptions**: Capitalize command and option descriptions, add `formatHelpSection('EXAMPLES', [...])` via `.addHelpText('after', ...)`, and omit redundant `.usage('<subcommand> [flags]')` on noun commands (normalized automatically by `GenkitHelp`).
+- **Registration**: Attach new verbs to their noun command in `cli/src/commands/<noun>/index.ts`. Only register new top-level commands in `cli/src/cli.ts` — use `coreCommands` for primary app dev/execution/inspection workflows (e.g. `start`, `flow`, `trace`, `log`) and `additionalCommands` for supporting utilities (e.g. `config`, `docs`, `mcp`).
 
 ## 2. MCP Tools (`cli/src/mcp/`)
 

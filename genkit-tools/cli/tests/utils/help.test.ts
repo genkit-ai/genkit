@@ -68,7 +68,6 @@ describe('GenkitHelp', () => {
 
   it('sorts subcommands alphabetically within each command group while preserving group order', () => {
     const root = createConfiguredProgram();
-    root.helpCommand(false);
     root
       .command('trace')
       .description('Inspect traces')
@@ -231,6 +230,9 @@ describe('GenkitHelp', () => {
     expect(view.helpInformation()).toContain(
       'USAGE\n  genkit trace view [flags] <traceId>'
     );
+    expect(trace.helpInformation()).toContain(
+      'USAGE\n  genkit trace <subcommand> [flags]'
+    );
   });
 
   function formatOptionDescription(option: Option): string {
@@ -293,6 +295,19 @@ describe('GenkitHelp', () => {
 
     expect(flagsSection).toMatch(/-h, --help\s+Show help for command/);
   });
+
+  it('hides the implicit help subcommand from command tables', () => {
+    const root = createConfiguredProgram();
+    const trace = root.command('trace').description('Inspect traces');
+    trace.command('list').description('List traces');
+    applyHelpConfig(root);
+
+    const rootHelp = root.helpInformation();
+    const traceHelp = trace.helpInformation();
+
+    expect(rootHelp).not.toMatch(/^ {2}help\b/m);
+    expect(traceHelp).not.toMatch(/^ {2}help\b/m);
+  });
 });
 
 describe('formatHelpSection', () => {
@@ -333,7 +348,6 @@ describe('formatUnknownCommand', () => {
         '  genkit trace <subcommand> [flags]\n' +
         '\n' +
         'AVAILABLE COMMANDS\n' +
-        '  help\n' +
         '  list\n' +
         '  view\n'
     );
@@ -401,6 +415,42 @@ describe('formatUnknownCommand', () => {
     expect(formatUnknownCommand(trace, 'zzzzz')).not.toContain(
       'Did you mean this?'
     );
+  });
+
+  it('prints a migration hint when an unknown command is in renamedCommands', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    root.command('flow').description('Run flows');
+    applyHelpConfig(root);
+
+    const output = formatUnknownCommand(root, 'flow:run', {
+      'flow:run': 'genkit flow run',
+    });
+
+    expect(output).toContain(
+      "'flow:run' has been renamed. Use 'genkit flow run' instead."
+    );
+    expect(output).not.toContain('Did you mean this?');
+  });
+
+  it('prints a removal hint when an unknown command is in removedCommands', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    root.command('flow').description('Run flows');
+    applyHelpConfig(root);
+
+    const output = formatUnknownCommand(
+      root,
+      'flow:batchRun',
+      {},
+      {
+        'flow:batchRun':
+          "Run 'genkit flow run <flowName> [data]' in a loop instead.",
+      }
+    );
+
+    expect(output).toContain(
+      "'flow:batchRun' has been removed. Run 'genkit flow run <flowName> [data]' in a loop instead."
+    );
+    expect(output).not.toContain('Did you mean this?');
   });
 });
 
