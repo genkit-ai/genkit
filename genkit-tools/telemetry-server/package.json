@@ -13,12 +13,12 @@
     "node": ">=22.22.0"
   },
   "scripts": {
-    "compile": "pnpm genversion && tsc",
-    "typecheck": "pnpm genversion && tsc --noEmit -p tsconfig.test.json",
+    "compile": "pnpm genversion && tsc -p tsconfig.build.json",
+    "typecheck": "pnpm genversion && tsc --noEmit",
     "build:clean": "rimraf ./lib",
     "build": "pnpm run build:clean && pnpm run compile",
     "test": "vitest run",
-    "build:watch": "pnpm genversion && tsc --watch",
+    "build:watch": "pnpm genversion && tsc -p tsconfig.build.json --watch",
     "genversion": "genversion -esf src/utils/version.ts"
   },
   "repository": {
@@ -41,7 +41,7 @@
   },
   "devDependencies": {
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/otlp-transformer": "0.301.1",
+    "@opentelemetry/otlp-transformer": "0.301.2",
     "@opentelemetry/sdk-logs": "3.1.1",
     "@opentelemetry/sdk-trace": "3.1.1",
     "@types/cors": "catalog:",

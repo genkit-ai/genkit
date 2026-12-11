@@ -171,7 +171,7 @@ function isUpdateNotificationsDisabled(): boolean {
  */
 async function getBinaryUpdateInfo(): Promise<string | null> {
   const gcsLatestData = await getGCSLatestData();
-  const machine = `${platform}-${arch}`;
+  const machine = `${platform()}-${arch()}`;
   const platformData = gcsLatestData.platforms[machine];
 
   if (!platformData) {

@@ -15,8 +15,6 @@
  * limitations under the License.
  */
 
-// import { defineEmbedder, embedderRef } from '@genkit-ai/ai/embedder';
-
 import type { EmbedderAction, EmbedderReference } from 'genkit';
 import type { EmbedRequest } from 'genkit/embedder';
 import { embedder } from 'genkit/plugin';

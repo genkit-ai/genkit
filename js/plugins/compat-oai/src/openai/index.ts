@@ -23,8 +23,12 @@ import {
   modelActionMetadata,
   ModelReference,
   z,
+  type GenkitSchema,
 } from 'genkit';
-import { type GenkitPluginV2, type ResolvableAction } from 'genkit/plugin';
+import {
+  type GenkitPluginInstance,
+  type ResolvableAction,
+} from 'genkit/plugin';
 import { type ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import {
@@ -216,7 +220,9 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
   );
 };
 
-export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
+export function openAIPlugin(
+  options?: OpenAIPluginOptions
+): GenkitPluginInstance {
   // objectSchemaRoot is internal: it reaches the models below through
   // pluginOptions but is not a public option.
   const pluginOptions = {
@@ -299,7 +305,7 @@ export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
 }
 
 export type OpenAIPlugin = {
-  (params?: OpenAIPluginOptions): GenkitPluginV2;
+  (params?: OpenAIPluginOptions): GenkitPluginInstance;
   model(
     name:
       | keyof typeof SUPPORTED_IMAGE_MODELS
@@ -329,17 +335,17 @@ export type OpenAIPlugin = {
       | (`o${number}` & {}),
     config?: z.infer<typeof OpenAIChatCompletionConfigSchema>
   ): ModelReference<typeof OpenAIChatCompletionConfigSchema>;
-  model(name: string, config?: any): ModelReference<z.ZodTypeAny>;
+  model(name: string, config?: any): ModelReference<GenkitSchema>;
   embedder(
     name:
       | keyof typeof SUPPORTED_EMBEDDING_MODELS
       | (`${string}-embedding-${string}` & {}),
     config?: z.infer<typeof TextEmbeddingConfigSchema>
   ): EmbedderReference<typeof TextEmbeddingConfigSchema>;
-  embedder(name: string, config?: any): EmbedderReference<z.ZodTypeAny>;
+  embedder(name: string, config?: any): EmbedderReference<GenkitSchema>;
 };
 
-const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
+const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
   const base = baseId(name);
   if (isImageModelId(base)) {
     return openAIImageModelRef({
@@ -371,7 +377,7 @@ const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
 const embedder = ((
   name: string,
   config?: any
-): EmbedderReference<z.ZodTypeAny> => {
+): EmbedderReference<GenkitSchema> => {
   return embedderRef({
     name,
     config,

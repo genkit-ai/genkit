@@ -46,7 +46,7 @@ describe('trace-formatter', () => {
       expect(sanitized.traceId).toBe('test-id');
       expect(sanitized).not.toBe(originalTrace); // Must be a deep clone
 
-      const attrs = sanitized.spans!.s1.attributes!;
+      const attrs = sanitized.spans.s1.attributes;
 
       // Sanitized JSON parsing of base64
       expect((attrs['genkit:input'] as any).img).toContain('base64 data');
@@ -79,7 +79,7 @@ describe('trace-formatter', () => {
       const preserved = cleanTraceJson(originalTrace, true);
 
       expect(preserved.traceId).toBe('test-id');
-      expect((preserved.spans!.s1.attributes!['genkit:input'] as any).img).toBe(
+      expect((preserved.spans.s1.attributes['genkit:input'] as any).img).toBe(
         rawImage
       );
     });

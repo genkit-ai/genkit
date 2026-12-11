@@ -21,45 +21,92 @@ import {
   type MessageData,
   type NestedSpanData,
   type Part,
+  type SpanData,
   type ToolDefinition,
   type ToolRequestPart,
+  type ToolResponsePart,
   type TraceData,
   type Trajectory,
+  type TrajectoryAction,
   type TrajectoryBundle,
   type TrajectoryStatus,
   type TrajectoryStep,
 } from '../../types/index.js';
 import {
+  aggregateUsage,
   cleanActionName,
   extractSessionIdFromTrace,
-  getSpanName,
-  isAgentSpan,
-  isModelSpan,
-  isToolSpan,
-  sortSpansChronologically,
-  stackTraceSpans,
-} from '../trace.js';
-import { collectScopeResumeDecisions } from './interrupts.js';
-import {
-  aggregateUsage,
   extractSpanRuntimeError,
   extractTextFromParts,
   getModelOutputData,
-  getTurnContext,
-  isExcludedFromTrajectory,
-  isExplicitHistoryMessage,
-  messageSignature,
+  getSpanName,
+  getSpanStatus,
+  isAgentSpan,
+  isModelSpan,
+  isToolSpan,
+  isTruthyAttr,
   normalizeParts,
+  parseSpanJson,
   parseSpanObject,
+  parseToolSpanResult,
+  shortToolName,
+  sortSpansChronologically,
+  stackTraceSpans,
   type ParsedSpanInput,
   type ParsedSpanOutput,
-  type TrajectorySpans,
-} from './span-parser.js';
+} from '../trace.js';
 import {
-  collectToolResponses,
-  pairStepToolActions,
-  type ToolPairingContext,
-} from './tool-pairing.js';
+  collectScopeResumeDecisions,
+  resolveInterruptResume,
+  resolveToolInterrupt,
+  takeMatchingByRefOrName,
+  type ResumeDecision,
+} from './interrupts.js';
+
+const PROMPT_SPAN_TYPES: ReadonlySet<unknown> = new Set([
+  'prompt',
+  'promptTemplate',
+]);
+
+/**
+ * Spans belonging to a single `Trajectory` (either the root trace/agent or an
+ * individual nested `/agent/...` subagent), grouped by role during tree
+ * traversal. Traversal stops at nested `/agent/...` boundaries so child
+ * subagents are extracted into their own `Trajectory` entries.
+ */
+export interface TrajectorySpans {
+  /** Maps each `spanId` in this trajectory to its parent span for ancestor/turn lookups. */
+  parentMap: Map<string, NestedSpanData>;
+  /** Model execution spans (`model` / `background-model`) in this trajectory. */
+  modelSpans: NestedSpanData[];
+  /** Tool execution spans (`tool` / `tool.v2`) in this trajectory. */
+  toolSpans: NestedSpanData[];
+  /** All spans belonging to this trajectory in traversal order. */
+  scopeSpans: NestedSpanData[];
+  /**
+   * Maps each delegating tool `spanId` (or direct subagent `spanId` when invoked
+   * without an enclosing tool span) to the delegated child `trajectoryId`.
+   */
+  subagentByToolSpanId: Map<string, string>;
+}
+
+/**
+ * A `toolResponse` part extracted from `role: 'tool'` messages in model inputs,
+ * used as a fallback output source and interrupt-resume signal when pairing an earlier `toolRequest`.
+ */
+export interface ToolResponseEntry {
+  part: ToolResponsePart;
+  /** True if metadata marks this response as fulfilling an interrupted tool request. */
+  resumed?: boolean;
+}
+
+/** Shared mutable pairing state while projecting a trajectory. */
+export interface ToolPairingContext {
+  trajectorySpans: TrajectorySpans;
+  claimedToolSpanIds: Set<string>;
+  toolResponses: ToolResponseEntry[];
+  resumeDecisions: ResumeDecision[];
+}
 
 /**
  * State for projecting a contiguous region of a trace's span tree into a
@@ -72,6 +119,324 @@ interface TrajectoryExtractionState extends ToolPairingContext {
   spanStepCounts: Map<string, number>;
   steps: TrajectoryStep[];
   systemInstructions?: string;
+}
+
+/**
+ * Checks whether a span and its entire descendant subtree should be excluded from trajectory projection.
+ */
+export function isExcludedFromTrajectory(span: SpanData): boolean {
+  const attrs = span.attributes;
+  return (
+    isTruthyAttr(attrs?.['genkit:metadata:trajectory:exclude']) ||
+    PROMPT_SPAN_TYPES.has(attrs?.['genkit:metadata:subtype']) ||
+    PROMPT_SPAN_TYPES.has(attrs?.['genkit:type'])
+  );
+}
+
+/** Resolves the 0-based `turnIndex` and enclosing `runTurn-<N>` span for a span. */
+export function getTurnContext(
+  span: NestedSpanData,
+  parentMap: ReadonlyMap<string, NestedSpanData>
+): { turnIndex: number; turnSpan?: NestedSpanData } {
+  let curr: NestedSpanData | undefined = span;
+  const visited = new Set<string>();
+  while (curr) {
+    if (visited.has(curr.spanId)) {
+      break;
+    }
+    visited.add(curr.spanId);
+    const match = /^runTurn-(\d+)$/.exec(cleanActionName(getSpanName(curr)));
+    if (match) {
+      return {
+        turnIndex: Math.max(0, Number.parseInt(match[1], 10) - 1),
+        turnSpan: curr,
+      };
+    }
+    curr = parentMap.get(curr.spanId);
+  }
+  return { turnIndex: 0, turnSpan: undefined };
+}
+
+/**
+ * Computes a deterministic signature for a message's role and non-metadata content
+ * so repeated history messages can be deduplicated.
+ */
+export function messageSignature(msg?: MessageData): string {
+  if (!msg) return '';
+  const simplifiedParts = normalizeParts(msg.content).map(
+    ({ metadata: _metadata, ...rest }) => rest
+  );
+  return `${msg.role ?? ''}:${JSON.stringify(simplifiedParts)}`;
+}
+
+/** Checks if a message is explicitly tagged as history in its metadata. */
+export function isExplicitHistoryMessage(msg?: MessageData): boolean {
+  const meta = msg?.metadata;
+  return Boolean(meta?.['_genkit_history'] || meta?.['purpose'] === 'history');
+}
+
+/** Formats a fallback `actionId` when a `toolRequest` omits `ref`. */
+function formatSyntheticActionId(spanId: string, index: number): string {
+  return `${spanId}-action-${index + 1}`;
+}
+
+/** Returns true if `actionId` was synthesized by {@link formatSyntheticActionId} for `spanId`. */
+export function isSyntheticActionId(
+  actionId: string,
+  spanId?: string
+): boolean {
+  return Boolean(spanId && actionId.startsWith(`${spanId}-action-`));
+}
+
+/**
+ * Pre-collects unique `toolResponse` parts across span `input.messages` in a trajectory
+ * (deduplicating repeated copies across cumulative multi-turn message histories)
+ * so earlier `toolRequest` steps can look ahead and pair with their responses.
+ */
+export function collectToolResponses(
+  inputs: ParsedSpanInput[]
+): ToolResponseEntry[] {
+  const responses: ToolResponseEntry[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const input of inputs) {
+    if (!input) continue;
+    const messages =
+      'messages' in input && input.messages
+        ? input.messages
+        : 'message' in input && input.message
+          ? [input.message]
+          : [];
+    for (const msg of messages) {
+      if (msg?.role !== 'tool' || !Array.isArray(msg.content)) continue;
+      for (const part of msg.content) {
+        if (!part?.toolResponse) continue;
+        const key = `${part.toolResponse.ref || ''}:${part.toolResponse.name}:${JSON.stringify(part.toolResponse.output)}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        responses.push({
+          part,
+          resumed: Boolean(
+            part.metadata?.['interruptResponse'] ||
+            (msg.metadata?.['resumed'] &&
+              part.metadata?.['source'] !== 'pending')
+          ),
+        });
+      }
+    }
+  }
+  return responses;
+}
+
+function matchesToolSpanName(
+  span: NestedSpanData,
+  reqShortName: string,
+  subagentByToolSpanId: ReadonlyMap<string, string>
+): boolean {
+  const tsName = shortToolName(getSpanName(span));
+  if (tsName === reqShortName) return true;
+  if (subagentByToolSpanId.has(span.spanId)) {
+    const normTs = tsName.replace(/^delegate_to_/, '');
+    const normReq = reqShortName.replace(/^delegate_to_/, '');
+    return Boolean(normTs && normTs === normReq);
+  }
+  return false;
+}
+
+function claimMatchingToolSpan(
+  reqShortName: string,
+  modelSpan: NestedSpanData,
+  nextModelSpan: NestedSpanData | undefined,
+  turnIndex: number,
+  ctx: ToolPairingContext
+): NestedSpanData | undefined {
+  const { toolSpans, subagentByToolSpanId, parentMap } = ctx.trajectorySpans;
+  const unclaimed = toolSpans.filter(
+    (ts) =>
+      !ctx.claimedToolSpanIds.has(ts.spanId) &&
+      ts.attributes?.['genkit:metadata:resumed'] === undefined
+  );
+  const exactMatched = unclaimed.filter(
+    (ts) => shortToolName(getSpanName(ts)) === reqShortName
+  );
+  const subagentMatched = unclaimed.filter(
+    (ts) =>
+      shortToolName(getSpanName(ts)) !== reqShortName &&
+      matchesToolSpanName(ts, reqShortName, subagentByToolSpanId)
+  );
+
+  const pickBest = (candidates: NestedSpanData[]) =>
+    candidates.find(
+      (ts) =>
+        ts.startTime >= modelSpan.startTime &&
+        (!nextModelSpan || ts.startTime <= nextModelSpan.startTime)
+    ) ??
+    candidates.find(
+      (ts) => getTurnContext(ts, parentMap).turnIndex === turnIndex
+    );
+
+  const matched = pickBest(exactMatched) ?? pickBest(subagentMatched);
+  if (matched) ctx.claimedToolSpanIds.add(matched.spanId);
+  return matched;
+}
+
+function classifyToolAction(
+  subtrajectoryId: string | undefined,
+  isInterrupted: boolean,
+  matchedSpan: NestedSpanData | undefined,
+  matchedResp: ToolResponseEntry | undefined
+): {
+  type: TrajectoryAction['type'];
+  status: TrajectoryStatus;
+  error?: RuntimeError;
+} {
+  const type: TrajectoryAction['type'] = subtrajectoryId ? 'subagent' : 'tool';
+
+  if (isInterrupted) return { type, status: 'interrupted' };
+  if (matchedSpan && getSpanStatus(matchedSpan) === '✖') {
+    return {
+      type,
+      status: 'error',
+      error: extractSpanRuntimeError(matchedSpan, 'Tool execution failed'),
+    };
+  }
+  if ((matchedSpan && !matchedSpan.endTime) || (!matchedSpan && !matchedResp)) {
+    return { type, status: 'in-progress' };
+  }
+  return { type, status: 'success' };
+}
+
+function buildSingleToolAction(
+  reqPart: ToolRequestPart,
+  reqIdx: number,
+  modelSpan: NestedSpanData,
+  nextModelSpan: NestedSpanData | undefined,
+  turnIndex: number,
+  finishReason: string | undefined,
+  ctx: ToolPairingContext
+): TrajectoryAction {
+  const req = reqPart.toolRequest;
+  const reqShortName = shortToolName(req.name);
+  const matchedSpan = claimMatchingToolSpan(
+    reqShortName,
+    modelSpan,
+    nextModelSpan,
+    turnIndex,
+    ctx
+  );
+  const matchedResp = takeMatchingByRefOrName(
+    ctx.toolResponses,
+    req.ref,
+    reqShortName,
+    (r) => r.part.toolResponse.ref,
+    (r) => r.part.toolResponse.name
+  );
+
+  const spanInput = parseSpanJson(matchedSpan?.attributes?.['genkit:input']);
+  const spanResult = parseToolSpanResult(matchedSpan);
+  const input = req.input !== undefined ? req.input : spanInput;
+  let output =
+    spanResult.output !== undefined
+      ? spanResult.output
+      : matchedResp?.part.toolResponse.output;
+  const respContent = Array.isArray(matchedResp?.part.toolResponse.content)
+    ? normalizeParts(matchedResp.part.toolResponse.content)
+    : undefined;
+  let content =
+    spanResult.content ??
+    (respContent && respContent.length > 0 ? respContent : undefined);
+
+  const rawErr = matchedSpan?.attributes?.['genkit:error'];
+  const errAttr =
+    (typeof rawErr === 'string' ? rawErr : undefined) ||
+    matchedSpan?.status?.message;
+  const { isInterrupted, interrupt } = resolveToolInterrupt({
+    reqPart,
+    modelSpan,
+    parentMap: ctx.trajectorySpans.parentMap,
+    matchedToolSpan: matchedSpan,
+    toolSpanErrAttr: errAttr,
+    finishReason,
+    actionOutput: matchedResp?.resumed ? undefined : output,
+  });
+
+  const subtrajectoryId = matchedSpan
+    ? ctx.trajectorySpans.subagentByToolSpanId.get(matchedSpan.spanId)
+    : undefined;
+  const { type, status, error } = classifyToolAction(
+    subtrajectoryId,
+    isInterrupted,
+    matchedSpan,
+    matchedResp
+  );
+
+  let resume: TrajectoryAction['resume'] | undefined;
+  if (isInterrupted) {
+    const resolved = resolveInterruptResume({
+      reqRef: req.ref,
+      reqShortName,
+      resumeDecisions: ctx.resumeDecisions,
+      toolSpans: ctx.trajectorySpans.toolSpans,
+      claimedToolSpanIds: ctx.claimedToolSpanIds,
+      actionOutput: output,
+      actionContent: content,
+      afterTimestamp: modelSpan.startTime,
+    });
+    resume = resolved.resumeInfo;
+    output = resolved.resolvedOutput;
+    content = resolved.resolvedContent;
+    if (resolved.restartedSpan) {
+      const restarted = parseToolSpanResult(resolved.restartedSpan);
+      output ??= restarted.output;
+      content ??= restarted.content;
+    }
+  }
+
+  const startTime = matchedSpan?.startTime;
+  const endTime = matchedSpan?.endTime || undefined;
+
+  return {
+    actionId: req.ref || formatSyntheticActionId(modelSpan.spanId, reqIdx),
+    ...(matchedSpan ? { spanId: matchedSpan.spanId } : {}),
+    name: req.name,
+    type,
+    status,
+    ...(input !== undefined ? { input } : {}),
+    ...(output !== undefined ? { output } : {}),
+    ...(content ? { content } : {}),
+    ...(error ? { error } : {}),
+    ...(startTime !== undefined ? { startTime } : {}),
+    ...(endTime !== undefined ? { endTime } : {}),
+    ...(subtrajectoryId ? { subtrajectoryId } : {}),
+    ...(interrupt !== undefined ? { interrupt } : {}),
+    ...(resume ? { resume } : {}),
+  };
+}
+
+/** Pairs all `toolRequest` parts of a model step into `TrajectoryAction` records. */
+export function pairStepToolActions(
+  toolRequestParts: ToolRequestPart[],
+  modelSpan: NestedSpanData,
+  nextModelSpan: NestedSpanData | undefined,
+  turnIndex: number,
+  finishReason: string | undefined,
+  ctx: ToolPairingContext
+): TrajectoryAction[] {
+  if (!Array.isArray(toolRequestParts)) return [];
+  return toolRequestParts
+    .map((part, idx) => {
+      if (!part?.toolRequest) return null;
+      return buildSingleToolAction(
+        part,
+        idx,
+        modelSpan,
+        nextModelSpan,
+        turnIndex,
+        finishReason,
+        ctx
+      );
+    })
+    .filter((action): action is TrajectoryAction => action !== null);
 }
 
 function nextStepId(spanId: string, state: TrajectoryExtractionState): string {
@@ -396,7 +761,7 @@ function splitModelOutputParts(content: unknown): {
   const toolRequestParts: ToolRequestPart[] = [];
   for (const part of normalizeParts(content)) {
     if (part.toolRequest) {
-      toolRequestParts.push(part as ToolRequestPart);
+      toolRequestParts.push(part);
     } else if (!part.toolResponse) {
       contentParts.push(part);
     }

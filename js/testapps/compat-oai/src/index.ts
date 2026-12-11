@@ -24,10 +24,11 @@ import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
 import { mistral } from '@genkit-ai/compat-oai/mistral';
 import { openAI } from '@genkit-ai/compat-oai/openai';
 import { xAI } from '@genkit-ai/compat-oai/xai';
-import { startFlowServer } from '@genkit-ai/express';
 import dotenv from 'dotenv';
 import * as fs from 'fs';
 import { genkit, z } from 'genkit';
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 import wav from 'wav';
 
 dotenv.config();
@@ -505,6 +506,10 @@ ai.defineFlow(
   }
 );
 
-startFlowServer({
-  flows: [jokeFlow, embedFlow, strictStructuredOutputFlow],
-});
+// Local testing only, so the routes are public.
+const api = genkitRouter()
+  .add(jokeFlow, { public: true })
+  .add(embedFlow, { public: true })
+  .add(strictStructuredOutputFlow, { public: true });
+
+serve(api).then((server) => console.log(`Listening on ${server.url}`));

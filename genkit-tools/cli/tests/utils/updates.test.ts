@@ -284,6 +284,35 @@ describe('updates', () => {
       );
     });
 
+    it('should show notification for compiled binary installation when update available', async () => {
+      mockDetectCLIRuntime.mockReturnValueOnce({
+        type: 'compiled-binary',
+        execPath: '/usr/local/bin/genkit',
+        isCompiledBinary: true,
+        platform: 'linux',
+      });
+      mockAxiosGet.mockResolvedValueOnce({
+        status: 200,
+        data: {
+          latestVersion: 'v1.16.0',
+          platforms: {
+            'linux-x64': {
+              url: 'https://storage.googleapis.com/genkit-assets/genkit-linux-x64',
+            },
+          },
+        },
+      });
+
+      await showUpdateNotification();
+
+      expect(mockWriteStderr).toHaveBeenCalledWith(
+        expect.stringContaining('Update available')
+      );
+      expect(mockWriteStderr).toHaveBeenCalledWith(
+        expect.stringContaining('v1.15.0 → v1.16.0')
+      );
+    });
+
     it('should not show notification when no update available', async () => {
       const mockNpmResponse = {
         status: 200,

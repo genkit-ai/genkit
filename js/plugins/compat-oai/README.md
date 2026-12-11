@@ -84,11 +84,9 @@ const response = await ai.generate({
   model: openAI.model('gpt-5.5'),
   prompt: 'Extract the answer from the text.',
   output: {
-    schema: z
-      .object({
-        answer: z.string(),
-      })
-      .strict(),
+    schema: z.object({
+      answer: z.string(),
+    }),
   },
   config: {
     strict: true,
@@ -98,7 +96,7 @@ const response = await ai.generate({
 console.log(response.output);
 ```
 
-Apply `.strict()` to every object in the schema; Genkit does not automatically set `additionalProperties: false`.
+With `strict: true`, Genkit sets `additionalProperties: false` on every object in the schema, so `.strict()` is optional. This applies to any host configured through `openAICompatible`, not only OpenAI. It closes `.passthrough()` objects too, since their JSON Schema can't be told apart from a plain object's. Strict mode still rejects some schemas, such as ones with optional fields (`.optional()`, and `.default()`, which also leaves the field out of `required`) or `z.record`.
 See the [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
 
 OpenAI only accepts an object at the root of a schema, so `openAI()` sends any other schema (an array, enum or scalar) as the `value` property of an object and unwraps the reply. `response.output` and the streamed chunks hold the value itself, but `response.raw` is the reply as OpenAI sent it, so its message content is still `{"value": ...}`.
@@ -266,7 +264,7 @@ text only.
 ### Custom models & other Cloud providers
 
 ```typescript
-import { GenerationCommonConfigSchema, genkit, z } from 'genkit';
+import { genkit, z } from 'genkit';
 import { ModelInfo } from 'genkit/model';
 import openAI from '@genkit-ai/compat-oai';
 
@@ -280,7 +278,14 @@ const modelInfo: ModelInfo = {
     output: ['json', 'text'],
   },
 };
-const schema = GenerationCommonConfigSchema.extend({});
+// Only list config the model actually supports. `z.looseObject` forwards any
+// other keys to the Chat Completions request body as-is.
+const schema = z.looseObject({
+  version: z.string().optional(),
+  temperature: z.number().min(0).max(1).optional(),
+  topP: z.number().optional(),
+  stopSequences: z.array(z.string()).optional(),
+});
 
 const ai = genkit({
   plugins: [

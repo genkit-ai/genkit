@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { GenkitError, ToolRequest, z } from 'genkit';
+import { GenkitError, ToolRequest, type GenkitSchema } from 'genkit';
 import {
   CandidateData,
   MediaPart,
@@ -25,6 +25,12 @@ import {
   ToolDefinition,
 } from 'genkit/model';
 import { JSONPath } from 'jsonpath-plus';
+import {
+  decodeDataUrlText,
+  isGeminiToolResultMimeType,
+  mediaMimeType,
+  toolContentNote,
+} from './tool-response-content.js';
 import {
   FunctionCallingMode,
   FunctionDeclaration,
@@ -52,10 +58,38 @@ export function toGeminiTool(tool: ToolDefinition): FunctionDeclaration {
   return declaration;
 }
 
+/**
+ * Nullable schemas can be expressed as `anyOf: [X, {type: 'null'}]` (zod v4
+ * emits this for objects, enums, and described nullables). Gemini function
+ * declarations have no such construct, so fold it into `X` with
+ * `nullable: true`. Outer keywords (e.g. `description`) win over inner ones.
+ */
+function unwrapNullableUnion<S extends Record<string, any>>(
+  property: S
+): S | undefined {
+  const variants: unknown = property.anyOf ?? property.oneOf;
+  if (!Array.isArray(variants) || variants.length !== 2) {
+    return undefined;
+  }
+  const nonNull = variants.filter((v) => v?.type !== 'null');
+  if (nonNull.length !== 1) {
+    return undefined;
+  }
+  const { anyOf: _anyOf, oneOf: _oneOf, ...rest } = property;
+  return { ...nonNull[0], ...rest, nullable: true };
+}
+
 function toGeminiSchemaProperty(
   property?: ToolDefinition['inputSchema']
 ): Schema | undefined {
-  if (!property || !property.type) {
+  if (!property) {
+    return undefined;
+  }
+  const unwrapped = unwrapNullableUnion(property);
+  if (unwrapped) {
+    return toGeminiSchemaProperty(unwrapped);
+  }
+  if (!property.type) {
     return undefined;
   }
   const baseSchema: Schema = {};
@@ -103,9 +137,8 @@ function toGeminiSchemaProperty(
       items: toGeminiSchemaProperty(property.items),
     };
   } else {
-    const schemaType = (SchemaType as unknown as Record<string, SchemaType>)[
-      propertyType.toUpperCase()
-    ];
+    const upperType = propertyType.toUpperCase();
+    const schemaType = Object.values(SchemaType).find((t) => t === upperType);
     if (!schemaType) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
@@ -168,25 +201,43 @@ function toGeminiToolRequest(part: Part): GeminiPart {
 }
 
 function toGeminiToolResponse(part: Part): GeminiPart {
-  if (part.toolResponse?.output === undefined && !part.toolResponse?.content) {
-    throw Error(
-      'Invalid ToolResponsePart: output or content must be provided.'
-    );
+  const toolResponse = part.toolResponse!;
+  // `function_response.parts` only takes inline/file data: media Gemini
+  // accepts goes there, everything else (text, resources, unsupported media)
+  // is folded into the JSON `response` as text.
+  const media: MediaPart[] = [];
+  const text: string[] = [];
+  for (const p of toolResponse.content ?? []) {
+    if (p.text !== undefined) {
+      text.push(p.text);
+    } else if (p.media) {
+      const mimeType = mediaMimeType(p as MediaPart);
+      if (
+        mimeType.startsWith('text/') &&
+        mimeType !== 'text/csv' &&
+        p.media.url.startsWith('data:')
+      ) {
+        text.push(decodeDataUrlText(p.media.url));
+      } else if (isGeminiToolResultMimeType(mimeType)) {
+        media.push(p as MediaPart);
+      } else {
+        text.push(toolContentNote(p));
+      }
+    } else {
+      text.push(toolContentNote(p));
+    }
   }
   const functionResponse: FunctionResponse = {
-    name: part.toolResponse!.name,
-    ...(part.toolResponse?.ref !== undefined
-      ? { id: part.toolResponse.ref }
-      : {}),
+    name: toolResponse.name,
+    ...(toolResponse.ref !== undefined ? { id: toolResponse.ref } : {}),
     response: {
-      name: part.toolResponse!.name,
-      ...(part.toolResponse?.output !== undefined
-        ? { content: part.toolResponse.output }
+      name: toolResponse.name,
+      ...(toolResponse.output !== undefined
+        ? { content: toolResponse.output }
         : {}),
+      ...(text.length ? { text: text.join('\n') } : {}),
     },
-    ...(part.toolResponse?.content !== undefined
-      ? { parts: part.toolResponse.content.map(toGeminiPart) }
-      : {}),
+    ...(media.length ? { parts: media.map(toGeminiMedia) } : {}),
   };
 
   return maybeAddGeminiThoughtSignatureAndMetadata(part, {
@@ -199,10 +250,12 @@ function toGeminiResource(part: Part): GeminiPart {
     throw Error('Invalid ResourcePart: uri was missing.');
   }
 
+  const mimeType = part.metadata?.mimeType;
   const media: GeminiPart = {
     fileData: {
       mimeType:
-        (part.metadata?.mimeType as string) || 'application/octet-stream',
+        (typeof mimeType === 'string' && mimeType) ||
+        'application/octet-stream',
       fileUri: part.resource.uri,
     },
   };
@@ -285,10 +338,10 @@ function maybeAddGeminiThoughtSignatureAndMetadata(
   if (part.metadata) {
     const { thoughtSignature, metadata } = part.metadata;
 
-    if (thoughtSignature) {
+    if (typeof thoughtSignature === 'string' && thoughtSignature) {
       updatedPart = {
         ...updatedPart,
-        thoughtSignature: thoughtSignature as string,
+        thoughtSignature,
       };
     }
 
@@ -331,7 +384,7 @@ function toGeminiPart(part: Part): GeminiPart {
 
 function toGeminiRole(
   role: MessageData['role'],
-  model?: ModelReference<z.ZodTypeAny>
+  model?: ModelReference<GenkitSchema>
 ): string {
   switch (role) {
     case 'user':
@@ -357,7 +410,7 @@ function toGeminiRole(
 
 export function toGeminiMessage(
   message: MessageData,
-  model?: ModelReference<z.ZodTypeAny>
+  model?: ModelReference<GenkitSchema>
 ): GeminiContent {
   let sortedParts = message.content;
   if (message.role === 'tool') {
@@ -385,14 +438,15 @@ export function toGeminiSystemInstruction(message: MessageData): GeminiContent {
 
 /**
  * Converts mode from either genkit tool choice (lowercase)
- * or functionCallingConfig (uppercase).
+ * or functionCallingConfig (uppercase). Other modes (e.g. ones added to the
+ * API later) are sent as given; the server rejects modes it doesn't support.
  * @param from The mode to convert from
  * @returns
  */
 export function toGeminiFunctionModeEnum(
   from?: string
   //genkitMode: 'auto' | 'required' | 'none'
-): FunctionCallingMode | undefined {
+): FunctionCallingMode | (string & {}) | undefined {
   if (from === undefined) {
     return undefined;
   }
@@ -413,7 +467,7 @@ export function toGeminiFunctionModeEnum(
       return FunctionCallingMode.NONE;
     }
     default:
-      throw new Error(`unsupported function calling mode: ${from}`);
+      return from;
   }
 }
 
@@ -570,7 +624,7 @@ export function applyGeminiPartialArgs(
     ) {
       current[finalKey] += partialArg.stringValue;
     } else {
-      current[finalKey] = value as any;
+      current[finalKey] = value;
     }
   }
 }
@@ -703,9 +757,8 @@ function fromCodeExecutionResult(part: GeminiPart): Part {
 }
 
 function fromGeminiText(part: GeminiPart): Part {
-  return maybeAddThoughtSignatureAndMetadata(part, {
-    text: part.text,
-  } as TextPart);
+  const textPart: TextPart = { text: part.text ?? '' };
+  return maybeAddThoughtSignatureAndMetadata(part, textPart);
 }
 
 function fromGeminiToolCall(part: GeminiPart): Part {
@@ -738,7 +791,7 @@ function fromGeminiPart(
   part: GeminiPart,
   previousChunks?: CandidateData[]
 ): Part {
-  if (part.thought) return fromGeminiThought(part as any);
+  if (part.thought) return fromGeminiThought(part);
   if (typeof part.text === 'string') return fromGeminiText(part);
   if (part.inlineData) return fromGeminiInlineData(part);
   if (part.fileData) return fromGeminiFileData(part);
@@ -748,7 +801,7 @@ function fromGeminiPart(
   if (part.toolResponse) return fromGeminiToolResponse(part);
   if (part.executableCode) return fromExecutableCode(part);
   if (part.codeExecutionResult) return fromCodeExecutionResult(part);
-  if (part.thoughtSignature) return fromGeminiThought(part as any);
+  if (part.thoughtSignature) return fromGeminiThought(part);
 
   throw new Error('Unsupported GeminiPart type ' + JSON.stringify(part));
 }
@@ -769,10 +822,6 @@ export function fromGeminiCandidate(
     },
     finishReason: fromGeminiFinishReason(candidate.finishReason),
     finishMessage: candidate.finishMessage,
-    custom: {
-      safetyRatings: candidate.safetyRatings,
-      citationMetadata: candidate.citationMetadata,
-    },
   };
 
   return genkitCandidate;

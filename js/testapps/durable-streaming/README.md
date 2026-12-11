@@ -51,7 +51,7 @@ gcloud auth application-default login
 pnpm build && pnpm start
 ```
 
-The Express server starts on port `3500`.
+The server (`serve()` from `genkit/http/node`) starts on port `3500`.
 
 ## Testing This Demo
 

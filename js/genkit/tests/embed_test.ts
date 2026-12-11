@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import { Document, embedderRef, type EmbedderAction } from '@genkit-ai/ai';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
+import { Document, embedderRef, type EmbedderAction } from '../src/ai/index.js';
 import { genkit, type Genkit } from '../src/index.js';
 
 describe('embed', () => {

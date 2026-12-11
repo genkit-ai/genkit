@@ -1,4 +1,3 @@
 node_modules
-jest.config.ts
+vitest.config.mts
 tsconfig.json
-tsup.config.ts

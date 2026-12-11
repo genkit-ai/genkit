@@ -59,8 +59,8 @@ Suitable for applications leveraging Google Cloud's AI infrastructure.
 
 **Authentication Methods:**
 
--   **Application Default Credentials (ADC):** The standard method for most platform use cases, especially in production. It uses the credentials from the environment (e.g., service account on GCP, user credentials from `gcloud auth application-default login` locally). This method requires a Google Cloud Project with billing enabled and the Gemini Enterprise Agent Platform API enabled.
--   **Platform Express Mode:** A streamlined way to try out many features using just an API key, without needing to set up billing or full project configurations. This is ideal for quick experimentation and has generous free tier quotas. [Learn More about Express Mode](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview).
+- **Application Default Credentials (ADC):** The standard method for most platform use cases, especially in production. It uses the credentials from the environment (e.g., service account on GCP, user credentials from `gcloud auth application-default login` locally). This method requires a Google Cloud Project with billing enabled and the Gemini Enterprise Agent Platform API enabled.
+- **Platform Express Mode:** A streamlined way to try out many features using just an API key, without needing to set up billing or full project configurations. This is ideal for quick experimentation and has generous free tier quotas. [Learn More about Express Mode](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview).
 
 ```typescript
 import { genkit } from 'genkit';
@@ -81,7 +81,7 @@ const ai = genkit({
 });
 ```
 
-*Note: When using Express Mode, you do not provide `projectId` and `location` in the plugin config.*
+_Note: When using Express Mode, you do not provide `projectId` and `location` in the plugin config._
 
 ### Using Both Gemini API (`googleAI`) and the Gemini Enterprise Agent Platform (`vertexAI`)
 
@@ -92,10 +92,7 @@ import { genkit } from 'genkit';
 import { googleAI, vertexAI } from '@genkit-ai/google-genai';
 
 const ai = genkit({
-  plugins: [
-    googleAI(),
-    vertexAI()
-  ],
+  plugins: [googleAI(), vertexAI()],
 });
 ```
 
@@ -106,6 +103,7 @@ Access models and embedders through the configured plugin instance (`googleAI` o
 ### Text Generation (Gemini)
 
 **With `googleAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -123,6 +121,7 @@ console.log(response.text());
 ```
 
 **With `vertexAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -142,6 +141,7 @@ console.log(response.text());
 ### Text Embedding
 
 **With `googleAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -157,6 +157,7 @@ const embeddings = await ai.embed({
 ```
 
 **With `vertexAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -186,7 +187,9 @@ const response = await ai.generate({
       media: { url: 'https://www.youtube.com/watch?v=QO30-W3b_vw' },
       metadata: { processing: 'agentic' },
     },
-    { text: 'What happens in this video? List the main moments with timestamps.' },
+    {
+      text: 'What happens in this video? List the main moments with timestamps.',
+    },
   ],
 });
 ```
@@ -198,6 +201,7 @@ questions. `response.usage.custom.toolUseTokens` counts the tokens loaded.
 ### Image Generation
 
 **With `googleAI` (Gemini Image):**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -215,6 +219,7 @@ const generatedImage = response.media;
 ```
 
 **With `vertexAI` (Gemini Image):**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -224,7 +229,7 @@ const ai = genkit({
 });
 
 const response = await ai.generate({
-  model: vertexAI.model('gemini-3.1-flash-image-preview'),
+  model: vertexAI.model('gemini-3.1-flash-image'),
   prompt: 'A beautiful watercolor painting of a castle in the mountains.',
 });
 
@@ -234,6 +239,7 @@ const generatedImage = response.media;
 ### Video Generation
 
 **With `googleAI` (Gemini Omni):**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -243,8 +249,9 @@ const ai = genkit({
 });
 
 const response = await ai.generate({
-  model: googleAI.model('gemini-omni-1.1-flash'),
-  prompt: 'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
+  model: googleAI.model('gemini-omni-1.2-flash'),
+  prompt:
+    'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
   config: {
     videoFormat: { aspectRatio: '16:9', resolution: '720p' },
   },
@@ -265,7 +272,8 @@ const video = response.media;
   recommended for large videos (a 10 s 4k video is about 50 MB); it requires
   `store: true`. Download the file with your API key (`x-goog-api-key`
   header). It can take a few seconds after the response to become `ACTIVE`,
-  and it expires after 48 hours.
+  and it expires after 48 hours. `duration` sets the length in whole seconds
+  (e.g. `'8s'`; 3s to 15s on `gemini-omni-1.2-flash`, 10s by default).
 - `config.videoConfig.task` (`text_to_video`, `image_to_video`,
   `reference_to_video`, `edit`, `extend`) tells the model which kind of
   generation to do; without it, the model infers it from the prompt.
@@ -275,6 +283,7 @@ const video = response.media;
 - Tools aren't supported.
 
 **With `vertexAI` (Veo):**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -283,24 +292,23 @@ const ai = genkit({
   plugins: [vertexAI()],
 });
 
-let { operation } = await ai.generate({
+const { operation } = await ai.generate({
   model: vertexAI.model('veo-3.1-lite-generate-001'),
-  prompt: 'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
+  background: true,
+  prompt:
+    'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
 });
 
-// The generation is asynchronous and returns an operation.
-// You must poll the operation until it completes.
-while (!operation?.done) {
-  await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  operation = await ai.checkOperation(operation!);
-}
-
-// Once complete, the generated video is available in `operation.output`.
+// The generation is asynchronous: `operation` is a handle to poll it.
+// wait() checks every 5 seconds until it completes, then returns the
+// response (or throws if the operation failed).
+const { media } = await operation!.wait({ timeoutMs: 10 * 60_000 });
 ```
 
 ### Music Generation (Lyria)
 
 **With `googleAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -318,6 +326,7 @@ const generatedAudio = response.media;
 ```
 
 **With `vertexAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -337,6 +346,7 @@ const generatedAudio = response.media;
 ### Text-to-Speech
 
 **With `googleAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -399,30 +409,69 @@ for await (const chunk of stream) {
 const audio = (await response).media;
 ```
 
+### Speech-to-Text
+
+**With `googleAI` (`gemini-3.5-transcribe`):**
+```typescript
+const { text, message } = await ai.generate({
+  model: googleAI.model('gemini-3.5-transcribe'),
+  prompt: [{ media: { url: audioUrl, contentType: 'audio/wav' } }],
+  config: {
+    transcriptionConfig: {
+      languageCodes: ['en-US'], // optional; detected automatically otherwise
+      mode: {
+        type: 'verbatim',
+        timestampGranularities: ['word'],
+        diarizationMode: 'speaker',
+      },
+    },
+  },
+});
+
+// The transcript is `text`. With word timestamps or diarization, each word
+// (text, start_offset, end_offset, speaker) is a `word_info` annotation in
+// the text part's `metadata.annotations`.
+```
+
+`mode` can also be `'smart'` (removes disfluencies and applies formatting) or
+`{ type: 'smart', sourceText }` to edit existing text with spoken
+instructions. `customVocabulary` biases recognition toward your terms; it
+can't be combined with word timestamps or diarization.
+
 ### Autonomous Agents (Deep Research & Antigravity)
 
 **Deep Research:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
 
 const ai = genkit({ plugins: [googleAI()] });
 
-let { operation } = await ai.generate({
+const { operation } = await ai.generate({
   model: googleAI.model('deep-research-preview-04-2026'),
-  prompt: 'Analyze global semiconductor market trends. Include graphics showing market share changes.',
+  background: true,
+  prompt:
+    'Analyze global semiconductor market trends. Include graphics showing market share changes.',
 });
 
-// Deep Research runs asynchronously. Poll until complete.
-while (!operation?.done) {
-  await new Promise((resolve) => setTimeout(resolve, LONG_POLL_INTERVAL_MS));
-  operation = await ai.checkOperation(operation!);
-}
+// Deep Research runs asynchronously. wait() polls until it completes.
+const { text } = await operation!.wait({ intervalMs: 30_000 });
 
-// Once complete, the research report is available in `operation.output`.
+// To poll manually instead (e.g. to report progress), check() returns a
+// new snapshot:
+//   let op = operation!;
+//   while (!op.done) {
+//     await new Promise((resolve) => setTimeout(resolve, 30_000));
+//     op = await op.check();
+//   }
+//
+// To resume in another process, store `operation.toJSON()` and restore it
+// with `ai.operation(saved)`.
 ```
 
 **Antigravity:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -500,8 +549,9 @@ by default (`store: false`), as with `googleAI`; set `config: { store: true }`
 (or `vertexAI({ store: true })` for every request; a request's `store` wins)
 to store them and continue a conversation from the previous response's
 messages. On models that use
-`generateContent`, `store: true` is ignored with a warning. Unlike `googleAI`,
-`safetySettings` and `labels` are supported on these models.
+`generateContent`, `store: true` is ignored with a warning. `safetySettings`
+(sent as is, including `BLOCK_NONE`) and `labels` are supported on these
+models.
 
 In a stateless conversation (`store: false`), earlier results of server-side
 tools other than code execution (Google Search, URL context, Google Maps, file
@@ -532,7 +582,7 @@ However, if your code directly inspects the underlying provider payload via `res
 
 ### Key Differences on the Interactions Path
 
-1. **Safety Settings:** Custom safety settings are not supported on the Interactions path. These models apply no additional safety filters by default ([Gemini API safety settings](https://ai.google.dev/gemini-api/docs/safety-settings)); built-in protections against core harms always apply. `BLOCK_NONE` settings are ignored, since they can't block anything beyond that default. Blocking thresholds (`BLOCK_ONLY_HIGH` and stricter) throw an `INVALID_ARGUMENT` error, so a requested filter is never silently dropped.
+1. **Safety Settings:** `safetySettings` are sent to these models in the Interactions format. The Gemini API has no `BLOCK_NONE` threshold on the Interactions API, so `BLOCK_NONE` is sent as `off` (same meaning: the filter is off). These models apply no additional safety filters by default ([Gemini API safety settings](https://ai.google.dev/gemini-api/docs/safety-settings)); built-in protections against core harms always apply. A blocked prompt is returned as an error (`FAILED_PRECONDITION`), a blocked response as `finishReason: 'blocked'`.
 2. **Sampling Settings:** `topK` isn't sent to these models (the Interactions API has no `top_k`); it's dropped with a warning. `temperature` and `topP` are still sent, although newer models (Gemini 3.6 Flash, 3.5 Flash-Lite and later) ignore them.
 3. **Server-Side Tool Invocations:** The Interactions API always includes intermediate tool invocations in the execution steps, so `toolConfig.includeServerSideToolInvocations` is unnecessary.
 4. **Stateless by Default (Explicit Store Opt-In):** The upstream Interactions API defaults to storing conversations on Google's servers (`store: true`). To preserve the stateless, privacy-preserving behavior of Genkit's `generateContent`, the plugin explicitly defaults `store: false`. For Gemini models, server-side storage is an explicit opt-in: `store: true` must be specified via request config (`config: { store: true }`) or plugin configuration (`googleAI({ store: true })`); a request's `store` takes precedence, so `config: { store: false }` turns off a plugin-wide `store: true` for that request. When an interaction is stored, its ID is accessible on `response.message?.metadata?.interactionId`. In multi-turn calls, passing `messages: previousResponse.messages` with `config: { store: true }` will automatically extract the previous interaction ID from message metadata and continue the session statefully. If setting `config: { previousInteractionId: "..." }` manually, `store: true` is also required (omitting `store` or passing `store: false` will throw an `INVALID_ARGUMENT` error). On models that use `generateContent`, `store` only controls whether the server logs the request for your project (viewable in AI Studio's Logs and Datasets): it's sent as is when you set it (request config or `googleAI({ store })`), and otherwise your project's logging setting applies.
@@ -540,11 +590,12 @@ However, if your code directly inspects the underlying provider payload via `res
 6. **Antigravity Requires Storage:** The Antigravity agent doesn't work with `store: false` (the server rejects it), so unlike Gemini models it doesn't default to `store: false`; `store` is only sent when you set it. If you set `store: false` (in the request config or `googleAI({ store: false })`), it's passed through and the server returns an error; to use Antigravity with plugin-level `store: false`, set `store: true` in the request config. The agent's work (files, installed packages) lives in a sandbox environment that persists across turns, so passing `messages: previousResponse.messages` continues the stored interaction automatically, in the same environment, sending only the new messages. Function tools work the same way: a tool result is sent as a continuation of the interaction that asked for it.
 7. **JSON Output:** JSON output without a schema (`output: { format: 'json' }`, or `config: { responseMimeType: 'application/json' }`) is sent with an empty schema, so the model answers in JSON of any shape. Other `responseMimeType` values have no equivalent on the Interactions API and are dropped with a warning.
 8. **Usage:** `response.usage` has the token totals (`inputTokens`, `outputTokens`, `thoughtsTokens`, ...). Token counts per modality are in `response.usage.custom` (e.g. `inputTextTokens`, `inputImageTokens`, `outputAudioTokens`), and tool-use tokens in `response.usage.custom.toolUseTokens` (also on `generateContent` models). Character and media-part counts (`inputCharacters`, `inputImages`, ...) are counted from the request and response, the same way as on `generateContent` models (Deep Research, a background model, doesn't have them).
+9. **Thinking:** The Interactions API has no thinking budget: use `thinkingConfig.thinkingLevel` (`'LOW'`, `'MEDIUM'`, `'HIGH'`, and `'MINIMAL'` on models that support it) instead of `thinkingBudget`, which is dropped with a warning. `thinkingBudget: 0` turned thinking off on `generateContent` models; these models can't turn thinking off, so for the least thinking set the model's lowest `thinkingLevel`.
 
 ## Key Differences
 
--   **`googleAI`**: Easier setup for smaller projects, great for prototyping with Google AI Studio. Uses API keys.
--   **`vertexAI`**: Enterprise-ready, integrates with Google Cloud IAM and other core enterprise security features. Offers a broader range of models and enterprise capabilities, fine-tuning, and more robust governance. Express Mode provides a low-friction entry point using an API key.
+- **`googleAI`**: Easier setup for smaller projects, great for prototyping with Google AI Studio. Uses API keys.
+- **`vertexAI`**: Enterprise-ready, integrates with Google Cloud IAM and other core enterprise security features. Offers a broader range of models and enterprise capabilities, fine-tuning, and more robust governance. Express Mode provides a low-friction entry point using an API key.
 
 Choose the interface based on your project's scale, infrastructure, and feature requirements.
 
@@ -554,11 +605,11 @@ The sources for this package are in the main [Genkit](https://github.com/genkit-
 
 ## Links
 
--  **Documentation:** [https://genkit.dev/docs/plugins/google-genai/](https://genkit.dev/docs/plugins/google-genai)
--   **Source Code:** [https://github.com/genkit-ai/genkit/tree/main/js/plugins/google-genai](https://github.com/genkit-ai/genkit/tree/main/js/plugins/google-genai)
--   **Google AI Studio:** [https://aistudio.google.com/](https://aistudio.google.com/)
--   **Gemini Enterprise Agent Platform:** [https://docs.cloud.google.com/gemini-enterprise-agent-platform](https://docs.cloud.google.com/gemini-enterprise-agent-platform)
--   **Express Mode Overview:** [https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview)
+- **Documentation:** [https://genkit.dev/docs/plugins/google-genai/](https://genkit.dev/docs/plugins/google-genai)
+- **Source Code:** [https://github.com/genkit-ai/genkit/tree/main/js/plugins/google-genai](https://github.com/genkit-ai/genkit/tree/main/js/plugins/google-genai)
+- **Google AI Studio:** [https://aistudio.google.com/](https://aistudio.google.com/)
+- **Gemini Enterprise Agent Platform:** [https://docs.cloud.google.com/gemini-enterprise-agent-platform](https://docs.cloud.google.com/gemini-enterprise-agent-platform)
+- **Express Mode Overview:** [https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview)
 
 ## License
 
