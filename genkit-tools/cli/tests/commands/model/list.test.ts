@@ -86,11 +86,10 @@ describe('model list command', () => {
 
     const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
     expect(tableOutput).toContain('googleai/gemini-4-hydrogen');
-    expect(tableOutput).toContain('Gemini 4 Hydrogen');
     expect(tableOutput).toContain('multiturn, tools, media');
     expect(tableOutput).toContain('googleai/veo-2.0');
-    expect(tableOutput).toContain('Veo 2.0');
     expect(tableOutput).toContain('longRunning, media');
+    expect(tableOutput).not.toContain('LABEL');
     expect(tableOutput).not.toContain('myFlow');
     expect(output.writeStderr).toHaveBeenCalledWith(
       expect.stringContaining('genkit model view <name>')
