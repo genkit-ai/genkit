@@ -514,17 +514,21 @@ export function anthropicModel(
       supports: model.info?.supports,
       versions: model.info?.versions,
     },
-    async (input, { streamingRequested, sendChunk }) => {
+    async (input, { streamingRequested, sendChunk, abortSignal }) => {
       const client = clientFactory(input.config?.location || region);
       if (!streamingRequested) {
-        const response = await client.messages.create({
-          ...toAnthropicRequest(input.config?.version ?? modelName, input),
-          stream: false,
-        });
+        const response = await client.messages.create(
+          {
+            ...toAnthropicRequest(input.config?.version ?? modelName, input),
+            stream: false,
+          },
+          { signal: abortSignal }
+        );
         return fromAnthropicResponse(input, response);
       } else {
         const stream = await client.messages.stream(
-          toAnthropicRequest(input.config?.version ?? modelName, input)
+          toAnthropicRequest(input.config?.version ?? modelName, input),
+          { signal: abortSignal }
         );
         for await (const event of stream) {
           if (event.type === 'content_block_delta') {

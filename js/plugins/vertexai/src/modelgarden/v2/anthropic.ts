@@ -245,7 +245,7 @@ export function defineModel(
       ...ref.info,
       configSchema: ref.configSchema,
     },
-    async (request, { streamingRequested, sendChunk }) => {
+    async (request, { streamingRequested, sendChunk, abortSignal }) => {
       const client = clientFactory(
         request.config?.location || clientOptions.location
       );
@@ -253,14 +253,19 @@ export function defineModel(
       const anthropicRequest = toAnthropicRequest(modelVersion, request);
       if (!streamingRequested) {
         // Non-streaming
-        const response = await client.messages.create({
-          ...anthropicRequest,
-          stream: false,
-        });
+        const response = await client.messages.create(
+          {
+            ...anthropicRequest,
+            stream: false,
+          },
+          { signal: abortSignal }
+        );
         return fromAnthropicResponse(request, response);
       } else {
         // Streaming
-        const stream = await client.messages.stream(anthropicRequest);
+        const stream = await client.messages.stream(anthropicRequest, {
+          signal: abortSignal,
+        });
         for await (const event of stream) {
           if (event.type === 'content_block_delta') {
             sendChunk({

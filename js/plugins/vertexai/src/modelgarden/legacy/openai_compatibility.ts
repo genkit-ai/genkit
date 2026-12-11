@@ -416,16 +416,19 @@ export function openaiCompatibleModel<C extends typeof OpenAIConfigSchema>(
     },
     async (
       request: GenerateRequest<C>,
-      { streamingRequested, sendChunk }
+      { streamingRequested, sendChunk, abortSignal }
     ): Promise<GenerateResponseData> => {
       let response: ChatCompletion;
       const client = await clientFactory(request);
       const body = toRequestBody(model, request);
       if (streamingRequested) {
-        const stream = client.chat.completions.stream({
-          ...body,
-          stream: true,
-        });
+        const stream = client.chat.completions.stream(
+          {
+            ...body,
+            stream: true,
+          },
+          { signal: abortSignal }
+        );
         for await (const chunk of stream) {
           chunk.choices?.forEach((chunk) => {
             const c = fromOpenAiChunkChoice(chunk);
@@ -437,7 +440,9 @@ export function openaiCompatibleModel<C extends typeof OpenAIConfigSchema>(
         }
         response = await stream.finalChatCompletion();
       } else {
-        response = await client.chat.completions.create(body);
+        response = await client.chat.completions.create(body, {
+          signal: abortSignal,
+        });
       }
       return {
         candidates: response.choices.map((c) =>

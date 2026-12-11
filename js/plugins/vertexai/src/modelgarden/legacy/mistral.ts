@@ -386,7 +386,7 @@ export function mistralModel(
       supports: model.info?.supports,
       versions: model.info?.versions,
     },
-    async (input, { streamingRequested, sendChunk }) => {
+    async (input, { streamingRequested, sendChunk, abortSignal }) => {
       const client = getClient(input.config?.location || region);
 
       const versionedModel =
@@ -400,6 +400,7 @@ export function mistralModel(
             headers: {
               'X-Goog-Api-Client': getGenkitClientHeader(),
             },
+            signal: abortSignal,
           },
         });
 
@@ -411,6 +412,7 @@ export function mistralModel(
             headers: {
               'X-Goog-Api-Client': getGenkitClientHeader(),
             },
+            signal: abortSignal,
           },
         });
 
@@ -429,6 +431,7 @@ export function mistralModel(
             headers: {
               'X-Goog-Api-Client': getGenkitClientHeader(),
             },
+            signal: abortSignal,
           },
         });
 
