@@ -14,10 +14,9 @@
  * limitations under the License.
  */
 
-import { MistralGoogleCloud } from '@mistralai/mistralai-gcp';
+import { MistralGCP } from '@mistralai/mistralai-gcp';
 import {
   ChatCompletionChoiceFinishReason,
-  ToolTypes,
   type AssistantMessage,
   type ChatCompletionRequest,
   type ChatCompletionResponse,
@@ -31,7 +30,6 @@ import {
 } from '@mistralai/mistralai-gcp/models/components/index.js';
 import {
   ActionMetadata,
-  GenerationCommonConfigSchema,
   z,
   type GenerateRequest,
   type MessageData,
@@ -41,13 +39,9 @@ import {
   type Role,
   type ToolRequestPart,
 } from 'genkit';
-import {
-  GenerationCommonConfigDescriptions,
-  ModelInfo,
-  modelRef,
-  type ModelAction,
-} from 'genkit/model';
+import { ModelInfo, modelRef, type ModelAction } from 'genkit/model';
 import { model as pluginModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import { getGenkitClientHeader } from '../../common/index.js';
 import { PluginOptions } from './types.js';
 import { checkModelName } from './utils.js';
@@ -55,19 +49,40 @@ import { checkModelName } from './utils.js';
 /**
  * See https://docs.mistral.ai/api/#tag/chat/operation/chat_completion_v1_chat_completions_post
  */
-export const MistralConfigSchema = GenerationCommonConfigSchema.extend({
+export const MistralConfigSchema = z.looseObject({
   // TODO: Update this with all the parameters in
   // https://docs.mistral.ai/api/#tag/chat/operation/chat_completion_v1_chat_completions_post.
-  location: z.string().optional(),
+  temperature: z
+    .number()
+    .describe(
+      'Controls the degree of randomness in token selection. A lower value is ' +
+        'good for a more predictable response. A higher value leads to more ' +
+        'diverse or unexpected results.'
+    )
+    .optional(),
+  maxOutputTokens: z
+    .number()
+    .describe('The maximum number of tokens to include in the response.')
+    .optional(),
   topP: z
     .number()
     .describe(
-      GenerationCommonConfigDescriptions.topP + ' The default value is 1.'
+      'Decides how many possible words to consider. A higher value means ' +
+        'that the model looks at more possible words, even the less likely ' +
+        'ones, which makes the generated text more diverse. The default value is 1.'
     )
     .optional(),
-}).passthrough();
+  stopSequences: z
+    .array(z.string())
+    .max(5)
+    .describe(
+      'Set of character sequences (up to 5) that will stop output generation.'
+    )
+    .optional(),
+  location: z.string().optional(),
+});
 export type MistralConfigSchemaType = typeof MistralConfigSchema;
-export type MistralConfig = z.infer<MistralConfigSchemaType>;
+export type MistralConfig = InferOutput<MistralConfigSchemaType>;
 
 // This contains all the config schema types
 type ConfigSchemaType = MistralConfigSchemaType;
@@ -198,16 +213,16 @@ export function defineModel(
 }
 
 function createClientFactory(projectId: string) {
-  const clients: Record<string, MistralGoogleCloud> = {};
+  const clients: Record<string, MistralGCP> = {};
 
-  return (region: string): MistralGoogleCloud => {
+  return (region: string): MistralGCP => {
     if (!region) {
       throw new Error('Region is required to create Mistral client');
     }
 
     try {
       if (!clients[region]) {
-        clients[region] = new MistralGoogleCloud({
+        clients[region] = new MistralGCP({
           region,
           projectId,
         });
@@ -276,7 +291,7 @@ export function toMistralRequest(
         toolCalls: [
           {
             id: toolRequest.toolRequest.ref,
-            type: ToolTypes.Function,
+            type: 'function',
             function: {
               name: functionCall.name,
               arguments: functionCall.arguments,
@@ -420,20 +435,12 @@ export function fromMistralResponse(
       inputTokens: response.usage.promptTokens,
       outputTokens: response.usage.completionTokens,
     },
-    custom: {
-      id: response.id,
-      model: response.model,
-      created: response.created,
-    },
     raw: response, // Include the raw response for debugging or additional context
   };
 }
 
 type MistralMessage =
-  | AssistantMessage
-  | ToolMessage
-  | SystemMessage
-  | UserMessage;
+  AssistantMessage | ToolMessage | SystemMessage | UserMessage;
 
 // Helper function to validate tool calls and responses match
 function validateToolSequence(messages: MistralMessage[]) {

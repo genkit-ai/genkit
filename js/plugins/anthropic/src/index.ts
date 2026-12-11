@@ -16,10 +16,14 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk';
-import { genkitPluginV2, type GenkitPluginV2 } from 'genkit/plugin';
+import { genkitPlugin, type GenkitPluginInstance } from 'genkit/plugin';
 
-import type { Part } from 'genkit';
-import { z, type ActionMetadata, type ModelReference } from 'genkit';
+import {
+  type ActionMetadata,
+  type GenkitSchema,
+  type ModelReference,
+  type Part,
+} from 'genkit';
 import { type ModelAction } from 'genkit/model';
 import { type ActionType } from 'genkit/registry';
 import { listActions } from './list.js';
@@ -104,10 +108,10 @@ function validateApiKey(options?: PluginOptions): void {
  * });
  *
  * // Access models via the plugin's model() method:
- * const model = anthropic.model('claude-sonnet-4');
+ * const model = anthropic.model('claude-sonnet-5-5');
  * ```
  */
-function anthropicPlugin(options?: PluginOptions): GenkitPluginV2 {
+function anthropicPlugin(options?: PluginOptions): GenkitPluginInstance {
   // Validate API key at plugin init (unless deferred with apiKey: false)
   validateApiKey(options);
 
@@ -117,7 +121,7 @@ function anthropicPlugin(options?: PluginOptions): GenkitPluginV2 {
 
   let listActionsCache: ActionMetadata[] | null = null;
 
-  return genkitPluginV2({
+  return genkitPlugin({
     name: 'anthropic',
     init: async () => {
       const actions: ModelAction[] = [];
@@ -128,10 +132,8 @@ function anthropicPlugin(options?: PluginOptions): GenkitPluginV2 {
     },
     resolve: (actionType: ActionType, name: string) => {
       if (actionType === 'model') {
-        // Strip the 'anthropic/' namespace prefix if present
-        const modelName = name.startsWith('anthropic/') ? name.slice(10) : name;
         return claudeModel({
-          name: modelName,
+          name,
           pluginApiKey,
           defaultApiVersion,
           testClient,
@@ -158,23 +160,23 @@ function anthropicPlugin(options?: PluginOptions): GenkitPluginV2 {
 }
 
 export type AnthropicPlugin = {
-  (pluginOptions?: PluginOptions): GenkitPluginV2;
+  (pluginOptions?: PluginOptions): GenkitPluginInstance;
   model(
     name: KnownClaudeModels | (ClaudeModelName & {}),
     config?: ClaudeConfig
   ): ModelReference<AnthropicConfigSchemaType>;
-  model(name: string, config?: any): ModelReference<z.ZodTypeAny>;
+  model(name: string, config?: any): ModelReference<GenkitSchema>;
 };
 
 /**
  * Anthropic AI plugin for Genkit.
- * Includes Claude models (3, 3.5, and 4 series).
+ * Includes the current Claude models.
  */
 export const anthropic = anthropicPlugin as AnthropicPlugin;
 (anthropic as any).model = (
   name: string,
   config?: any
-): ModelReference<z.ZodTypeAny> => {
+): ModelReference<GenkitSchema> => {
   return claudeModelReference(name, config);
 };
 
@@ -189,7 +191,7 @@ export const anthropic = anthropicPlugin as AnthropicPlugin;
  * import { anthropic, anthropicDocument } from '@genkit-ai/anthropic';
  *
  * const { text } = await ai.generate({
- *   model: anthropic.model('claude-sonnet-4-5'),
+ *   model: anthropic.model('claude-sonnet-5-5'),
  *   messages: [{
  *     role: 'user',
  *     content: [

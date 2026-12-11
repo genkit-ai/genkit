@@ -1,9 +1,9 @@
 {
   "name": "genkit-cli",
-  "version": "1.45.0",
+  "version": "1.46.0",
   "type": "module",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.22.0"
   },
   "description": "CLI for interacting with the Google Genkit AI framework",
   "license": "Apache-2.0",
@@ -22,8 +22,9 @@
   ],
   "main": "dist/index.js",
   "scripts": {
-    "build": "pnpm genversion && tsc",
-    "build:watch": "tsc --watch",
+    "build": "pnpm genversion && tsc -p tsconfig.build.json",
+    "typecheck": "pnpm genversion && tsc --noEmit",
+    "build:watch": "tsc -p tsconfig.build.json --watch",
     "compile:bun": "bun build src/bin/genkit.ts --compile --outfile dist/bin/genkit --minify",
     "test": "vitest run",
     "genversion": "genversion -esf --property name,version src/utils/version.ts"
@@ -36,23 +37,21 @@
   "dependencies": {
     "@genkit-ai/telemetry-server": "workspace:*",
     "@genkit-ai/tools-common": "workspace:*",
-    "@inquirer/prompts": "^8.7.3",
-    "@modelcontextprotocol/sdk": "^1.32.1",
-    "axios": "^1.20.0",
-    "colorette": "^2.0.20",
-    "commander": "^14.0.3",
-    "get-port": "^7.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "axios": "catalog:",
+    "colorette": "catalog:",
+    "commander": "^15.1.0",
+    "get-port": "catalog:",
     "open": "^11.0.4",
-    "semver": "^7.8.5",
-    "yaml": "^2.9.1",
-    "zod": "3.25.67"
+    "semver": "^7.8.6",
+    "yaml": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "^20.19.43",
+    "@types/node": "catalog:",
     "@types/semver": "^7.8.0",
-    "bun-types": "^1.4.3",
-    "genversion": "^3.2.0",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.11"
+    "genversion": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

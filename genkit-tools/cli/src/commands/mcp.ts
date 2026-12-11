@@ -14,12 +14,8 @@
  * limitations under the License.
  */
 
-import {
-  debugToFile,
-  findProjectRoot,
-  forceStderr,
-} from '@genkit-ai/tools-common/utils';
-import { Command, Option } from 'commander';
+import { debugToFile, findProjectRoot } from '@genkit-ai/tools-common/utils';
+import { Command } from 'commander';
 import { startMcpServer } from '../mcp/server.js';
 import { EXPERIMENTAL_AUTH_OPTION_HELP } from '../utils/manager-utils.js';
 import { parseNonNegativeInt } from '../utils/option-parsers.js';
@@ -47,16 +43,9 @@ export const mcp = new Command('mcp')
     'Require runtime-dependent tools to specify projectRoot explicitly',
     false
   )
-  .addOption(
-    new Option(
-      '--explicitProjectRoot',
-      'Require runtime-dependent tools to specify projectRoot explicitly'
-    ).hideHelp()
-  )
   .description('run MCP stdio server (EXPERIMENTAL, subject to change)')
   .option('--experimental-auth', EXPERIMENTAL_AUTH_OPTION_HELP)
   .action(async (options: McpOptions) => {
-    forceStderr();
     if (options.debug) {
       debugToFile(
         typeof options.debug === 'string' ? options.debug : undefined

@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-import {
+import type {
   SpanData,
-  TraceDataSchema,
-  type TraceData,
-  type TraceQueryFilter,
+  TraceData,
+  TraceQueryFilter,
 } from '@genkit-ai/tools-common';
+import { TraceDataSchema } from '@genkit-ai/tools-common';
 import { logger } from '@genkit-ai/tools-common/utils';
 import { Mutex } from 'async-mutex';
 import fs from 'fs';
@@ -31,6 +31,20 @@ import { version as currentVersion } from './utils/version.js';
 const MAX_TRACES = 1000;
 const MAX_INDEX_FILES = 10;
 const MAX_LIST_ATTR_LENGTH = 1000;
+
+function toIndexString(val: unknown): string {
+  if (val === undefined || val === null) {
+    return String(val);
+  }
+  if (
+    typeof val === 'string' ||
+    typeof val === 'number' ||
+    typeof val === 'boolean'
+  ) {
+    return String(val);
+  }
+  return JSON.stringify(val) || '';
+}
 
 /**
  * Implementation of trace store that persists traces on local disk.
@@ -229,7 +243,7 @@ export class LocalFileTraceStore implements TraceStore {
     );
 
     return {
-      traces: loadedTraces.filter((t) => !!t) as TraceData[],
+      traces: loadedTraces.filter((t): t is TraceData => !!t),
       continuationToken: searchResult.pageLastIndex
         ? `${searchResult.pageLastIndex}`
         : undefined,
@@ -274,15 +288,6 @@ export class LocalFileTraceStore implements TraceStore {
         }
       });
     });
-    // Delete the root wrapper if it's the only span left
-    if (Object.keys(trace.spans).length === 1) {
-      Object.keys(trace.spans).forEach((spanId) => {
-        const span = trace.spans[spanId];
-        if (span.attributes['genkit:name'] === 'dev-run-action-wrapper') {
-          delete trace.spans[spanId];
-        }
-      });
-    }
     return trace;
   }
 }
@@ -300,7 +305,7 @@ function trucateTraceDetails(t?: TraceData): TraceData | undefined {
       spans[spanId] = {
         attributes: trucateLargeAttrs(originalAttributes),
         ...restOfSpan,
-      } as SpanData;
+      };
       break;
     }
   }
@@ -317,13 +322,11 @@ export function trucateLargeAttrs<T>(input: T): T {
   ) {
     return input;
   }
-  for (const key in input) {
-    if (
-      typeof input[key] === 'string' &&
-      (input[key] as string).length > MAX_LIST_ATTR_LENGTH
-    ) {
-      input[key] = ((input[key] as string).substring(0, MAX_LIST_ATTR_LENGTH) +
-        '...') as any;
+  const record = input as Record<string, unknown>;
+  for (const key in record) {
+    const val = record[key];
+    if (typeof val === 'string' && val.length > MAX_LIST_ATTR_LENGTH) {
+      record[key] = val.substring(0, MAX_LIST_ATTR_LENGTH) + '...';
     }
   }
   return input;
@@ -368,7 +371,7 @@ export class Index {
       return JSON.parse(
         fs.readFileSync(this.metadataFileName(), { encoding: 'utf8' })
       );
-    } catch (e) {
+    } catch {
       return undefined;
     }
   }
@@ -389,8 +392,11 @@ export class Index {
     const indexData = {
       id: traceData.traceId,
     } as Record<string, string | number>;
-    indexData['type'] =
-      `${rootSpan?.attributes?.['genkit:metadata:subtype'] || rootSpan?.attributes?.['genkit:type'] || 'UNKNOWN'}`;
+    indexData['type'] = toIndexString(
+      rootSpan?.attributes?.['genkit:metadata:subtype'] ||
+        rootSpan?.attributes?.['genkit:type'] ||
+        'UNKNOWN'
+    );
     if (rootSpan?.startTime) {
       indexData['start'] = rootSpan.startTime;
     }
@@ -407,13 +413,13 @@ export class Index {
       rootSpan?.attributes?.['genkit:metadata:agent:sessionId'] ||
       rootSpan?.attributes?.['session.id'];
     if (sessionId) {
-      indexData['sessionId'] = `${sessionId}`;
+      indexData['sessionId'] = toIndexString(sessionId);
     }
 
     Object.keys(rootSpan?.attributes ?? {})
       .filter((k) => k.startsWith('genkitx:'))
       .forEach((k) => {
-        indexData[k] = `${rootSpan!.attributes[k]}`;
+        indexData[k] = toIndexString(rootSpan!.attributes[k]);
       });
 
     try {
@@ -459,7 +465,7 @@ export class Index {
     fullData
       // We must sort the data as chronological ordering is not guaranteed between
       // different index files.
-      .sort((a, b) => (b!['start'] as number) - (a!['start'] as number));
+      .sort((a, b) => (b['start'] as number) - (a['start'] as number));
 
     // Dedupe by trace ID, keeping the most recent entry (first seen after sorting)
     // TODO: Real-time span events pollute the index with duplicates. This deduplication
@@ -498,11 +504,10 @@ function isFilterMatch(
       const filterVal = eq[k];
       const val = d[k];
       if (
-        Array.isArray(filterVal)
-          ? !filterVal.includes(val as any)
-          : val !== filterVal
-      )
+        Array.isArray(filterVal) ? !filterVal.includes(val) : val !== filterVal
+      ) {
         return false;
+      }
     }
   }
   if (neq) {
@@ -510,11 +515,10 @@ function isFilterMatch(
       const filterVal = neq[k];
       const val = d[k];
       if (
-        Array.isArray(filterVal)
-          ? filterVal.includes(val as any)
-          : val === filterVal
-      )
+        Array.isArray(filterVal) ? filterVal.includes(val) : val === filterVal
+      ) {
         return false;
+      }
     }
   }
   if (gt) {

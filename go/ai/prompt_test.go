@@ -2070,6 +2070,65 @@ func TestDataPromptExecute(t *testing.T) {
 	})
 }
 
+// TestDataPromptExecuteStreamSkipsUnparsedChunks pins that DataPrompt streams
+// skip chunks with nothing parseable yet, as GenerateDataStream does, rather
+// than yielding a zero value for them.
+func TestDataPromptExecuteStreamSkipsUnparsedChunks(t *testing.T) {
+	r := registry.New()
+	ConfigureFormats(r)
+	DefineGenerateAction(context.Background(), r)
+
+	// The chunks stream parts; the final message is final.
+	streamModel := func(name, final string, parts ...string) Model {
+		return defineModel(r, name, &ModelOptions{
+			Supports: &ModelSupports{Multiturn: true, Constrained: ConstrainedSupportAll},
+		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			for _, p := range parts {
+				if cb != nil {
+					cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart(p)}})
+				}
+			}
+			return &ModelResponse{Request: req, Message: NewModelTextMessage(final)}, nil
+		})
+	}
+
+	t.Run("bool", func(t *testing.T) {
+		dp := DefineDataPrompt[struct{}, bool](r, "boolStreamPrompt",
+			WithModel(streamModel("test/dpStreamBool", "true", "tr", "ue")), WithPrompt("go"))
+		var chunks []bool
+		var final bool
+		for v, err := range dp.ExecuteStream(context.Background(), struct{}{}) {
+			if err != nil {
+				t.Fatalf("ExecuteStream() error = %v", err)
+			}
+			if v.Done {
+				final = v.Output
+			} else {
+				chunks = append(chunks, v.Chunk)
+			}
+		}
+		if len(chunks) != 0 || !final {
+			t.Errorf("chunks = %v, final = %v; want no chunks and true", chunks, final)
+		}
+	})
+
+	t.Run("struct after prose", func(t *testing.T) {
+		type out struct {
+			Name string `json:"name"`
+		}
+		dp := DefineDataPrompt[struct{}, out](r, "structStreamPrompt",
+			WithModel(streamModel("test/dpStreamStruct", `{"name":"a"}`, "Sure: ", `{"name":"a"}`)), WithPrompt("go"))
+		for v, err := range dp.ExecuteStream(context.Background(), struct{}{}) {
+			if err != nil {
+				t.Fatalf("ExecuteStream() error = %v", err)
+			}
+			if !v.Done && v.Chunk.Name == "" {
+				t.Errorf("yielded a zero chunk %+v before any output", v.Chunk)
+			}
+		}
+	})
+}
+
 // TestDataPromptAbnormalFinish verifies that DataPrompt.Execute and
 // DataPrompt.ExecuteStream apply the same abnormal-finish rule as Generate and
 // GenerateData: a response that ended blocked, aborted, interrupted, or other

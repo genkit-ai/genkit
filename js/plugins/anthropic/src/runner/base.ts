@@ -25,6 +25,7 @@ import type {
   Role,
 } from 'genkit';
 import { Message as GenkitMessage } from 'genkit';
+import { logger } from 'genkit/logging';
 import type { ToolDefinition } from 'genkit/model';
 
 import {
@@ -33,6 +34,7 @@ import {
   MediaSchema,
   MediaType,
   MediaTypeSchema,
+  type ClaudeConfig,
   type RunnerConstructorParams,
   type ThinkingConfig,
 } from '../types.js';
@@ -48,6 +50,46 @@ import {
   RunnerToolResponseContent,
   RunnerTypes,
 } from './types.js';
+
+/**
+ * Transforms a JSON schema to be compatible with Anthropic's structured output requirements.
+ * Anthropic requires `additionalProperties: false` on all object types.
+ * @see https://platform.claude.com/docs/en/build-with-claude/structured-outputs#json-schema-limitations
+ */
+function toAnthropicSchema(
+  schema: Record<string, unknown>
+): Record<string, unknown> {
+  const out = structuredClone(schema);
+
+  // Remove $schema if present
+  delete out.$schema;
+
+  // Zod v4 emits `oneOf` for discriminated unions, which structured outputs
+  // doesn't support. Members are mutually exclusive by construction, so
+  // `anyOf` is equivalent.
+  if (Array.isArray(out.oneOf) && out.anyOf === undefined) {
+    out.anyOf = out.oneOf;
+    delete out.oneOf;
+  }
+
+  // Add additionalProperties: false to objects
+  if (out.type === 'object') {
+    out.additionalProperties = false;
+  }
+
+  // Recursively process nested objects
+  for (const key in out) {
+    if (typeof out[key] === 'object' && out[key] !== null) {
+      out[key] = toAnthropicSchema(out[key] as Record<string, unknown>);
+    }
+  }
+
+  return out;
+}
+
+type OutputConfig = NonNullable<ClaudeConfig['output_config']> & {
+  format?: { type: 'json_schema'; schema: Record<string, unknown> };
+};
 
 /**
  * Shared runner logic for Anthropic SDK integrations.
@@ -293,6 +335,81 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
     };
   }
 
+  /**
+   * Converts a tool response to `tool_result` content blocks: the output (see
+   * {@link toAnthropicToolResponseContent}) followed by every `content` part.
+   */
+  protected toAnthropicToolResultContent(
+    part: Part
+  ): RunnerToolResponseContent<ApiTypes>[] {
+    const content = part.toolResponse?.content ?? [];
+    const blocks: RunnerToolResponseContent<ApiTypes>[] = [];
+    if (part.toolResponse?.output !== undefined || content.length === 0) {
+      blocks.push(this.toAnthropicToolResponseContent(part));
+    }
+    for (const p of content) {
+      blocks.push(this.toAnthropicToolResultContentPart(p));
+    }
+    return blocks;
+  }
+
+  /**
+   * Converts a tool response content part to a `tool_result` block. Parts
+   * Anthropic doesn't accept in tool results (audio, video, other files,
+   * resources) are degraded to text notes instead of failing the request.
+   */
+  protected toAnthropicToolResultContentPart(
+    part: Part
+  ): RunnerToolResponseContent<ApiTypes> {
+    const text = (text: string) =>
+      ({ type: 'text', text }) as RunnerToolResponseContent<ApiTypes>;
+    if (part.text !== undefined) return text(part.text);
+    if (part.resource) return text(`Resource: ${part.resource.uri}`);
+    if (!part.media) return text(JSON.stringify(part.data ?? part));
+
+    const { url } = part.media;
+    const inline = this.extractDataFromBase64Url(url);
+    const contentType = part.media.contentType || inline?.contentType || '';
+    if (contentType === 'application/pdf') {
+      try {
+        return {
+          type: 'document',
+          source: this.toPdfDocumentSource({ url, contentType }),
+        } as RunnerToolResponseContent<ApiTypes>;
+      } catch {
+        // Malformed PDF source: fall through to the note below.
+      }
+    }
+    if (this.isMediaType(contentType)) {
+      return {
+        type: 'image',
+        source: inline
+          ? { type: 'base64', data: inline.data, media_type: contentType }
+          : { type: 'url', url },
+      } as RunnerToolResponseContent<ApiTypes>;
+    }
+    if (!contentType && !url.startsWith('data:')) {
+      return {
+        type: 'image',
+        source: { type: 'url', url },
+      } as RunnerToolResponseContent<ApiTypes>;
+    }
+    if (contentType.startsWith('text/') && inline) {
+      try {
+        return text(
+          new TextDecoder().decode(
+            Uint8Array.from(atob(inline.data), (c) => c.charCodeAt(0))
+          )
+        );
+      } catch {
+        // Malformed base64: fall through to the note below.
+      }
+    }
+    return text(
+      `[${contentType || 'media'} content omitted: not supported by the model]`
+    );
+  }
+
   protected getThinkingSignature(part: Part): string | undefined {
     const metadata = part.metadata as Record<string, unknown> | undefined;
     return typeof metadata?.thoughtSignature === 'string'
@@ -425,11 +542,57 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
   }
 
   /**
+   * Builds `output_config`, merging the user's config (effort, task_budget,
+   * ...) with the JSON schema format when constrained output is requested.
+   *
+   * When constrained output is requested, the schema from `request.output`
+   * takes precedence over any `format` set in `config.output_config`.
+   * `ignoredFields` names other config fields the caller drops in that case,
+   * so the warning lists them too.
+   */
+  protected toAnthropicOutputConfig(
+    request: GenerateRequest<typeof AnthropicConfigSchema>,
+    ignoredFields: string[] = []
+  ): OutputConfig | undefined {
+    const userOutputConfig = request.config?.output_config;
+    if (!this.isStructuredOutputEnabled(request)) {
+      return userOutputConfig;
+    }
+    const ignored = [
+      ...(userOutputConfig?.format !== undefined
+        ? ['config.output_config.format']
+        : []),
+      ...ignoredFields,
+    ];
+    if (ignored.length > 0) {
+      logger.warn(
+        `Ignoring Anthropic ${ignored.join(' and ')} because the request output schema is used.`
+      );
+    }
+    return {
+      ...userOutputConfig,
+      format: {
+        type: 'json_schema',
+        schema: toAnthropicSchema(request.output!.schema!),
+      },
+    };
+  }
+
+  protected isStructuredOutputEnabled(
+    request: GenerateRequest<typeof AnthropicConfigSchema>
+  ): boolean {
+    return !!(
+      request.output?.schema &&
+      request.output.constrained &&
+      request.output.format === 'json'
+    );
+  }
+
+  /**
    * Converts an Anthropic request to a non-streaming Anthropic API request body.
    * @param modelName The name of the Anthropic model to use.
    * @param request The Genkit GenerateRequest to convert.
    * @returns The converted Anthropic API non-streaming request body.
-   * @throws An error if an unsupported output format is requested.
    */
   protected abstract toAnthropicRequestBody(
     modelName: string,
@@ -441,7 +604,6 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
    * @param modelName The name of the Anthropic model to use.
    * @param request The Genkit GenerateRequest to convert.
    * @returns The converted Anthropic API streaming request body.
-   * @throws An error if an unsupported output format is requested.
    */
   protected abstract toAnthropicStreamingRequestBody(
     modelName: string,

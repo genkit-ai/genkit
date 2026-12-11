@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/anthropics/anthropic-sdk-go"
+	anthropicoption "github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/anthropics/anthropic-sdk-go/vertex"
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core/api"
@@ -59,9 +60,9 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 
 	projectID, location := resolveVertexMaasEnv(a.ProjectID, a.Location)
 
-	c := anthropic.NewClient(
+	c := anthropic.NewClient(anthropicClientOptions(
 		vertex.WithGoogleAuth(ctx, location, projectID, "https://www.googleapis.com/auth/cloud-platform"),
-	)
+	)...)
 	a.client = c
 	a.initted = true
 
@@ -100,4 +101,14 @@ func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, e
 		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
 	}
 	return ant.NewModel(a.client, provider, name, *opts), nil
+}
+
+// anthropicClientOptions combines the Vertex auth option with Genkit's
+// X-Goog-Api-Client attribution header so Vertex AI Model Garden requests are
+// attributed to Genkit Go.
+func anthropicClientOptions(authOpt anthropicoption.RequestOption) []anthropicoption.RequestOption {
+	return []anthropicoption.RequestOption{
+		authOpt,
+		anthropicoption.WithHeader(internal.XGoogAPIClientHeader, internal.GoogleAPIClientHeader()),
+	}
 }

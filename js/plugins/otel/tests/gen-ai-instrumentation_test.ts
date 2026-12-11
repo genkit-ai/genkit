@@ -14,13 +14,18 @@
  * limitations under the License.
  */
 
-import { SpanKind, TraceFlags, type Span } from '@opentelemetry/api';
+import {
+  SpanKind,
+  type Attributes,
+  type Histogram,
+  type Meter,
+} from '@opentelemetry/api';
 import {
   AlwaysOffSampler,
-  BasicTracerProvider,
   InMemorySpanExporter,
+  TracerProvider,
   type ReadableSpan,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import * as assert from 'assert';
 import type {
   GenkitSpanContext,
@@ -37,7 +42,6 @@ function info(overrides: Partial<InstrumentationSpanInfo> = {}) {
   return {
     metadata: { name: 'test', ...(overrides.metadata ?? {}) },
     labels: overrides.labels ?? {},
-    ...(overrides.links ? { links: overrides.links } : {}),
   } as InstrumentationSpanInfo;
 }
 
@@ -56,7 +60,7 @@ const modelResponse = {
 
 const toolInfo = info({
   metadata: { name: 'getWeather', input: { city: 'SF' } },
-  labels: { 'genkit:metadata:subtype': 'tool' },
+  labels: { 'genkit:metadata:subtype': 'tool.v2' },
 });
 
 async function runAndGetSpan(
@@ -64,7 +68,7 @@ async function runAndGetSpan(
   spanInfo: InstrumentationSpanInfo,
   result: unknown
 ): Promise<ReadableSpan> {
-  await inst.runInNewSpan(spanInfo, async (_span: Span, _ctx) => result);
+  await inst.runInNewSpan(spanInfo, async () => result);
   const spans = exporter.getFinishedSpans();
   return spans[spans.length - 1];
 }
@@ -131,7 +135,7 @@ describe('GenAiInstrumentation', () => {
     const off = new GenAiInstrumentation({ tracer });
     const genericSpan = await runAndGetSpan(off, toolInfo, 'ok');
     assert.strictEqual(genericSpan.name, 'getWeather');
-    assert.strictEqual(genericSpan.attributes['genkit.action.type'], 'tool');
+    assert.strictEqual(genericSpan.attributes['genkit.action.type'], 'tool.v2');
 
     exporter.reset();
     const on = new GenAiInstrumentation({ tracer, emitToolSpans: true });
@@ -390,30 +394,21 @@ describe('GenAiInstrumentation', () => {
     );
   });
 
-  it('forwards span links and labels', async () => {
-    const link = {
-      context: {
-        traceId: 'a'.repeat(32),
-        spanId: 'b'.repeat(16),
-        traceFlags: TraceFlags.SAMPLED,
-      },
-    };
+  it('forwards labels', async () => {
     const inst = new GenAiInstrumentation({ tracer, emitToolSpans: true });
     const labels = {
-      'genkit:metadata:subtype': 'tool',
+      'genkit:metadata:subtype': 'tool.v2',
       team: 'search',
       // A label must not clobber a GenAI attribute.
       'gen_ai.tool.name': 'spoofed',
     };
     const span = await runAndGetSpan(
       inst,
-      info({ metadata: { name: 'getWeather' }, labels, links: [link] }),
+      info({ metadata: { name: 'getWeather' }, labels }),
       'ok'
     );
     assert.strictEqual(span.attributes['team'], 'search');
     assert.strictEqual(span.attributes['gen_ai.tool.name'], 'getWeather');
-    assert.strictEqual(span.links.length, 1);
-    assert.strictEqual(span.links[0].context.traceId, link.context.traceId);
   });
 
   it('captures raw action IO only when enabled', async () => {
@@ -451,6 +446,114 @@ describe('GenAiInstrumentation', () => {
     assert.strictEqual(span.status.code, 2 /* ERROR */);
   });
 
+  it('records a handled error via the context without failing the call', async () => {
+    const inst = new GenAiInstrumentation({ tracer });
+    const out = await inst.runInNewSpan(
+      info({
+        metadata: { name: 'myFlow' },
+        labels: { 'genkit:metadata:subtype': 'flow' },
+      }),
+      async (ctx) => {
+        ctx.recordError?.(new TypeError('handled'));
+        ctx.recordError?.(new RangeError('cleanup failed'));
+        return 'fallback';
+      }
+    );
+    assert.strictEqual(out, 'fallback');
+    const span = exporter.getFinishedSpans().at(-1)!;
+    // Status and error.type keep the first error; each one is an event.
+    assert.deepStrictEqual(span.status, { code: 2, message: 'handled' });
+    assert.strictEqual(span.attributes['error.type'], 'TypeError');
+    const [first, second] = span.events;
+    assert.strictEqual(first.name, 'exception');
+    assert.strictEqual(first.attributes?.['exception.type'], 'TypeError');
+    assert.strictEqual(first.attributes?.['exception.message'], 'handled');
+    assert.strictEqual(second.attributes?.['exception.type'], 'RangeError');
+  });
+
+  it('reports an ambiguous finish reason as error after a handled error', async () => {
+    const inst = new GenAiInstrumentation({
+      tracer,
+      contentCapturingMode: 'SPAN_ONLY',
+    });
+    await inst.runInNewSpan(modelInfo, async (ctx) => {
+      ctx.recordError?.(new TypeError('handled'));
+      return { ...modelResponse, finishReason: 'other' };
+    });
+    const span = exporter.getFinishedSpans().at(-1)!;
+    assert.deepStrictEqual(span.attributes['gen_ai.response.finish_reasons'], [
+      'error',
+    ]);
+    const [output] = JSON.parse(
+      String(span.attributes['gen_ai.output.messages'])
+    );
+    assert.strictEqual(output.finish_reason, 'error');
+  });
+
+  it('tags the model duration metric with a handled error type', async () => {
+    const durations: Array<Attributes | undefined> = [];
+    const meter = {
+      createHistogram: (name: string): Histogram => ({
+        record(_value: number, attributes?: Attributes) {
+          if (name === 'gen_ai.client.operation.duration') {
+            durations.push(attributes);
+          }
+        },
+      }),
+    } as unknown as Meter;
+    const inst = new GenAiInstrumentation({ tracer, meter });
+    await inst.runInNewSpan(modelInfo, async (ctx) => {
+      ctx.recordError?.(new RangeError('handled'));
+      ctx.recordError?.(new TypeError('later'));
+      return modelResponse;
+    });
+    assert.strictEqual(durations.length, 1);
+    assert.strictEqual(durations[0]?.['error.type'], 'RangeError');
+  });
+
+  it('lets a thrown error own the status, error.type and metric', async () => {
+    const durations: Array<Attributes | undefined> = [];
+    const meter = {
+      createHistogram: (name: string): Histogram => ({
+        record(_value: number, attributes?: Attributes) {
+          if (name === 'gen_ai.client.operation.duration') {
+            durations.push(attributes);
+          }
+        },
+      }),
+    } as unknown as Meter;
+    const inst = new GenAiInstrumentation({ tracer, meter });
+    await assert.rejects(
+      inst.runInNewSpan(modelInfo, async (ctx) => {
+        ctx.recordError?.(new RangeError('handled'));
+        throw new TypeError('fatal');
+      })
+    );
+    const span = exporter.getFinishedSpans().at(-1)!;
+    assert.deepStrictEqual(span.status, { code: 2, message: 'fatal' });
+    assert.strictEqual(span.attributes['error.type'], 'TypeError');
+    assert.strictEqual(durations[0]?.['error.type'], 'TypeError');
+    assert.deepStrictEqual(
+      span.events.map((e) => e.attributes?.['exception.message']),
+      ['handled', 'fatal']
+    );
+  });
+
+  it('records one exception event for a recorded then rethrown error', async () => {
+    const inst = new GenAiInstrumentation({ tracer });
+    const err = new TypeError('rethrown');
+    await assert.rejects(
+      inst.runInNewSpan(modelInfo, async (ctx) => {
+        ctx.recordError?.(err);
+        throw err;
+      }),
+      err
+    );
+    const span = exporter.getFinishedSpans().at(-1)!;
+    assert.deepStrictEqual(span.status, { code: 2, message: 'rethrown' });
+    assert.strictEqual(span.events.length, 1);
+  });
+
   it('warns once when no SDK is recording', async () => {
     // No injected tracer and no registered SDK -> the API returns a
     // non-recording span, so telemetry would be silently dropped.
@@ -482,7 +585,7 @@ describe('GenAiInstrumentation', () => {
   });
 
   it('does not warn when the SDK is registered but samples the span out', async () => {
-    const sampledOut = new BasicTracerProvider({
+    const sampledOut = new TracerProvider({
       sampler: new AlwaysOffSampler(),
     }).getTracer('test');
     const inst = new GenAiInstrumentation({ tracer: sampledOut });
@@ -516,7 +619,7 @@ describe('GenAiInstrumentation', () => {
         metadata: { name: 'myFlow' },
         labels: { 'genkit:metadata:subtype': 'flow' },
       }),
-      async (_span, ctx) => {
+      async (ctx) => {
         captured = ctx;
         ctx.setMetadata({ custom: 'value' });
         return 'ok';
@@ -537,7 +640,7 @@ describe('GenAiInstrumentation', () => {
         metadata: { name: 'myFlow' },
         labels: { 'genkit:metadata:subtype': 'flow' },
       }),
-      async (_span, ctx) => {
+      async (ctx) => {
         ctx.setMetadata({
           count: 3,
           flag: true,

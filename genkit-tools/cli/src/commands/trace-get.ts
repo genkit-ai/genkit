@@ -15,14 +15,11 @@
  */
 
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import {
-  findProjectRoot,
-  forceStderr,
-  logger,
-} from '@genkit-ai/tools-common/utils';
+import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { yellow } from 'colorette';
 import { Command, Option } from 'commander';
 import { runWithManager } from '../utils/manager-utils.js';
+import { writeStderr, writeStdout } from '../utils/output.js';
 import { cleanTraceJson, formatTraceTree } from '../utils/trace-formatter.js';
 
 /**
@@ -46,8 +43,6 @@ export const traceGet = new Command('trace:get')
   )
   .option('--keep-base64', 'do not strip base64 data URLs in output', false)
   .action(async (traceId: string, options: TraceGetOptions) => {
-    // Redirect logging to stderr for clean JSON
-    forceStderr();
     const projectRoot = await findProjectRoot();
 
     const runAction = async (manager: BaseRuntimeManager) => {
@@ -63,17 +58,17 @@ export const traceGet = new Command('trace:get')
         const processedTrace = cleanTraceJson(response, keepBase64);
 
         if (options.format === 'json') {
-          console.log(JSON.stringify(processedTrace, undefined, 2));
+          writeStdout(JSON.stringify(processedTrace, undefined, 2));
         } else {
-          console.log(
+          writeStderr(
             yellow(
               'Hint: pass `--format json` flag to get trace data in JSON format\n'
             )
           );
-          console.log(formatTraceTree(processedTrace));
+          writeStdout(formatTraceTree(processedTrace));
         }
       } catch (e) {
-        logger.error(`Error retrieving trace: ${e}`);
+        logger.error(`Error retrieving trace: ${String(e)}`);
         process.exitCode = 1;
       }
     };

@@ -20,13 +20,17 @@ import {
   TraceQueryFilterSchema,
   type SpanData,
 } from '@genkit-ai/tools-common';
-import { logger } from '@genkit-ai/tools-common/utils';
+import { isRecord, logger } from '@genkit-ai/tools-common/utils';
 import cors from 'cors';
 import express from 'express';
 import type * as http from 'http';
 import { BroadcastManager } from './broadcast-manager.js';
 import type { TraceStore } from './types.js';
-import { logDataFromOtlp, traceDataFromOtlp } from './utils/otlp.js';
+import {
+  decodeOtlpProtobuf,
+  logDataFromOtlp,
+  traceDataFromOtlp,
+} from './utils/otlp.js';
 
 export { LocalFileLogStore } from './file-log-store.js';
 export { LocalFileTraceStore } from './file-trace-store.js';
@@ -51,10 +55,16 @@ export function parseIntParam(
   value: unknown,
   defaultValue?: number
 ): number | undefined {
-  if (value === undefined || value === null || value === '')
+  if (typeof value !== 'string' && typeof value !== 'number') {
     return defaultValue;
+  }
+  if (value === '') return defaultValue;
   const parsed = Number.parseInt(String(value), 10);
   return Number.isNaN(parsed) ? defaultValue : parsed;
+}
+
+function parseStringParam(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 /**
@@ -66,17 +76,11 @@ export function parseLogQuery(
 ): LogQuery {
   return {
     limit: parseIntParam(query.limit, 100),
-    continuationToken: query.continuationToken
-      ? query.continuationToken.toString()
-      : undefined,
-    severityText: query.severityText
-      ? query.severityText.toString()
-      : undefined,
+    continuationToken: parseStringParam(query.continuationToken),
+    severityText: parseStringParam(query.severityText),
     severityNumber: parseIntParam(query.severityNumber),
-    traceId:
-      params?.traceId ?? (query.traceId ? query.traceId.toString() : undefined),
-    spanId:
-      params?.spanId ?? (query.spanId ? query.spanId.toString() : undefined),
+    traceId: params?.traceId ?? parseStringParam(query.traceId),
+    spanId: params?.spanId ?? parseStringParam(query.spanId),
   };
 }
 
@@ -159,7 +163,15 @@ export async function startTelemetryServer(params: {
     })
   );
 
-  api.use(express.json({ limit: params.maxRequestBodySize ?? '100mb' }));
+  const bodyLimit = params.maxRequestBodySize ?? '100mb';
+  api.use(express.json({ limit: bodyLimit }));
+  api.use(
+    '/api/otlp',
+    express.raw({
+      type: 'application/x-protobuf',
+      limit: bodyLimit,
+    })
+  );
 
   api.get('/api/__health', async (_, response) => {
     response.status(200).send('OK');
@@ -241,9 +253,7 @@ export async function startTelemetryServer(params: {
       response.json(
         await params.traceStore.list({
           limit: parseIntParam(limit, 10),
-          continuationToken: continuationToken
-            ? continuationToken.toString()
-            : undefined,
+          continuationToken: parseStringParam(continuationToken),
           filter: filter
             ? TraceQueryFilterSchema.parse(JSON.parse(filter as string))
             : undefined,
@@ -287,6 +297,7 @@ export async function startTelemetryServer(params: {
     }
   );
 
+  let warnedUnsupportedContentType = false;
   api.post<{ parentTraceId?: string; parentSpanId?: string }>(
     [
       '/api/otlp',
@@ -297,17 +308,72 @@ export async function startTelemetryServer(params: {
     ],
     async (request, response) => {
       try {
-        const { parentTraceId, parentSpanId } = request.params;
-
-        if (
-          !request.body?.resourceSpans?.length &&
-          !request.body?.resourceLogs?.length
-        ) {
-          // Acknowledge and ignore empty payloads.
-          response.status(200).json({});
+        const contentTypeHeader = request.headers['content-type'];
+        const mediaType =
+          typeof contentTypeHeader === 'string'
+            ? contentTypeHeader.split(';')[0].trim().toLowerCase()
+            : '';
+        const isProtobuf = mediaType === 'application/x-protobuf';
+        const isJson = mediaType === 'application/json';
+        if (!isJson && !isProtobuf) {
+          if (!warnedUnsupportedContentType) {
+            warnedUnsupportedContentType = true;
+            logger.warn(
+              `Unsupported OTLP Content-Type "${contentTypeHeader ?? 'none'}" on ${request.path}; expected application/json or application/x-protobuf.`
+            );
+          }
+          response.status(415).json({
+            code: 3, // INVALID_ARGUMENT
+            message:
+              'Unsupported Content-Type. Expected application/json or application/x-protobuf.',
+          });
           return;
         }
-        const traces = traceDataFromOtlp(request.body);
+
+        const sendOtlpOk = () => {
+          if (isProtobuf) {
+            response
+              .status(200)
+              .type('application/x-protobuf')
+              .send(Buffer.alloc(0));
+          } else {
+            response.status(200).json({});
+          }
+        };
+
+        const normalizedPath = request.path.replace(/\/+$/, '');
+        if (normalizedPath === '/api/otlp/v1/metrics') {
+          sendOtlpOk();
+          return;
+        }
+
+        const { parentTraceId, parentSpanId } = request.params;
+        const signal: 'traces' | 'logs' | undefined =
+          normalizedPath === '/api/otlp/v1/logs'
+            ? 'logs'
+            : normalizedPath === '/api/otlp/v1/traces' || parentTraceId
+              ? 'traces'
+              : undefined;
+        if (isProtobuf && !signal) {
+          response.status(400).json({
+            code: 3, // INVALID_ARGUMENT
+            message:
+              'Protobuf payloads require a signal-specific endpoint (/api/otlp/v1/traces or /api/otlp/v1/logs).',
+          });
+          return;
+        }
+
+        const payload =
+          Buffer.isBuffer(request.body) && signal
+            ? decodeOtlpProtobuf(request.body, signal)
+            : request.body;
+
+        if (!payload?.resourceSpans?.length && !payload?.resourceLogs?.length) {
+          // Acknowledge and ignore empty payloads.
+          sendOtlpOk();
+          return;
+        }
+        const traces = traceDataFromOtlp(payload);
         for (const trace of traces) {
           if (parentTraceId) {
             trace.traceId = parentTraceId;
@@ -338,16 +404,16 @@ export async function startTelemetryServer(params: {
         }
 
         // TODO: Add real time support and broadcast log events
-        if (request.body.resourceLogs?.length) {
-          const logs = logDataFromOtlp(request.body);
+        if (payload.resourceLogs?.length) {
+          const logs = logDataFromOtlp(payload);
           if (logs.length > 0) {
             await params.logStore.save(logs);
           }
         }
 
-        response.status(200).json({});
+        sendOtlpOk();
       } catch (err) {
-        logger.error(`Error processing OTLP payload: ${err}`);
+        logger.error(`Error processing OTLP payload: ${String(err)}`);
         response.status(500).json({
           code: 13, // INTERNAL
           message:
@@ -357,20 +423,28 @@ export async function startTelemetryServer(params: {
     }
   );
 
-  api.use((err: any, req: any, res: any, next: any) => {
-    logger.error(err.stack);
-    const error = err as Error;
-    const { message, stack } = error;
-    const errorResponse = {
-      code: 13, // StatusCodes.INTERNAL,
-      message,
-      details: {
-        stack,
-        traceId: err.traceId,
-      },
-    };
-    res.status(500).json(errorResponse);
-  });
+  api.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(error.stack);
+      const { message, stack } = error;
+      const traceId = isRecord(err) ? err.traceId : undefined;
+      const errorResponse = {
+        code: 13, // StatusCodes.INTERNAL,
+        message,
+        details: {
+          stack,
+          traceId,
+        },
+      };
+      res.status(500).json(errorResponse);
+    }
+  );
 
   const host = params.host ?? '127.0.0.1';
   server = api.listen(params.port, host, () => {
@@ -381,7 +455,9 @@ export async function startTelemetryServer(params: {
     logger.error(error);
   });
 
-  process.on('SIGTERM', async () => await stopTelemetryApi());
+  process.on('SIGTERM', () => {
+    void stopTelemetryApi();
+  });
 }
 
 /**

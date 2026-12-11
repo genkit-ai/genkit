@@ -38,18 +38,6 @@ Available commands (run `genkit help <command>` for the options of each command)
 
   batch run a flow using provided set of data from a file as input
 
-- `eval:extract-data [options] <flowName>`
-
-  extract evaluation data for a given flow from the trace store
-
-- `eval:run [options] <dataset> [-- <command...>]`
-
-  evaluate provided dataset against configured evaluators
-
-- `eval:flow [options] <flowName> [data] [-- <command...>]`
-
-  evaluate a flow against configured evaluators using provided data as input
-
 - `trace:list [options]`
 
   list traces
@@ -65,10 +53,6 @@ Available commands (run `genkit help <command>` for the options of each command)
 - `docs:list [language]`, `docs:search <query> [language]`, `docs:read <filePath>`
 
   list, search, and read Genkit documentation
-
-- `init:ai-tools [options]`
-
-  initialize AI tools in a workspace with context about Genkit (experimental)
 
 - `mcp [options]`
 

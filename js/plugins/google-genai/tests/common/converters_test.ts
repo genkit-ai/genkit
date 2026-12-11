@@ -224,6 +224,8 @@ describe('toGeminiMessage', () => {
             functionResponse: {
               id: '1',
               name: 'screenshot',
+              // function_response.parts only takes inline/file data, so
+              // text content is folded into the JSON response.
               response: {
                 name: 'screenshot',
                 text: 'this is a test',
@@ -276,15 +278,35 @@ describe('toGeminiMessage', () => {
     },
     {
       should:
-        'should transform genkit message (tool response with only text content) correctly',
+        'should transform genkit message (tool response with unsupported content) correctly',
       inputMessage: {
         role: 'tool',
         content: [
           {
             toolResponse: {
-              name: 'readFile',
+              name: 'files',
               ref: '3',
-              content: [{ text: 'line one\n' }, { text: 'line two' }],
+              content: [
+                { resource: { uri: 'demo://resource/1' } },
+                {
+                  media: {
+                    contentType: 'text/plain',
+                    url: 'data:text/plain,hello%20world',
+                  },
+                },
+                {
+                  media: {
+                    contentType: 'application/gzip',
+                    url: 'data:application/gzip;base64,H4sI',
+                  },
+                },
+                {
+                  media: {
+                    contentType: 'application/pdf',
+                    url: 'data:application/pdf;base64,JVBERi0=',
+                  },
+                },
+              ],
             },
           },
         ],
@@ -295,112 +317,16 @@ describe('toGeminiMessage', () => {
           {
             functionResponse: {
               id: '3',
-              name: 'readFile',
+              name: 'files',
               response: {
-                name: 'readFile',
-                text: 'line one\nline two',
-              },
-            },
-          },
-        ],
-      },
-    },
-    {
-      should:
-        'should transform genkit message (tool response with output and only media content) correctly',
-      inputMessage: {
-        role: 'tool',
-        content: [
-          {
-            toolResponse: {
-              name: 'screenshot',
-              ref: '4',
-              output: { status: 'ok' },
-              content: [
-                {
-                  media: {
-                    contentType: 'image/png',
-                    url: 'data:image/png;base64,SHORTENED_BASE64_DATA',
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      expectedOutput: {
-        role: 'user',
-        parts: [
-          {
-            functionResponse: {
-              id: '4',
-              name: 'screenshot',
-              response: {
-                name: 'screenshot',
-                content: { status: 'ok' },
+                name: 'files',
+                text: 'Resource: demo://resource/1\nhello world\n[application/gzip content omitted: not supported by the model]',
               },
               parts: [
                 {
                   inlineData: {
-                    mimeType: 'image/png',
-                    data: 'SHORTENED_BASE64_DATA',
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    },
-    {
-      should:
-        'should transform genkit message (tool response with resource and file media content) correctly',
-      inputMessage: {
-        role: 'tool',
-        content: [
-          {
-            toolResponse: {
-              name: 'fetchDoc',
-              ref: '5',
-              content: [
-                { text: 'attached' },
-                {
-                  resource: { uri: 'gs://bucket/doc.pdf' },
-                  metadata: { mimeType: 'application/pdf' },
-                },
-                {
-                  media: {
-                    contentType: 'image/jpeg',
-                    url: 'https://example.com/photo.jpg',
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      expectedOutput: {
-        role: 'user',
-        parts: [
-          {
-            functionResponse: {
-              id: '5',
-              name: 'fetchDoc',
-              response: {
-                name: 'fetchDoc',
-                text: 'attached',
-              },
-              parts: [
-                {
-                  fileData: {
                     mimeType: 'application/pdf',
-                    fileUri: 'gs://bucket/doc.pdf',
-                  },
-                },
-                {
-                  fileData: {
-                    mimeType: 'image/jpeg',
-                    fileUri: 'https://example.com/photo.jpg',
+                    data: 'JVBERi0=',
                   },
                 },
               ],
@@ -690,80 +616,6 @@ describe('toGeminiMessage', () => {
       },
     },
     {
-      should: 'should strip media metadata from tool response parts',
-      inputMessage: {
-        role: 'tool',
-        content: [
-          {
-            toolResponse: {
-              name: 'clip',
-              ref: '6',
-              output: 'ok',
-              content: [
-                {
-                  media: {
-                    contentType: 'video/mp4',
-                    url: 'data:video/mp4;base64,VIDEO_DATA',
-                  },
-                  metadata: {
-                    thoughtSignature: 'sig',
-                    metadata: { foo: 'bar' },
-                    videoMetadata: { startOffset: '1s' },
-                    mediaResolution: { level: 'MEDIA_RESOLUTION_LOW' },
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      expectedOutput: {
-        role: 'user',
-        parts: [
-          {
-            functionResponse: {
-              id: '6',
-              name: 'clip',
-              response: { name: 'clip', content: 'ok' },
-              parts: [
-                {
-                  inlineData: { mimeType: 'video/mp4', data: 'VIDEO_DATA' },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    },
-    {
-      should: 'should ignore empty text in tool response content',
-      inputMessage: {
-        role: 'tool',
-        content: [
-          {
-            toolResponse: {
-              name: 'echo',
-              ref: '7',
-              output: { status: 'ok' },
-              content: [{ text: '' }],
-            },
-          },
-        ],
-      },
-      expectedOutput: {
-        role: 'user',
-        parts: [
-          {
-            functionResponse: {
-              id: '7',
-              name: 'echo',
-              response: { name: 'echo', content: { status: 'ok' } },
-            },
-          },
-        ],
-      },
-    },
-    {
       should: 'should omit parts for empty tool response content without a ref',
       inputMessage: {
         role: 'tool',
@@ -807,24 +659,6 @@ describe('toGeminiMessage', () => {
     assert.throws(
       () => toGeminiMessage(inputMessage as MessageData),
       /Unsupported Part type/
-    );
-  });
-
-  it('should throw on tool response content that is not text or media', () => {
-    const inputMessage: MessageData = {
-      role: 'tool',
-      content: [
-        {
-          toolResponse: {
-            name: 'think',
-            content: [{ reasoning: 'hmm' }],
-          },
-        },
-      ],
-    };
-    assert.throws(
-      () => toGeminiMessage(inputMessage),
-      /Tool response content for think may only contain text, media or resource parts/
     );
   });
 
@@ -1051,15 +885,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: [
-            {
-              category: 'HARM_CATEGORY_HATE_SPEECH',
-              probability: 'NEGLIGIBLE',
-            },
-          ],
-        },
       },
     },
     {
@@ -1091,10 +916,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1139,10 +960,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1183,10 +1000,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1220,10 +1033,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1257,10 +1066,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1293,10 +1098,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1332,10 +1133,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1372,10 +1169,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1390,7 +1183,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'length',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1405,7 +1197,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'blocked',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1420,7 +1211,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'blocked',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1435,7 +1225,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'other',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1468,15 +1257,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: [
-            {
-              category: 'HARM_CATEGORY_HATE_SPEECH',
-              probability: 'NEGLIGIBLE',
-            },
-          ],
-        },
       },
     },
   ];
@@ -1829,6 +1609,37 @@ describe('toGeminiTool', () => {
     assert.deepStrictEqual(got, want);
   });
 
+  it('should convert anyOf-with-null to nullable', async () => {
+    const got = toGeminiTool({
+      name: 'foo',
+      description: 'tool foo',
+      inputSchema: toJsonSchema({
+        schema: z.object({
+          nullableEnum: z.enum(['a', 'b']).nullable(),
+          nullableObject: z
+            .object({ x: z.number() })
+            .nullable()
+            .describe('an object'),
+        }),
+      }),
+    });
+
+    assert.deepStrictEqual(got.parameters?.properties, {
+      nullableEnum: {
+        enum: ['a', 'b'],
+        nullable: true,
+        type: SchemaType.STRING,
+      },
+      nullableObject: {
+        description: 'an object',
+        nullable: true,
+        type: SchemaType.OBJECT,
+        properties: { x: { type: SchemaType.NUMBER } },
+        required: ['x'],
+      },
+    });
+  });
+
   it('should replace slashes in tool names', async () => {
     const got = toGeminiTool({
       name: 'my/tool/name',
@@ -1878,11 +1689,9 @@ describe('toGeminiFunctionModeEnum', () => {
     });
   }
 
-  it('should throw for unsupported mode', () => {
-    assert.throws(
-      () => toGeminiFunctionModeEnum('unsupported'),
-      /unsupported function calling mode: unsupported/
-    );
+  it('passes other modes through unchanged (e.g. VALIDATED)', () => {
+    // The server decides whether it supports them.
+    assert.strictEqual(toGeminiFunctionModeEnum('VALIDATED'), 'VALIDATED');
   });
 });
 

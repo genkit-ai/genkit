@@ -17,7 +17,7 @@
 import { GenerateRequest } from 'genkit';
 import { EmbedRequest } from 'genkit/embedder';
 import OpenAI from 'openai';
-import { PluginOptions } from '.';
+import type { PluginOptions } from './index.js';
 
 /**
  * Inspects the request and if apiKey is provided in config, creates a new client.
@@ -63,5 +63,5 @@ export function lookup<T extends object>(
   m: T,
   k: string
 ): T[keyof T] | undefined {
-  return (m as Record<string, T[keyof T] | undefined>)[k];
+  return Object.hasOwn(m, k) ? (m as Record<string, T[keyof T]>)[k] : undefined;
 }

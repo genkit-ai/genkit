@@ -23,6 +23,7 @@ import { CreateInteractionRequest } from '../../src/common/interaction-types.js'
 import {
   GeminiConfigSchema,
   GeminiImageConfigSchema,
+  GeminiTranscribeConfigSchema,
   GeminiTtsConfigSchema,
   GeminiVideoConfigSchema,
   GemmaConfigSchema,
@@ -30,6 +31,7 @@ import {
   defineModel,
   isGeminiModelName,
   isImageModelName,
+  isTranscribeModelName,
   isVideoModelName,
   model,
 } from '../../src/googleai/gemini.js';
@@ -303,7 +305,7 @@ describe('Google AI Gemini', () => {
           ],
           config: {
             codeExecution: true,
-            googleSearchRetrieval: {},
+            googleSearch: {},
             fileSearch: {
               fileSearchStoreNames: ['foo'],
             },
@@ -332,31 +334,18 @@ describe('Google AI Gemini', () => {
         });
       });
 
-      it('constructs google_search tool for images with empty searchTypes', async () => {
-        const model = defineModel(
-          'gemini-3.1-flash-image',
-          defaultPluginOptions
-        );
+      it('sends googleSearch: true as an empty googleSearch tool', async () => {
+        const model = defineModel('gemini-3.5-flash', defaultPluginOptions);
         mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiImageConfigSchema> = {
-          ...minimalRequest,
-          config: {
-            google_search: {},
-          },
-        };
-        await model.run(request);
+        await model.run({ ...minimalRequest, config: { googleSearch: true } });
 
         const apiRequest: GenerateContentRequest = JSON.parse(
           fetchStub.lastCall.args[1].body
         );
-        assert.ok(Array.isArray(apiRequest.tools));
-        assert.strictEqual(apiRequest.tools?.length, 1);
-        assert.deepStrictEqual(apiRequest.tools?.[0], {
-          google_search: {},
-        });
+        assert.deepStrictEqual(apiRequest.tools, [{ googleSearch: {} }]);
       });
 
-      it('constructs google_search tool for images with webSearch', async () => {
+      it('sends googleSearch with searchTypes for image models', async () => {
         const model = defineModel(
           'gemini-3.1-flash-image',
           defaultPluginOptions
@@ -365,59 +354,7 @@ describe('Google AI Gemini', () => {
         const request: GenerateRequest<typeof GeminiImageConfigSchema> = {
           ...minimalRequest,
           config: {
-            google_search: {
-              searchTypes: { webSearch: {} },
-            },
-          },
-        };
-        await model.run(request);
-
-        const apiRequest: GenerateContentRequest = JSON.parse(
-          fetchStub.lastCall.args[1].body
-        );
-        assert.ok(Array.isArray(apiRequest.tools));
-        assert.strictEqual(apiRequest.tools?.length, 1);
-        assert.deepStrictEqual(apiRequest.tools?.[0], {
-          google_search: { searchTypes: { webSearch: {} } },
-        });
-      });
-
-      it('constructs google_search tool for images with imageSearch', async () => {
-        const model = defineModel(
-          'gemini-3.1-flash-image',
-          defaultPluginOptions
-        );
-        mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiImageConfigSchema> = {
-          ...minimalRequest,
-          config: {
-            google_search: {
-              searchTypes: { imageSearch: {} },
-            },
-          },
-        };
-        await model.run(request);
-
-        const apiRequest: GenerateContentRequest = JSON.parse(
-          fetchStub.lastCall.args[1].body
-        );
-        assert.ok(Array.isArray(apiRequest.tools));
-        assert.strictEqual(apiRequest.tools?.length, 1);
-        assert.deepStrictEqual(apiRequest.tools?.[0], {
-          google_search: { searchTypes: { imageSearch: {} } },
-        });
-      });
-
-      it('constructs google_search tool for images with both webSearch and imageSearch', async () => {
-        const model = defineModel(
-          'gemini-3.1-flash-image',
-          defaultPluginOptions
-        );
-        mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiImageConfigSchema> = {
-          ...minimalRequest,
-          config: {
-            google_search: {
+            googleSearch: {
               searchTypes: { webSearch: {}, imageSearch: {} },
             },
           },
@@ -427,86 +364,70 @@ describe('Google AI Gemini', () => {
         const apiRequest: GenerateContentRequest = JSON.parse(
           fetchStub.lastCall.args[1].body
         );
-        assert.ok(Array.isArray(apiRequest.tools));
-        assert.strictEqual(apiRequest.tools?.length, 1);
-        assert.deepStrictEqual(apiRequest.tools?.[0], {
-          google_search: { searchTypes: { webSearch: {}, imageSearch: {} } },
-        });
+        assert.deepStrictEqual(apiRequest.tools, [
+          { googleSearch: { searchTypes: { webSearch: {}, imageSearch: {} } } },
+        ]);
       });
 
-      it('constructs google_search tool for images with empty searchTypes (Interactions API)', async () => {
+      it('passes other googleSearch fields through unchanged', async () => {
+        const model = defineModel('gemini-3.5-flash', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        const timeRangeFilter = {
+          startTime: '2026-01-01T00:00:00Z',
+          endTime: '2026-02-01T00:00:00Z',
+        };
+        await model.run({
+          ...minimalRequest,
+          config: { googleSearch: { timeRangeFilter } },
+        });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.tools, [
+          { googleSearch: { timeRangeFilter } },
+        ]);
+      });
+
+      it('keeps search types the schema does not list', async () => {
+        const model = defineModel('gemini-3.5-flash', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        // Through the schema, as config from the Dev UI or user code would
+        // be parsed: unlisted search types must not be stripped.
+        const config = GeminiConfigSchema.parse({
+          googleSearch: { searchTypes: { enterpriseWebSearch: {} } },
+        });
+        await model.run({ ...minimalRequest, config });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.tools, [
+          { googleSearch: { searchTypes: { enterpriseWebSearch: {} } } },
+        ]);
+      });
+
+      it('sends googleSearch: true as a google_search tool (Interactions API)', async () => {
         const model = defineModel(
           'gemini-flash-latest', // uses Interactions API
           defaultPluginOptions
         );
         mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiImageConfigSchema> = {
-          ...minimalRequest,
-          config: {
-            google_search: {},
-          },
-        };
-        await model.run(request);
+        await model.run({ ...minimalRequest, config: { googleSearch: true } });
 
-        const apiRequest: any = JSON.parse(fetchStub.lastCall.args[1].body);
-        assert.ok(Array.isArray(apiRequest.tools));
-        assert.strictEqual(apiRequest.tools?.length, 1);
-        assert.deepStrictEqual(apiRequest.tools?.[0], {
-          type: 'google_search',
-        });
+        const apiRequest: CreateInteractionRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.tools, [{ type: 'google_search' }]);
       });
 
-      it('constructs google_search tool for images with webSearch (Interactions API)', async () => {
+      it('sends googleSearch searchTypes as search_types (Interactions API)', async () => {
         const model = defineModel('gemini-flash-latest', defaultPluginOptions);
         mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiImageConfigSchema> = {
+        const request: GenerateRequest<typeof GeminiConfigSchema> = {
           ...minimalRequest,
           config: {
-            google_search: {
-              searchTypes: { webSearch: {} },
-            },
-          },
-        };
-        await model.run(request);
-
-        const apiRequest: any = JSON.parse(fetchStub.lastCall.args[1].body);
-        assert.ok(Array.isArray(apiRequest.tools));
-        assert.strictEqual(apiRequest.tools?.length, 1);
-        assert.deepStrictEqual(apiRequest.tools?.[0], {
-          type: 'google_search',
-          search_types: ['web_search'],
-        });
-      });
-
-      it('constructs google_search tool for images with imageSearch (Interactions API)', async () => {
-        const model = defineModel('gemini-flash-latest', defaultPluginOptions);
-        mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiImageConfigSchema> = {
-          ...minimalRequest,
-          config: {
-            google_search: {
-              searchTypes: { imageSearch: {} },
-            },
-          },
-        };
-        await model.run(request);
-
-        const apiRequest: any = JSON.parse(fetchStub.lastCall.args[1].body);
-        assert.ok(Array.isArray(apiRequest.tools));
-        assert.strictEqual(apiRequest.tools?.length, 1);
-        assert.deepStrictEqual(apiRequest.tools?.[0], {
-          type: 'google_search',
-          search_types: ['image_search'],
-        });
-      });
-
-      it('constructs google_search tool for images with both webSearch and imageSearch (Interactions API)', async () => {
-        const model = defineModel('gemini-flash-latest', defaultPluginOptions);
-        mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiImageConfigSchema> = {
-          ...minimalRequest,
-          config: {
-            google_search: {
+            googleSearch: {
               searchTypes: { webSearch: {}, imageSearch: {} },
             },
           },
@@ -583,30 +504,77 @@ describe('Google AI Gemini', () => {
         const apiRequest: CreateInteractionRequest = JSON.parse(
           fetchStub.lastCall.args[1].body
         );
-        assert.deepStrictEqual(apiRequest.generation_config?.tool_choice, {
-          allowed_tools: {
-            mode: 'any',
-          },
-        });
+        assert.strictEqual(apiRequest.generation_config?.tool_choice, 'any');
       });
 
-      it('constructs generation_config.tool_choice for toolChoice none (Interactions API)', async () => {
+      // The server rejects {allowed_tools: {mode: 'none' | 'auto'}} with a 400
+      // ("allowed_tools mode must be either ANY or VALIDATED."), so plain
+      // modes are sent as strings.
+      for (const toolChoice of ['none', 'auto'] as const) {
+        it(`sends toolChoice ${toolChoice} as a plain string (Interactions API)`, async () => {
+          const model = defineModel(
+            'gemini-flash-latest',
+            defaultPluginOptions
+          );
+          mockFetchResponse(defaultApiResponse);
+          await model.run({ ...minimalRequest, toolChoice });
+
+          const apiRequest: CreateInteractionRequest = JSON.parse(
+            fetchStub.lastCall.args[1].body
+          );
+          assert.strictEqual(
+            apiRequest.generation_config?.tool_choice,
+            toolChoice
+          );
+        });
+      }
+
+      it('sends functionCallingConfig mode without names as a plain string (Interactions API)', async () => {
         const model = defineModel('gemini-flash-latest', defaultPluginOptions);
         mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiConfigSchema> = {
+        await model.run({
           ...minimalRequest,
-          toolChoice: 'none',
-        };
-        await model.run(request);
+          config: { functionCallingConfig: { mode: 'NONE' } },
+        });
 
         const apiRequest: CreateInteractionRequest = JSON.parse(
           fetchStub.lastCall.args[1].body
         );
-        assert.deepStrictEqual(apiRequest.generation_config?.tool_choice, {
-          allowed_tools: {
-            mode: 'none',
+        assert.strictEqual(apiRequest.generation_config?.tool_choice, 'none');
+      });
+
+      it('drops allowedFunctionNames without ANY with a warning (Interactions API)', async () => {
+        const warnStub = sinon.stub(logger, 'warn');
+        // Its own model name: the warning is logged once per model and field.
+        const model = defineModel(
+          'gemini-allowed-names-auto',
+          defaultPluginOptions
+        );
+        mockFetchResponse(defaultApiResponse);
+        await model.run({
+          ...minimalRequest,
+          config: {
+            functionCallingConfig: {
+              mode: 'AUTO',
+              allowedFunctionNames: ['myFunc'],
+            },
           },
         });
+
+        const apiRequest: CreateInteractionRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.strictEqual(apiRequest.generation_config?.tool_choice, 'auto');
+        assert.ok(
+          warnStub
+            .getCalls()
+            .some((c) =>
+              String(c.args[0]).includes(
+                "functionCallingConfig.allowedFunctionNames is not supported by 'gemini-allowed-names-auto' and was ignored. It only applies with mode 'ANY' or 'VALIDATED'."
+              )
+            ),
+          'expected a warning about allowedFunctionNames'
+        );
       });
 
       it('sends responseModalities as response_format entries (Interactions API)', async () => {
@@ -867,14 +835,34 @@ describe('Google AI Gemini', () => {
         );
       });
 
-      it('never sends thinkingBudget or contextCache (Interactions API)', async () => {
+      it('accepts thinkingLevel XHIGH and sends it as xhigh (Interactions API)', async () => {
+        const model = defineModel('gemini-4-neon', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        await model
+          .run({
+            ...minimalRequest,
+            config: GeminiConfigSchema.parse({
+              thinkingConfig: { thinkingLevel: 'XHIGH' },
+            }),
+          })
+          .catch(() => undefined);
+
+        const apiRequest: CreateInteractionRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.strictEqual(
+          apiRequest.generation_config?.thinking_level,
+          'xhigh'
+        );
+      });
+
+      it('never sends thinkingBudget (Interactions API)', async () => {
         const model = defineModel('gemini-flash-latest', defaultPluginOptions);
         mockFetchResponse(defaultApiResponse);
         await model.run({
           ...minimalRequest,
           config: {
             thinkingConfig: { thinkingLevel: 'HIGH', thinkingBudget: 1024 },
-            contextCache: true,
           },
         });
 
@@ -908,6 +896,39 @@ describe('Google AI Gemini', () => {
           .filter((c) => String(c.args[0]).includes('thinkingBudget'));
         assert.strictEqual(budgetWarnings.length, 1);
         assert.ok(String(budgetWarnings[0].args[0]).includes('thinkingLevel'));
+      });
+
+      it("warns that thinkingBudget: 0 can't turn thinking off (Interactions API)", async () => {
+        const warnStub = sinon.stub(logger, 'warn');
+        // An unlisted model (routed to Interactions) not used by other tests,
+        // since the warning is only logged once per model and field.
+        const model = defineModel(
+          'gemini-thinking-budget-zero-test',
+          defaultPluginOptions
+        );
+        const request = {
+          ...minimalRequest,
+          config: { thinkingConfig: { thinkingBudget: 0 } },
+        };
+        mockFetchResponse(defaultApiResponse);
+        await model.run(request);
+        mockFetchResponse(defaultApiResponse);
+        await model.run(request);
+
+        const apiRequest: CreateInteractionRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.generation_config, {});
+        const budgetWarnings = warnStub
+          .getCalls()
+          .map((c) => String(c.args[0]))
+          .filter((m) => m.includes('thinkingBudget'));
+        assert.deepStrictEqual(budgetWarnings, [
+          "thinkingConfig.thinkingBudget: 0 (thinking off) was ignored: 'gemini-thinking-budget-zero-test' " +
+            "can't turn thinking off (the Interactions API has no thinking budget). For the least " +
+            "thinking, set thinkingConfig.thinkingLevel to the model's lowest level ('LOW', or " +
+            "'MINIMAL' where the model supports it).",
+        ]);
       });
 
       it('drops topK with one warning per model (Interactions API)', async () => {
@@ -947,6 +968,24 @@ describe('Google AI Gemini', () => {
         assert.strictEqual(apiRequest.generationConfig?.topK, 40);
       });
 
+      it("sends includeServerSideToolInvocations in snake_case without changing the caller's config", async () => {
+        const model = defineModel('gemini-2.5-flash', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        const toolConfig = { includeServerSideToolInvocations: true };
+        await model.run({ ...minimalRequest, config: { toolConfig } });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.toolConfig, {
+          include_server_side_tool_invocations: true,
+        });
+        // The caller's object is left as it was (it may be reused).
+        assert.deepStrictEqual(toolConfig, {
+          includeServerSideToolInvocations: true,
+        });
+      });
+
       it('handles every config schema field explicitly (Interactions API)', () => {
         // The Interactions API rejects unknown `generation_config` fields with
         // a 400, so every field in the plugin's config schemas must be either
@@ -963,9 +1002,7 @@ describe('Google AI Gemini', () => {
           'codeExecution',
           'functionCallingConfig',
           'responseModalities',
-          'googleSearchRetrieval',
           'googleSearch',
-          'google_search',
           'fileSearch',
           'urlContext',
           'retrievalConfig',
@@ -976,7 +1013,6 @@ describe('Google AI Gemini', () => {
           'audioFormat',
           'videoFormat',
           'thinkingConfig',
-          'contextCache',
           // Dropped with a warning (no `top_k` in generation_config).
           'topK',
           'toolConfig',
@@ -1023,6 +1059,33 @@ describe('Google AI Gemini', () => {
           fetchStub.lastCall.args[1].body
         );
         assert.strictEqual(apiRequest.generationConfig?.temperature, 1.5);
+      });
+
+      it('sends out-of-range sampling values to the server unchanged', async () => {
+        // No range checks in the plugin: the server validates them.
+        const config = {
+          temperature: 3,
+          topP: 1.5,
+          stopSequences: ['a', 'b', 'c', 'd', 'e', 'f'],
+        };
+        assert.ok(GeminiConfigSchema.safeParse(config).success);
+
+        const model = defineModel(
+          'gemini-3.1-flash-lite',
+          defaultPluginOptions
+        );
+        mockFetchResponse(defaultApiResponse);
+        await model.run({ ...minimalRequest, config });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.strictEqual(apiRequest.generationConfig?.temperature, 3);
+        assert.strictEqual(apiRequest.generationConfig?.topP, 1.5);
+        assert.deepStrictEqual(
+          apiRequest.generationConfig?.stopSequences,
+          config.stopSequences
+        );
       });
 
       it('still sends thinkingBudget to generateContent models', async () => {
@@ -1107,6 +1170,41 @@ describe('Google AI Gemini', () => {
             thinkingLevel: 'HIGH',
           },
         });
+      });
+
+      it('sends values not in the schema lists unchanged (added to the API later)', async () => {
+        // The schemas list the known values but accept others, so values
+        // added to the API work without a plugin release.
+        const config = {
+          thinkingConfig: { thinkingLevel: 'MAX' },
+          functionCallingConfig: { mode: 'VALIDATED' },
+          safetySettings: [
+            { category: 'HARM_CATEGORY_JAILBREAK', threshold: 'OFF' },
+          ],
+          responseModalities: ['TEXT', 'VIDEO'],
+        };
+        assert.ok(GeminiConfigSchema.safeParse(config).success);
+
+        const model = defineModel(
+          'gemini-3.1-pro-preview',
+          defaultPluginOptions
+        );
+        mockFetchResponse(defaultApiResponse);
+        await model.run({ ...minimalRequest, config });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.generationConfig, {
+          thinkingConfig: { thinkingLevel: 'MAX' },
+          responseModalities: ['TEXT', 'VIDEO'],
+        });
+        assert.deepStrictEqual(apiRequest.toolConfig, {
+          functionCallingConfig: { mode: 'VALIDATED' },
+        });
+        assert.deepStrictEqual(apiRequest.safetySettings, [
+          { category: 'HARM_CATEGORY_JAILBREAK', threshold: 'OFF' },
+        ]);
       });
 
       it('passes serviceTier to the API', async () => {
@@ -1283,6 +1381,9 @@ describe('Google AI Gemini', () => {
         'gemini-3.8-flash',
         'gemini-3.8-flash-tts',
         'gemini-3.8-flash-lite-tts',
+        'gemini-omni-1.2-flash',
+        // No longer listed (routed to 1.2 by the server from Dec 3 2026);
+        // unlisted Omni names still go to the Interactions API.
         'gemini-omni-1.1-flash',
       ]) {
         it(`routes ${name} to the Interactions API`, async () => {
@@ -1301,6 +1402,69 @@ describe('Google AI Gemini', () => {
           assert.strictEqual(apiRequest.model, name);
         });
       }
+
+      describe('namespace', () => {
+        it('names refs and actions googleai/ by default', () => {
+          assert.strictEqual(
+            model('gemini-3.8-flash').name,
+            'googleai/gemini-3.8-flash'
+          );
+          assert.strictEqual(
+            defineModel('gemini-3.8-flash', defaultPluginOptions).__action.name,
+            'googleai/gemini-3.8-flash'
+          );
+        });
+
+        it('names a known model under the given namespace, keeping its schema and info', () => {
+          const known = model('gemini-3.1-flash-image');
+          const ref = model('gemini-3.1-flash-image', {}, 'googlegenai');
+          assert.strictEqual(ref.name, 'googlegenai/gemini-3.1-flash-image');
+          assert.strictEqual(ref.configSchema, GeminiImageConfigSchema);
+          assert.deepStrictEqual(ref.info, known.info);
+        });
+
+        it('names an unknown model under the given namespace', () => {
+          const ref = model('gemma-9-new', { temperature: 1 }, 'googlegenai');
+          assert.strictEqual(ref.name, 'googlegenai/gemma-9-new');
+          assert.strictEqual(ref.configSchema, GemmaConfigSchema);
+          assert.deepStrictEqual(ref.config, { temperature: 1 });
+        });
+
+        it('routes by the bare model name under another namespace', async () => {
+          // gemini-3.8-flash is on Interactions, gemini-3.1-flash-lite on
+          // generateContent: the routing map is keyed by the bare name.
+          const interactionsModel = defineModel(
+            'gemini-3.8-flash',
+            defaultPluginOptions,
+            'googlegenai'
+          );
+          assert.strictEqual(
+            interactionsModel.__action.name,
+            'googlegenai/gemini-3.8-flash'
+          );
+          mockFetchResponse(defaultApiResponse);
+          await interactionsModel.run(minimalRequest).catch(() => undefined);
+          const interactionsUrl: string = fetchStub.lastCall.args[0];
+          assert.ok(interactionsUrl.endsWith('/interactions'), interactionsUrl);
+          const apiRequest: CreateInteractionRequest = JSON.parse(
+            fetchStub.lastCall.args[1].body
+          );
+          assert.strictEqual(apiRequest.model, 'gemini-3.8-flash');
+
+          const generateContentModel = defineModel(
+            'gemini-3.1-flash-lite',
+            defaultPluginOptions,
+            'googlegenai'
+          );
+          mockFetchResponse(defaultApiResponse);
+          await generateContentModel.run(minimalRequest);
+          const url: string = fetchStub.lastCall.args[0];
+          assert.ok(
+            url.includes('models/gemini-3.1-flash-lite:generateContent'),
+            url
+          );
+        });
+      });
 
       it('streams TTS as PCM chunks and returns them joined in one part', async () => {
         const model = defineModel(
@@ -1376,6 +1540,84 @@ describe('Google AI Gemini', () => {
         const content = response.result.message?.content ?? [];
         assert.strictEqual(content.length, 1);
         assert.strictEqual(content[0].media?.contentType, 'audio/l16');
+        const url = content[0].media?.url ?? '';
+        assert.deepStrictEqual(
+          Buffer.from(url.substring(url.indexOf(',') + 1), 'base64'),
+          Buffer.from([1, 2, 3, 4, 5, 6])
+        );
+      });
+
+      it('streams single-voice TTS audio sent without a mime_type as audio/l16, joined in one part', async () => {
+        const model = defineModel(
+          'gemini-3.8-flash-lite-tts',
+          defaultPluginOptions
+        );
+        // The event shapes seen live (Nov 2026, one voice, no audioFormat):
+        // the audio deltas have no mime_type, only channels and sample_rate.
+        const pcm = [
+          [1, 2],
+          [3, 4],
+          [5, 6],
+        ];
+        const events = [
+          { event_type: 'interaction.created', interaction: {} },
+          {
+            event_type: 'step.start',
+            index: 0,
+            step: { type: 'model_output' },
+          },
+          ...pcm.map((bytes) => ({
+            event_type: 'step.delta',
+            index: 0,
+            delta: {
+              type: 'audio',
+              data: Buffer.from(bytes).toString('base64'),
+              channels: 1,
+              sample_rate: 24000,
+            },
+          })),
+          { event_type: 'step.stop', index: 0 },
+          {
+            event_type: 'interaction.completed',
+            interaction: { status: 'completed' },
+          },
+        ];
+        const encoder = new TextEncoder();
+        fetchStub.resolves(
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                for (const event of events) {
+                  controller.enqueue(
+                    encoder.encode(
+                      `event: ${event.event_type}\ndata: ${JSON.stringify(event)}\n\n`
+                    )
+                  );
+                }
+                controller.close();
+              },
+            }),
+            {
+              status: 200,
+              headers: { 'Content-Type': 'text/event-stream' },
+            }
+          )
+        );
+
+        const type = 'audio/l16; rate=24000; channels=1';
+        const chunkUrls: string[] = [];
+        const response = await model.run(minimalRequest, {
+          onChunk: (chunk) =>
+            chunkUrls.push(...chunk.content.map((p) => p.media?.url ?? '')),
+        });
+
+        assert.strictEqual(chunkUrls.length, 3);
+        for (const url of chunkUrls) {
+          assert.ok(url.startsWith(`data:${type};base64,`), url);
+        }
+        const content = response.result.message?.content ?? [];
+        assert.strictEqual(content.length, 1);
+        assert.strictEqual(content[0].media?.contentType, type);
         const url = content[0].media?.url ?? '';
         assert.deepStrictEqual(
           Buffer.from(url.substring(url.indexOf(',') + 1), 'base64'),
@@ -1510,7 +1752,7 @@ describe('Google AI Gemini', () => {
 
       it('sends videoFormat as a video response_format (Interactions API)', async () => {
         const model = defineModel(
-          'gemini-omni-1.1-flash',
+          'gemini-omni-1.2-flash',
           defaultPluginOptions
         );
         mockFetchResponse(defaultApiResponse);
@@ -1523,6 +1765,7 @@ describe('Google AI Gemini', () => {
                 aspectRatio: '9:16',
                 resolution: '1080p',
                 delivery: 'uri',
+                duration: '8s',
               },
             },
           })
@@ -1536,13 +1779,14 @@ describe('Google AI Gemini', () => {
           aspect_ratio: '9:16',
           resolution: '1080p',
           delivery: 'uri',
+          duration: '8s',
         });
         assert.ok(!('video_format' in (apiRequest.generation_config ?? {})));
       });
 
       it('sends videoConfig as generation_config.video_config (Interactions API)', async () => {
         const model = defineModel(
-          'gemini-omni-1.1-flash',
+          'gemini-omni-1.2-flash',
           defaultPluginOptions
         );
         mockFetchResponse(defaultApiResponse);
@@ -1561,9 +1805,72 @@ describe('Google AI Gemini', () => {
         });
       });
 
+      describe('transcriptionConfig (Interactions API)', () => {
+        async function sentTranscriptionConfig(
+          transcriptionConfig: unknown
+        ): Promise<unknown> {
+          const model = defineModel(
+            'gemini-3.5-transcribe',
+            defaultPluginOptions
+          );
+          mockFetchResponse(defaultApiResponse);
+          await model
+            .run({
+              ...minimalRequest,
+              // Through the schema, so its union and passthrough branches
+              // must accept the input too.
+              config: GeminiTranscribeConfigSchema.parse({
+                transcriptionConfig,
+              }),
+            })
+            .catch(() => undefined);
+          const apiRequest: CreateInteractionRequest = JSON.parse(
+            fetchStub.lastCall.args[1].body
+          );
+          assert.match(fetchStub.lastCall.args[0], /\/interactions/);
+          return apiRequest.generation_config?.transcription_config;
+        }
+
+        it('sends camelCase fields in snake_case, nested mode fields too', async () => {
+          assert.deepStrictEqual(
+            await sentTranscriptionConfig({
+              languageCodes: ['en-US'],
+              mode: {
+                type: 'verbatim',
+                timestampGranularities: ['word'],
+                diarizationMode: 'speaker',
+              },
+            }),
+            {
+              language_codes: ['en-US'],
+              mode: {
+                type: 'verbatim',
+                timestamp_granularities: ['word'],
+                diarization_mode: 'speaker',
+              },
+            }
+          );
+        });
+
+        it('sends snake_case input unchanged', async () => {
+          const config = {
+            custom_vocabulary: ['Genkit', 'BigQuery'],
+            mode: { type: 'smart', source_text: 'Meet at 2 PM.' },
+          };
+          assert.deepStrictEqual(await sentTranscriptionConfig(config), config);
+        });
+
+        it("sends mode 'smart' as a string", async () => {
+          assert.deepStrictEqual(
+            await sentTranscriptionConfig({ mode: 'smart' }),
+            { mode: 'smart' }
+          );
+        });
+      });
+
       it('sends no response_format for a video model without videoFormat (server defaults apply)', async () => {
         const model = defineModel(
-          'gemini-omni-1.1-flash',
+          'gemini-omni-1.2-flash',
           defaultPluginOptions
         );
         mockFetchResponse(defaultApiResponse);
@@ -1586,36 +1893,10 @@ describe('Google AI Gemini', () => {
         assert.deepStrictEqual(apiRequest.response_format, { type: 'audio' });
       });
 
-      it('drops permissive safetySettings on an Interactions model (default behavior)', async () => {
-        const model = defineModel('gemini-flash-latest', defaultPluginOptions);
-        mockFetchResponse(defaultApiResponse);
-        const request: GenerateRequest<typeof GeminiConfigSchema> = {
-          ...minimalRequest,
-          config: {
-            safetySettings: [
-              {
-                category: 'HARM_CATEGORY_HATE_SPEECH',
-                threshold: 'BLOCK_NONE',
-              },
-              {
-                category: 'HARM_CATEGORY_DANGEROUS_CONTENT',
-                threshold: 'BLOCK_NONE',
-              },
-              {
-                category: 'HARM_CATEGORY_UNSPECIFIED',
-                threshold: 'BLOCK_LOW_AND_ABOVE',
-              },
-            ],
-          },
-        };
-        await model.run(request);
-
-        const body = JSON.parse(fetchStub.lastCall.args[1].body);
-        assert.strictEqual(body.safety_settings, undefined);
-        assert.strictEqual(body.generation_config?.safety_settings, undefined);
-      });
-
-      it('throws for blocking safetySettings on an Interactions model', async () => {
+      it('sends safetySettings on an Interactions model (BLOCK_NONE as off)', async () => {
+        // The Gemini API accepts safety_settings on interactions, lower case
+        // without the HARM_CATEGORY_ prefix, but rejects block_none with a
+        // 400 (seen live, Nov 2026); off means the same there.
         const model = defineModel('gemini-flash-latest', defaultPluginOptions);
         mockFetchResponse(defaultApiResponse);
         const request: GenerateRequest<typeof GeminiConfigSchema> = {
@@ -1630,31 +1911,48 @@ describe('Google AI Gemini', () => {
                 category: 'HARM_CATEGORY_DANGEROUS_CONTENT',
                 threshold: 'BLOCK_ONLY_HIGH',
               },
+              {
+                category: 'HARM_CATEGORY_HARASSMENT',
+                threshold: 'BLOCK_LOW_AND_ABOVE',
+              },
+              {
+                category: 'HARM_CATEGORY_UNSPECIFIED',
+                threshold: 'BLOCK_LOW_AND_ABOVE',
+              },
             ],
           },
         };
-        await assert.rejects(
-          () => model.run(request),
-          (err: any) => {
-            assert.strictEqual(err.status, 'INVALID_ARGUMENT');
-            assert.ok(
-              err.message.includes(
-                "safetySettings with blocking thresholds are not supported for model 'gemini-flash-latest'"
-              )
-            );
-            // Only the offending setting is reported.
-            assert.deepStrictEqual(err.detail, {
-              safetySettings: [
-                {
-                  category: 'HARM_CATEGORY_DANGEROUS_CONTENT',
-                  threshold: 'BLOCK_ONLY_HIGH',
-                },
-              ],
-            });
-            return true;
-          }
+        await model.run(request);
+
+        const body: CreateInteractionRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
         );
-        sinon.assert.notCalled(fetchStub);
+        assert.deepStrictEqual(body.safety_settings, [
+          { type: 'hate_speech', threshold: 'off' },
+          { type: 'dangerous_content', threshold: 'block_only_high' },
+          { type: 'harassment', threshold: 'block_low_and_above' },
+        ]);
+        assert.ok(!('safety_settings' in (body.generation_config ?? {})));
+      });
+
+      it('sends no safety_settings on an Interactions model when none are set', async () => {
+        const model = defineModel('gemini-flash-latest', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        await model.run({
+          ...minimalRequest,
+          config: {
+            safetySettings: [
+              {
+                category: 'HARM_CATEGORY_UNSPECIFIED',
+                threshold: 'BLOCK_LOW_AND_ABOVE',
+              },
+            ],
+          },
+        });
+        const body: CreateInteractionRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.strictEqual(body.safety_settings, undefined);
       });
 
       describe('TTS on an unlisted model (routed to Interactions)', () => {
@@ -2116,6 +2414,58 @@ describe('Google AI Gemini', () => {
         assert.strictEqual((apiRequest.input as any[]).length, 3);
       });
 
+      it('gives tool requests and responses without a ref an ID (Interactions API)', async () => {
+        // A history without refs (e.g. saved from a generateContent model) is
+        // rejected with a 400 when the IDs are empty (seen live).
+        const model = defineModel('gemini-flash-latest', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        await model.run({
+          messages: [
+            { role: 'user', content: [{ text: 'Weather in Paris?' }] },
+            {
+              role: 'model',
+              content: [
+                { toolRequest: { name: 'getWeather', input: { city: 'P' } } },
+                {
+                  toolRequest: {
+                    name: 'getTime',
+                    ref: 'call_1',
+                    input: { city: 'P' },
+                  },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                { toolResponse: { name: 'getWeather', output: 'Sunny' } },
+                {
+                  toolResponse: { name: 'getTime', ref: 'call_1', output: '9' },
+                },
+              ],
+            },
+          ],
+        });
+
+        const apiRequest: CreateInteractionRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.ok(Array.isArray(apiRequest.input));
+        const ids = apiRequest.input.flatMap((step) =>
+          step.type === 'function_call'
+            ? [step.id]
+            : step.type === 'function_result'
+              ? [step.call_id]
+              : []
+        );
+        assert.deepStrictEqual(ids, [
+          'genkit-auto-id-0',
+          'call_1',
+          'genkit-auto-id-0',
+          'call_1',
+        ]);
+      });
+
       it('lets a request store: true override plugin store: false (Interactions API)', async () => {
         const model = defineModel('gemini-flash-latest', {
           ...defaultPluginOptions,
@@ -2157,6 +2507,26 @@ describe('Google AI Gemini', () => {
           },
           responseModalities: ['TEXT', 'IMAGE'],
         });
+      });
+
+      it('accepts and sends imageConfig values not in the list (new models)', async () => {
+        const imageConfig = { aspectRatio: '2:1', imageSize: '8K' };
+        assert.ok(GeminiImageConfigSchema.safeParse({ imageConfig }).success);
+
+        const model = defineModel(
+          'gemini-2.5-flash-image',
+          defaultPluginOptions
+        );
+        mockFetchResponse(defaultApiResponse);
+        await model.run({ ...minimalRequest, config: { imageConfig } });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(
+          apiRequest.generationConfig?.imageConfig,
+          imageConfig
+        );
       });
 
       it('defaults responseModalities to AUDIO for TTS models', async () => {
@@ -2318,30 +2688,6 @@ describe('Google AI Gemini', () => {
         );
       });
 
-      it('simulates constrained generation for TTS models', async () => {
-        const model = defineModel(
-          'gemini-2.5-flash-preview-tts',
-          defaultPluginOptions
-        );
-        mockFetchResponse(defaultApiResponse);
-        await model.run(constrainedJsonRequest);
-
-        const apiRequest: GenerateContentRequest = JSON.parse(
-          fetchStub.lastCall.args[1].body
-        );
-        assert.deepStrictEqual(apiRequest.generationConfig, {
-          responseModalities: ['AUDIO'],
-        });
-        const lastMessage = apiRequest.contents[apiRequest.contents.length - 1];
-        assert.ok(
-          lastMessage.parts.some((part) =>
-            part.text?.includes(
-              'Output should be in JSON format and conform to the following schema'
-            )
-          )
-        );
-      });
-
       it('defaults responseModalities to TEXT, IMAGE for image models', async () => {
         const model = defineModel(
           'gemini-2.5-flash-image',
@@ -2491,6 +2837,26 @@ describe('Google AI Gemini', () => {
       assert.strictEqual(modelRef.configSchema, GeminiTtsConfigSchema);
     });
 
+    for (const name of ['gemini-3.5-transcribe', 'gemini-9.9-transcribe']) {
+      it(`returns a transcribe ModelReference for ${name}`, () => {
+        const modelRef = model(name);
+        assert.strictEqual(modelRef.name, `googleai/${name}`);
+        assert.strictEqual(modelRef.configSchema, GeminiTranscribeConfigSchema);
+        const supports = modelRef.info?.supports;
+        assert.strictEqual(supports?.media, true);
+        assert.strictEqual(supports?.tools, false);
+        assert.strictEqual(supports?.toolChoice, false);
+        assert.strictEqual(supports?.constrained, 'none');
+        assert.deepStrictEqual(supports?.output, ['text']);
+      });
+    }
+
+    it('treats -transcribe names as transcribe models, not Gemini models', () => {
+      assert.strictEqual(isTranscribeModelName('gemini-3.5-transcribe'), true);
+      assert.strictEqual(isGeminiModelName('gemini-3.5-transcribe'), false);
+      assert.strictEqual(isTranscribeModelName('gemini-3.8-flash'), false);
+    });
+
     it('returns a ModelReference for an image type model string', () => {
       const name = 'gemini-2.5-flash-image';
       const modelRef = model(name);
@@ -2499,8 +2865,8 @@ describe('Google AI Gemini', () => {
       assert.strictEqual(modelRef.configSchema, GeminiImageConfigSchema);
     });
 
-    it('returns a ModelReference for gemini-omni-1.1-flash (video)', () => {
-      const name = 'gemini-omni-1.1-flash';
+    it('returns a ModelReference for gemini-omni-1.2-flash (video)', () => {
+      const name = 'gemini-omni-1.2-flash';
       const modelRef = model(name);
       assert.strictEqual(modelRef.name, `googleai/${name}`);
       assert.strictEqual(modelRef.configSchema, GeminiVideoConfigSchema);
@@ -2520,13 +2886,13 @@ describe('Google AI Gemini', () => {
       assert.strictEqual(modelRef.configSchema, GeminiVideoConfigSchema);
       assert.deepStrictEqual(
         modelRef.info?.supports,
-        model('gemini-omni-1.1-flash').info?.supports
+        model('gemini-omni-1.2-flash').info?.supports
       );
     });
 
     it('treats gemini-omni-* names as video models, not Gemini models', () => {
-      assert.strictEqual(isVideoModelName('gemini-omni-1.1-flash'), true);
-      assert.strictEqual(isGeminiModelName('gemini-omni-1.1-flash'), false);
+      assert.strictEqual(isVideoModelName('gemini-omni-1.2-flash'), true);
+      assert.strictEqual(isGeminiModelName('gemini-omni-1.2-flash'), false);
       assert.strictEqual(isVideoModelName('gemini-3.8-flash'), false);
     });
 
@@ -2562,9 +2928,15 @@ describe('Google AI Gemini', () => {
 
     it('keeps the default capabilities on hidden models', () => {
       // Passing `info` replaces the defaults, so a hidden model must copy them.
-      assert.strictEqual(model('gemini-2.5-flash').info?.stage, 'legacy');
+      assert.strictEqual(model('gemini-2.5-flash').info?.stage, 'deprecated');
       assert.deepStrictEqual(
         model('gemini-2.5-flash').info?.supports,
+        model('gemini-42.0-flash').info?.supports
+      );
+
+      assert.strictEqual(model('gemini-2.5-flash-lite').info?.stage, 'legacy');
+      assert.deepStrictEqual(
+        model('gemini-2.5-flash-lite').info?.supports,
         model('gemini-42.0-flash').info?.supports
       );
 
@@ -2575,15 +2947,6 @@ describe('Google AI Gemini', () => {
       assert.deepStrictEqual(
         model('gemini-2.5-flash-preview-tts').info?.supports,
         model('gemini-9.9-flash-tts').info?.supports
-      );
-
-      assert.strictEqual(
-        model('gemini-3.1-flash-image').info?.stage,
-        'deprecated'
-      );
-      assert.deepStrictEqual(
-        model('gemini-3.1-flash-image').info?.supports,
-        model('gemini-9.9-flash-image').info?.supports
       );
 
       assert.strictEqual(model('gemini-3.5-flash').info?.stage, 'deprecated');
@@ -2599,6 +2962,15 @@ describe('Google AI Gemini', () => {
       }
     });
 
+    it('lists gemini-3.1-flash-image as a known model (no shutdown date)', () => {
+      assert.ok(
+        Object.keys(TEST_ONLY.KNOWN_MODELS).includes('gemini-3.1-flash-image')
+      );
+      assert.ok(
+        !Object.keys(TEST_ONLY.HIDDEN_MODELS).includes('gemini-3.1-flash-image')
+      );
+    });
+
     it('describes gemini-nano-banana-2.1: tools, but no structured output', () => {
       const supports = model('gemini-nano-banana-2.1').info?.supports;
       assert.strictEqual(supports?.tools, true);
@@ -2606,48 +2978,6 @@ describe('Google AI Gemini', () => {
       assert.strictEqual(supports?.constrained, 'none');
       assert.strictEqual(supports?.multiturn, true);
       assert.strictEqual(supports?.media, true);
-    });
-  });
-
-  describe('image model capabilities', () => {
-    // fetchStub and mockFetchResponse come from the outer describe.
-    it('asks for JSON in the prompt instead of sending a schema for gemini-nano-banana-2.1', async () => {
-      const imageModel = defineModel(
-        'gemini-nano-banana-2.1',
-        defaultPluginOptions
-      );
-      mockFetchResponse(defaultApiResponse);
-      // Only the request matters here; the mocked response isn't an
-      // Interaction, so ignore how it's parsed.
-      await imageModel
-        .run({
-          messages: [{ role: 'user', content: [{ text: 'Name a landmark' }] }],
-          output: {
-            format: 'json',
-            contentType: 'application/json',
-            constrained: true,
-            schema: {
-              type: 'object',
-              properties: { name: { type: 'string' } },
-            },
-          },
-        })
-        .catch(() => undefined);
-
-      sinon.assert.calledOnce(fetchStub);
-      const apiRequest: CreateInteractionRequest = JSON.parse(
-        fetchStub.lastCall.args[1].body
-      );
-      // Only the image model's default outputs: no JSON text entry or schema.
-      assert.deepStrictEqual(apiRequest.response_format, [
-        { type: 'text' },
-        { type: 'image' },
-      ]);
-      assert.ok(
-        JSON.stringify(apiRequest.input).includes(
-          'Output should be in JSON format and conform to the following schema'
-        )
-      );
     });
   });
 });
