@@ -15,6 +15,29 @@ import (
 // toGeminiSchema translates a map representing a standard JSON schema to a more
 // limited [genai.Schema].
 func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) (*genai.Schema, error) {
+	c := &schemaConverter{root: originalSchema, resolving: map[string]bool{}}
+	return c.convert(genkitSchema)
+}
+
+// maxRefExpansions caps how many $refs one conversion inlines. Definitions
+// that reference each other are copied in again on every path that reaches
+// them, which grows exponentially with their number; past the cap, further
+// refs are cut as recursive ones are.
+const maxRefExpansions = 1000
+
+// schemaConverter does the work of [toGeminiSchema]. [genai.Schema] has no
+// references, so each $ref is inlined, and one that points back into a
+// definition it is already inside is cut to an open object rather than
+// expanded forever. Only object definitions are cut faithfully: a recursive
+// array definition also becomes an open object where it is cut, because
+// Gemini requires an array's items and doesn't enforce maxItems.
+type schemaConverter struct {
+	root      map[string]any
+	resolving map[string]bool // $refs being expanded on the current path
+	expanded  int             // $refs inlined so far
+}
+
+func (c *schemaConverter) convert(genkitSchema map[string]any) (*genai.Schema, error) {
 	// this covers genkitSchema == nil and {}
 	// genkitSchema will be {} if it's any
 	if len(genkitSchema) == 0 {
@@ -25,11 +48,17 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 		if !ok {
 			return nil, status.Errorf(status.ErrInvalidSchema, "invalid $ref value: not a string")
 		}
-		s, err := resolveRef(originalSchema, ref)
+		if c.resolving[ref] || c.expanded >= maxRefExpansions {
+			return &genai.Schema{Type: genai.TypeObject}, nil
+		}
+		s, err := resolveRef(c.root, ref)
 		if err != nil {
 			return nil, err
 		}
-		return toGeminiSchema(originalSchema, s)
+		c.expanded++
+		c.resolving[ref] = true
+		defer delete(c.resolving, ref)
+		return c.convert(s)
 	}
 
 	// Handle "anyOf" subschemas by finding the first valid schema definition.
@@ -56,7 +85,7 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 			if description, ok := genkitSchema["description"]; ok {
 				subSchema["description"] = description
 			}
-			res, err := toGeminiSchema(originalSchema, subSchema)
+			res, err := c.convert(subSchema)
 			if err == nil && res != nil && res.Type != "" {
 				return res, nil
 			}
@@ -160,7 +189,7 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 		schema.Enum = castToStringArray(v)
 	}
 	if v, ok := genkitSchema["items"]; ok {
-		items, err := toGeminiSchema(originalSchema, v.(map[string]any))
+		items, err := c.convert(v.(map[string]any))
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +198,7 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 	if val, ok := genkitSchema["properties"]; ok {
 		props := map[string]*genai.Schema{}
 		for k, v := range val.(map[string]any) {
-			p, err := toGeminiSchema(originalSchema, v.(map[string]any))
+			p, err := c.convert(v.(map[string]any))
 			if err != nil {
 				return nil, err
 			}
