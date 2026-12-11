@@ -651,6 +651,39 @@ describe('previousResponseId threading', () => {
     ]);
   });
 
+  it('chains onto the configured id when a later message chained onto it was not stored', () => {
+    const body = toOpenAIResponsesRequestBody('gpt-5', {
+      messages: [
+        { role: 'user', content: [{ text: 'u1' }] },
+        {
+          role: 'model',
+          content: [{ text: 'm0' }],
+          metadata: { openai: { responseId: 'resp_0', stored: true } },
+        },
+        { role: 'user', content: [{ text: 'u2' }] },
+        {
+          role: 'model',
+          content: [{ text: 'm1' }],
+          metadata: {
+            openai: {
+              responseId: 'resp_1',
+              previousResponseId: 'resp_0',
+              stored: false,
+            },
+          },
+        },
+        { role: 'user', content: [{ text: 'u3' }] },
+      ],
+      config: { previousResponseId: 'resp_0' },
+    });
+    expect(body.previous_response_id).toBe('resp_0');
+    expect(body.input).toEqual([
+      { role: 'user', content: [{ type: 'input_text', text: 'u2' }] },
+      { role: 'assistant', content: [{ type: 'output_text', text: 'm1' }] },
+      { role: 'user', content: [{ type: 'input_text', text: 'u3' }] },
+    ]);
+  });
+
   it('chains onto the configured id and sends every message when no model message has it', () => {
     const body = toOpenAIResponsesRequestBody('gpt-5', {
       messages: history,
