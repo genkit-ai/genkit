@@ -34,10 +34,16 @@ vi.mock('../../../src/utils/manager-utils.js');
 
 describe('agent list command', () => {
   let mockManager: { listActions: ReturnType<typeof vi.fn> };
+  let origArgv: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'agent', 'list'];
     process.exitCode = undefined;
+    agentList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     agentList.args = [];
     agentList.setOptionValue('json', undefined);
     agentList.setOptionValue('fields', undefined);
@@ -53,6 +59,7 @@ describe('agent list command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
@@ -139,31 +146,22 @@ describe('agent list command', () => {
 
   it('forwards -- <command...> and ignores trailing --', async () => {
     mockManager.listActions.mockResolvedValue({});
-    const origArgv = process.argv;
     process.argv = ['node', 'genkit', 'agent', 'list', '--', 'npm', 'start'];
-    try {
-      await agentList.parseAsync(['node', 'list', '--', 'npm', 'start']);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        { runtimeCommand: ['npm', 'start'], auth: undefined }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await agentList.parseAsync(['node', 'list', '--', 'npm', 'start']);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      { runtimeCommand: ['npm', 'start'], auth: undefined }
+    );
 
     vi.clearAllMocks();
     agentList.args = [];
     process.argv = ['node', 'genkit', 'agent', 'list', '--'];
-    try {
-      await agentList.parseAsync(['node', 'list', '--']);
-      expect(runWithManager).toHaveBeenCalledWith(
-        '/mock/project/root',
-        expect.any(Function),
-        { runtimeCommand: undefined, auth: undefined }
-      );
-    } finally {
-      process.argv = origArgv;
-    }
+    await agentList.parseAsync(['node', 'list', '--']);
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      { runtimeCommand: undefined, auth: undefined }
+    );
   });
 });

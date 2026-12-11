@@ -38,10 +38,17 @@ vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
 vi.mock('../../../src/utils/manager-utils.js');
 
 describe('agent run command', () => {
+  let origArgv: string[];
+
   beforeEach(() => {
     vi.clearAllMocks();
+    origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'agent', 'run'];
     process.exitCode = undefined;
     vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
+    agentRun
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     agentRun.args = [];
     agentRun.setOptionValue('prompt', undefined);
     agentRun.setOptionValue('sessionId', undefined);
@@ -55,6 +62,7 @@ describe('agent run command', () => {
   });
 
   afterEach(() => {
+    process.argv = origArgv;
     process.exitCode = undefined;
     vi.restoreAllMocks();
   });
