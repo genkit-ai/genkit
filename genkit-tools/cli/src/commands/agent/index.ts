@@ -15,8 +15,7 @@
  */
 
 import { Command } from 'commander';
-import { RUNTIME_HELP_SECTION } from '../../utils/action-utils.js';
-import { formatHelpSection } from '../../utils/help.js';
+import { RUNTIME_HELP_SECTION, formatHelpSection } from '../../utils/help.js';
 import { agentList } from './list.js';
 import { agentRun } from './run.js';
 import { agentView } from './view.js';

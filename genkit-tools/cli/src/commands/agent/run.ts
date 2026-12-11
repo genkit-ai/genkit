@@ -17,13 +17,15 @@
 import { logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
-  ACTION_RUN_JSON_FIELDS,
   addActionRunOptions,
   executeActionRun,
   parseRuntimeCommandArgs,
-  resolveActionKey,
   type ActionRunOptions,
-} from '../../utils/action-utils.js';
+} from '../../utils/action-cli.js';
+import {
+  ACTION_RUN_JSON_FIELDS,
+  resolveActionKey,
+} from '../../utils/actions.js';
 import { formatHelpSection } from '../../utils/help.js';
 
 export const AGENT_RUN_JSON_FIELDS = ACTION_RUN_JSON_FIELDS;
