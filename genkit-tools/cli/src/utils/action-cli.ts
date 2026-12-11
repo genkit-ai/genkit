@@ -138,8 +138,9 @@ export function parseRuntimeCommandArgs(
 
 /**
  * Attaches ephemeral runtime spawning support (`allowExcessArguments(true)`,
- * `--experimental-auth`, and the `RUNTIME` help section) to a runtime-backed
- * command (`list`, `view`, or `run`).
+ * `--experimental-auth`, the `RUNTIME` help section, and a `preAction` guard
+ * ensuring required positional arguments precede `-- <command...>`) to a
+ * runtime-backed command (`list`, `view`, or `run`).
  */
 export function addRuntimeCommandOptions(cmd: Command): Command {
   return cmd
@@ -150,7 +151,19 @@ export function addRuntimeCommandOptions(cmd: Command): Command {
         EXPERIMENTAL_AUTH_OPTION_HELP
       ).helpGroup('Experimental Flags')
     )
-    .addHelpText('after', RUNTIME_HELP_SECTION);
+    .addHelpText('after', RUNTIME_HELP_SECTION)
+    .hook('preAction', (thisCommand) => {
+      const { commandArgs, runtimeCommand } =
+        parseRuntimeCommandArgs(thisCommand);
+      const requiredArgs = thisCommand.registeredArguments.filter(
+        (arg) => arg.required
+      );
+      if (runtimeCommand && commandArgs.length < requiredArgs.length) {
+        thisCommand.error(
+          `error: missing required argument '${requiredArgs[commandArgs.length].name()}'`
+        );
+      }
+    });
 }
 
 /**
