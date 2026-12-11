@@ -379,11 +379,11 @@ export function toRequestBody(
   }
   const bodyRecord = body as unknown as Record<string, unknown>;
   for (const key in bodyRecord) {
-    if (
-      !bodyRecord[key] ||
-      (Array.isArray(bodyRecord[key]) && !(bodyRecord[key] as unknown[]).length)
-    )
-      delete bodyRecord[key];
+    const value = bodyRecord[key];
+    const isEmpty = Array.isArray(value)
+      ? !value.length
+      : value === undefined || value === null;
+    if (isEmpty) delete bodyRecord[key];
   }
   return body;
 }
