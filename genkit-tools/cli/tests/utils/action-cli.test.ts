@@ -339,6 +339,20 @@ describe('action-cli', () => {
       );
     });
 
+    it('rejects -- <command...> when the required action/flow argument is missing before --', async () => {
+      process.argv = ['node', 'genkit', 'flow', 'run', '--', 'npm', 'start'];
+      const cmd = new Command();
+      cmd.args = ['npm', 'start'];
+
+      await executeActionRun('/flow/npm', 'start', {}, cmd);
+
+      expect(logger.error).toHaveBeenCalledWith(
+        'Missing required action/flow argument before `--`.'
+      );
+      expect(process.exitCode).toBe(1);
+      expect(runWithManager).not.toHaveBeenCalled();
+    });
+
     it('rejects --stream combined with --json before starting manager', async () => {
       const cmd = new Command();
       cmd.args = ['/flow/greet'];

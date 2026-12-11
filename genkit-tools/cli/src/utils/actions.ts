@@ -77,21 +77,6 @@ export function normalizeActionKey(key: string): string {
 }
 
 /**
- * Resolves a short resource name or already-prefixed key into a canonical
- * `/<actionType>/<name>` action key.
- */
-export function resolveActionKey(
-  nameOrKey: string,
-  actionType: string
-): string {
-  const stripped = nameOrKey.startsWith('/') ? nameOrKey.slice(1) : nameOrKey;
-  if (stripped.startsWith(`${actionType}/`)) {
-    return `/${stripped}`;
-  }
-  return `/${actionType}/${stripped}`;
-}
-
-/**
  * Action type aliases matching Dev UI grouping: filtering by a canonical type
  * includes its newer/variant action type, while explicit variant types still
  * match strictly.
@@ -101,6 +86,26 @@ const ACTION_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   prompt: ['prompt', 'executable-prompt'],
   model: ['model', 'background-model'],
 };
+
+/**
+ * Resolves a short resource name or already-prefixed key into a canonical
+ * `/<actionType>/<name>` action key, preserving already-prefixed variant keys
+ * belonging to `actionType` (e.g. `background-model` under `model`, `tool.v2`
+ * under `tool`, `executable-prompt` under `prompt`).
+ */
+export function resolveActionKey(
+  nameOrKey: string,
+  actionType: string
+): string {
+  const stripped = nameOrKey.startsWith('/') ? nameOrKey.slice(1) : nameOrKey;
+  const prefixes = Object.hasOwn(ACTION_TYPE_ALIASES, actionType)
+    ? ACTION_TYPE_ALIASES[actionType]
+    : [actionType];
+  if (prefixes.some((prefix) => stripped.startsWith(`${prefix}/`))) {
+    return `/${stripped}`;
+  }
+  return `/${actionType}/${stripped}`;
+}
 
 /**
  * Versioned action pairs `[legacyType, newerType]` that can be double-registered
