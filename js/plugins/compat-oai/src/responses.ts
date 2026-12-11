@@ -486,10 +486,13 @@ export function toOpenAIResponsesRequestBody(
     top_logprobs: topLogProbs ?? passthrough.top_logprobs,
     store: store ?? false,
   };
-  if (body.top_logprobs != null) {
-    const callerInclude = Array.isArray(body.include) ? body.include : [];
-    body.include = [...new Set([LOGPROBS_INCLUDE, ...callerInclude])];
-  }
+  const include = [
+    ...(body.top_logprobs != null ? [LOGPROBS_INCLUDE] : []),
+    ...(Array.isArray(body.include) ? body.include : []),
+    // Without a stored response, reasoning replays only from its encrypted content.
+    ...(body.store === false ? ['reasoning.encrypted_content' as const] : []),
+  ];
+  if (include.length) body.include = [...new Set(include)];
 
   const tools = [
     ...(request.tools ?? []).map(toOpenAIResponsesTool),
