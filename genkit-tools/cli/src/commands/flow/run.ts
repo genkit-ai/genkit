@@ -15,14 +15,10 @@
  */
 
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import {
-  findProjectRoot,
-  isRecord,
-  logger,
-} from '@genkit-ai/tools-common/utils';
+import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import * as clc from 'colorette';
 import { Command } from 'commander';
-import { readFile, writeFile } from 'fs/promises';
+import { writeFile } from 'fs/promises';
 import { formatHelpSection } from '../../utils/help.js';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
@@ -37,25 +33,18 @@ interface FlowRunOptions {
   experimentalAuth?: boolean;
   output?: string;
   stream?: boolean;
-  batch?: string;
-  label?: string;
   context?: Record<string, unknown>;
 }
 
-/** Command to run a flow with single or batch input. */
+/** Command to run a flow with provided input data. */
 export const flowRun = new Command('run')
   .allowExcessArguments(true)
   .usage('[flags] <flowName> [data] [-- <command...>]')
-  .description('Run a flow using provided data or a batch input file')
+  .description('Run a flow using provided data')
   .argument('<flowName>', 'Name of the flow to run')
   .argument('[data]', 'JSON data to use to start the flow')
   .option('-s, --stream', 'Stream output')
   .option('-c, --context <JSON>', 'JSON object passed to context', parseJson)
-  .option(
-    '--batch <file>',
-    'JSON file containing an array of inputs to batch run'
-  )
-  .option('--label <label>', 'Label flow runs in this batch (requires --batch)')
   .option(
     '--output <filename>',
     'Name of the output file to write the flow result'
@@ -68,7 +57,6 @@ export const flowRun = new Command('run')
     formatHelpSection('EXAMPLES', [
       `$ genkit flow run myFlow '{"topic": "pizza"}'`,
       `$ genkit flow run myFlow --stream '{"topic": "pizza"}'`,
-      '$ genkit flow run myFlow --batch inputs.json --output results.json',
       `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm start`,
     ])
   )
@@ -96,97 +84,6 @@ export const flowRun = new Command('run')
           );
           actualData = commandArgs.length > 1 ? commandArgs[1] : undefined;
         }
-      }
-
-      const hasBatch = options.batch !== undefined;
-      if (hasBatch && actualData !== undefined) {
-        logger.error('Cannot specify both [data] and --batch <file>.');
-        process.exitCode = 1;
-        return;
-      }
-
-      if (hasBatch && options.stream) {
-        logger.error('--stream is not supported with --batch.');
-        process.exitCode = 1;
-        return;
-      }
-
-      if (options.label && !hasBatch) {
-        logger.error('--label can only be used with --batch.');
-        process.exitCode = 1;
-        return;
-      }
-
-      if (options.batch !== undefined) {
-        let inputs: unknown[];
-        try {
-          const parsed: unknown = JSON.parse(
-            await readFile(options.batch, 'utf8')
-          );
-          if (!Array.isArray(parsed) || parsed.length === 0) {
-            throw new Error('batch input data must be a non-empty array');
-          }
-          inputs = parsed;
-          const first = parsed[0];
-          if (isRecord(first) && Object.hasOwn(first, 'input')) {
-            // If object has "input" field, use that instead.
-            inputs = parsed.map((d) => (isRecord(d) ? d.input : undefined));
-          }
-        } catch (e: unknown) {
-          logger.error(
-            `Error reading batch file '${options.batch}': ${e instanceof Error ? e.message : String(e)}`
-          );
-          process.exitCode = 1;
-          return;
-        }
-
-        const projectRoot = await findProjectRoot();
-
-        const runBatchAction = async (manager: BaseRuntimeManager) => {
-          const outputValues: { input: unknown; output: unknown }[] = [];
-          for (const inputItem of inputs) {
-            logger.debug(`Running '/flow/${flowName}'...`);
-            const response = await manager.runAction({
-              key: `/flow/${flowName}`,
-              input: inputItem,
-              context: options.context,
-              telemetryLabels: options.label
-                ? { batchRun: options.label }
-                : undefined,
-            });
-
-            writeStderr(clc.green('Result:'));
-            const resultOutput =
-              typeof response.result === 'string'
-                ? response.result
-                : JSON.stringify(response.result, undefined, '  ');
-            writeStdout(resultOutput);
-            if (response.telemetry?.traceId) {
-              writeStderr(
-                `${clc.cyan('Trace ID:')} ${response.telemetry.traceId}`
-              );
-            }
-
-            outputValues.push({
-              input: inputItem,
-              output: response.result,
-            });
-          }
-
-          if (options.output) {
-            await writeFile(
-              options.output,
-              JSON.stringify(outputValues, undefined, ' ')
-            );
-          }
-        };
-
-        await runWithManager(projectRoot, runBatchAction, {
-          runtimeCommand,
-          waitForActionKeys: [`/flow/${flowName}`],
-          auth: options.experimentalAuth,
-        });
-        return;
       }
 
       let parsedInput: unknown;

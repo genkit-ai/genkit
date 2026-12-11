@@ -30,7 +30,7 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
 - `flow run [flags] <flowName> [data] [-- <command...>]`
 
-  run a flow using provided data or a batch input file (`--batch <file>`)
+  run a flow using provided data
 
 - `trace list [flags]`, `trace view [flags] <traceId>`
 

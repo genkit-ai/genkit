@@ -72,14 +72,21 @@ const knownCommandNames = new Set(
 const RENAMED_COMMANDS: Record<string, string> = {
   'start:flutter': 'genkit start --flutter',
   'flow:run': 'genkit flow run',
-  'flow:batch-run': 'genkit flow run <flowName> --batch <file>',
-  'flow:batchRun': 'genkit flow run <flowName> --batch <file>',
   'trace:list': 'genkit trace list',
   'trace:get': 'genkit trace view',
   'log:list': 'genkit log list',
   'docs:list': 'genkit docs list',
   'docs:read': 'genkit docs view',
   'docs:search': 'genkit docs search',
+};
+
+/**
+ * Guidance for 1.x commands removed without a direct replacement in 2.0.
+ */
+const REMOVED_COMMANDS: Record<string, string> = {
+  'flow:batch-run':
+    'Run `genkit flow run <flowName> [data]` in a loop instead.',
+  'flow:batchRun': 'Run `genkit flow run <flowName> [data]` in a loop instead.',
 };
 
 function getCommandPath(cmd: Command): string[] {
@@ -207,7 +214,10 @@ export async function startCLI(): Promise<void> {
     }
   }
 
-  applyHelpConfig(program, { renamedCommands: RENAMED_COMMANDS });
+  applyHelpConfig(program, {
+    renamedCommands: RENAMED_COMMANDS,
+    removedCommands: REMOVED_COMMANDS,
+  });
   program.addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
