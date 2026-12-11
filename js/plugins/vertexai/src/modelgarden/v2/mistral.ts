@@ -476,14 +476,22 @@ function validateToolSequence(messages: MistralMessage[]) {
   });
 }
 
+function fromMistralDeltaText(content: DeltaMessage['content']): string {
+  if (typeof content === 'string') return content;
+  return (content ?? [])
+    .map((chunk) => (chunk.type === 'text' ? chunk.text : ''))
+    .join('');
+}
+
 export function fromMistralCompletionChunk(chunk: CompletionChunk): Part[] {
   if (!chunk.choices?.[0]?.delta) return [];
 
   const delta = chunk.choices[0].delta;
   const parts: Part[] = [];
 
-  if (typeof delta.content === 'string') {
-    parts.push({ text: delta.content });
+  const text = fromMistralDeltaText(delta.content);
+  if (text) {
+    parts.push({ text });
   }
 
   if (delta.toolCalls) {
@@ -506,17 +514,10 @@ export function fromMistralCompletionChunk(chunk: CompletionChunk): Part[] {
   return parts;
 }
 
-function fromMistralDeltaText(content: DeltaMessage['content']): string {
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((chunk) => (chunk.type === 'text' ? chunk.text : ''))
-    .join('');
-}
-
 export function fromMistralCompletionChunks(
   chunks: CompletionChunk[]
 ): ModelResponseData {
-  const choices = chunks.flatMap((chunk) => chunk.choices.slice(0, 1));
+  const choices = chunks.flatMap((chunk) => chunk.choices?.slice(0, 1) ?? []);
   const finishReason = choices.reduce<
     ChatCompletionChoiceFinishReason | undefined
   >((last, choice) => choice.finishReason ?? last, undefined);
@@ -529,10 +530,13 @@ export function fromMistralCompletionChunks(
     message: {
       role: 'model',
       content: fromMistralMessage({
-        content: choices
-          .map(({ delta }) => fromMistralDeltaText(delta.content))
-          .join(''),
-        toolCalls: choices.flatMap(({ delta }) => delta.toolCalls ?? []),
+        content:
+          choices
+            .map(({ delta }) => fromMistralDeltaText(delta?.content))
+            .join('') || null,
+        toolCalls: choices.flatMap(({ delta }) =>
+          (delta?.toolCalls ?? []).filter((toolCall) => !!toolCall.function)
+        ),
       }),
     },
     finishReason: fromMistralFinishReason(finishReason),

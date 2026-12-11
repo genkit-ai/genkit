@@ -18,6 +18,8 @@ import type {
   ChatCompletionRequest,
   ChatCompletionResponse,
   CompletionChunk,
+  DeltaMessage,
+  ToolCall,
 } from '@mistralai/mistralai-gcp/models/components';
 import { Chat } from '@mistralai/mistralai-gcp/sdk/chat.js';
 import * as assert from 'assert';
@@ -644,6 +646,20 @@ describe('fromMistralCompletionChunk', () => {
     assert.deepEqual(parts, []); // Should skip invalid tool call
   });
 
+  it('should read text from a content chunk array', () => {
+    const parts = fromMistralCompletionChunk(
+      streamChunk({ content: [{ type: 'text', text: 'Bonjour' }] })
+    );
+    assert.deepEqual(parts, [{ text: 'Bonjour' }]);
+  });
+
+  it('should skip empty text', () => {
+    const parts = fromMistralCompletionChunk(
+      streamChunk({ role: 'assistant', content: '' })
+    );
+    assert.deepEqual(parts, []);
+  });
+
   it('should handle mixed content chunk', () => {
     const chunk = {
       id: 'chunk_1',
@@ -685,14 +701,14 @@ describe('fromMistralCompletionChunk', () => {
 });
 
 function streamChunk(
-  delta: Record<string, unknown>,
-  finishReason: string | null = null
+  delta: DeltaMessage,
+  finishReason: CompletionChunk['choices'][number]['finishReason'] = null
 ): CompletionChunk {
   return {
     id: 'chunk_1',
     model: MODEL_ID,
     choices: [{ index: 0, delta, finishReason }],
-  } as unknown as CompletionChunk;
+  };
 }
 
 async function* streamEvents(chunks: CompletionChunk[], error?: Error) {
@@ -725,7 +741,7 @@ describe('fromMistralCompletionChunks', () => {
   });
 
   it('should keep streamed tool calls', () => {
-    const toolCall = {
+    const toolCall: ToolCall = {
       id: 'call_123',
       type: 'function',
       function: {
@@ -739,7 +755,6 @@ describe('fromMistralCompletionChunks', () => {
     ]);
 
     assert.deepStrictEqual(response.message?.content, [
-      { text: '' },
       {
         toolRequest: {
           ref: 'call_123',
@@ -762,10 +777,35 @@ describe('fromMistralCompletionChunks', () => {
     ]);
   });
 
+  it('should skip chunks without choices or delta', () => {
+    const response = fromMistralCompletionChunks([
+      { id: 'chunk_1', model: MODEL_ID } as unknown as CompletionChunk,
+      {
+        id: 'chunk_2',
+        model: MODEL_ID,
+        choices: [{ index: 0, finishReason: 'stop' }],
+      } as unknown as CompletionChunk,
+      streamChunk({ content: 'Hi' }),
+    ]);
+
+    assert.deepStrictEqual(response.message?.content, [{ text: 'Hi' }]);
+    assert.strictEqual(response.finishReason, 'stop');
+  });
+
+  it('should skip tool calls without a function like the streamed chunks do', () => {
+    const response = fromMistralCompletionChunks([
+      streamChunk({
+        toolCalls: [{ id: 'call_123' } as unknown as ToolCall],
+      }),
+    ]);
+
+    assert.deepStrictEqual(response.message?.content, []);
+  });
+
   it('should handle an empty stream', () => {
     const response = fromMistralCompletionChunks([]);
 
-    assert.deepStrictEqual(response.message?.content, [{ text: '' }]);
+    assert.deepStrictEqual(response.message?.content, []);
     assert.strictEqual(response.finishReason, 'other');
     assert.deepStrictEqual(response.usage, {
       inputTokens: undefined,
