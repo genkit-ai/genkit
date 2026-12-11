@@ -14,9 +14,12 @@
  * limitations under the License.
  */
 
-import { Channel, createTask } from '@genkit-ai/core/async';
+import { Channel, createTask } from '../core/async.js';
+import { GenkitError } from '../core/error.js';
+import { errorFromBody } from './errors.js';
 
-const __flowStreamDelimiter = '\n\n';
+// SSE events end with a blank line; servers and proxies may use LF or CRLF.
+const __flowStreamDelimiter = /\r?\n\r?\n/;
 
 /**
  * Invoke and stream response from a deployed flow.
@@ -35,6 +38,10 @@ const __flowStreamDelimiter = '\n\n';
  * }
  * console.log(await response.output);
  * ```
+ *
+ * A failure rejects `output` (and `stream`) with a {@link GenkitError}
+ * carrying the server's `status` and message. The raw error body is kept in
+ * `detail`.
  */
 export function streamFlow<O = any, S = any, Init = any>({
   url,
@@ -64,7 +71,7 @@ export function streamFlow<O = any, S = any, Init = any>({
   const channel = new Channel<S>();
   const streamIdTask = createTask<string | null>();
 
-  const operationPromise = __flowRunEnvelope({
+  const operationPromise = __flowRunEnvelope<O, S>({
     url,
     input,
     init,
@@ -89,7 +96,9 @@ export function streamFlow<O = any, S = any, Init = any>({
   };
 }
 
-async function __flowRunEnvelope({
+// `O` and `S` are what the caller says the flow returns and streams; the wire
+// is untyped, so frames are cast to them unchecked.
+async function __flowRunEnvelope<O, S>({
   url,
   input,
   init,
@@ -101,11 +110,11 @@ async function __flowRunEnvelope({
   url: string;
   input: any;
   init?: any;
-  sendChunk: (chunk: any) => void;
+  sendChunk: (chunk: S) => void;
   headers?: Record<string, string>;
   abortSignal?: AbortSignal;
   responseCallback?: (response: Response) => void;
-}) {
+}): Promise<O> {
   const response = await fetch(url, {
     method: 'POST',
     body: JSON.stringify({
@@ -123,64 +132,134 @@ async function __flowRunEnvelope({
     responseCallback(response);
   }
   if (response.status === 204) {
-    throw new Error('NOT_FOUND: Stream not found.');
+    throw new GenkitError({
+      status: 'NOT_FOUND',
+      message: 'Stream not found.',
+      responseMetadata: { httpStatus: 204 },
+    });
   }
   if (response.status !== 200) {
-    throw new Error(
-      `Server returned: ${response.status}: ${await response.text()}`
-    );
+    throw await streamHttpError(response);
   }
   if (!response.body) {
-    throw new Error('Response body is empty');
+    throw new GenkitError({
+      status: 'UNKNOWN',
+      message: 'Response body is empty.',
+    });
   }
-  var reader = response.body.getReader();
-  var decoder = new TextDecoder();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
 
   let buffer = '';
   while (true) {
-    const result = await reader.read();
-    const decodedValue = decoder.decode(result.value);
-    if (decodedValue) {
-      buffer += decodedValue;
-    }
-    // If buffer includes the delimiter that means we are still receiving chunks.
-    while (buffer.includes(__flowStreamDelimiter)) {
-      const chunk = JSON.parse(
-        buffer
-          .substring(0, buffer.indexOf(__flowStreamDelimiter))
-          .substring('data: '.length)
-      );
-      if (chunk.hasOwnProperty('message')) {
-        sendChunk(chunk.message);
-      } else if (chunk.hasOwnProperty('result')) {
-        return chunk.result;
-      } else if (chunk.hasOwnProperty('error')) {
-        throw new Error(
-          `${chunk.error.status}: ${chunk.error.message}\n${chunk.error.details}`
-        );
-      } else {
-        throw new Error('unknown chunk format: ' + JSON.stringify(chunk));
+    const { done, value } = await reader.read();
+    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+    let match: RegExpExecArray | null;
+    while ((match = __flowStreamDelimiter.exec(buffer)) !== null) {
+      const frame = readFrame(buffer.substring(0, match.index));
+      buffer = buffer.substring(match.index + match[0].length);
+      if (frame.kind === 'chunk') {
+        sendChunk(frame.value as S);
+      } else if (frame.kind === 'result') {
+        return frame.value as O;
       }
-      buffer = buffer.substring(
-        buffer.indexOf(__flowStreamDelimiter) + __flowStreamDelimiter.length
-      );
     }
+    if (done) break;
   }
-  throw new Error('stream did not terminate correctly');
+  throw new GenkitError({
+    status: 'UNAVAILABLE',
+    message: 'Stream ended without a result.',
+    detail: buffer || undefined,
+  });
 }
 
 /**
- * The error {@link runFlow} throws for a response that is not a 200, carrying
- * the HTTP status and the body so a caller can tell a missing route from an
- * error the action itself reported.
+ * Splits a server-sent event into its field values by name (`data`,
+ * `error`, ...). Repeated fields are joined with newlines, per the SSE spec.
  */
-export class HttpStatusError extends Error {
-  constructor(
-    readonly httpStatus: number,
-    readonly body: string
-  ) {
-    super(`Server returned: ${httpStatus}: ${body}`);
+function parseSseFields(frame: string): Map<string, string> {
+  const fields = new Map<string, string>();
+  for (const rawLine of frame.split('\n')) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    // Blank lines and `:` comments (keep-alives) carry no fields.
+    if (!line || line.startsWith(':')) continue;
+    const colon = line.indexOf(':');
+    const name = colon === -1 ? line : line.substring(0, colon);
+    let value = colon === -1 ? '' : line.substring(colon + 1);
+    if (value.startsWith(' ')) value = value.substring(1);
+    const previous = fields.get(name);
+    fields.set(name, previous === undefined ? value : `${previous}\n${value}`);
   }
+  return fields;
+}
+
+type StreamFrame =
+  | { kind: 'chunk'; value: unknown }
+  | { kind: 'result'; value: unknown }
+  | { kind: 'skip' };
+
+/**
+ * Reads one stream frame, throwing the {@link GenkitError} an error frame
+ * carries. Errors come as `data: {"error": {...}}`; the legacy `error:`
+ * field (wrapped `{"error": {...}}`, or a bare `{status, message}`) is
+ * accepted too. Only the payload's top-level key decides what a frame is, so
+ * an `error` field inside a chunk or result stays data.
+ */
+function readFrame(frame: string): StreamFrame {
+  const fields = parseSseFields(frame);
+  const error = fields.get('error');
+  if (error !== undefined) {
+    throw errorFromBody(error, { fallbackMessage: 'Unknown streaming error.' });
+  }
+  const data = fields.get('data');
+  if (data === undefined) return { kind: 'skip' };
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    payload = undefined;
+  }
+  if (typeof payload === 'object' && payload !== null) {
+    if ('message' in payload) return { kind: 'chunk', value: payload.message };
+    if ('result' in payload) return { kind: 'result', value: payload.result };
+    if ('error' in payload) {
+      throw errorFromBody(data, {
+        fallbackMessage: 'Unknown streaming error.',
+      });
+    }
+  }
+  throw new GenkitError({
+    status: 'UNKNOWN',
+    message: 'Unknown stream frame format.',
+    detail: data,
+  });
+}
+
+/** The {@link GenkitError} for a non-200 response. */
+async function httpError(response: Response): Promise<GenkitError> {
+  return errorFromBody(await response.text(), {
+    httpStatus: response.status,
+    fallbackMessage: `Server returned HTTP ${response.status}.`,
+  });
+}
+
+/**
+ * Like {@link httpError}, but also reads an SSE-framed body
+ * (`error: {...}\n\nEND`), which some servers (ex. `@genkit-ai/next` when
+ * the context provider fails) send with a non-200 status on streaming calls.
+ * The whole raw body stays in `detail`.
+ */
+async function streamHttpError(response: Response): Promise<GenkitError> {
+  const body = await response.text();
+  const match = __flowStreamDelimiter.exec(body);
+  const sseError = match
+    ? parseSseFields(body.substring(0, match.index)).get('error')
+    : undefined;
+  return errorFromBody(sseError ?? body, {
+    httpStatus: response.status,
+    fallbackMessage: `Server returned HTTP ${response.status}.`,
+    detail: body,
+  });
 }
 
 /**
@@ -197,6 +276,11 @@ export class HttpStatusError extends Error {
  * });
  * console.log(await response);
  * ```
+ *
+ * A failure throws a {@link GenkitError} carrying the server's `status` and
+ * message; the HTTP status code only decides `status` when the response body
+ * is not a Genkit error. The raw body is kept in `detail`, and the HTTP
+ * status code in `responseMetadata.httpStatus`.
  */
 export async function runFlow<O = any, Init = any>({
   url,
@@ -229,21 +313,32 @@ export async function runFlow<O = any, Init = any>({
     signal: abortSignal,
   });
   if (response.status !== 200) {
-    throw new HttpStatusError(response.status, await response.text());
+    throw await httpError(response);
   }
-  const wrappedResult = (await response.json()) as
-    | { result: O }
-    | { error: unknown };
-  if ('error' in wrappedResult) {
-    if (typeof wrappedResult.error === 'string') {
-      throw new Error(wrappedResult.error);
-    }
-    // TODO: The callable protocol defines an HttpError that has a JSON format of
-    // details?: string
-    // httpErrorCode: { canonicalName: string }
-    // message: string
-    // Should we create a new error class that parses this and exposes it as fields?
-    throw new Error(JSON.stringify(wrappedResult.error));
+  const body = await response.text();
+  let wrapped: unknown;
+  try {
+    wrapped = JSON.parse(body);
+  } catch {
+    wrapped = undefined;
   }
-  return wrappedResult.result;
+  if (
+    typeof wrapped !== 'object' ||
+    wrapped === null ||
+    Array.isArray(wrapped)
+  ) {
+    throw new GenkitError({
+      status: 'UNKNOWN',
+      message: 'Unknown response format.',
+      detail: body,
+    });
+  }
+  if ('error' in wrapped) {
+    throw errorFromBody(body, {
+      httpStatus: response.status,
+      fallbackMessage: 'Unknown server error.',
+    });
+  }
+  // The result is whatever the flow returned; its shape is the caller's `O`.
+  return ('result' in wrapped ? wrapped.result : undefined) as O;
 }

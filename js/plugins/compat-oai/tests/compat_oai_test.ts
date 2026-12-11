@@ -15,14 +15,6 @@
  * limitations under the License.
  */
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  jest,
-} from '@jest/globals';
 import type {
   GenerateRequest,
   GenerateResponseChunkData,
@@ -38,6 +30,8 @@ import type {
   ChatCompletionMessageToolCall,
   ChatCompletionRole,
 } from 'openai/resources/index.mjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineCompatOpenAIEmbedder } from '../src/embedder.js';
 import {
   ModelRequestBuilder,
   fromOpenAIChoice,
@@ -48,15 +42,16 @@ import {
   toOpenAIRequestBody,
   toOpenAIRole,
   toOpenAITextAndMedia,
-} from '../src/model';
-import { FakeOpenAIServer } from './fake_openai_server';
+  toOpenAITool,
+} from '../src/model.js';
+import { FakeOpenAIServer } from './fake_openai_server.js';
 
-jest.mock('genkit/model', () => {
+vi.mock('genkit/model', async () => {
   const originalModule =
-    jest.requireActual<typeof import('genkit/model')>('genkit/model');
+    await vi.importActual<typeof import('genkit/model')>('genkit/model');
   return {
     ...originalModule,
-    defineModel: jest.fn((_, runner) => {
+    defineModel: vi.fn((_, runner) => {
       return runner;
     }),
   };
@@ -370,6 +365,62 @@ describe('toOpenAiMessages', () => {
       ],
     },
     {
+      should: 'transform tool response multipart content correctly',
+      inputMessages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                ref: 'call_1',
+                name: 'screenshot',
+                output: { title: 'Home' },
+                content: [
+                  { text: 'caption' },
+                  {
+                    media: {
+                      url: 'data:image/png;base64,AAA',
+                      contentType: 'image/png',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:application/gzip;base64,H4sI',
+                      contentType: 'application/gzip',
+                    },
+                  },
+                  { resource: { uri: 'demo://resource/1' } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      expectedOutput: [
+        {
+          role: 'tool',
+          tool_call_id: 'call_1',
+          content: [
+            '{"title":"Home"}',
+            'caption',
+            '[application/gzip content omitted: not supported by the model]',
+            'Resource: demo://resource/1',
+            '[1 media part(s) follow in the next message]',
+          ].join('\n\n'),
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Media returned by tool "screenshot":' },
+            {
+              type: 'image_url',
+              image_url: { url: 'data:image/png;base64,AAA', detail: 'auto' },
+            },
+          ],
+        },
+      ],
+    },
+    {
       should: 'transform text content correctly',
       inputMessages: [
         { role: 'user', content: [{ text: 'hi' }] },
@@ -431,6 +482,112 @@ describe('toOpenAiMessages', () => {
       expect(actualOutput).toStrictEqual(test.expectedOutput);
     });
   }
+
+  it('orders parallel tool messages before a single trailing user message for media', () => {
+    const actualOutput = toOpenAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            toolResponse: {
+              ref: 'call_1',
+              name: 'firstShot',
+              output: { ok: true },
+              content: [
+                {
+                  media: {
+                    url: 'data:image/png;base64,AAA',
+                    contentType: 'image/png',
+                  },
+                },
+              ],
+            },
+          },
+          {
+            toolResponse: {
+              ref: 'call_2',
+              name: 'secondShot',
+              output: { ok: true },
+              content: [
+                {
+                  media: {
+                    url: 'data:image/jpeg;base64,BBB',
+                    contentType: 'image/jpeg',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(actualOutput).toStrictEqual([
+      {
+        role: 'tool',
+        tool_call_id: 'call_1',
+        content: '{"ok":true}\n\n[1 media part(s) follow in the next message]',
+      },
+      {
+        role: 'tool',
+        tool_call_id: 'call_2',
+        content: '{"ok":true}\n\n[1 media part(s) follow in the next message]',
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Media returned by tool "firstShot":' },
+          {
+            type: 'image_url',
+            image_url: { url: 'data:image/png;base64,AAA', detail: 'auto' },
+          },
+          { type: 'text', text: 'Media returned by tool "secondShot":' },
+          {
+            type: 'image_url',
+            image_url: { url: 'data:image/jpeg;base64,BBB', detail: 'auto' },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('degrades tool response images to notes when media is disabled', () => {
+    const actualOutput = toOpenAIMessages(
+      [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                ref: 'call_1',
+                name: 'screenshot',
+                output: { ok: true },
+                content: [
+                  {
+                    media: {
+                      url: 'data:image/png;base64,AAA',
+                      contentType: 'image/png',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      'auto',
+      { media: false }
+    );
+
+    expect(actualOutput).toStrictEqual([
+      {
+        role: 'tool',
+        tool_call_id: 'call_1',
+        content:
+          '{"ok":true}\n\n[image/png content omitted: not supported by the model]',
+      },
+    ]);
+  });
 });
 
 describe('fromOpenAiToolCall', () => {
@@ -978,6 +1135,38 @@ describe('fromOpenAiChunkChoice', () => {
   }
 });
 
+describe('toOpenAITool', () => {
+  const inputSchema = {
+    type: 'object',
+    properties: { a: { type: 'number' } },
+  };
+
+  it('sends the description', () => {
+    expect(
+      toOpenAITool({
+        name: 'add',
+        description: 'Adds two numbers',
+        inputSchema,
+      })
+    ).toEqual({
+      type: 'function',
+      function: {
+        name: 'add',
+        description: 'Adds two numbers',
+        parameters: inputSchema,
+      },
+    });
+  });
+
+  it('leaves out an empty or blank description', () => {
+    for (const description of ['', '  \n']) {
+      expect(
+        toOpenAITool({ name: 'add', description, inputSchema }).function
+      ).not.toHaveProperty('description');
+    }
+  });
+});
+
 describe('toOpenAiRequestBody', () => {
   const testCases = [
     {
@@ -1110,6 +1299,8 @@ describe('toOpenAiRequestBody', () => {
             type: 'function',
             function: {
               name: 'tellAFunnyJoke',
+              description:
+                'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
               parameters: {
                 type: 'object',
                 properties: { topic: { type: 'string' } },
@@ -1207,6 +1398,8 @@ describe('toOpenAiRequestBody', () => {
             type: 'function',
             function: {
               name: 'tellAFunnyJoke',
+              description:
+                'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
               parameters: {
                 type: 'object',
                 properties: { topic: { type: 'string' } },
@@ -1302,6 +1495,8 @@ describe('toOpenAiRequestBody', () => {
             type: 'function',
             function: {
               name: 'tellAFunnyJoke',
+              description:
+                'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
               parameters: {
                 type: 'object',
                 properties: { topic: { type: 'string' } },
@@ -1397,6 +1592,8 @@ describe('toOpenAiRequestBody', () => {
             type: 'function',
             function: {
               name: 'tellAFunnyJoke',
+              description:
+                'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
               parameters: {
                 type: 'object',
                 properties: { topic: { type: 'string' } },
@@ -1551,6 +1748,8 @@ describe('toOpenAiRequestBody', () => {
           type: 'function',
           function: {
             name: 'tellAFunnyJoke',
+            description:
+              'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
             parameters: {
               type: 'object',
               properties: { topic: { type: 'string' } },
@@ -1713,6 +1912,8 @@ describe('toOpenAiRequestBody', () => {
           type: 'function',
           function: {
             name: 'tellAFunnyJoke',
+            description:
+              'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
             parameters: {
               type: 'object',
               properties: { topic: { type: 'string' } },
@@ -1819,6 +2020,36 @@ describe('toOpenAiRequestBody', () => {
     expect(actualOutput.strict).toBeUndefined();
   });
 
+  it('keeps falsy config values and drops unset ones', () => {
+    const request = {
+      messages: [{ role: 'user', content: [{ text: 'hello' }] }],
+      config: {
+        temperature: 0,
+        presencePenalty: 0,
+        frequencyPenalty: 0,
+        logProbs: false,
+        parallel_tool_calls: false,
+        topP: undefined,
+        reasoning_effort: '',
+        top_logprobs: NaN,
+      },
+      tools: [],
+    } as unknown as GenerateRequest;
+
+    const actualOutput = toOpenAIRequestBody('gpt-4o', request) as any;
+
+    expect(actualOutput.temperature).toBe(0);
+    expect(actualOutput.presence_penalty).toBe(0);
+    expect(actualOutput.frequency_penalty).toBe(0);
+    expect(actualOutput.logprobs).toBe(false);
+    expect(actualOutput.parallel_tool_calls).toBe(false);
+    expect(actualOutput).not.toHaveProperty('top_p');
+    expect(actualOutput).not.toHaveProperty('reasoning_effort');
+    expect(actualOutput).not.toHaveProperty('top_logprobs');
+    expect(actualOutput).not.toHaveProperty('stop');
+    expect(actualOutput).not.toHaveProperty('tools');
+  });
+
   it('rejects strict output without a JSON schema', () => {
     const request = {
       messages: [{ role: 'user', content: [{ text: 'hello' }] }],
@@ -1874,7 +2105,7 @@ describe('openAIModelRunner', () => {
     const openaiClient = {
       chat: {
         completions: {
-          create: jest.fn(async () => ({
+          create: vi.fn(async () => ({
             choices: [{ message: { content: 'response' } }],
           })),
         },
@@ -1893,12 +2124,60 @@ describe('openAIModelRunner', () => {
     );
   });
 
+  it('marks reasoning parts only when reasoningSource is set', async () => {
+    const reply = {
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: [
+              {
+                type: 'thinking',
+                thinking: [{ type: 'text', text: 'hm' }],
+                signature: 'sig',
+              },
+              { type: 'text', text: 'ok' },
+            ],
+          },
+          finish_reason: 'stop',
+        },
+      ],
+    };
+    const openaiClient = {
+      chat: { completions: { create: vi.fn(async () => reply) } },
+    } as unknown as OpenAI;
+
+    const unmarked = await openAIModelRunner(
+      'm',
+      openaiClient
+    )({
+      messages: [],
+    });
+    expect(unmarked.message?.content[0]).toEqual({
+      reasoning: 'hm',
+      metadata: { thoughtSignature: 'sig' },
+    });
+
+    const marked = await openAIModelRunner(
+      'm',
+      openaiClient,
+      undefined,
+      undefined,
+      { reasoningSource: 'mistral' }
+    )({ messages: [] });
+    expect(marked.message?.content[0]).toEqual({
+      reasoning: 'hm',
+      metadata: { thoughtSignature: 'sig', reasoningSource: 'mistral' },
+    });
+  });
+
   it('should correctly run streaming requests', async () => {
     const openaiClient = {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 // Simulate OpenAI SDK request streaming
                 new (class {
@@ -1928,8 +2207,8 @@ describe('openAIModelRunner', () => {
         },
       },
     };
-    const sendChunk = jest.fn();
-    const abortSignal = jest.fn();
+    const sendChunk = vi.fn();
+    const abortSignal = vi.fn();
     const runner = openAIModelRunner(
       'gpt-4o',
       openaiClient as unknown as OpenAI
@@ -1990,7 +2269,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2089,7 +2368,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2174,7 +2453,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2290,7 +2569,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2365,7 +2644,7 @@ describe('openAIModelRunner', () => {
     const openaiClient = {
       chat: {
         completions: {
-          create: jest.fn(async () => ({
+          create: vi.fn(async () => ({
             choices: [{ message: { content: 'response' } }],
           })),
         },
@@ -2569,6 +2848,16 @@ describe('openAIModelRunner', () => {
         expectedStatus: 'INVALID_ARGUMENT',
       },
       {
+        name: '422',
+        error: new APIError(
+          422,
+          { detail: [{ type: 'extra_forbidden', loc: ['body', 'foo'] }] },
+          '',
+          {}
+        ),
+        expectedStatus: 'INVALID_ARGUMENT',
+      },
+      {
         name: '500',
         error: new APIError(
           500,
@@ -2595,7 +2884,7 @@ describe('openAIModelRunner', () => {
         const openaiClient = {
           chat: {
             completions: {
-              create: jest.fn(async () => {
+              create: vi.fn(async () => {
                 throw tc.error;
               }),
             },
@@ -2618,7 +2907,7 @@ describe('openAIModelRunner', () => {
       const openaiClient = {
         chat: {
           completions: {
-            create: jest.fn(async () => {
+            create: vi.fn(async () => {
               throw error;
             }),
           },
@@ -2632,5 +2921,267 @@ describe('openAIModelRunner', () => {
         'Some other error'
       );
     });
+  });
+});
+
+describe('finish reasons', () => {
+  it('maps model_length to length', () => {
+    const choice = {
+      index: 0,
+      message: { role: 'assistant', content: 'cut off' },
+      finish_reason: 'model_length',
+    } as unknown as ChatCompletion.Choice;
+    expect(fromOpenAIChoice(choice).finishReason).toBe('length');
+  });
+
+  it('maps model_length to length when streaming', () => {
+    const choice = {
+      index: 0,
+      delta: { content: 'cut off' },
+      finish_reason: 'model_length',
+    } as unknown as ChatCompletionChunk.Choice;
+    expect(fromOpenAIChunkChoice(choice).finishReason).toBe('length');
+  });
+
+  it('maps error to other', () => {
+    const choice = {
+      index: 0,
+      message: { role: 'assistant', content: '' },
+      finish_reason: 'error',
+    } as unknown as ChatCompletion.Choice;
+    expect(fromOpenAIChoice(choice).finishReason).toBe('other');
+  });
+});
+
+describe('content chunk arrays', () => {
+  // Mistral sends `content` as an array of `ContentChunk`s.
+  const chunks = [
+    {
+      type: 'thinking',
+      thinking: [
+        { type: 'text', text: 'Two plus ' },
+        { type: 'text', text: 'two.' },
+      ],
+    },
+    { type: 'image_url', image_url: 'https://example.com/cat.png' },
+    { type: 'text', text: '{"answer":' },
+    { type: 'reference', reference_ids: [1] },
+    { type: 'text', text: '4}' },
+  ];
+
+  it('fromOpenAIChoice keeps text and thinking chunks and drops others', () => {
+    const choice = {
+      index: 0,
+      message: { role: 'assistant', content: chunks },
+      finish_reason: 'stop',
+    } as unknown as ChatCompletion.Choice;
+
+    expect(fromOpenAIChoice(choice).message?.content).toEqual([
+      { reasoning: 'Two plus two.' },
+      { text: '{"answer":4}' },
+    ]);
+  });
+
+  it('fromOpenAIChoice parses joined text chunks in JSON mode', () => {
+    const choice = {
+      index: 0,
+      message: { role: 'assistant', content: chunks },
+      finish_reason: 'stop',
+    } as unknown as ChatCompletion.Choice;
+
+    expect(fromOpenAIChoice(choice, true).message?.content).toEqual([
+      { reasoning: 'Two plus two.' },
+      { data: { answer: 4 } },
+    ]);
+  });
+
+  it('fromOpenAIChunkChoice keeps text and thinking chunks and drops others', () => {
+    const choice = {
+      index: 0,
+      delta: { content: chunks },
+      finish_reason: null,
+    } as unknown as ChatCompletionChunk.Choice;
+
+    expect(fromOpenAIChunkChoice(choice, true).message?.content).toEqual([
+      { reasoning: 'Two plus two.' },
+      { text: '{"answer":4}' },
+    ]);
+  });
+});
+
+describe('openAIModelRunner runner options', () => {
+  let server: FakeOpenAIServer;
+  let client: OpenAI;
+
+  beforeEach(async () => {
+    server = new FakeOpenAIServer();
+    await server.start();
+    client = new OpenAI({ apiKey: 'key', baseURL: server.baseUrl });
+  });
+
+  afterEach(() => {
+    server.stop();
+  });
+
+  const request: GenerateRequest = {
+    messages: [{ role: 'user', content: [{ text: 'hi' }] }],
+  };
+  const stream = (runner: ReturnType<typeof openAIModelRunner>) =>
+    runner(request, { streamingRequested: true, sendChunk: () => {} });
+
+  function queueTextStream() {
+    server.setNextResponse({
+      stream: true,
+      chunks: [
+        {
+          id: '1',
+          choices: [
+            {
+              index: 0,
+              delta: { role: 'assistant', content: 'ok' },
+              finish_reason: 'stop',
+            },
+          ],
+        },
+      ],
+    });
+  }
+
+  function queueChunkArrayStream() {
+    server.setNextResponse({
+      stream: true,
+      chunks: [
+        {
+          id: '1',
+          choices: [
+            {
+              index: 0,
+              delta: {
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'thinking',
+                    thinking: [{ type: 'text', text: 'hm' }],
+                  },
+                ],
+              },
+              finish_reason: null,
+            },
+          ],
+        },
+        {
+          id: '1',
+          choices: [
+            { index: 0, delta: { content: 'ok' }, finish_reason: 'stop' },
+          ],
+        },
+      ],
+    });
+  }
+
+  it('sends stream_options with include_usage by default', async () => {
+    queueTextStream();
+    await stream(openAIModelRunner('gpt-4o', client));
+    expect(server.requests[0].body.stream_options).toEqual({
+      include_usage: true,
+    });
+  });
+
+  it('sends a custom streamOptions value', async () => {
+    queueTextStream();
+    await stream(
+      openAIModelRunner('gpt-4o', client, undefined, undefined, {
+        streamOptions: { include_usage: false },
+      })
+    );
+    expect(server.requests[0].body.stream_options).toEqual({
+      include_usage: false,
+    });
+  });
+
+  it('omits stream_options when streamOptions is false', async () => {
+    queueTextStream();
+    await stream(
+      openAIModelRunner('gpt-4o', client, undefined, undefined, {
+        streamOptions: false,
+      })
+    );
+    expect(server.requests[0].body).not.toHaveProperty('stream_options');
+  });
+
+  it('leaves the final completion to the SDK by default', async () => {
+    queueChunkArrayStream();
+    const result = await stream(openAIModelRunner('gpt-4o', client));
+    // Without `contentChunks` the final message is whatever the SDK built,
+    // so the thinking chunk is not restored as reasoning.
+    expect(result.message?.content).not.toContainEqual({ reasoning: 'hm' });
+  });
+
+  it('restores streamed content chunks when contentChunks is set', async () => {
+    queueChunkArrayStream();
+    const result = await stream(
+      openAIModelRunner('gpt-4o', client, undefined, undefined, {
+        contentChunks: true,
+      })
+    );
+    expect(result.message?.content).toEqual([
+      { reasoning: 'hm' },
+      { text: 'ok' },
+    ]);
+  });
+});
+
+describe('defineCompatOpenAIEmbedder', () => {
+  function fakeEmbeddingsClient() {
+    const create = vi.fn(async (_body: unknown) => ({
+      data: [{ embedding: [0.1, 0.2] }],
+    }));
+    return {
+      create,
+      client: { embeddings: { create } } as unknown as OpenAI,
+    };
+  }
+  const input = [{ content: [{ text: 'hello' }] }];
+
+  it('passes options through without a requestBuilder', async () => {
+    const { create, client } = fakeEmbeddingsClient();
+    const embedder = defineCompatOpenAIEmbedder({ name: 'test/e', client });
+
+    await embedder({
+      input,
+      options: { encodingFormat: 'float', dimensions: 8 },
+    });
+
+    expect(create).toHaveBeenCalledWith({
+      model: 'test/e',
+      input: ['hello'],
+      encoding_format: 'float',
+      dimensions: 8,
+    });
+  });
+
+  it('lets the requestBuilder replace the passthrough', async () => {
+    const { create, client } = fakeEmbeddingsClient();
+    const embedder = defineCompatOpenAIEmbedder({
+      name: 'test/e',
+      client,
+      requestBuilder: (req, params) => {
+        (params as unknown as Record<string, unknown>).output_dimension =
+          req.options.dimensions;
+      },
+    });
+
+    const result = await embedder({
+      input,
+      options: { encodingFormat: 'float', dimensions: 8 },
+    });
+
+    expect(create).toHaveBeenCalledWith({
+      model: 'test/e',
+      input: ['hello'],
+      encoding_format: 'float',
+      output_dimension: 8,
+    });
+    expect(result.embeddings).toEqual([{ embedding: [0.1, 0.2] }]);
   });
 });

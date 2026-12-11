@@ -15,8 +15,6 @@
  * limitations under the License.
  */
 
-// import { defineEmbedder, embedderRef } from '@genkit-ai/ai/embedder';
-
 import { EmbedderInfo, embedderRef, EmbedderReference, z } from 'genkit';
 
 export const TextEmbeddingConfigSchema = z.object({

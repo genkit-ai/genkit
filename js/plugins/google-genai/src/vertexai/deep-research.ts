@@ -23,6 +23,7 @@ import {
   modelRef,
 } from 'genkit/model';
 import { backgroundModel as pluginBackgroundModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import {
   ensureToolIds,
   fromInteraction,
@@ -35,6 +36,7 @@ import {
   CreateInteractionRequest,
   InteractionTool,
 } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { cleanSchema, isKnownKey } from '../common/utils.js';
 import {
   cancelInteraction,
@@ -43,11 +45,13 @@ import {
 } from './client.js';
 import { ClientOptions, Model, VertexPluginOptions } from './types.js';
 import {
+  DEFAULT_NAMESPACE,
   applyContextOverrides,
   calculateRequestOptions,
   checkModelName,
   extractVersion,
   toInteractionsClientOptions,
+  type PluginNamespace,
 } from './utils.js';
 
 export const DeepResearchConfigSchema = z
@@ -80,7 +84,7 @@ export const DeepResearchConfigSchema = z
       )
       .optional(),
     responseModalities: z
-      .array(z.enum(['TEXT', 'IMAGE', 'AUDIO']))
+      .array(openEnum(['TEXT', 'IMAGE', 'AUDIO']))
       .describe('The modalities to be used in response.')
       .optional(),
     visualization: z
@@ -90,32 +94,29 @@ export const DeepResearchConfigSchema = z
   })
   .passthrough();
 export type DeepResearchConfigSchemaType = typeof DeepResearchConfigSchema;
-export type DeepResearchConfig = z.infer<DeepResearchConfigSchemaType>;
+export type DeepResearchConfig = InferOutput<DeepResearchConfigSchemaType>;
 
 type ConfigSchemaType = DeepResearchConfigSchemaType;
 
-// `longRunning` isn't in ModelInfo's `supports` type, but Genkit requires it
-// at runtime for background models (generateOperation). Declaring `supports`
-// separately keeps it without a cast (excess-property checks only apply to
-// object literals written in place).
-const DEEP_RESEARCH_SUPPORTS = {
-  multiturn: true,
-  media: true,
-  tools: true,
-  toolChoice: false,
-  systemRole: false,
-  output: ['text', 'media'],
-  longRunning: true,
+const DEEP_RESEARCH_INFO: ModelInfo = {
+  supports: {
+    multiturn: true,
+    media: true,
+    tools: true,
+    toolChoice: false,
+    systemRole: false,
+    output: ['text', 'media'],
+  },
 };
-const DEEP_RESEARCH_INFO: ModelInfo = { supports: DEEP_RESEARCH_SUPPORTS };
 
 function commonRef(
   name: string,
   info: ModelInfo = DEEP_RESEARCH_INFO,
   configSchema: ConfigSchemaType = DeepResearchConfigSchema
 ): ModelReference<ConfigSchemaType> {
+  // `model()` re-creates known refs under the requested namespace.
   return modelRef({
-    name: `vertexai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
     info,
   });
@@ -148,27 +149,37 @@ export function isDeepResearchModelName(
 
 export function model(
   version: string,
-  config: DeepResearchConfig = {}
+  config: DeepResearchConfig = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, ALL_MODELS)) {
-    return ALL_MODELS[name].withConfig(config);
+    const known = ALL_MODELS[name];
+    return modelRef({
+      name: `${namespace}/${name}`,
+      config,
+      configSchema: known.configSchema,
+      info: known.info,
+    });
   }
 
   return modelRef({
-    name: `vertexai/${name}`,
+    name: `${namespace}/${name}`,
     config,
     configSchema: DeepResearchConfigSchema,
     info: { ...GENERIC_MODEL.info },
   });
 }
 
-export function listActions(models: Model[]): ActionMetadata[] {
+export function listActions(
+  models: Model[],
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+): ActionMetadata[] {
   return models
     .filter((m: Model) => isDeepResearchModelName(m.name))
     .map((m: Model) => {
-      const ref = model(m.name);
+      const ref = model(m.name, {}, namespace);
       return modelActionMetadata({
         name: ref.name,
         info: ref.info,
@@ -179,10 +190,11 @@ export function listActions(models: Model[]): ActionMetadata[] {
 
 export function listKnownModels(
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ) {
   return Object.keys(ALL_MODELS).map((name: string) =>
-    defineModel(name, clientOptions, pluginOptions)
+    defineModel(name, clientOptions, pluginOptions, namespace)
   );
 }
 
@@ -210,9 +222,10 @@ function toDeepResearchResponseFormat(
 export function defineModel(
   name: string,
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): BackgroundModelAction<DeepResearchConfigSchemaType> {
-  const ref = model(name);
+  const ref = model(name, {}, namespace);
 
   return pluginBackgroundModel({
     name: ref.name,

@@ -1,9 +1,10 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "dist",
-    "types": ["bun-types"],
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["node"],
     "resolveJsonModule": true
   },
-  "include": ["src"]
+  "include": ["src", "tests"]
 }

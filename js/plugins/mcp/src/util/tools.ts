@@ -15,272 +15,177 @@
  */
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import type {
-  CallToolResult,
-  Tool,
-} from '@modelcontextprotocol/sdk/types.js' with { 'resolution-mode': 'import' };
+import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   JSONSchema7,
   tool as genkitTool,
   z,
   type Genkit,
-  type MultipartToolAction,
-  type Part,
+  type MultipartToolResponse,
   type ToolAction,
 } from 'genkit';
 import { logger } from 'genkit/logging';
+import { fromMcpPart } from './message.js';
 
-const toText = (c: CallToolResult['content']) =>
-  c.map((p) => (p.type === 'text' ? p.text : '')).join('');
+/**
+ * How an MCP tool result (`CallToolResult`) becomes a Genkit tool response.
+ *
+ * - `'content'` (default): only `content` reaches the model, mapped 1:1 to
+ *   tool response content parts. `structuredContent`, `isError` and `_meta` are
+ *   kept for app code in the tool response `metadata.mcp`. This follows the MCP
+ *   spec, where `content` stands on its own (servers should also serialize
+ *   `structuredContent` into a text block) and matches most MCP clients.
+ * - `'structured'`: `structuredContent` becomes the tool response `output`
+ *   (the model sees it); `content` is mapped as above, minus text blocks that
+ *   just repeat `structuredContent` as JSON.
+ * - `'raw'`: the whole `CallToolResult` becomes the `output`.
+ * - a function: custom mapping.
+ */
+export type McpToolResponseMode =
+  | 'content'
+  | 'structured'
+  | 'raw'
+  | ((
+      result: CallToolResult,
+      tool: { server: string; name: string }
+    ) => MultipartToolResponse);
 
-function processResult(result: CallToolResult) {
-  if (result.isError) return { error: toText(result.content) };
-  if (result.structuredContent !== undefined) {
-    return result.structuredContent;
+/** Warns plain-JS callers still passing removed v1 tool response flags. */
+export function warnRemovedToolResponseOptions(options: object): void {
+  if ('rawToolResponses' in options) {
+    logger.warn(
+      `[MCP] Option 'rawToolResponses' was removed in Genkit v2; use toolResponseMode: 'raw' instead.`
+    );
   }
-  if (result.content.every((c) => c.type === 'text' && !!c.text)) {
-    const text = toText(result.content);
-    if (text.trim().startsWith('{') || text.trim().startsWith('[')) {
-      try {
-        return JSON.parse(text);
-      } catch (e) {
-        return text;
-      }
-    }
-    return text;
+  if ('multipart' in options) {
+    logger.warn(
+      `[MCP] Option 'multipart' was removed in Genkit v2; multipart tool responses are now always enabled (configure mapping via toolResponseMode).`
+    );
   }
-  if (result.content.length === 1) return result.content[0];
-  return result;
 }
 
-function processMultipartResult(result: CallToolResult) {
-  if (result.isError) {
+/** Converts an MCP tool result to a Genkit tool response. */
+export function toToolResponse(
+  result: CallToolResult,
+  mode?: Exclude<McpToolResponseMode, Function>
+): MultipartToolResponse;
+export function toToolResponse(
+  result: CallToolResult,
+  mode: McpToolResponseMode | undefined,
+  tool: { server: string; name: string }
+): MultipartToolResponse;
+export function toToolResponse(
+  result: CallToolResult,
+  mode: McpToolResponseMode = 'content',
+  tool?: { server: string; name: string }
+): MultipartToolResponse {
+  if (typeof mode === 'function') {
+    return mode(result, tool ?? { server: '', name: '' });
+  }
+  if (mode === 'raw') return { output: result };
+
+  const mcp: Record<string, unknown> = {};
+  if (result.structuredContent !== undefined) {
+    mcp.structuredContent = result.structuredContent;
+  }
+  if (result.isError) mcp.isError = true;
+  if (result._meta) mcp._meta = result._meta;
+  const metadata = Object.keys(mcp).length ? { mcp } : undefined;
+
+  let blocks = result.content ?? [];
+  if (mode === 'structured' && result.structuredContent !== undefined) {
+    blocks = blocks.filter(
+      (b) => !(b.type === 'text' && isJsonOf(b.text, result.structuredContent))
+    );
+    const content = blocks.map(fromMcpPart);
     return {
-      output: { error: toText(result.content) },
-      metadata: result._meta,
+      output: result.structuredContent,
+      ...(content.length ? { content } : {}),
+      ...(metadata ? { metadata } : {}),
     };
   }
 
-  const content: Part[] = [];
-  let textOutput = '';
-
-  for (const c of result.content) {
-    if (c.type === 'text') {
-      if (c.text) {
-        textOutput += c.text;
-      }
-    } else if (c.type === 'image' || c.type === 'audio') {
-      if (c.data) {
-        content.push({
-          media: {
-            url: `data:${c.mimeType};base64,${c.data}`,
-            contentType: c.mimeType,
-          },
-        });
-      }
-    } else if (c.type === 'resource_link') {
-      if (c.uri) {
-        content.push({
-          resource: {
-            uri: c.uri,
-          },
-        });
-      }
-    } else if (c.type === 'resource') {
-      if (c.resource) {
-        if ('text' in c.resource && c.resource.text) {
-          textOutput +=
-            (textOutput ? '\n\n' : '') +
-            `Resource (${c.resource.uri}):\n${c.resource.text}`;
-        } else if ('blob' in c.resource && c.resource.blob) {
-          content.push({
-            media: {
-              url: `data:${c.resource.mimeType};base64,${c.resource.blob}`,
-              contentType: c.resource.mimeType,
-            },
-          });
-        }
-      }
-    }
+  const content = blocks.map(fromMcpPart);
+  // A server that returns only structuredContent skips the spec's "also
+  // serialize it into a text block"; do it here so the model gets the result.
+  if (!content.length && result.structuredContent !== undefined) {
+    content.push({ text: JSON.stringify(result.structuredContent) });
   }
-
-  let output: unknown = result.structuredContent;
-
-  if (output === undefined && textOutput) {
-    if (
-      textOutput.trim().startsWith('{') ||
-      textOutput.trim().startsWith('[')
-    ) {
-      try {
-        output = JSON.parse(textOutput);
-      } catch (e) {
-        output = textOutput;
-      }
-    } else {
-      output = textOutput;
-    }
-  }
-
   return {
-    ...(output !== undefined ? { output } : {}),
-    ...(content.length > 0 ? { content } : {}),
-    metadata: result._meta,
+    ...(content.length ? { content } : {}),
+    ...(metadata ? { metadata } : {}),
   };
 }
 
-/**
- * Registers a single MCP tool as a Genkit tool.
- * It defines a new Genkit tool action that, when called, will
- * interact with the MCP client to execute the corresponding MCP tool.
- *
- * @param ai The Genkit instance to define the tool on.
- * @param client The MCP client instance used to interact with the MCP server.
- * @param tool The MCP Tool object to register.
- * @param params Contains the Genkit client name, MCP server name for namespacing,
- *               and a flag for raw tool responses.
- */
-function registerTool(
-  ai: Genkit,
-  client: Client,
-  tool: Tool,
-  params: {
-    serverName: string;
-    name: string;
-    rawToolResponses?: boolean;
-    multipart?: boolean;
-  }
-) {
-  logger.debug(
-    `[MCP] Registering tool '${params.name}/${tool.name}' from server '${params.serverName}'`
-  );
-  if (params.multipart && params.rawToolResponses) {
-    logger.warn(
-      `[MCP] Tool '${params.serverName}/${tool.name}' is configured with both multipart and rawToolResponses. Genkit will return the raw MCP CallToolResult in the output field, and media parts will not be natively parsed.`
-    );
-  }
-  if (params.multipart) {
-    ai.defineTool(
-      {
-        name: `${params.serverName}/${tool.name}`,
-        description: tool.description || '',
-        inputJsonSchema: tool.inputSchema as JSONSchema7,
-        outputSchema: z.any(),
-        metadata: { mcp: { _meta: tool._meta || {} } },
-        multipart: true as const,
-      },
-      async (args, { context }) => {
-        logger.debug(
-          `[MCP] Calling MCP tool '${params.serverName}/${tool.name}' with arguments`,
-          JSON.stringify(args)
-        );
-        const result = await client.callTool({
-          name: tool.name,
-          arguments: args,
-          _meta: context?.mcp?._meta,
-        });
-        if (params.rawToolResponses) return { output: result };
-        return processMultipartResult(result as CallToolResult);
-      }
-    );
-  } else {
-    ai.defineTool(
-      {
-        name: `${params.serverName}/${tool.name}`,
-        description: tool.description || '',
-        inputJsonSchema: tool.inputSchema as JSONSchema7,
-        outputSchema: z.any(),
-        metadata: { mcp: { _meta: tool._meta || {} } },
-      },
-      async (args, { context }) => {
-        logger.debug(
-          `[MCP] Calling MCP tool '${params.serverName}/${tool.name}' with arguments`,
-          JSON.stringify(args)
-        );
-        const result = await client.callTool({
-          name: tool.name,
-          arguments: args,
-          _meta: context?.mcp?._meta,
-        });
-        if (params.rawToolResponses) return result;
-        return processResult(result as CallToolResult);
-      }
-    );
+/** Whether `text` is the JSON serialization of `value` (key order ignored). */
+function isJsonOf(text: string, value: unknown): boolean {
+  try {
+    return jsonEqual(JSON.parse(text), value);
+  } catch {
+    return false;
   }
 }
 
-/**
- * Creates a Genkit dynamic tool action for a given MCP tool.
- * This is similar to `registerTool` but returns the `ToolAction` directly
- * instead of defining it on the Genkit instance.
- *
- * @param ai The Genkit instance, used for creating the dynamic tool.
- * @param client The MCP client instance.
- * @param tool The MCP Tool object.
- * @param params Configuration parameters including namespacing and raw response flag.
- * @returns A Genkit `ToolAction` representing the MCP tool.
- */
-function createDynamicTool<Multipart extends boolean = false>(
-  ai: Genkit,
-  client: Client,
-  tool: Tool,
-  params: {
-    serverName: string;
-    name: string;
-    rawToolResponses?: boolean;
-    multipart?: Multipart;
-  }
-): Multipart extends true ? MultipartToolAction : ToolAction {
-  if (params.multipart && params.rawToolResponses) {
-    logger.warn(
-      `[MCP] Tool '${params.serverName}/${tool.name}' is configured with both multipart and rawToolResponses. Genkit will return the raw MCP CallToolResult in the output field, and media parts will not be natively parsed.`
-    );
-  }
-  if (params.multipart) {
-    return genkitTool(
-      {
-        name: `${params.serverName}/${tool.name}`,
-        description: tool.description || '',
-        inputJsonSchema: tool.inputSchema as JSONSchema7,
-        outputSchema: z.any(),
-        metadata: { mcp: { _meta: tool._meta || {} } },
-        multipart: true as const,
-      },
-      async (args, { context }) => {
-        logger.debug(
-          `[MCP] calling tool '${params.serverName}/${tool.name}' in host '${params.name}'`
-        );
-        const result = await client.callTool({
-          name: tool.name,
-          arguments: args,
-          _meta: context?.mcp?._meta,
-        });
-        if (params.rawToolResponses) return { output: result };
-        return processMultipartResult(result as CallToolResult);
-      }
-    ) as unknown as Multipart extends true ? MultipartToolAction : ToolAction;
-  }
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return (
+    ka.length === kb.length &&
+    ka.every(
+      (k) =>
+        Object.prototype.hasOwnProperty.call(b, k) &&
+        jsonEqual(
+          (a as Record<string, unknown>)[k],
+          (b as Record<string, unknown>)[k]
+        )
+    )
+  );
+}
 
-  return genkitTool(
-    {
-      name: `${params.serverName}/${tool.name}`,
+/** Options for converting MCP tools to Genkit tools. */
+interface McpToolParams {
+  /** The Genkit MCP client/host name. */
+  name: string;
+  /** The MCP server name, used to namespace tool names. */
+  serverName: string;
+  /** How tool results are mapped, see {@link McpToolResponseMode}. */
+  toolResponseMode?: McpToolResponseMode;
+}
+
+/** The Genkit tool config and implementation for an MCP tool. */
+function toolDefinition(client: Client, tool: Tool, params: McpToolParams) {
+  const name = `${params.serverName}/${tool.name}`;
+  return {
+    config: {
+      name,
       description: tool.description || '',
       inputJsonSchema: tool.inputSchema as JSONSchema7,
       outputSchema: z.any(),
       metadata: { mcp: { _meta: tool._meta || {} } },
+      multipart: true as const,
     },
-    async (args, { context }) => {
+    fn: async (
+      args: unknown,
+      { context }: { context?: Record<string, any> }
+    ): Promise<MultipartToolResponse> => {
       logger.debug(
-        `[MCP] calling tool '${params.serverName}/${tool.name}' in host '${params.name}'`
+        `[MCP] calling tool '${name}' in host '${params.name}' with arguments`,
+        JSON.stringify(args)
       );
       const result = await client.callTool({
         name: tool.name,
-        arguments: args,
+        arguments: args as Record<string, unknown>,
         _meta: context?.mcp?._meta,
       });
-      if (params.rawToolResponses) return result as CallToolResult;
-      return processResult(result as CallToolResult);
-    }
-  ) as unknown as Multipart extends true ? MultipartToolAction : ToolAction;
+      return toToolResponse(result as CallToolResult, params.toolResponseMode, {
+        server: params.serverName,
+        name: tool.name,
+      });
+    },
+  };
 }
 
 /**
@@ -289,17 +194,18 @@ function createDynamicTool<Multipart extends boolean = false>(
 export async function registerAllTools(
   ai: Genkit,
   client: Client,
-  params: {
-    name: string;
-    serverName: string;
-    rawToolResponses?: boolean;
-    multipart?: boolean;
-  }
+  params: McpToolParams
 ): Promise<void> {
   let cursor: string | undefined;
   while (true) {
     const { nextCursor, tools } = await client.listTools({ cursor });
-    tools.forEach((t) => registerTool(ai, client, t, params));
+    tools.forEach((t) => {
+      logger.debug(
+        `[MCP] Registering tool '${params.name}/${t.name}' from server '${params.serverName}'`
+      );
+      const { config, fn } = toolDefinition(client, t, params);
+      ai.defineTool(config, fn);
+    });
     cursor = nextCursor;
     if (!cursor) break;
   }
@@ -308,23 +214,20 @@ export async function registerAllTools(
 /**
  * Lookup all tools available in the server and fetches as a Genkit dynamic tool.
  */
-export async function fetchDynamicTools<Multipart extends boolean = false>(
+export async function fetchDynamicTools(
   ai: Genkit,
   client: Client,
-  params: {
-    name: string;
-    serverName: string;
-    rawToolResponses?: boolean;
-    multipart?: Multipart;
-  }
-): Promise<(Multipart extends true ? MultipartToolAction : ToolAction)[]> {
+  params: McpToolParams
+): Promise<ToolAction[]> {
   let cursor: string | undefined;
-  let allTools: (Multipart extends true ? MultipartToolAction : ToolAction)[] =
-    [];
+  const allTools: ToolAction[] = [];
   while (true) {
     const { nextCursor, tools } = await client.listTools({ cursor });
     allTools.push(
-      ...tools.map((t) => createDynamicTool(ai, client, t, params))
+      ...tools.map((t) => {
+        const { config, fn } = toolDefinition(client, t, params);
+        return genkitTool(config, fn);
+      })
     );
     cursor = nextCursor;
     if (!cursor) break;

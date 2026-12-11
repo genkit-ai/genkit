@@ -20,26 +20,8 @@
  * @module /
  */
 
-import {
-  enableGoogleCloudTelemetry,
-  type GcpTelemetryConfigOptions,
-} from '@genkit-ai/google-cloud';
-import { logger } from 'genkit/logging';
-export { defineFirestoreRetriever } from './firestore-retriever.js';
-
-export interface FirebaseTelemetryOptions extends GcpTelemetryConfigOptions {
-  // future: firebase specific telemetry options
-}
-
-/**
- * Enables telemetry export to Genkit Monitoring, backed by the
- * Google Cloud Observability suite.
- *
- * @param options configuration options
- */
-export async function enableFirebaseTelemetry(
-  options?: FirebaseTelemetryOptions | GcpTelemetryConfigOptions
-) {
-  logger.debug('Initializing Firebase Genkit Monitoring.');
-  await enableGoogleCloudTelemetry(options);
-}
+// The root entry point currently has no exports. Features live in subpaths:
+// `@genkit-ai/firebase/beta` (durable streaming, session store),
+// `@genkit-ai/firebase/context` (auth context) and
+// `@genkit-ai/firebase/beta/data-connect`.
+export {};

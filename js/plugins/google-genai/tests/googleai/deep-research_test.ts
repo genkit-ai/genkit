@@ -23,10 +23,11 @@ import {
   DeepResearchConfigSchema,
   TEST_ONLY,
   defineModel,
+  listActions,
   listKnownModels,
   model,
 } from '../../src/googleai/deep-research.js';
-import { GoogleAIPluginOptions } from '../../src/googleai/types.js';
+import { GoogleAIPluginOptions, Model } from '../../src/googleai/types.js';
 
 describe('Deep Research', () => {
   const ORIGINAL_ENV = { ...process.env };
@@ -79,40 +80,95 @@ describe('Deep Research', () => {
     ],
   };
 
-  describe('hidden models', () => {
-    it('keeps deep-research-pro-preview-12-2025 usable, with a stage', () => {
+  describe('model list', () => {
+    it('resolves a removed (shut down) model name with the generic info', () => {
       const ref = model('deep-research-pro-preview-12-2025');
       assert.strictEqual(
         ref.name,
         'googleai/deep-research-pro-preview-12-2025'
       );
-      assert.strictEqual(ref.info?.stage, 'deprecated');
-      assert.deepStrictEqual(
-        ref.info?.supports,
-        TEST_ONLY.GENERIC_MODEL.info?.supports
-      );
-      assert.ok(
-        !Object.keys(TEST_ONLY.KNOWN_MODELS).includes(
-          'deep-research-pro-preview-12-2025'
-        )
-      );
+      assert.deepStrictEqual(ref.info, TEST_ONLY.GENERIC_MODEL.info);
+      assert.strictEqual(ref.info?.stage, undefined);
     });
 
-    it('still registers hidden models', () => {
+    it('registers every known model', () => {
       const names = listKnownModels(defaultPluginOptions).map(
         (m) => m.__action.name
       );
-      assert.ok(names.includes('googleai/deep-research-pro-preview-12-2025'));
+      assert.ok(!names.includes('googleai/deep-research-pro-preview-12-2025'));
       for (const name of Object.keys(TEST_ONLY.KNOWN_MODELS)) {
         assert.ok(names.includes(`googleai/${name}`), name);
       }
     });
   });
 
+  describe('namespace', () => {
+    it('names known and unlisted models under the given namespace', () => {
+      for (const name of ['deep-research-preview-04-2026', 'deep-research-9']) {
+        const ref = model(name, {}, 'googlegenai');
+        assert.strictEqual(ref.name, `googlegenai/${name}`);
+        assert.strictEqual(ref.configSchema, DeepResearchConfigSchema);
+        assert.deepStrictEqual(ref.info, model(name).info);
+      }
+    });
+
+    it('registers known models under the given namespace', () => {
+      const names = listKnownModels(defaultPluginOptions, 'googlegenai').map(
+        (m) => m.__action.name
+      );
+      for (const name of Object.keys(TEST_ONLY.KNOWN_MODELS)) {
+        assert.ok(names.includes(`googlegenai/${name}`), name);
+      }
+    });
+
+    it('sends the bare agent name under another namespace', async () => {
+      const deepResearch = defineModel(
+        'deep-research-preview-04-2026',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      mockFetchResponse(mockInteractionResponse);
+      await deepResearch.start(minimalRequest);
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.strictEqual(body.agent, 'deep-research-preview-04-2026');
+    });
+  });
+
+  describe('listActions', () => {
+    it('lists only Deep Research models that support generateContent', () => {
+      // deep-research-preview-04-2026 as ListModels returns it (Dec 2026).
+      const preview: Model = {
+        name: 'models/deep-research-preview-04-2026',
+        version: 'deepthink-exp-05-20',
+        displayName: 'Deep Research Preview (Apr-21-2026)',
+        description: 'Preview release (April 21th, 2026) of Deep Research',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+        supportedGenerationMethods: ['generateContent', 'countTokens'],
+        temperature: 1,
+        topP: 0.95,
+        topK: 64,
+        modelStage: 'UNSTABLE_EXPERIMENTAL',
+        maxTemperature: 2,
+        thinking: true,
+      };
+      // Not seen live: the same model without generateContent.
+      const noGenerate: Model = {
+        ...preview,
+        name: 'models/deep-research-streaming-preview',
+        supportedGenerationMethods: ['bidiGenerateContent'],
+      };
+      assert.deepStrictEqual(
+        listActions([preview, noGenerate]).map((a) => a.name),
+        ['googleai/deep-research-preview-04-2026']
+      );
+    });
+  });
+
   describe('defineModel', () => {
     it('sends responseModalities as response_format entries', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -140,7 +196,7 @@ describe('Deep Research', () => {
 
     it('passes agent_config options to the API', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -170,7 +226,7 @@ describe('Deep Research', () => {
 
     it('passes previousInteractionId and store to the API', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -195,7 +251,7 @@ describe('Deep Research', () => {
 
     it('converts system instructions to user role', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -238,7 +294,7 @@ describe('Deep Research', () => {
 
     it('handles JSON output format', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -270,7 +326,7 @@ describe('Deep Research', () => {
 
     it('handles tools', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -302,7 +358,7 @@ describe('Deep Research', () => {
 
     it('applies request-level apiKey and baseUrl overrides to start', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -326,7 +382,7 @@ describe('Deep Research', () => {
 
     it('applies apiKey override from options.context on check', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse); // For start
@@ -348,7 +404,7 @@ describe('Deep Research', () => {
 
     it('maps usage statistics', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       const usageResponse: GeminiInteraction = {
@@ -390,7 +446,7 @@ describe('Deep Research', () => {
 
     it('passes through arbitrary config', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -417,7 +473,7 @@ describe('Deep Research', () => {
 
     it('maps built-in tools into the tools array', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -425,18 +481,18 @@ describe('Deep Research', () => {
       const request: GenerateRequest<typeof DeepResearchConfigSchema> = {
         ...minimalRequest,
         config: {
-          googleSearch: true,
-          urlContext: true,
-          codeExecution: true,
-          fileSearch: {
-            fileSearchStoreNames: ['stores/123'],
-          },
-          mcpServers: [
+          tools: [
+            { googleSearch: {} },
+            { urlContext: {} },
+            { codeExecution: {} },
+            { fileSearch: { fileSearchStoreNames: ['stores/123'] } },
             {
-              name: 'MyServer',
-              url: 'http://localhost:8080',
-              headers: { Authorization: 'Bearer token' },
-              allowedTools: ['tool1', 'tool2'],
+              mcpServer: {
+                name: 'MyServer',
+                url: 'http://localhost:8080',
+                headers: { Authorization: 'Bearer token' },
+                allowedTools: ['tool1', 'tool2'],
+              },
             },
           ],
         },
@@ -467,9 +523,9 @@ describe('Deep Research', () => {
       ]);
     });
 
-    it('supports allowedTools with mode in mcpServers', async () => {
+    it('supports allowedTools with mode on an mcpServer tool', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       mockFetchResponse(mockInteractionResponse);
@@ -477,11 +533,13 @@ describe('Deep Research', () => {
       const request: GenerateRequest<typeof DeepResearchConfigSchema> = {
         ...minimalRequest,
         config: {
-          mcpServers: [
+          tools: [
             {
-              name: 'MyServer',
-              url: 'http://localhost:8080',
-              allowedTools: [{ mode: 'validated', tools: ['tool1'] }],
+              mcpServer: {
+                name: 'MyServer',
+                url: 'http://localhost:8080',
+                allowedTools: [{ mode: 'validated', tools: ['tool1'] }],
+              },
             },
           ],
         },
@@ -503,9 +561,46 @@ describe('Deep Research', () => {
       ]);
     });
 
+    it('sends config.tools as built-in tools, followed by function tools', async () => {
+      const model = defineModel(
+        'deep-research-preview-04-2026',
+        defaultPluginOptions
+      );
+      mockFetchResponse(mockInteractionResponse);
+
+      await model.start({
+        ...minimalRequest,
+        tools: [
+          {
+            name: 'myFunc',
+            description: 'desc',
+            inputSchema: { type: 'object' },
+          },
+        ],
+        config: {
+          tools: [
+            { googleSearch: {} },
+            { fileSearch: { fileSearchStoreNames: ['stores/123'] } },
+          ],
+        },
+      });
+
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.deepStrictEqual(body.tools, [
+        { type: 'google_search' },
+        { type: 'file_search', file_search_store_names: ['stores/123'] },
+        {
+          type: 'function',
+          name: 'myFunc',
+          description: 'desc',
+          parameters: { type: 'object' },
+        },
+      ]);
+    });
+
     it('handles 200 response for cancellation request', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       // Mock 200 OK response
@@ -526,7 +621,7 @@ describe('Deep Research', () => {
 
     it('handles 499 response for cancellation request', async () => {
       const model = defineModel(
-        'deep-research-pro-preview-12-2025',
+        'deep-research-preview-04-2026',
         defaultPluginOptions
       );
       // Mock 499 response

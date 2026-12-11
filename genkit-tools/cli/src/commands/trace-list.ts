@@ -24,8 +24,9 @@ import {
 import { Command } from 'commander';
 import { runWithManager } from '../utils/manager-utils.js';
 import { parsePositiveInt, parseTraceStatus } from '../utils/option-parsers.js';
+import { writeStderr, writeStdout } from '../utils/output.js';
 
-function formatTruncated(val: any, maxLen = 100): string {
+function formatTruncated(val: unknown, maxLen = 100): string {
   if (val === undefined) return '';
   const parsed = typeof val === 'string' ? val : JSON.stringify(val);
   return parsed.length > maxLen
@@ -64,7 +65,7 @@ export const traceList = new Command('trace:list')
 
     const runAction = async (manager: BaseRuntimeManager) => {
       try {
-        const eqFilter: Record<string, any[]> = {};
+        const eqFilter: Record<string, (string | number)[]> = {};
         if (options.status !== undefined) {
           eqFilter['status'] = [options.status];
         }
@@ -92,11 +93,11 @@ export const traceList = new Command('trace:list')
         const response = await manager.listTraces(listRequest);
 
         if (!response || !response.traces || response.traces.length === 0) {
-          logger.info('No traces found.');
+          writeStderr('No traces found.');
           return;
         }
 
-        console.log(
+        writeStderr(
           `Found ${response.traces.length} trace${response.traces.length === 1 ? '' : 's'}:\n`
         );
 
@@ -132,29 +133,29 @@ export const traceList = new Command('trace:list')
             outputStr = formatTruncated(attrs['genkit:output']);
           }
 
-          console.log(`ID:       ${trace.traceId}`);
-          console.log(`Type:     ${type}`);
-          console.log(`Name:     ${trace.displayName || 'unknown'}`);
-          console.log(`Status:   ${status}`);
-          console.log(`Time:     ${time}`);
-          console.log(`Duration: ${duration}`);
-          if (inputStr) console.log(`Input:    ${inputStr}`);
-          if (outputStr) console.log(`Output:   ${outputStr}`);
+          writeStdout(`ID:       ${trace.traceId}`);
+          writeStdout(`Type:     ${type}`);
+          writeStdout(`Name:     ${trace.displayName || 'unknown'}`);
+          writeStdout(`Status:   ${status}`);
+          writeStdout(`Time:     ${time}`);
+          writeStdout(`Duration: ${duration}`);
+          if (inputStr) writeStdout(`Input:    ${inputStr}`);
+          if (outputStr) writeStdout(`Output:   ${outputStr}`);
 
-          console.log('---');
+          writeStdout('---');
         });
 
         if (response.continuationToken) {
-          console.log(
+          writeStderr(
             `\nTo get the next page, use: --continuation-token ${response.continuationToken}`
           );
         }
 
-        console.log(
+        writeStderr(
           `\nTip: Use "genkit trace:get <traceId>" to view full trace details.`
         );
       } catch (e) {
-        logger.error(`Error listing traces: ${e}`);
+        logger.error(`Error listing traces: ${String(e)}`);
         process.exitCode = 1;
       }
     };

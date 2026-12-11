@@ -38,10 +38,10 @@ import (
 )
 
 var (
-	// Attribution header
-	xGoogApiClientHeader = http.CanonicalHeaderKey("x-goog-api-client")
-	genkitClientHeader   = http.Header{
-		xGoogApiClientHeader: {fmt.Sprintf("genkit-go/%s", internal.Version)},
+	// Attribution header. The genai SDK appends its own gl-go token, so only
+	// the genkit-go token is set here.
+	genkitClientHeader = http.Header{
+		plugininternal.XGoogAPIClientHeader: {fmt.Sprintf("genkit-go/%s", internal.Version)},
 	}
 )
 
@@ -113,6 +113,16 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.ModelAc
 
 	return ai.NewModelAction(api.NewName(provider, id), &opts,
 		func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateContentConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+			// A decision model fails before the media is downloaded. Only
+			// the Gemini API serves decisions, so only its models are
+			// pointed at the plugin that reaches them.
+			if name := modelID(id); isDecisionModel(name) {
+				if provider == googleAIProvider {
+					return nil, status.Errorf(status.ErrInvalidArgument,
+						"%s is a decision model, which generateContent does not serve; register systemonex.GoogleAI() from github.com/firebase/genkit/go/plugins/systemone/exp and use googleai-decisions/%s", id, name)
+				}
+				return nil, status.Errorf(status.ErrInvalidArgument, "%s is a decision model, which generateContent does not serve", id)
+			}
 			// The middleware wraps per call because it must run over the
 			// request while generate needs the per-request typed config.
 			if download != nil {

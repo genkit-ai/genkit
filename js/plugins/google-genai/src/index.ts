@@ -20,6 +20,7 @@ export {
   type GeminiConfig,
   type GeminiImageConfig,
   type GeminiInteraction,
+  type GeminiTranscribeConfig,
   type GeminiTtsConfig,
   type GeminiVideoConfig,
   type GoogleAIPluginOptions,
