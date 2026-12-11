@@ -704,6 +704,11 @@ function handleFunctionCallPartials(
   }
 }
 
+function isGeminiToolTextResult(response: Record<string, unknown>): boolean {
+  const keys = Object.keys(response);
+  return keys.length === 2 && 'text' in response;
+}
+
 function fromGeminiFunctionResponse(part: GeminiPart): Part {
   if (!part.functionResponse) {
     throw new Error(
@@ -711,15 +716,23 @@ function fromGeminiFunctionResponse(part: GeminiPart): Part {
     );
   }
 
-  let output: unknown = part.functionResponse.response;
-  if (isObject(output) && 'name' in output && 'content' in output) {
-    output = output.content;
+  const response = part.functionResponse.response;
+  let output: unknown = response;
+  let text: unknown;
+  if (
+    isObject(response) &&
+    'name' in response &&
+    ('content' in response || isGeminiToolTextResult(response))
+  ) {
+    output = response.content;
+    text = response.text;
   }
 
   const toolResponse: Part = {
     toolResponse: {
       name: part.functionResponse.name.replace(/__/g, '/'), // restore slashes
       output,
+      ...(typeof text === 'string' ? { content: [{ text }] } : {}),
     },
   };
   if (part.functionResponse.id) {

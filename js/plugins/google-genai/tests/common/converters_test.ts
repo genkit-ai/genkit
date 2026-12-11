@@ -615,6 +615,32 @@ describe('toGeminiMessage', () => {
         ],
       },
     },
+    {
+      should: 'should omit parts for empty tool response content without a ref',
+      inputMessage: {
+        role: 'tool',
+        content: [
+          {
+            toolResponse: {
+              name: 'noop',
+              output: 'done',
+              content: [],
+            },
+          },
+        ],
+      },
+      expectedOutput: {
+        role: 'user',
+        parts: [
+          {
+            functionResponse: {
+              name: 'noop',
+              response: { name: 'noop', content: 'done' },
+            },
+          },
+        ],
+      },
+    },
   ];
   for (const test of testCases) {
     it(test.should, () => {
@@ -1431,6 +1457,16 @@ describe('Part conversions back and forth', () => {
     }
   });
 
+  it('should keep a native function response with name and text keys as output', () => {
+    const response = { name: 'myTool', text: 'hi', other: 1 };
+    assert.deepStrictEqual(
+      TEST_ONLY.fromGeminiPart({
+        functionResponse: { name: 'myTool', response },
+      }),
+      { toolResponse: { name: 'myTool', output: response } }
+    );
+  });
+
   it('should be symmetric for Gemini Part -> Genkit Part -> Gemini Part', () => {
     const geminiParts: GeminiPart[] = [
       { text: 'hello' },
@@ -1442,6 +1478,20 @@ describe('Part conversions back and forth', () => {
           name: 'myTool',
           response: { name: 'myTool', content: { res: 2 } },
           id: 'ref1',
+        },
+      },
+      {
+        functionResponse: {
+          name: 'myTool',
+          response: { name: 'myTool', content: { res: 2 }, text: 'done' },
+          id: 'ref2',
+        },
+      },
+      {
+        functionResponse: {
+          name: 'myTool',
+          response: { name: 'myTool', text: 'only text' },
+          id: 'ref3',
         },
       },
       {
