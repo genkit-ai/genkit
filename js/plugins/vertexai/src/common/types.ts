@@ -14,9 +14,7 @@
  * limitations under the License.
  */
 
-import type { ModelReference } from 'genkit';
 import type { GoogleAuthOptions } from 'google-auth-library';
-import type { GeminiConfigSchema } from '../gemini.js';
 
 /** Common options for Vertex AI plugin configuration */
 export interface CommonPluginOptions {
@@ -26,13 +24,4 @@ export interface CommonPluginOptions {
   location: string;
   /** Provide custom authentication configuration for connecting to Vertex AI. */
   googleAuth?: GoogleAuthOptions;
-  /** Enables additional debug traces (e.g. raw model API call details). */
-  experimental_debugTraces?: boolean;
-}
-
-/** Combined plugin options, extending common options with subplugin-specific options */
-export interface PluginOptions extends CommonPluginOptions {
-  models?: (
-    ModelReference</** @ignore */ typeof GeminiConfigSchema> | string
-  )[];
 }

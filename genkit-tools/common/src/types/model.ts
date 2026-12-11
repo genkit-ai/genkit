@@ -63,7 +63,7 @@ export {
 };
 
 //
-// IMPORTANT: Keep this file in sync with genkit/ai/src/model-types.ts!
+// IMPORTANT: Keep this file in sync with js/genkit/src/ai/model-types.ts!
 //
 
 /**
@@ -297,6 +297,7 @@ export interface ModelRequest<
  */
 export const GenerateRequestSchema = ModelRequestSchema.extend({
   /** @deprecated All responses now return a single candidate. This will always be `undefined`. */
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- legacy schema field retained for backward compatibility
   candidates: z.number().optional(),
 });
 
@@ -363,6 +364,7 @@ export const CandidateSchema = z.object({
   custom: z.unknown(),
 });
 /** @deprecated All responses now return a single candidate. Only the first candidate will be used if supplied. */
+// eslint-disable-next-line @typescript-eslint/no-deprecated -- type alias for deprecated schema
 export type CandidateData = z.infer<typeof CandidateSchema>;
 
 /** @deprecated All responses now return a single candidate. Only the first candidate will be used if supplied. */
@@ -372,6 +374,7 @@ export const CandidateErrorSchema = z.object({
   message: z.string().optional(),
 });
 /** @deprecated All responses now return a single candidate. Only the first candidate will be used if supplied. */
+// eslint-disable-next-line @typescript-eslint/no-deprecated -- type alias for deprecated schema
 export type CandidateError = z.infer<typeof CandidateErrorSchema>;
 
 /**
@@ -402,6 +405,7 @@ export const ModelResponseSchema = z.object({
    */
   totalUsage: GenerationUsageSchema.optional(),
   /** @deprecated use `raw` instead */
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- legacy schema field retained for backward compatibility
   custom: z.unknown(),
   raw: z.unknown(),
   request: GenerateRequestSchema.optional(),
@@ -418,6 +422,7 @@ export type ModelResponseData = z.infer<typeof ModelResponseSchema>;
  */
 export const GenerateResponseSchema = ModelResponseSchema.extend({
   /** @deprecated All responses now return a single candidate. Only the first candidate will be used if supplied. Return `message`, `finishReason`, and `finishMessage` instead. */
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- legacy schema field retained for backward compatibility
   candidates: z.array(CandidateSchema).optional(),
   finishReason: FinishReasonSchema.optional(),
 });
@@ -455,8 +460,10 @@ export const GenerateActionOutputConfig = z.object({
 });
 
 export const GenerateActionOptionsSchema = z.object({
-  /** A model name (e.g. `vertexai/gemini-1.0-pro`). */
+  /** A model name (e.g. `googleai/gemini-flash-latest`). */
   model: z.string().optional(),
+  /** When true, `model` is resolved as a background model and the response carries an `operation` instead of a message. Defaults to false. */
+  background: z.boolean().optional(),
   /** Retrieved documents to be used as context for this generation. */
   docs: z.array(DocumentDataSchema).optional(),
   /** Conversation history for multi-turn prompting when supported by the underlying model. */

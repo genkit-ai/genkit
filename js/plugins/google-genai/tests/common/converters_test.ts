@@ -224,13 +224,13 @@ describe('toGeminiMessage', () => {
             functionResponse: {
               id: '1',
               name: 'screenshot',
+              // function_response.parts only takes inline/file data, so
+              // text content is folded into the JSON response.
               response: {
                 name: 'screenshot',
+                text: 'this is a test',
               },
               parts: [
-                {
-                  text: 'this is a test',
-                },
                 {
                   inlineData: {
                     mimeType: 'image/png',
@@ -269,10 +269,65 @@ describe('toGeminiMessage', () => {
               response: {
                 name: 'screenshot',
                 content: { status: 'ok' },
+                text: 'this is a test',
+              },
+            },
+          },
+        ],
+      },
+    },
+    {
+      should:
+        'should transform genkit message (tool response with unsupported content) correctly',
+      inputMessage: {
+        role: 'tool',
+        content: [
+          {
+            toolResponse: {
+              name: 'files',
+              ref: '3',
+              content: [
+                { resource: { uri: 'demo://resource/1' } },
+                {
+                  media: {
+                    contentType: 'text/plain',
+                    url: 'data:text/plain,hello%20world',
+                  },
+                },
+                {
+                  media: {
+                    contentType: 'application/gzip',
+                    url: 'data:application/gzip;base64,H4sI',
+                  },
+                },
+                {
+                  media: {
+                    contentType: 'application/pdf',
+                    url: 'data:application/pdf;base64,JVBERi0=',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      expectedOutput: {
+        role: 'user',
+        parts: [
+          {
+            functionResponse: {
+              id: '3',
+              name: 'files',
+              response: {
+                name: 'files',
+                text: 'Resource: demo://resource/1\nhello world\n[application/gzip content omitted: not supported by the model]',
               },
               parts: [
                 {
-                  text: 'this is a test',
+                  inlineData: {
+                    mimeType: 'application/pdf',
+                    data: 'JVBERi0=',
+                  },
                 },
               ],
             },
@@ -804,15 +859,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: [
-            {
-              category: 'HARM_CATEGORY_HATE_SPEECH',
-              probability: 'NEGLIGIBLE',
-            },
-          ],
-        },
       },
     },
     {
@@ -844,10 +890,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -892,10 +934,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -936,10 +974,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -973,10 +1007,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1010,10 +1040,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1046,10 +1072,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1085,10 +1107,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1125,10 +1143,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1143,7 +1157,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'length',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1158,7 +1171,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'blocked',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1173,7 +1185,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'blocked',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1188,7 +1199,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'other',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1221,15 +1231,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: [
-            {
-              category: 'HARM_CATEGORY_HATE_SPEECH',
-              probability: 'NEGLIGIBLE',
-            },
-          ],
-        },
       },
     },
   ];
@@ -1558,6 +1559,37 @@ describe('toGeminiTool', () => {
     assert.deepStrictEqual(got, want);
   });
 
+  it('should convert anyOf-with-null to nullable', async () => {
+    const got = toGeminiTool({
+      name: 'foo',
+      description: 'tool foo',
+      inputSchema: toJsonSchema({
+        schema: z.object({
+          nullableEnum: z.enum(['a', 'b']).nullable(),
+          nullableObject: z
+            .object({ x: z.number() })
+            .nullable()
+            .describe('an object'),
+        }),
+      }),
+    });
+
+    assert.deepStrictEqual(got.parameters?.properties, {
+      nullableEnum: {
+        enum: ['a', 'b'],
+        nullable: true,
+        type: SchemaType.STRING,
+      },
+      nullableObject: {
+        description: 'an object',
+        nullable: true,
+        type: SchemaType.OBJECT,
+        properties: { x: { type: SchemaType.NUMBER } },
+        required: ['x'],
+      },
+    });
+  });
+
   it('should replace slashes in tool names', async () => {
     const got = toGeminiTool({
       name: 'my/tool/name',
@@ -1607,11 +1639,9 @@ describe('toGeminiFunctionModeEnum', () => {
     });
   }
 
-  it('should throw for unsupported mode', () => {
-    assert.throws(
-      () => toGeminiFunctionModeEnum('unsupported'),
-      /unsupported function calling mode: unsupported/
-    );
+  it('passes other modes through unchanged (e.g. VALIDATED)', () => {
+    // The server decides whether it supports them.
+    assert.strictEqual(toGeminiFunctionModeEnum('VALIDATED'), 'VALIDATED');
   });
 });
 

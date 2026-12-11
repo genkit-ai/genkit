@@ -15,32 +15,33 @@
  */
 
 import { ActionMetadata, modelActionMetadata, z } from 'genkit';
-import {
-  GenerationCommonConfigSchema,
-  ModelAction,
-  ModelInfo,
-  ModelReference,
-  modelRef,
-} from 'genkit/model';
+import { ModelAction, ModelInfo, ModelReference, modelRef } from 'genkit/model';
 import { model as pluginModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import { isKnownKey } from '../common/utils.js';
 import { imagenPredict } from './client.js';
 import { fromImagenResponse, toImagenPredictRequest } from './converters.js';
 import { ClientOptions, Model, VertexPluginOptions } from './types.js';
 import {
+  DEFAULT_NAMESPACE,
   calculateRequestOptions,
   checkModelName,
   extractVersion,
   modelName,
+  type PluginNamespace,
 } from './utils.js';
 
 /**
  * See https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/imagen-api.
  */
-export const ImagenConfigSchema = GenerationCommonConfigSchema.extend({
-  // TODO: Remove common config schema extension since Imagen models don't support
-  // most of the common config parameters. Also, add more parameters like sampleCount
-  // from the above reference.
+export const ImagenConfigSchema = z.looseObject({
+  // TODO: Add more parameters like sampleCount from the above reference.
+  apiKey: z
+    .string()
+    .describe(
+      'API Key to use for the model call, overrides API key provided in plugin config.'
+    )
+    .optional(),
   language: z
     .enum(['auto', 'en', 'es', 'hi', 'ja', 'ko', 'pt', 'zh-TW', 'zh', 'zh-CN'])
     .describe('Language of the prompt text.')
@@ -126,12 +127,12 @@ export const ImagenConfigSchema = GenerationCommonConfigSchema.extend({
             .length(5)
             .optional(),
         })
+        .passthrough()
         .describe(
           'Prompts the model to generate a mask instead of you ' +
             'needing to provide one. Consequently, when you provide ' +
             'this parameter you can omit a mask object.'
         )
-        .passthrough()
         .optional(),
       maskDilation: z
         .number()
@@ -164,12 +165,12 @@ export const ImagenConfigSchema = GenerationCommonConfigSchema.extend({
         .enum(['x2', 'x4'])
         .describe('The factor to upscale the image.'),
     })
-    .describe('Configuration for upscaling.')
     .passthrough()
+    .describe('Configuration for upscaling.')
     .optional(),
-}).passthrough();
+});
 export type ImagenConfigSchemaType = typeof ImagenConfigSchema;
-export type ImagenConfig = z.infer<ImagenConfigSchemaType>;
+export type ImagenConfig = InferOutput<ImagenConfigSchemaType>;
 
 export const ImagenTryOnConfigSchema = z
   .object({
@@ -210,7 +211,7 @@ export const ImagenTryOnConfigSchema = z
   })
   .passthrough();
 export type ImagenTryOnConfigSchemaType = typeof ImagenTryOnConfigSchema;
-export type ImagenTryOnConfig = z.infer<ImagenTryOnConfigSchemaType>;
+export type ImagenTryOnConfig = InferOutput<ImagenTryOnConfigSchemaType>;
 
 export type ConfigSchemaType =
   ImagenConfigSchemaType | ImagenTryOnConfigSchemaType;
@@ -220,8 +221,9 @@ function commonRef(
   info?: ModelInfo,
   configSchema: ConfigSchemaType = ImagenConfigSchema
 ): ModelReference<ConfigSchemaType> {
+  // `model()` re-creates known refs under the requested namespace.
   return modelRef({
-    name: `vertexai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
     info: info ?? {
       supports: {
@@ -248,9 +250,9 @@ const GENERIC_MODEL = commonRef('imagen', {
   },
 });
 
-// The 'regular' imagen models are deprecated, but not shutdown yet.
-// Shutdown is June 30, 2026 - until then, we need to keep the same
-// logic as before in the definitions so we are backwards compatible.
+// The Imagen generation models were shut down on June 30, 2026; only
+// virtual try-on remains. The Imagen code and ImagenConfigSchema stay for
+// try-on (it uses the same predict path) and go when try-on shuts down.
 export const KNOWN_MODELS = {
   'virtual-try-on-001': commonRef(
     'virtual-try-on-001',
@@ -292,16 +294,23 @@ export function isImagenModelName(value?: string): value is ImagenModelName {
 
 export function model(
   version: string,
-  config: ImagenConfig = {}
+  config: ImagenConfig = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, ALL_MODELS)) {
-    return ALL_MODELS[name].withConfig(config);
+    const known = ALL_MODELS[name];
+    return modelRef({
+      name: `${namespace}/${name}`,
+      config,
+      configSchema: known.configSchema,
+      info: known.info,
+    });
   }
 
   return modelRef({
-    name: `vertexai/${name}`,
+    name: `${namespace}/${name}`,
     config,
     configSchema: ImagenConfigSchema,
     info: {
@@ -310,11 +319,14 @@ export function model(
   });
 }
 
-export function listActions(models: Model[]): ActionMetadata[] {
+export function listActions(
+  models: Model[],
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+): ActionMetadata[] {
   return models
     .filter((m: Model) => isImagenModelName(modelName(m.name)))
     .map((m: Model) => {
-      const ref = model(m.name);
+      const ref = model(m.name, {}, namespace);
       return modelActionMetadata({
         name: ref.name,
         info: ref.info,
@@ -325,19 +337,21 @@ export function listActions(models: Model[]): ActionMetadata[] {
 
 export function listKnownModels(
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ) {
   return Object.keys(ALL_MODELS).map((name: string) =>
-    defineModel(name, clientOptions, pluginOptions)
+    defineModel(name, clientOptions, pluginOptions, namespace)
   );
 }
 
 export function defineModel(
   name: string,
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelAction {
-  const ref = model(name);
+  const ref = model(name, {}, namespace);
 
   return pluginModel(
     {

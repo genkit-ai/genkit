@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -26,10 +27,9 @@ const {
   mockStartMcpServer,
   mockWarnIfLegacyGenkitContext,
   mockLoadDocs,
-  mockServerHarnessAction,
 } = vi.hoisted(() => ({
   mockLogger: {
-    level: 'info' as string,
+    level: 'info',
     debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
@@ -43,7 +43,6 @@ const {
   mockStartMcpServer: vi.fn(() => Promise.resolve()),
   mockWarnIfLegacyGenkitContext: vi.fn(() => Promise.resolve()),
   mockLoadDocs: vi.fn(() => Promise.resolve({})),
-  mockServerHarnessAction: vi.fn(),
 }));
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
@@ -84,18 +83,20 @@ vi.mock('../src/commands/plugins.js', () => ({
   getPluginSubCommand: vi.fn(() => Promise.resolve(undefined)),
 }));
 
-vi.mock('../src/commands/server-harness.js', async () => {
-  const { Command } = await import('commander');
-  return {
-    SERVER_HARNESS_COMMAND: '__server-harness',
-    serverHarness: new Command('__server-harness')
-      .argument('<port>')
-      .argument('<logFile>')
-      .action((port: string, logFile: string) => {
-        mockServerHarnessAction(port, logFile);
-      }),
-  };
-});
+async function runAndCaptureStderr(run: () => Promise<void>, argv: string[]) {
+  let stderr = '';
+  vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    stderr += String(chunk);
+    return true;
+  });
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
+    throw new Error('process.exit');
+  });
+  process.argv = argv;
+
+  await expect(run()).rejects.toThrow('process.exit');
+  return { stderr, exitSpy };
+}
 
 describe('startCLI', () => {
   const originalArgv = process.argv;
@@ -236,24 +237,6 @@ describe('startCLI', () => {
     expect(mockWarnIfLegacyGenkitContext).not.toHaveBeenCalled();
   });
 
-  it('skips first-run analytics prompt for __server-harness daemon process', async () => {
-    process.argv = [
-      'node',
-      'genkit',
-      '__server-harness',
-      '4000',
-      '/tmp/devui.log',
-    ];
-
-    await startCLI();
-
-    expect(mockNotifyAnalyticsIfFirstRun).not.toHaveBeenCalled();
-    expect(mockServerHarnessAction).toHaveBeenCalledExactlyOnceWith(
-      '4000',
-      '/tmp/devui.log'
-    );
-  });
-
   it('sets logger.level from --log-level flag', async () => {
     process.argv = ['node', 'genkit', '--log-level', 'warn', 'docs:list', 'js'];
 
@@ -332,5 +315,88 @@ describe('startCLI', () => {
     await startCLI();
 
     expect(mockLogger.level).toBe('info');
+  });
+
+  it.each([
+    { name: '--help', argv: ['node', 'genkit', '--help'] },
+    { name: '-h', argv: ['node', 'genkit', '-h'] },
+    { name: 'help', argv: ['node', 'genkit', 'help'] },
+    { name: '--version', argv: ['node', 'genkit', '--version'] },
+    { name: '-V', argv: ['node', 'genkit', '-V'] },
+    { name: 'unknown command', argv: ['node', 'genkit', 'unknown-cmd'] },
+  ])('skips update notification on $name', async ({ argv }) => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = argv;
+
+    await expect(startCLI()).rejects.toThrow('process.exit');
+
+    expect(exitSpy).toHaveBeenCalled();
+    expect(mockShowUpdateNotification).not.toHaveBeenCalled();
+  });
+
+  it('skips update notification when --no-update-notification is set', async () => {
+    process.argv = [
+      'node',
+      'genkit',
+      '--no-update-notification',
+      'docs:list',
+      'js',
+    ];
+
+    await startCLI();
+
+    expect(mockShowUpdateNotification).not.toHaveBeenCalled();
+    expect(mockLoadDocs).toHaveBeenCalledOnce();
+  });
+
+  it('exits 1 with scoped unknown-command output on unknown root commands', async () => {
+    const { stderr, exitSpy } = await runAndCaptureStderr(startCLI, [
+      'node',
+      'genkit',
+      'unknown-cmd',
+    ]);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain("unknown command 'unknown-cmd' for 'genkit'");
+  });
+
+  it('exits 1 with scoped unknown-command output on unknown subcommands', async () => {
+    const { stderr, exitSpy } = await runAndCaptureStderr(startCLI, [
+      'node',
+      'genkit',
+      'config',
+      'bogus',
+    ]);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain("unknown command 'bogus' for 'genkit config'");
+  });
+
+  it('renders structured help with tagline, sections, and LEARN MORE footer on --help', async () => {
+    let stdout = '';
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      stdout += String(chunk);
+      return true;
+    });
+    vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = ['node', 'genkit', '--help'];
+
+    await expect(startCLI()).rejects.toThrow('process.exit');
+
+    const lines = stripVTControlCharacters(stdout).split('\n');
+    expect({
+      tagline: lines[0],
+      headings: lines.filter((line) => /^[A-Z][A-Z ]+$/.test(line)),
+      hasDocsLink: stdout.includes('https://genkit.dev/docs/devtools/'),
+    }).toEqual({
+      tagline:
+        'Build, test, and inspect Genkit AI applications from the command line.',
+      headings: ['USAGE', 'COMMANDS', 'FLAGS', 'LEARN MORE'],
+      hasDocsLink: true,
+    });
   });
 });

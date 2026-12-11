@@ -6,21 +6,18 @@
     "node": ">=22.22.0"
   },
   "scripts": {
-    "compile": "pnpm genversion && tsc",
-    "typecheck": "pnpm genversion && tsc --noEmit -p tsconfig.test.json",
+    "compile": "pnpm genversion && tsc -p tsconfig.build.json",
+    "typecheck": "pnpm genversion && tsc --noEmit",
     "build:clean": "rimraf ./lib",
     "build": "pnpm run build:clean && pnpm run compile",
     "test": "vitest run",
-    "build:watch": "pnpm genversion && tsc --watch",
+    "build:watch": "pnpm genversion && tsc -p tsconfig.build.json --watch",
     "genversion": "genversion -esf --property name,version src/utils/version.ts"
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^7.3.4",
-    "@inquirer/prompts": "^8.7.5",
-    "@trpc/server": "^11.28.0",
+    "@trpc/server": "^11.29.5",
     "adm-zip": "^0.6.1",
-    "ajv": "^8.20.0",
-    "ajv-formats": "^3.0.1",
     "axios": "catalog:",
     "chokidar": "^6.0.0",
     "colorette": "catalog:",
@@ -28,18 +25,14 @@
     "cors": "catalog:",
     "express": "catalog:",
     "get-port": "catalog:",
-    "json-2-csv": "^5.6.0",
-    "json-schema": "catalog:",
     "terminate": "^2.8.0",
     "ws": "^8.23.0",
     "yaml": "catalog:",
-    "zod": "catalog:",
-    "zod-to-json-schema": "catalog:"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/cors": "catalog:",
     "@types/express": "catalog:",
-    "@types/json-schema": "^7.0.15",
     "@types/node": "catalog:",
     "@types/ws": "^8.18.2",
     "genversion": "catalog:",
@@ -64,11 +57,6 @@
       "import": "./lib/types/index.js",
       "default": "./lib/types/index.js"
     },
-    "./eval": {
-      "types": "./lib/eval/index.d.ts",
-      "import": "./lib/eval/index.js",
-      "default": "./lib/eval/index.js"
-    },
     "./plugin": {
       "types": "./lib/plugin/index.d.ts",
       "import": "./lib/plugin/index.js",
@@ -92,9 +80,6 @@
   },
   "typesVersions": {
     "*": {
-      "eval": [
-        "lib/eval"
-      ],
       "plugin": [
         "lib/plugin"
       ],

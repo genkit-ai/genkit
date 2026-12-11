@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { genkit, z } from 'genkit';
 import type { GenerateRequest } from 'genkit/model';
 import { toJsonSchema, validateSchema } from 'genkit/schema';
 import OpenAI from 'openai';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   compatOaiModelRef,
   defineCompatOpenAIModel,
@@ -153,12 +153,22 @@ describe('wrapSchemaRoot local references', () => {
     return result.valid;
   }
 
-  it('re-points refs into a reused Zod schema', () => {
-    const Inner = z.object({ n: z.number() });
-    const schema = toJsonSchema({
-      schema: z.array(z.object({ first: Inner, second: Inner })),
-    }) as Record<string, unknown>;
-    expect(JSON.stringify(schema)).toContain('"$ref":"#/items/');
+  it('re-points local JSON pointer refs into $defs', () => {
+    const schema: Record<string, unknown> = {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          first: {
+            type: 'object',
+            properties: { n: { type: 'number' } },
+            required: ['n'],
+          },
+          second: { $ref: '#/items/properties/first' },
+        },
+        required: ['first', 'second'],
+      },
+    };
 
     // Strict hosts accept references only to top-level definitions.
     const refs: string[] = [];
@@ -248,10 +258,23 @@ describe('wrapSchemaRoot local references', () => {
   it('treats property and definition names as names, not keywords', () => {
     // `default`, `enum`, `const` and `examples` are data only in keyword
     // position. As property or definition names they hold schemas.
-    const Inner = z.object({ n: z.number() }).strict();
-    const schema = toJsonSchema({
-      schema: z.array(z.object({ default: Inner, other: Inner }).strict()),
-    }) as any;
+    const schema = {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          default: {
+            type: 'object',
+            properties: { n: { type: 'number' } },
+            required: ['n'],
+            additionalProperties: false,
+          },
+          other: { $ref: '#/items/properties/default' },
+        },
+        required: ['default', 'other'],
+        additionalProperties: false,
+      },
+    };
     const wrapped = wrapSchemaRoot(schema) as any;
     const refs: string[] = [];
     const collect = (node: unknown): void => {
@@ -541,6 +564,25 @@ describe('WrapperStreamUnwrapper', () => {
     expect(run(spaced.split(''))).toBe('1');
   });
 
+  it('drops whitespace after the colon however the stream is split', () => {
+    const spaced = '{ "value" :\n  [1, 2] }\n';
+    for (let i = 0; i <= spaced.length; i++) {
+      expect(run([spaced.slice(0, i), spaced.slice(i)])).toBe('[1, 2]');
+    }
+    expect(run(spaced.split(''))).toBe('[1, 2]');
+  });
+
+  it('passes text through unchanged after passThrough', () => {
+    const u = new WrapperStreamUnwrapper();
+    expect(u.push('Let me check. ')).toBe('Let me check.');
+    expect(u.passThrough()).toBe(' ');
+    expect(u.push('More }')).toBe('More }');
+    expect(u.flush()).toBe('');
+    const opening = new WrapperStreamUnwrapper();
+    expect(opening.push('{"val')).toBe('');
+    expect(opening.passThrough()).toBe('{"val');
+  });
+
   it('passes through output that is not a wrapper', () => {
     expect(run(['[1,', '2]'])).toBe('[1,2]');
     expect(run('{"valuable":1}'.split(''))).toBe('{"valuable":1}');
@@ -755,17 +797,23 @@ describe('openAIModelRunner with a wrapped root', () => {
       });
       let text = '';
       let sawToolRequest = false;
+      let textAfterToolRequest = false;
       const res = await runner()(toolRequest, {
         streamingRequested: true,
         sendChunk: (c) => {
           for (const p of c.content) {
-            if (p.text) text += p.text;
+            if (p.text) {
+              text += p.text;
+              textAfterToolRequest ||= sawToolRequest;
+            }
             if (p.toolRequest) sawToolRequest = true;
           }
         },
       });
       expect(text).toBe('Let me check. ');
       expect(sawToolRequest).toBe(true);
+      // The preamble's trailing space is not held back to the end.
+      expect(textAfterToolRequest).toBe(false);
       expect(res.message?.content).toContainEqual({
         toolRequest: { ref: 'call_1', name: 'lookup', input: {} },
       });

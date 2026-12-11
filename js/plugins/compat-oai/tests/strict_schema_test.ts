@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { describe, expect, it } from '@jest/globals';
 import { z } from 'genkit';
 import type { GenerateRequest } from 'genkit/model';
 import { toJsonSchema } from 'genkit/schema';
+import { describe, expect, it } from 'vitest';
 import { toOpenAIRequestBody } from '../src/model';
 import { closeObjectSchemas } from '../src/strict-schema';
 
@@ -88,7 +88,7 @@ describe('closeObjectSchemas', () => {
         pick: z.union([z.object({ a: z.string() }), z.number()]),
       }),
     }) as any;
-    expect(schema.additionalProperties).toBe(true);
+    expect(schema.additionalProperties).toBeUndefined();
     const closed = closeObjectSchemas(schema) as any;
     expect(closed.additionalProperties).toBe(false);
     const p = closed.properties;

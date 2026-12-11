@@ -15,7 +15,6 @@
  */
 
 import { Firestore } from '@google-cloud/firestore';
-import { afterEach, beforeEach, describe, it } from '@jest/globals';
 import * as assert from 'assert';
 import {
   AgentAPI,
@@ -25,10 +24,11 @@ import {
 } from 'genkit/beta';
 import * as http2 from 'node:http2';
 import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, it } from 'vitest';
 import {
   FirestoreSessionStore,
   type FirestoreSessionStoreOptions,
-} from '../src/session-store/firestore';
+} from '../src/session-store/firestore.js';
 
 interface Custom {
   counter?: number;

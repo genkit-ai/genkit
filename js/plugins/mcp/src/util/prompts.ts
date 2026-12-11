@@ -17,18 +17,17 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Prompt } from '@modelcontextprotocol/sdk/types.js';
 import {
-  GenkitError,
-  z,
   type ExecutablePrompt,
   type GenerateOptions,
   type GenerateResponse,
   type GenerateStreamResponse,
   type Genkit,
+  type GenkitSchema,
   type JSONSchema,
   type PromptGenerateOptions,
-  type ToolAction,
 } from 'genkit';
 import { logger } from 'genkit/logging';
+import type { InferOutput } from 'genkit/schema';
 import { fromMcpPromptMessage } from './message.js';
 
 function toSchema(args: Prompt['arguments']) {
@@ -83,9 +82,9 @@ function registerPrompt(
 }
 
 function createExecutablePrompt<
-  I extends z.ZodTypeAny = z.ZodTypeAny,
-  O extends z.ZodTypeAny = z.ZodTypeAny,
-  CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
+  I extends GenkitSchema = GenkitSchema,
+  O extends GenkitSchema = GenkitSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(
   client: Client,
   prompt: Prompt,
@@ -96,14 +95,14 @@ function createExecutablePrompt<
     promptName: string;
     options?: PromptGenerateOptions<any, any>;
   }
-): ExecutablePrompt<z.infer<I>, O, CustomOptions> {
+): ExecutablePrompt<InferOutput<I>, O, CustomOptions> {
   const callPrompt = (async (
-    input?: z.infer<I>,
+    input?: InferOutput<I>,
     opts?: PromptGenerateOptions<O, CustomOptions>
-  ): Promise<GenerateResponse<z.infer<O>>> => {
+  ): Promise<GenerateResponse<InferOutput<O>>> => {
     logger.debug(`[MCP] Calling MCP prompt ${params.name}/${prompt.name}`);
-    return params.ai.generate(callPrompt.render(input, opts));
-  }) as ExecutablePrompt<z.infer<I>, O, CustomOptions>;
+    return params.ai.generate(await callPrompt.render(input, opts));
+  }) as ExecutablePrompt<InferOutput<I>, O, CustomOptions>;
 
   callPrompt.ref = {
     name: prompt.name,
@@ -115,11 +114,25 @@ function createExecutablePrompt<
   };
 
   callPrompt.stream = (
-    input?: z.infer<I>,
+    input?: InferOutput<I>,
     opts?: PromptGenerateOptions<O, CustomOptions>
-  ): GenerateStreamResponse<z.infer<O>> => {
+  ): GenerateStreamResponse<InferOutput<O>> => {
     logger.debug(`[MCP] Streaming MCP prompt ${params.name}/${prompt.name}`);
-    return params.ai.generateStream(callPrompt.render(input, opts));
+    // generateStream takes resolved options, so render first and forward the
+    // stream and response once rendering is done.
+    const streaming = callPrompt
+      .render(input, opts)
+      .then((rendered) => params.ai.generateStream(rendered));
+    const response = streaming.then((s) => s.response);
+    // Like core generateStream: callers that only consume `stream` must not
+    // trigger an unhandled rejection; awaiting `response` still throws.
+    response.catch(() => {});
+    return {
+      stream: (async function* () {
+        yield* (await streaming).stream;
+      })(),
+      response,
+    };
   };
 
   callPrompt.render = async (
@@ -138,13 +151,6 @@ function createExecutablePrompt<
       ...opts,
       messages,
     };
-  };
-
-  callPrompt.asTool = async (): Promise<ToolAction> => {
-    throw new GenkitError({
-      status: 'UNIMPLEMENTED',
-      message: `[MCP] prompt.asTool not supported with MCP`,
-    });
   };
 
   return callPrompt;

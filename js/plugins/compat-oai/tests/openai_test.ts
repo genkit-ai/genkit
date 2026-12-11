@@ -15,7 +15,6 @@
  * limitations under the License.
  */
 
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
   embedderActionMetadata,
   genkit,
@@ -27,41 +26,45 @@ import { modelRef, type GenerateRequest } from 'genkit/model';
 import type OpenAI from 'openai';
 import type { Fetch } from 'openai/core';
 import 'openai/shims/web';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ChatCompletionCommonConfigSchema,
   defineCompatOpenAIModel,
   toOpenAIRequestBody,
-} from '../src/model';
-import { openAI } from '../src/openai';
+} from '../src/model.js';
 import {
   SUPPORTED_IMAGE_MODELS,
   openAIImageModelRef,
-} from '../src/openai/dalle';
+} from '../src/openai/dalle.js';
 import {
   SUPPORTED_EMBEDDING_MODELS,
   TextEmbeddingConfigSchema,
-} from '../src/openai/embedder';
+} from '../src/openai/embedder.js';
 import {
   OpenAIChatCompletionConfigSchema,
   SUPPORTED_GPT_MODELS,
   gptModelRef,
   openAIModelRef,
-} from '../src/openai/gpt';
+} from '../src/openai/gpt.js';
+import { openAI } from '../src/openai/index.js';
 import {
   SUPPORTED_STT_MODELS,
   openAITranscriptionModelRef,
-} from '../src/openai/stt';
-import { SUPPORTED_TTS_MODELS, openAISpeechModelRef } from '../src/openai/tts';
+} from '../src/openai/stt.js';
+import {
+  SUPPORTED_TTS_MODELS,
+  openAISpeechModelRef,
+} from '../src/openai/tts.js';
 import {
   SUPPORTED_WHISPER_MODELS,
   openAIWhisperModelRef,
-} from '../src/openai/whisper';
-import { lookup } from '../src/utils';
+} from '../src/openai/whisper.js';
+import { lookup } from '../src/utils.js';
 import * as LISTING_FIXTURE from './openai_listing_fixture.json';
 
 describe('gptModel', () => {
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should correctly define supported GPT models', () => {

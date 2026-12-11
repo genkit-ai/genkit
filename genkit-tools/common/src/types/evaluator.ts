@@ -14,17 +14,11 @@
  * limitations under the License.
  */
 
-/**
- * This file defines schema and types that are used by Genkit evaluators.
- *
- * NOTE: Keep this file in sync with genkit/ai/src/evaluator.ts!
- * Eventually tools will be source of truth for these types (by generating a
- * JSON schema) but until then this file must be manually kept in sync
- */
 import { z } from 'zod';
 
 //
-// IMPORTANT: Keep this file in sync with genkit/ai/src/evaluator.ts!
+// Evaluators were removed from Genkit JS and CLI but are still used by other
+// SDKs (e.g. Go), so these schemas stay part of the shared genkit-schema.json.
 //
 
 /**
@@ -82,7 +76,7 @@ export type EvalRequest = z.infer<typeof EvalRequestSchema>;
  * Zod schema for single response from evaluator function.
  *
  * Disclaimer, this schema is defined as `EvalResponseSchema` in
- * genkit/js/ai/evaluator.ts. That is a misnomer and this is only the response
+ * js/genkit/src/ai/evaluator.ts. That is a misnomer and this is only the response
  * from the user-provided callback function, we rename this accordingly here.
  */
 export const EvalFnResponseSchema = z.object({
@@ -99,7 +93,7 @@ export type EvalFnResponse = z.infer<typeof EvalFnResponseSchema>;
  * response for a dataset.
  *
  * Disclaimer, this schema is defined as `EvalResponsesSchema` in
- * genkit/js/ai/evaluator.ts. That is not an ideal name to differentiate from
+ * js/genkit/src/ai/evaluator.ts. That is not an ideal name to differentiate from
  * `EvalResponseSchema`, so we rename this to EvalResponse, given that the
  * former now has a new name in this package.
  */

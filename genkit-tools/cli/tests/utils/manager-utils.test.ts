@@ -525,8 +525,8 @@ describe('runWithManager', () => {
       stop: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     };
     vi.spyOn(RuntimeManager, 'create').mockResolvedValue(mockManager);
-    vi.spyOn(logger, 'error').mockImplementation((() => {}) as any);
-    vi.spyOn(logger, 'debug').mockImplementation((() => {}) as any);
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+    vi.spyOn(logger, 'debug').mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -573,9 +573,7 @@ describe('runWithManager', () => {
   });
 
   it('warns that --experimental-auth has no effect without a runtime command', async () => {
-    const warnSpy = vi
-      .spyOn(logger, 'warn')
-      .mockImplementation((() => {}) as any);
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     await runWithManager('/mock/root', async () => {}, { auth: true });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('--experimental-auth has no effect')

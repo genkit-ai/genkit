@@ -26,7 +26,7 @@ import { runWithManager } from '../utils/manager-utils.js';
 import { parsePositiveInt, parseTraceStatus } from '../utils/option-parsers.js';
 import { writeStderr, writeStdout } from '../utils/output.js';
 
-function formatTruncated(val: any, maxLen = 100): string {
+function formatTruncated(val: unknown, maxLen = 100): string {
   if (val === undefined) return '';
   const parsed = typeof val === 'string' ? val : JSON.stringify(val);
   return parsed.length > maxLen
@@ -65,7 +65,7 @@ export const traceList = new Command('trace:list')
 
     const runAction = async (manager: BaseRuntimeManager) => {
       try {
-        const eqFilter: Record<string, any[]> = {};
+        const eqFilter: Record<string, (string | number)[]> = {};
         if (options.status !== undefined) {
           eqFilter['status'] = [options.status];
         }
@@ -155,7 +155,7 @@ export const traceList = new Command('trace:list')
           `\nTip: Use "genkit trace:get <traceId>" to view full trace details.`
         );
       } catch (e) {
-        logger.error(`Error listing traces: ${e}`);
+        logger.error(`Error listing traces: ${String(e)}`);
         process.exitCode = 1;
       }
     };
