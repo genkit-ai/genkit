@@ -60,11 +60,11 @@
     "genkit": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^22.20.5",
+    "@types/node": "catalog:",
     "genkit": "workspace:*",
-    "rimraf": "^6.1.4",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "engines": {
     "node": ">=22.12"

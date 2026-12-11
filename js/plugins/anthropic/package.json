@@ -32,15 +32,15 @@
     "genkit": "workspace:^"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.97.1"
+    "@anthropic-ai/sdk": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "^22.20.5",
+    "@types/node": "catalog:",
     "check-node-version": "^4.2.1",
     "genkit": "workspace:*",
-    "rimraf": "^6.1.4",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
