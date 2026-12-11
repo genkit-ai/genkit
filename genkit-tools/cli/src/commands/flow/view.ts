@@ -18,15 +18,17 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
-  ACTION_VIEW_JSON_FIELDS,
   addRuntimeCommandOptions,
-  findActionByKey,
   formatActionDetail,
   parseRuntimeCommandArgs,
+  type RuntimeCommandOptions,
+} from '../../utils/action-cli.js';
+import {
+  ACTION_VIEW_JSON_FIELDS,
+  findActionByKey,
   resolveActionKey,
   toActionDetail,
-  type RuntimeCommandOptions,
-} from '../../utils/action-utils.js';
+} from '../../utils/actions.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
 import {
