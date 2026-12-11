@@ -15,8 +15,7 @@
  */
 
 import { Command } from 'commander';
-import { formatHelpSection } from '../../utils/help.js';
-import { RUNTIME_HELP_SECTION } from '../../utils/manager-utils.js';
+import { RUNTIME_HELP_SECTION, formatHelpSection } from '../../utils/help.js';
 import { flowRun } from './run.js';
 
 /** Command group for running Genkit flows. */
