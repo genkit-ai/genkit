@@ -21,13 +21,11 @@ import {
   type ChatCompletionRequest,
   type ChatCompletionResponse,
   type CompletionChunk,
-  type DeltaMessage,
   type FunctionCall,
   type Tool as MistralTool,
   type SystemMessage,
   type ToolCall,
   type ToolMessage,
-  type UsageInfo,
   type UserMessage,
 } from '@mistralai/mistralai-gcp/models/components/index.js';
 import {
@@ -416,9 +414,7 @@ export function mistralModel(
           },
         });
 
-        const chunks: CompletionChunk[] = [];
         for await (const event of stream) {
-          chunks.push(event.data);
           const parts = fromMistralCompletionChunk(event.data);
           if (parts.length > 0) {
             sendChunk({
@@ -427,7 +423,16 @@ export function mistralModel(
           }
         }
 
-        return fromMistralCompletionChunks(chunks);
+        // Get the complete response after streaming
+        const completeResponse = await client.chat.complete(mistralRequest, {
+          fetchOptions: {
+            headers: {
+              'X-Goog-Api-Client': getGenkitClientHeader(),
+            },
+          },
+        });
+
+        return fromMistralResponse(input, completeResponse);
       }
     }
   );
@@ -524,42 +529,4 @@ export function fromMistralCompletionChunk(chunk: CompletionChunk): Part[] {
   }
 
   return parts;
-}
-
-function fromMistralDeltaText(content: DeltaMessage['content']): string {
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((chunk) => (chunk.type === 'text' ? chunk.text : ''))
-    .join('');
-}
-
-export function fromMistralCompletionChunks(
-  chunks: CompletionChunk[]
-): ModelResponseData {
-  const choices = chunks.flatMap((chunk) => chunk.choices.slice(0, 1));
-  const finishReason = choices.reduce<
-    ChatCompletionChoiceFinishReason | undefined
-  >((last, choice) => choice.finishReason ?? last, undefined);
-  const usage = chunks.reduce<UsageInfo | undefined>(
-    (last, chunk) => chunk.usage ?? last,
-    undefined
-  );
-
-  return {
-    message: {
-      role: 'model',
-      content: fromMistralMessage({
-        content: choices
-          .map(({ delta }) => fromMistralDeltaText(delta.content))
-          .join(''),
-        toolCalls: choices.flatMap(({ delta }) => delta.toolCalls ?? []),
-      }),
-    },
-    finishReason: fromMistralFinishReason(finishReason),
-    usage: {
-      inputTokens: usage?.promptTokens,
-      outputTokens: usage?.completionTokens,
-    },
-    raw: chunks,
-  };
 }
