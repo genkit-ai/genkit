@@ -338,8 +338,9 @@ export function toOpenAIResponsesInput(
 /**
  * The message a request chained onto `previousResponseId` continues from: the
  * newest model message with a stored `metadata.openai.responseId` at or after
- * the model message whose id is `previousResponseId`, else that message.
- * Undefined when no model message has `previousResponseId`.
+ * the newest model message whose `responseId` or `previousResponseId` is
+ * `previousResponseId`, else that message if its `responseId` matches.
+ * Undefined when no model message matches.
  */
 function chainPoint(
   messages: MessageData[],
@@ -349,21 +350,21 @@ function chainPoint(
     message.role === 'model'
       ? (message.metadata?.openai as OpenAIMessageMetadata | undefined)
       : undefined;
+  const matches = (metadata: OpenAIMessageMetadata | undefined) =>
+    metadata?.responseId === previousResponseId ||
+    metadata?.previousResponseId === previousResponseId;
   let start = messages.length - 1;
-  while (
-    start >= 0 &&
-    metadataOf(messages[start])?.responseId !== previousResponseId
-  ) {
-    start--;
-  }
+  while (start >= 0 && !matches(metadataOf(messages[start]))) start--;
   if (start < 0) return undefined;
-  for (let i = messages.length - 1; i > start; i--) {
+  for (let i = messages.length - 1; i >= start; i--) {
     const metadata = metadataOf(messages[i]);
     if (metadata?.responseId && metadata.stored === true) {
       return { index: i, responseId: metadata.responseId };
     }
   }
-  return { index: start, responseId: previousResponseId };
+  return metadataOf(messages[start])?.responseId === previousResponseId
+    ? { index: start, responseId: previousResponseId }
+    : undefined;
 }
 
 /**
@@ -670,7 +671,8 @@ function toJsonData(text: string, unwrapRoot: boolean): Part {
  * source item at `metadata.openai.item` (see {@link toModelTurnItems}); items
  * with no Genkit equivalent become `custom` parts, as do function calls that
  * did not complete or whose arguments are not JSON. The model message carries
- * `metadata.openai.responseId` and `metadata.openai.stored`.
+ * `metadata.openai.responseId`, `metadata.openai.stored` and, for a chained
+ * response, `metadata.openai.previousResponseId`.
  * @param response The Response to convert.
  * @param options.jsonMode Whether the output text is JSON.
  * @param options.unwrapRoot Whether to unwrap a schema root wrapped for the
@@ -728,6 +730,9 @@ export function fromOpenAIResponse(
         openai: {
           responseId: response.id,
           stored,
+          ...(response.previous_response_id
+            ? { previousResponseId: response.previous_response_id }
+            : {}),
         } satisfies OpenAIMessageMetadata,
       },
     },

@@ -806,6 +806,63 @@ describe('previousResponseId threading', () => {
       { type: 'function_call_output', call_id: 'call_1', output: 'sun' },
     ]);
   });
+
+  it('advances a tool loop that chains onto an id not in the history', async () => {
+    const requests: Recorded[] = [];
+    const loopFetch: Fetch = async (url, init) => {
+      const body = JSON.parse(String(init?.body));
+      requests.push({ url: String(url), body });
+      const id = `resp_${requests.length}`;
+      const output =
+        requests.length === 1
+          ? [
+              {
+                id: 'fc_1',
+                type: 'function_call',
+                call_id: 'call_1',
+                name: 'getWeather',
+                arguments: '{"city":"Paris"}',
+                status: 'completed',
+              },
+            ]
+          : responseOf(id).output;
+      return new Response(
+        JSON.stringify({
+          ...responseOf(id),
+          previous_response_id: body.previous_response_id ?? null,
+          output,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+    const ai = genkit({
+      plugins: [openAI({ apiKey: 'key', fetch: loopFetch })],
+    });
+    ai.defineTool(
+      {
+        name: 'getWeather',
+        description: 'Weather',
+        inputSchema: z.object({ city: z.string() }),
+      },
+      async () => 'sun'
+    );
+    const response = await ai.generate({
+      model: openAI.responsesModel('gpt-5', { previousResponseId: 'resp_0' }),
+      prompt: 'Weather?',
+      tools: ['getWeather'],
+    });
+    expect(requests.map((r) => r.body.previous_response_id)).toEqual([
+      'resp_0',
+      'resp_1',
+    ]);
+    expect(requests[1].body.input).toEqual([
+      { type: 'function_call_output', call_id: 'call_1', output: 'sun' },
+    ]);
+    expect(response.message?.metadata?.openai).toMatchObject({
+      responseId: 'resp_2',
+      previousResponseId: 'resp_1',
+    });
+  });
 });
 
 describe('reasoning config', () => {
