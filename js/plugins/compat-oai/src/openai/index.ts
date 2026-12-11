@@ -23,8 +23,12 @@ import {
   modelActionMetadata,
   ModelReference,
   z,
+  type GenkitSchema,
 } from 'genkit';
-import { type GenkitPluginV2, type ResolvableAction } from 'genkit/plugin';
+import {
+  type GenkitPluginInstance,
+  type ResolvableAction,
+} from 'genkit/plugin';
 import { type ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import {
@@ -51,8 +55,8 @@ import {
   TextEmbeddingConfigSchema,
 } from './embedder.js';
 import {
+  gptModelRef,
   OpenAIChatCompletionConfigSchema,
-  openAIModelRef,
   SUPPORTED_GPT_MODELS,
 } from './gpt.js';
 import { openAITranscriptionModelRef, SUPPORTED_STT_MODELS } from './stt.js';
@@ -66,20 +70,43 @@ import {
 
 export type OpenAIPluginOptions = Omit<PluginOptions, 'name' | 'baseURL'>;
 
-const UNSUPPORTED_MODEL_MATCHERS = ['babbage', 'davinci', 'codex'];
+// gpt-6-cyber supports Chat Completions, so only gpt-5.6-cyber is matched.
+const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
+  /moderation/,
+  /realtime/,
+  /^gpt-live/,
+  /(^|-)audio(-|$)/,
+  /-pro(-|$)/,
+  /codex/,
+  /^gpt-5\.6-cyber/,
+  /rosalind/,
+  /^gpt-daybreak-/,
+  /^((text|code)-)?(babbage|curie|davinci)(-|:|$)|^((text|code)-)?ada(-\d{3}$|:)|^(text|code)-(similarity|search)-/,
+  /^computer-use/,
+  /deep-research/,
+  /^sora/,
+];
+
+/** Model an `ft:` id was tuned from, so its suffix can't change its kind. */
+function baseId(id: string): string {
+  return id.startsWith('ft:') ? id.split(':')[1] : id;
+}
+
+/** Image ids this plugin serves through its image model. */
+function isImageModelId(id: string): boolean {
+  return id.includes('gpt-image-1') || id.includes('dall-e');
+}
 
 function createResolver(pluginOptions: PluginOptions) {
   return async (client: OpenAI, actionType: ActionType, actionName: string) => {
+    const base = baseId(actionName);
     if (actionType === 'embedder') {
       return defineCompatOpenAIEmbedder({
         name: actionName,
         client,
         pluginOptions,
       });
-    } else if (
-      actionName.includes('gpt-image-1') ||
-      actionName.includes('dall-e')
-    ) {
+    } else if (isImageModelId(base)) {
       const modelRef = openAIImageModelRef({ name: actionName });
       return defineCompatOpenAIImageModel({
         name: modelRef.name,
@@ -87,7 +114,7 @@ function createResolver(pluginOptions: PluginOptions) {
         pluginOptions,
         modelRef,
       });
-    } else if (actionName.includes('tts')) {
+    } else if (base.includes('tts')) {
       const modelRef = openAISpeechModelRef({ name: actionName });
       return defineCompatOpenAISpeechModel({
         name: modelRef.name,
@@ -95,7 +122,7 @@ function createResolver(pluginOptions: PluginOptions) {
         pluginOptions,
         modelRef,
       });
-    } else if (actionName.includes('whisper')) {
+    } else if (base.includes('whisper')) {
       const modelRef = openAIWhisperModelRef({ name: actionName });
       return defineOpenAIWhisperModel({
         name: modelRef.name,
@@ -103,7 +130,7 @@ function createResolver(pluginOptions: PluginOptions) {
         pluginOptions,
         modelRef,
       });
-    } else if (actionName.includes('transcribe')) {
+    } else if (base.includes('transcribe')) {
       const modelRef = openAITranscriptionModelRef({
         name: actionName,
       });
@@ -114,7 +141,7 @@ function createResolver(pluginOptions: PluginOptions) {
         modelRef,
       });
     } else {
-      const modelRef = openAIModelRef({ name: actionName });
+      const modelRef = gptModelRef(actionName);
       return defineCompatOpenAIModel({
         name: modelRef.name,
         client,
@@ -126,22 +153,26 @@ function createResolver(pluginOptions: PluginOptions) {
 }
 
 function filterOpenAiModels(model: OpenAI.Model): boolean {
-  return !UNSUPPORTED_MODEL_MATCHERS.some((m) => model.id.includes(m));
+  const base = baseId(model.id);
+  if (UNSUPPORTED_MODEL_MATCHERS.some((m) => m.test(base))) {
+    return false;
+  }
+  // Other image ids (gpt-image-2*, chatgpt-image-latest) aren't served yet and
+  // would otherwise be listed as chat models.
+  return isImageModelId(base) || !base.includes('image');
 }
 
 const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
   return await client.models.list().then((response) =>
     response.data.filter(filterOpenAiModels).map((model: OpenAI.Model) => {
-      if (model.id.includes('embedding')) {
+      const base = baseId(model.id);
+      if (base.includes('embedding')) {
         return embedderActionMetadata({
           name: model.id,
           configSchema: TextEmbeddingConfigSchema,
           info: lookup(SUPPORTED_EMBEDDING_MODELS, model.id)?.info,
         });
-      } else if (
-        model.id.includes('gpt-image-1') ||
-        model.id.includes('dall-e')
-      ) {
+      } else if (isImageModelId(base)) {
         const modelRef =
           lookup(SUPPORTED_IMAGE_MODELS, model.id) ??
           openAIImageModelRef({ name: model.id });
@@ -150,7 +181,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
           info: modelRef.info,
           configSchema: modelRef.configSchema,
         });
-      } else if (model.id.includes('tts')) {
+      } else if (base.includes('tts')) {
         const modelRef =
           lookup(SUPPORTED_TTS_MODELS, model.id) ??
           openAISpeechModelRef({ name: model.id });
@@ -159,7 +190,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
           info: modelRef.info,
           configSchema: modelRef.configSchema,
         });
-      } else if (model.id.includes('whisper')) {
+      } else if (base.includes('whisper')) {
         const modelRef =
           lookup(SUPPORTED_WHISPER_MODELS, model.id) ??
           openAIWhisperModelRef({ name: model.id });
@@ -168,7 +199,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
           info: modelRef.info,
           configSchema: modelRef.configSchema,
         });
-      } else if (model.id.includes('transcribe')) {
+      } else if (base.includes('transcribe')) {
         const modelRef =
           lookup(SUPPORTED_STT_MODELS, model.id) ??
           openAITranscriptionModelRef({ name: model.id });
@@ -178,9 +209,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
           configSchema: modelRef.configSchema,
         });
       } else {
-        const modelRef =
-          lookup(SUPPORTED_GPT_MODELS, model.id) ??
-          openAIModelRef({ name: model.id });
+        const modelRef = gptModelRef(model.id);
         return modelActionMetadata({
           name: modelRef.name,
           info: modelRef.info,
@@ -191,7 +220,9 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
   );
 };
 
-export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
+export function openAIPlugin(
+  options?: OpenAIPluginOptions
+): GenkitPluginInstance {
   // objectSchemaRoot is internal: it reaches the models below through
   // pluginOptions but is not a public option.
   const pluginOptions = {
@@ -274,7 +305,7 @@ export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
 }
 
 export type OpenAIPlugin = {
-  (params?: OpenAIPluginOptions): GenkitPluginV2;
+  (params?: OpenAIPluginOptions): GenkitPluginInstance;
   model(
     name:
       | keyof typeof SUPPORTED_IMAGE_MODELS
@@ -304,51 +335,49 @@ export type OpenAIPlugin = {
       | (`o${number}` & {}),
     config?: z.infer<typeof OpenAIChatCompletionConfigSchema>
   ): ModelReference<typeof OpenAIChatCompletionConfigSchema>;
-  model(name: string, config?: any): ModelReference<z.ZodTypeAny>;
+  model(name: string, config?: any): ModelReference<GenkitSchema>;
   embedder(
     name:
       | keyof typeof SUPPORTED_EMBEDDING_MODELS
       | (`${string}-embedding-${string}` & {}),
     config?: z.infer<typeof TextEmbeddingConfigSchema>
   ): EmbedderReference<typeof TextEmbeddingConfigSchema>;
-  embedder(name: string, config?: any): EmbedderReference<z.ZodTypeAny>;
+  embedder(name: string, config?: any): EmbedderReference<GenkitSchema>;
 };
 
-const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
-  if (name.includes('gpt-image-1') || name.includes('dall-e')) {
+const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
+  const base = baseId(name);
+  if (isImageModelId(base)) {
     return openAIImageModelRef({
       name,
       config,
     });
   }
-  if (name.includes('tts')) {
+  if (base.includes('tts')) {
     return openAISpeechModelRef({
       name,
       config,
     });
   }
-  if (name.includes('whisper')) {
+  if (base.includes('whisper')) {
     return openAIWhisperModelRef({
       name,
       config,
     });
   }
-  if (name.includes('transcribe')) {
+  if (base.includes('transcribe')) {
     return openAITranscriptionModelRef({
       name,
       config,
     });
   }
-  return openAIModelRef({
-    name,
-    config,
-  });
+  return gptModelRef(name, config);
 }) as OpenAIPlugin['model'];
 
 const embedder = ((
   name: string,
   config?: any
-): EmbedderReference<z.ZodTypeAny> => {
+): EmbedderReference<GenkitSchema> => {
   return embedderRef({
     name,
     config,

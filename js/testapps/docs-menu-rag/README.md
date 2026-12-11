@@ -1,4 +1,4 @@
-# Evaluating menuQA flow
+# menuQA flow
 
 ## Build it
 

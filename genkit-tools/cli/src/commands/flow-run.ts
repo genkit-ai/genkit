@@ -17,21 +17,21 @@
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import * as clc from 'colorette';
-import { Command, Option } from 'commander';
+import { Command } from 'commander';
 import { writeFile } from 'fs/promises';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
   runWithManager,
 } from '../utils/manager-utils.js';
 import { parseJson } from '../utils/option-parsers.js';
-import { writeStdout } from '../utils/output.js';
+import { writeStderr, writeStdout } from '../utils/output.js';
 
 interface FlowRunOptions {
   /** --experimental-auth. */
   experimentalAuth?: boolean;
   output?: string;
   stream?: boolean;
-  context?: any;
+  context?: Record<string, unknown>;
 }
 
 /** Command to run a flow. */
@@ -41,15 +41,6 @@ export const flowRun = new Command('flow:run')
   .description('run a flow using provided data as input')
   .argument('<flowName>', 'name of the flow to run')
   .argument('[data]', 'JSON data to use to start the flow')
-  // Deprecated no-op option kept for backward compatibility; flows always run to completion.
-  .addOption(
-    new Option(
-      '-w, --wait',
-      'Wait for the flow to complete (deprecated: flows always run to completion)'
-    )
-      .default(false)
-      .hideHelp()
-  )
   .option('-s, --stream', 'Stream output', false)
   .option('-c, --context <JSON>', 'JSON object passed to context', parseJson)
   .option(
@@ -79,12 +70,14 @@ export const flowRun = new Command('flow:run')
       }
     }
 
-    let parsedInput: any;
+    let parsedInput: unknown;
     if (actualData) {
       try {
         parsedInput = parseJson(actualData);
-      } catch (e: any) {
-        logger.error(`Invalid JSON in [data]: ${e?.message ?? String(e)}`);
+      } catch (e: unknown) {
+        logger.error(
+          `Invalid JSON in [data]: ${e instanceof Error ? e.message : String(e)}`
+        );
         process.exitCode = 1;
         return;
       }
@@ -110,14 +103,14 @@ export const flowRun = new Command('flow:run')
 
       const result = response.result;
 
-      logger.info(clc.green('Result:'));
+      writeStderr(clc.green('Result:'));
       const resultOutput =
         typeof result === 'string'
           ? result
           : JSON.stringify(result, undefined, '  ');
-      logger.info(resultOutput);
+      writeStdout(resultOutput);
       if (traceId) {
-        logger.info(`${clc.cyan('Trace ID:')} ${traceId}`);
+        writeStderr(`${clc.cyan('Trace ID:')} ${traceId}`);
       }
 
       if (options.output && result !== undefined) {

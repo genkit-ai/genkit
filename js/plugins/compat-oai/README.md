@@ -26,6 +26,13 @@ Official OpenAI-compatible provider documentation:
 
 This plugin also supports OpenAI models, and custom models from other model providers.
 
+Notes on the OpenAI models:
+
+- Models with an announced shutdown date, and aliases that resolve to such a snapshot (for example `gpt-4o`), have `stage: 'deprecated'` in their model reference info (`openAI.model('gpt-4o').info.stage`). A dated snapshot id (for example `gpt-5-2025-08-07`) gets the stage and capabilities of its alias. The Dev UI and `generate` do not surface the stage for registered models yet ([#7221](https://github.com/genkit-ai/genkit/issues/7221)). Move to a current model before the shutdown date.
+- `gpt-5.4` and later, except the no-tools models below, take function tools on Chat Completions only at `reasoning_effort: 'none'`. `gpt-5.4*` and `gpt-5.5` default to `none`. The others do not, so set `reasoning_effort: 'none'` in the config when you pass tools.
+- `gpt-6-astra` and `gpt-6.1-sol` do not support function tools on Chat Completions.
+- `gpt-5-search-api` does not support function tools or media input.
+
 ## Installation
 
 Install the plugin in your project with your favorite package manager:
@@ -41,14 +48,14 @@ Install the plugin in your project with your favorite package manager:
 ```typescript
 import dotenv from 'dotenv';
 import { genkit } from 'genkit';
-import openAI, { gpt35Turbo } from '@genkit-ai/compat-oai';
+import { openAI } from '@genkit-ai/compat-oai/openai';
 
 dotenv.config();
 
 const ai = genkit({
   plugins: [openAI({ apiKey: process.env.OPENAI_API_KEY })],
   // specify a default model if not provided in generate params:
-  model: gpt35Turbo,
+  model: openAI.model('gpt-5.5'),
 });
 ```
 
@@ -58,7 +65,7 @@ The simplest way to generate text is by using the `generate` method:
 
 ```typescript
 const response = await ai.generate({
-  model: gpt4o
+  model: openAI.model('gpt-5.5'),
   prompt: 'Tell me a joke.',
 });
 
@@ -74,14 +81,12 @@ import { z } from 'genkit';
 import { openAI } from '@genkit-ai/compat-oai/openai';
 
 const response = await ai.generate({
-  model: openAI.model('gpt-5'),
+  model: openAI.model('gpt-5.5'),
   prompt: 'Extract the answer from the text.',
   output: {
-    schema: z
-      .object({
-        answer: z.string(),
-      })
-      .strict(),
+    schema: z.object({
+      answer: z.string(),
+    }),
   },
   config: {
     strict: true,
@@ -91,7 +96,7 @@ const response = await ai.generate({
 console.log(response.output);
 ```
 
-Apply `.strict()` to every object in the schema; Genkit does not automatically set `additionalProperties: false`.
+With `strict: true`, Genkit sets `additionalProperties: false` on every object in the schema, so `.strict()` is optional. This applies to any host configured through `openAICompatible`, not only OpenAI. It closes `.passthrough()` objects too, since their JSON Schema can't be told apart from a plain object's. Strict mode still rejects some schemas, such as ones with optional fields (`.optional()`, and `.default()`, which also leaves the field out of `required`) or `z.record`.
 See the [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
 
 OpenAI only accepts an object at the root of a schema, so `openAI()` sends any other schema (an array, enum or scalar) as the `value` property of an object and unwraps the reply. `response.output` and the streamed chunks hold the value itself, but `response.raw` is the reply as OpenAI sent it, so its message content is still `{"value": ...}`.
@@ -100,7 +105,7 @@ OpenAI only accepts an object at the root of a schema, so `openAI()` sends any o
 
 ```typescript
 const response = await ai.generate({
-  model: gpt4o,
+  model: openAI.model('gpt-5.5'),
   prompt: [
     { text: 'What animal is in the photo?' },
     { media: { url: imageUrl } },
@@ -259,7 +264,7 @@ text only.
 ### Custom models & other Cloud providers
 
 ```typescript
-import { GenerationCommonConfigSchema, genkit, z } from 'genkit';
+import { genkit, z } from 'genkit';
 import { ModelInfo } from 'genkit/model';
 import openAI from '@genkit-ai/compat-oai';
 
@@ -273,7 +278,14 @@ const modelInfo: ModelInfo = {
     output: ['json', 'text'],
   },
 };
-const schema = GenerationCommonConfigSchema.extend({});
+// Only list config the model actually supports. `z.looseObject` forwards any
+// other keys to the Chat Completions request body as-is.
+const schema = z.looseObject({
+  version: z.string().optional(),
+  temperature: z.number().min(0).max(1).optional(),
+  topP: z.number().optional(),
+  stopSequences: z.array(z.string()).optional(),
+});
 
 const ai = genkit({
   plugins: [

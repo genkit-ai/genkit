@@ -56,13 +56,11 @@ jobs:
       
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10.11.0
       
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'pnpm'
       
       - name: Install root dependencies
@@ -161,101 +159,10 @@ jobs:
         env:
           STEPS_BINARY_OUTPUTS_EXT: ${{ steps.binary.outputs.ext }}
       
-      - name: Verify UI commands exist
+      - name: Verify start command exists
         shell: bash
         run: |
-          echo "Verifying UI commands are available"
-          ./genkit-${{ matrix.target }}${STEPS_BINARY_OUTPUTS_EXT} ui:start --help
-          ./genkit-${{ matrix.target }}${STEPS_BINARY_OUTPUTS_EXT} ui:stop --help
+          echo "Verifying genkit start command is available"
+          ./genkit-${{ matrix.target }}${STEPS_BINARY_OUTPUTS_EXT} start --help
         env:
           STEPS_BINARY_OUTPUTS_EXT: ${{ steps.binary.outputs.ext }}
-      
-      - name: Test UI start functionality (Unix only)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          echo "Testing genkit ui:start"
-          
-          # Start UI in background in non-interactive mode so CI doesn't opt into analytics
-          ./genkit-${{ matrix.target }} --non-interactive ui:start > ui_output.log 2>&1 &
-          UI_PID=$!
-          
-          # Give it time to start
-          sleep 5
-          
-          # Check if it started successfully by looking for the expected output
-          if grep -q "Genkit Developer UI started at:" ui_output.log 2>/dev/null; then
-            echo "✓ UI started successfully"
-            cat ui_output.log
-            
-            # Try to stop it gracefully
-            echo "Testing genkit ui:stop"
-            ./genkit-${{ matrix.target }} --non-interactive ui:stop || true
-            
-            # Give it time to stop
-            sleep 2
-          else
-            echo "UI output:"
-            cat ui_output.log 2>/dev/null || echo "No output captured"
-            
-            # Check if process is still running
-            if ps -p $UI_PID > /dev/null 2>&1; then
-              echo "Process is running but didn't produce expected output"
-              kill $UI_PID 2>/dev/null || true
-            else
-              echo "Process exited (might be due to cookie prompt or missing project)"
-            fi
-          fi
-          
-          # Clean up any remaining processes
-          pkill -f "genkit.*ui:start" 2>/dev/null || true
-      
-      - name: Test UI start functionality (Windows only)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Write-Host "Testing genkit ui:start"
-          
-          # Start UI in background in non-interactive mode so CI doesn't opt into analytics
-          $process = Start-Process -FilePath ".\genkit-${{ matrix.target }}.exe" `
-            -ArgumentList "--non-interactive", "ui:start" `
-            -RedirectStandardOutput ".\ui_output.log" `
-            -RedirectStandardError ".\ui_error.log" `
-            -PassThru `
-            -NoNewWindow
-          
-          # Give it time to start
-          Start-Sleep -Seconds 5
-          
-          # Read the output
-          $output = Get-Content ".\ui_output.log" -ErrorAction SilentlyContinue
-          $errorOutput = Get-Content ".\ui_error.log" -ErrorAction SilentlyContinue
-          
-          if ($output -match "Genkit Developer UI started at:") {
-            Write-Host "✓ UI started successfully"
-            Write-Host "Output:"
-            $output | Write-Host
-            
-            # Try to stop it gracefully
-            Write-Host "Testing genkit ui:stop"
-            & ".\genkit-${{ matrix.target }}.exe" --non-interactive ui:stop
-            
-            Start-Sleep -Seconds 2
-          } else {
-            Write-Host "UI did not start as expected"
-            Write-Host "Output:"
-            $output | Write-Host
-            Write-Host "Error:"
-            $errorOutput | Write-Host
-            
-            # Check if process is still running
-            if (-not $process.HasExited) {
-              Write-Host "Process is still running, terminating..."
-              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            } else {
-              Write-Host "Process exited (might be due to cookie prompt or missing project)"
-            }
-          }
-          
-          # Clean up any remaining genkit processes
-          Get-Process | Where-Object { $_.ProcessName -match "genkit" } | Stop-Process -Force -ErrorAction SilentlyContinue

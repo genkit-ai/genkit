@@ -20,12 +20,11 @@ import {
   GenkitError,
   MediaPart,
   Operation,
+  StatusCodes,
   z,
 } from 'genkit';
 import { CandidateData, getBasicUsageStats } from 'genkit/model';
 import {
-  HarmBlockThreshold,
-  HarmCategory,
   ImagenInstance,
   ImagenParameters,
   ImagenPredictRequest,
@@ -66,8 +65,8 @@ export function toGeminiSafetySettings(
   if (!genkitSettings) return undefined;
   return genkitSettings.map((s) => {
     return {
-      category: s.category as HarmCategory,
-      threshold: s.threshold as HarmBlockThreshold,
+      category: s.category,
+      threshold: s.threshold,
     };
   });
 }
@@ -264,7 +263,7 @@ export function fromImagenResponse(
       ...getBasicUsageStats(request.messages, candidates),
       custom: { generations: candidates.length },
     },
-    custom: response,
+    raw: response,
   };
 }
 
@@ -330,7 +329,7 @@ export function fromLyriaResponse(
       ...getBasicUsageStats(request.messages, candidates),
       custom: { generations: candidates.length },
     },
-    custom: response,
+    raw: response,
   };
 }
 
@@ -387,10 +386,15 @@ function toVeoInstances(
     metadataType: 'referenceImages',
   });
   if (referenceImages) {
-    instance.referenceImages = referenceImages.map((refImage) => ({
-      image: toVeoMedia(refImage.media),
-      referenceType: refImage.metadata?.referenceType as string,
-    }));
+    instance.referenceImages = referenceImages.map((refImage) => {
+      const referenceType = refImage.metadata?.referenceType;
+      return {
+        image: toVeoMedia(refImage.media),
+        // extractMediaArray already defaults a missing type to 'asset'.
+        referenceType:
+          typeof referenceType === 'string' ? referenceType : 'asset',
+      };
+    });
   }
 
   return [instance];
@@ -440,7 +444,13 @@ export function fromVeoOperation(
     toOp.done = fromOp.done;
   }
   if (fromOp.error) {
-    toOp.error = { message: fromOp.error.message };
+    // LRO errors carry a google.rpc.Status, whose numeric code maps to a
+    // Genkit status name. `operation.wait()` reads `status`.
+    const status: string | undefined = StatusCodes[fromOp.error.code];
+    toOp.error = {
+      message: fromOp.error.message,
+      ...(status && status !== 'OK' ? { status } : {}),
+    };
   }
 
   if (fromOp.response) {
@@ -490,6 +500,23 @@ export function toVeoModel(op: Operation<GenerateResponseData>): string {
     op.id.indexOf('models/') + 7,
     op.id.indexOf('/operations/')
   );
+}
+
+/**
+ * The location in a Veo operation name
+ * (`projects/<p>/locations/<location>/publishers/...`), or undefined if the
+ * name has none.
+ *
+ * The location becomes part of the request host, and the request carries the
+ * credentials, so only a name in that exact shape, with a plain location
+ * (lower-case letters, digits, dashes), is used. Anything else (an operation
+ * passed back by an untrusted client, say) falls back to the plugin's
+ * location.
+ */
+export function toVeoLocation(
+  op: Operation<GenerateResponseData>
+): string | undefined {
+  return op.id.match(/^projects\/[^/]+\/locations\/([a-z0-9-]+)\//)?.[1];
 }
 
 export function toVeoOperationRequest(

@@ -20,8 +20,13 @@ export {
   contextCompression,
   resolveCompressedHistory,
 } from './context-compression.js';
+export {
+  DownloadRequestMediaOptionsSchema,
+  downloadRequestMedia,
+  type DownloadRequestMediaOptions,
+} from './download-request-media.js';
 export { fallback } from './fallback.js';
 export { filesystem } from './filesystem.js';
-export { retry } from './retry.js';
+export { RetryOptionsSchema, retry, type RetryOptions } from './retry.js';
 export { skills } from './skills.js';
 export { toolApproval } from './tool-approval.js';

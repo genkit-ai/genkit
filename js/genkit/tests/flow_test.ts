@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import { z } from '@genkit-ai/core';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
+import { z } from '../src/core/index.js';
 import { genkit, type Genkit } from '../src/index.js';
 
 describe('flow', () => {
@@ -37,7 +37,7 @@ describe('flow', () => {
   it('streams simple chunks (no schema defined)', async () => {
     const streamingBananaFlow = ai.defineFlow(
       'banana',
-      (input: string, sendChunk) => {
+      (input: string, { sendChunk }) => {
         for (let i = 0; i < input.length; i++) {
           sendChunk(input.charAt(i));
         }
@@ -61,7 +61,7 @@ describe('flow', () => {
         inputSchema: z.string(),
         streamSchema: z.string(),
       },
-      (input, sendChunk) => {
+      (input, { sendChunk }) => {
         for (let i = 0; i < input.length; i++) {
           sendChunk(input.charAt(i));
         }

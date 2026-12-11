@@ -24,10 +24,11 @@ import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
 import { mistral } from '@genkit-ai/compat-oai/mistral';
 import { openAI } from '@genkit-ai/compat-oai/openai';
 import { xAI } from '@genkit-ai/compat-oai/xai';
-import { startFlowServer } from '@genkit-ai/express';
 import dotenv from 'dotenv';
 import * as fs from 'fs';
 import { genkit, z } from 'genkit';
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 import wav from 'wav';
 
 dotenv.config();
@@ -130,7 +131,7 @@ export const webSearchFlow = ai.defineFlow(
   async () => {
     const llmResponse = await ai.generate({
       prompt: `What was a positive news story from today?`,
-      model: openAI.model('gpt-4o-search-preview'),
+      model: openAI.model('gpt-5-search-api'),
       config: {
         web_search_options: {},
       },
@@ -157,7 +158,7 @@ export const embedFlow = ai.defineFlow(
 
 ai.defineFlow('basic-hi', async () => {
   const { text } = await ai.generate({
-    model: openAI.model('o4-mini'),
+    model: openAI.model('gpt-5.6-terra'),
     prompt: 'You are a helpful AI assistant named Walt, say hello',
   });
 
@@ -169,7 +170,7 @@ ai.defineFlow('multimodal-input', async () => {
   const photoBase64 = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
   const { text } = await ai.generate({
-    model: openAI.model('gpt-4o'),
+    model: openAI.model('gpt-5.5'),
     prompt: [
       { text: 'describe this photo' },
       {
@@ -187,7 +188,7 @@ ai.defineFlow('multimodal-input', async () => {
 // Streaming
 ai.defineFlow('streaming', async (_, { sendChunk }) => {
   const { stream } = ai.generateStream({
-    model: openAI.model('gpt-4o'),
+    model: openAI.model('gpt-5.5'),
     prompt: 'Write a poem about AI.',
   });
 
@@ -201,9 +202,23 @@ ai.defineFlow('streaming', async (_, { sendChunk }) => {
 });
 
 // Web search
+type UrlCitation = {
+  type: 'url_citation';
+  url_citation: {
+    url: string;
+    title: string;
+    start_index: number;
+    end_index: number;
+  };
+};
+
+type SearchCompletion = {
+  choices?: { message: { annotations?: UrlCitation[] } }[];
+};
+
 ai.defineFlow('web-search', async () => {
   const response = await ai.generate({
-    model: openAI.model('gpt-4o-search-preview'),
+    model: openAI.model('gpt-5-search-api'),
     prompt: 'Who is Albert Einstein?',
     config: {
       web_search_options: {},
@@ -212,7 +227,8 @@ ai.defineFlow('web-search', async () => {
 
   return {
     text: response.text,
-    annotations: (response.raw as any)?.choices?.[0].message.annotations,
+    annotations: (response.raw as SearchCompletion | undefined)?.choices?.[0]
+      ?.message.annotations,
   };
 });
 
@@ -248,7 +264,7 @@ ai.defineFlow(
   },
   async (location, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: openAI.model('gpt-4o'),
+      model: openAI.model('gpt-5.4'),
       config: {
         temperature: 1,
       },
@@ -309,7 +325,7 @@ export const strictStructuredOutputFlow = ai.defineFlow(
   },
   async (text) => {
     const { output } = await ai.generate({
-      model: openAI.model('gpt-5'),
+      model: openAI.model('gpt-5.5'),
       prompt: `Summarize this statement and estimate your confidence from 0 to 1:\n${text}`,
       output: { schema: StrictStructuredOutputSchema },
       config: { strict: true },
@@ -328,7 +344,7 @@ ai.defineFlow(
   },
   async (name, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: openAI.model('gpt-4o'),
+      model: openAI.model('gpt-5.4'),
       config: {
         temperature: 1, // we want creativity
       },
@@ -472,7 +488,7 @@ ai.defineFlow(
     }
 
     const { text } = await ai.generate({
-      model: openAI.model('gpt-4o'),
+      model: openAI.model('gpt-5.5'),
       prompt: [
         {
           media: {
@@ -490,6 +506,10 @@ ai.defineFlow(
   }
 );
 
-startFlowServer({
-  flows: [jokeFlow, embedFlow, strictStructuredOutputFlow],
-});
+// Local testing only, so the routes are public.
+const api = genkitRouter()
+  .add(jokeFlow, { public: true })
+  .add(embedFlow, { public: true })
+  .add(strictStructuredOutputFlow, { public: true });
+
+serve(api).then((server) => console.log(`Listening on ${server.url}`));

@@ -27,4 +27,4 @@
  * @module formats
  */
 
-export type { FormatArgument, Formatter } from '@genkit-ai/ai/formats';
+export type { FormatArgument, Formatter } from './ai/formats/index.js';

@@ -15,9 +15,10 @@
  */
 
 import {
-  dynamicResource,
+  GenerationAbortedError,
   genkit,
   modelRef,
+  resource,
   z,
   type GenerateRequest,
   type MessageData,
@@ -56,10 +57,7 @@ describe('contextCompression middleware', () => {
 
     assert.strictEqual(response.text, 'response');
     assert.strictEqual(capturedRequest?.messages.length, 1);
-    assert.strictEqual(
-      (response as any).custom?.contextCompression?.triggered,
-      undefined
-    );
+    assert.strictEqual(compressionStats(response)?.triggered, undefined);
   });
 
   it('triggers compression on initial call when estimated tokens exceed maxInputTokens', async () => {
@@ -74,7 +72,7 @@ describe('contextCompression middleware', () => {
       };
     });
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         {
@@ -97,14 +95,11 @@ describe('contextCompression middleware', () => {
           toolResponses: { maxChars: 100, preserveRecent: 0 },
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(response.text, 'response');
-    assert.strictEqual(response.custom?.contextCompression?.triggered, true);
-    assert.strictEqual(
-      response.custom?.contextCompression?.toolResponsesTruncated,
-      1
-    );
+    assert.strictEqual(compressionStats(response)?.triggered, true);
+    assert.strictEqual(compressionStats(response)?.toolResponsesTruncated, 1);
     const toolMsg = capturedRequest?.messages.find((m) => m.role === 'tool');
     assert.match(
       String(toolMsg?.content[0].toolResponse?.output),
@@ -124,7 +119,7 @@ describe('contextCompression middleware', () => {
       };
     });
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         {
@@ -154,14 +149,11 @@ describe('contextCompression middleware', () => {
           toolResponses: { maxChars: 100, preserveRecent: 0 },
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(response.text, 'response');
-    assert.strictEqual(response.custom?.contextCompression?.triggered, true);
-    assert.strictEqual(
-      response.custom?.contextCompression?.toolResponsesTruncated,
-      1
-    );
+    assert.strictEqual(compressionStats(response)?.triggered, true);
+    assert.strictEqual(compressionStats(response)?.toolResponsesTruncated, 1);
   });
 
   it('truncates tool responses exceeding maxChars while preserving recent responses', async () => {
@@ -397,7 +389,7 @@ describe('contextCompression middleware', () => {
     assert.strictEqual(msgs[1].content[0].text, 'msg 3');
   });
 
-  it('attaches compression metadata to custom property on response when turn compresses', async () => {
+  it('reports compression stats in response metadata when turn compresses', async () => {
     const ai = genkit({});
     const pm = ai.defineModel({ name: 'metaModel' }, async () => {
       return {
@@ -406,7 +398,7 @@ describe('contextCompression middleware', () => {
       };
     });
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'hello' }] },
@@ -419,13 +411,14 @@ describe('contextCompression middleware', () => {
           insertTruncationNotice: false,
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(response.text, 'done');
     assert.strictEqual(response.text, 'done');
-    assert.strictEqual(response.custom?.contextCompression?.triggered, true);
-    assert.strictEqual(response.custom.contextCompression.messagesOriginal, 3);
-    assert.strictEqual(response.custom.contextCompression.messagesAfter, 1);
+    const stats = compressionStats(response);
+    assert.strictEqual(stats?.triggered, true);
+    assert.strictEqual(stats?.messagesOriginal, 3);
+    assert.strictEqual(stats?.messagesAfter, 1);
   });
 
   it('does not leak compression metadata to outer turns when only child turn compresses', async () => {
@@ -459,7 +452,7 @@ describe('contextCompression middleware', () => {
       };
     });
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       prompt: 'test metadata',
       tools: [dummyTool],
@@ -469,14 +462,11 @@ describe('contextCompression middleware', () => {
           toolResponses: { maxChars: 5, preserveRecent: 0 },
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(response.text, 'done');
-    assert.strictEqual(response.custom?.contextCompression?.triggered, true);
-    assert.strictEqual(
-      response.custom?.contextCompression?.toolResponsesTruncated,
-      1
-    );
+    assert.strictEqual(compressionStats(response)?.triggered, true);
+    assert.strictEqual(compressionStats(response)?.toolResponsesTruncated, 1);
   });
 
   it('isolates state across concurrent generate requests using the same middleware instance', async () => {
@@ -496,7 +486,7 @@ describe('contextCompression middleware', () => {
       insertTruncationNotice: false,
     });
 
-    const [resp1, resp2] = (await Promise.all([
+    const [resp1, resp2] = await Promise.all([
       ai.generate({
         model: pm,
         messages: [
@@ -513,12 +503,13 @@ describe('contextCompression middleware', () => {
         ],
         use: [sharedCC],
       }),
-    ])) as any[];
+    ]);
 
-    assert.strictEqual(resp1.custom?.contextCompression?.triggered, true);
-    assert.strictEqual(resp1.custom.contextCompression.messagesOriginal, 3);
-    assert.strictEqual(resp1.custom.contextCompression.messagesAfter, 1);
-    assert.strictEqual(resp2.custom?.contextCompression, undefined);
+    const stats1 = compressionStats(resp1);
+    assert.strictEqual(stats1?.triggered, true);
+    assert.strictEqual(stats1?.messagesOriginal, 3);
+    assert.strictEqual(stats1?.messagesAfter, 1);
+    assert.strictEqual(compressionStats(resp2), undefined);
   });
 
   it('prevents orphaned tool messages during message truncation', async () => {
@@ -662,7 +653,7 @@ describe('contextCompression middleware', () => {
 
     const alreadyTruncatedOutput = '12345\n\n[Truncated 95 characters]';
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'run tool' }] },
@@ -690,14 +681,14 @@ describe('contextCompression middleware', () => {
           toolResponses: { maxChars: 5, preserveRecent: 0 },
         }),
       ],
-    })) as any;
+    });
 
     const toolMsg = capturedRequest!.messages.find((m) => m.role === 'tool');
     assert.strictEqual(
       toolMsg?.content[0].toolResponse?.output,
       alreadyTruncatedOutput
     );
-    assert.strictEqual(response.custom?.contextCompression, undefined);
+    assert.strictEqual(compressionStats(response), undefined);
   });
 
   it('does not under-count message slots when system message merges notice', async () => {
@@ -1059,7 +1050,7 @@ describe('contextCompression middleware', () => {
       };
     });
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'run' }] },
@@ -1084,10 +1075,10 @@ describe('contextCompression middleware', () => {
           maxToolResponseChars: 200,
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(
-      response.custom?.contextCompression?.toolResponsesSafetyCapped,
+      compressionStats(response)?.toolResponsesSafetyCapped,
       1
     );
     const toolMsg = capturedRequest!.messages.find((m) => m.role === 'tool');
@@ -1295,7 +1286,7 @@ describe('contextCompression middleware', () => {
     );
 
     // Call 2: pass history including stampedModelMsg; should trigger on turn 0 via stamp
-    const res2 = (await ai.generate({
+    const res2 = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'hi' }] },
@@ -1314,10 +1305,10 @@ describe('contextCompression middleware', () => {
         { role: 'user', content: [{ text: 'follow up' }] },
       ],
       use: [mw],
-    })) as any;
+    });
 
-    assert.strictEqual(res2.custom?.contextCompression?.triggered, true);
-    assert.strictEqual(res2.custom?.contextCompression?.inputTokensBefore, 800);
+    assert.strictEqual(compressionStats(res2)?.triggered, true);
+    assert.strictEqual(compressionStats(res2)?.inputTokensBefore, 800);
     const toolMsg = capturedRequest!.messages.find((m) => m.role === 'tool');
     assert.match(
       String(toolMsg!.content[0].toolResponse?.output),
@@ -1377,7 +1368,7 @@ describe('contextCompression middleware', () => {
 
     // Turn 0 of a separate generate call should read the stamp (not the
     // character heuristic) and trigger compression.
-    const res2 = (await ai.generate({
+    const res2 = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'hi' }] },
@@ -1396,10 +1387,10 @@ describe('contextCompression middleware', () => {
         { role: 'user', content: [{ text: 'follow up' }] },
       ],
       use: [mw],
-    })) as any;
+    });
 
-    assert.strictEqual(res2.custom?.contextCompression?.triggered, true);
-    assert.strictEqual(res2.custom?.contextCompression?.inputTokensBefore, 800);
+    assert.strictEqual(compressionStats(res2)?.triggered, true);
+    assert.strictEqual(compressionStats(res2)?.inputTokensBefore, 800);
     const toolMsg = capturedRequest!.messages.find((m) => m.role === 'tool');
     assert.match(
       String(toolMsg!.content[0].toolResponse?.output),
@@ -2223,7 +2214,7 @@ describe('contextCompression middleware', () => {
       usage: { inputTokens: 50 },
     }));
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         {
@@ -2253,13 +2244,10 @@ describe('contextCompression middleware', () => {
           skipSummarizationThreshold: 0.25, // 2000 chars reduced to ~100 is > 90% savings
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(summaryCalled, false);
-    assert.strictEqual(
-      response.custom?.contextCompression?.summarizationSkipped,
-      true
-    );
+    assert.strictEqual(compressionStats(response)?.summarizationSkipped, true);
   });
 
   it('dynamically adjusts preserveRecent window when token usage overshoots budget', async () => {
@@ -2314,7 +2302,7 @@ describe('contextCompression middleware', () => {
       }
     );
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'run heavy tool' }] },
@@ -2333,11 +2321,10 @@ describe('contextCompression middleware', () => {
           toolResponses: { maxChars: 10, preserveRecent: 0 },
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(response.text, 'done');
-    assert.ok(response.custom?.contextCompression);
-    assert.strictEqual(response.custom.contextCompression.triggered, true);
+    assert.strictEqual(compressionStats(response)?.triggered, true);
 
     // 1. Check model received messages: The tool message received by the model WAS compressed/truncated
     assert.strictEqual(modelReceivedMessages.length, 3);
@@ -2345,14 +2332,17 @@ describe('contextCompression middleware', () => {
     assert.ok(modelToolPart.output.includes('[Truncated '));
 
     // 2. Check response.request.messages: Contains original full uncompressed tool text with part metadata.contextCompression
+    assert.ok(response.request);
     const reqMessages = response.request.messages;
     assert.strictEqual(reqMessages.length, 3);
-    assert.strictEqual(reqMessages[2].content[0].toolResponse.output, longText);
-    assert.strictEqual(reqMessages[2].metadata?.compressedHistory, undefined);
     assert.strictEqual(
-      reqMessages[2].content[0].metadata?.contextCompression?.truncated,
-      true
+      reqMessages[2].content[0].toolResponse?.output,
+      longText
     );
+    assert.strictEqual(reqMessages[2].metadata?.compressedHistory, undefined);
+    const partState = reqMessages[2].content[0].metadata?.contextCompression;
+    assert.ok(isRecord(partState));
+    assert.strictEqual(partState.truncated, true);
     const resolvedReq = resolveCompressedHistory(reqMessages);
     assert.strictEqual(
       (resolvedReq[2].content[0].toolResponse?.output as string).length <
@@ -2363,7 +2353,7 @@ describe('contextCompression middleware', () => {
     // 3. Check response.messages: Contains all 3 original messages + the 4th model response
     assert.strictEqual(response.messages.length, 4);
     assert.strictEqual(
-      response.messages[2].content[0].toolResponse.output,
+      response.messages[2].content[0].toolResponse?.output,
       longText
     );
   });
@@ -2394,7 +2384,7 @@ describe('contextCompression middleware', () => {
       }
     );
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: longPrompt }] },
@@ -2419,11 +2409,10 @@ describe('contextCompression middleware', () => {
           },
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(response.text, 'done all');
-    assert.ok(response.custom?.contextCompression);
-    assert.strictEqual(response.custom.contextCompression.summarized, true);
+    assert.strictEqual(compressionStats(response)?.summarized, true);
 
     // Model should receive: Summary Message + last preserved message ('followup question')
     assert.strictEqual(modelReceivedMessages.length, 2);
@@ -2436,15 +2425,15 @@ describe('contextCompression middleware', () => {
     );
 
     // request.messages retains all 4 original messages with metadata.contextCompression on cut message (index 2)
+    assert.ok(response.request);
     const reqMsgs = response.request.messages;
     assert.strictEqual(reqMsgs.length, 4);
     assert.strictEqual(reqMsgs[0].content[0].text, longPrompt);
     assert.strictEqual(reqMsgs[2].metadata?.compressedHistory, undefined);
-    assert.strictEqual(
-      reqMsgs[2].metadata?.contextCompression?.summary,
-      'MOCK_SUMMARY_TEXT'
-    );
-    assert.ok(reqMsgs[2].metadata?.contextCompression?.stats);
+    const boundary = reqMsgs[2].metadata?.contextCompression;
+    assert.ok(isRecord(boundary));
+    assert.strictEqual(boundary.summary, 'MOCK_SUMMARY_TEXT');
+    assert.ok(boundary.stats);
     const resolvedMsgs = resolveCompressedHistory(reqMsgs);
     assert.strictEqual(resolvedMsgs.length, 2);
   });
@@ -2464,7 +2453,7 @@ describe('contextCompression middleware', () => {
       }
     );
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'A'.repeat(500) }] },
@@ -2480,16 +2469,16 @@ describe('contextCompression middleware', () => {
           insertTruncationNotice: false,
         }),
       ],
-    })) as any;
+    });
 
     assert.strictEqual(response.text, 'done');
-    assert.ok(response.custom?.contextCompression);
-    assert.strictEqual(response.custom.contextCompression.triggered, true);
+    assert.strictEqual(compressionStats(response)?.triggered, true);
 
     // Model received the compressed history (1 message)
     assert.strictEqual(modelReceivedMessages.length, 1);
 
     // When preserveOriginalMessages is false and insertTruncationNotice is false, 1 message remains
+    assert.ok(response.request);
     assert.strictEqual(response.request.messages.length, 1);
     assert.strictEqual(response.request.messages[0].content[0].text, 'user 2');
   });
@@ -2688,7 +2677,7 @@ describe('contextCompression middleware', () => {
       usage: { inputTokens: 300 },
     }));
 
-    const response = (await ai.generate({
+    const response = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'fetch' }] },
@@ -2709,10 +2698,14 @@ describe('contextCompression middleware', () => {
           maxToolResponseChars: 200,
         }),
       ],
-    })) as any;
+    });
 
-    assert.strictEqual(response.custom?.contextCompression?.triggered, true);
-    assert.ok(response.custom?.contextCompression?.inputTokensBefore > 0);
+    const stats = compressionStats(response);
+    assert.strictEqual(stats?.triggered, true);
+    assert.ok(
+      typeof stats?.inputTokensBefore === 'number' &&
+        stats.inputTokensBefore > 0
+    );
   });
 
   it('ignores and strips client-supplied compaction metadata on trailing user messages', async () => {
@@ -2804,7 +2797,7 @@ describe('contextCompression middleware', () => {
     // - duplicate tool call (to be deduplicated)
     // - older tool call in tail (to be truncated to maxChars: 30)
     // - newest tool call in tail (preserved from toolResponses truncation, but exceeds maxToolResponseChars: 100 safety cap)
-    const r1 = (await ai.generate({
+    const r1 = await ai.generate({
       model: pm,
       messages: [
         { role: 'user', content: [{ text: 'Old user prompt '.repeat(20) }] },
@@ -2852,7 +2845,7 @@ describe('contextCompression middleware', () => {
           summarize: { model: summaryModel, preserveRecent: 6 },
         }),
       ],
-    })) as any;
+    });
 
     // Model should receive: [summary, model(dup1), tool(deduped), model(dup2), tool(truncated), model(big), tool(capped)]
     assert.strictEqual(modelReceivedMessages.length, 7);
@@ -2879,14 +2872,14 @@ describe('contextCompression middleware', () => {
 
     // Raw messages in r1.messages retain original uncompressed outputs
     assert.strictEqual(
-      r1.messages[7].content[0].toolResponse.output,
+      r1.messages[7].content[0].toolResponse?.output,
       oversizedOutput
     );
 
     // Turn 2: High maxInputTokens so only hasOversizedToolResponse could trigger compression.
     // Because the safety-capped part in r1.messages has `capped: true` stamped in metadata,
     // hasOversizedToolResponse must NOT re-trigger on Turn 2, while the model still receives the capped output.
-    const r2 = (await ai.generate({
+    const r2 = await ai.generate({
       model: pm,
       messages: [
         ...r1.messages,
@@ -2898,9 +2891,9 @@ describe('contextCompression middleware', () => {
           maxToolResponseChars: 100,
         }),
       ],
-    })) as any;
+    });
 
-    assert.strictEqual(r2.custom?.contextCompression, undefined);
+    assert.strictEqual(compressionStats(r2), undefined);
     const cappedInTurn2 = modelReceivedMessages.find(
       (m) => m.role === 'tool' && m.content[0].toolResponse?.name === 'bigTool'
     );
@@ -3493,8 +3486,7 @@ describe('contextCompression middleware', () => {
     });
 
     assert.strictEqual(summaryCalled, true);
-    const meta = (response.custom as Record<string, unknown> | undefined)
-      ?.contextCompression as Record<string, unknown> | undefined;
+    const meta = compressionStats(response);
     assert.strictEqual(meta?.summarized, true);
     assert.strictEqual(meta?.summarizationSkipped, false);
   });
@@ -3519,7 +3511,7 @@ describe('contextCompression middleware', () => {
       usage: { inputTokens: 50 },
     }));
 
-    const readmeResource = dynamicResource(
+    const readmeResource = resource(
       { name: 'readme', uri: 'file:///workspace/README.md' },
       async () => ({ content: [{ text: '# Readme' }] })
     );
@@ -3771,7 +3763,7 @@ describe('contextCompression middleware', () => {
     let capturedSummaryCtx: Record<string, unknown> | undefined;
 
     const summaryModel = ai.defineModel(
-      { name: 'ctxCheckSummarizer', apiVersion: 'v2' },
+      { name: 'ctxCheckSummarizer' },
       async (req, ctx) => {
         capturedSummaryReq = req;
         capturedSummaryCtx = ctx as unknown as Record<string, unknown>;
@@ -3988,9 +3980,6 @@ describe('contextCompression middleware', () => {
     const sentToolResp = () =>
       capturedRequest!.messages.find((m) => m.role === 'tool')!.content[0]
         .toolResponse!;
-    const getCc = (res: { custom?: unknown }) =>
-      (res.custom as Record<string, unknown> | undefined)
-        ?.contextCompression as Record<string, unknown> | undefined;
 
     // 1. Truncates content via toolResponses.maxChars into output, omits text content, and materializes via resolveCompressedHistory
     const largeText = 'X'.repeat(200_000);
@@ -3999,8 +3988,11 @@ describe('contextCompression middleware', () => {
       maxToolResponseChars: 500,
       toolResponses: { maxChars: 100, preserveRecent: 0 },
     });
-    assert.strictEqual(getCc(truncRes)?.toolResponsesTruncated, 1);
-    assert.strictEqual(getCc(truncRes)?.toolResponsesSafetyCapped, 0);
+    assert.strictEqual(compressionStats(truncRes)?.toolResponsesTruncated, 1);
+    assert.strictEqual(
+      compressionStats(truncRes)?.toolResponsesSafetyCapped,
+      0
+    );
     const expectedTrunc = `ok\n\n${'X'.repeat(96)}\n\n[Truncated 199904 characters]`;
     assert.strictEqual(sentToolResp().output, expectedTrunc);
     assert.strictEqual('content' in sentToolResp(), false);
@@ -4025,7 +4017,7 @@ describe('contextCompression middleware', () => {
       ],
       { maxInputTokens: 100_000, maxToolResponseChars: 500 }
     );
-    assert.strictEqual(getCc(capRes)?.toolResponsesSafetyCapped, 1);
+    assert.strictEqual(compressionStats(capRes)?.toolResponsesSafetyCapped, 1);
     assert.strictEqual(
       sentToolResp().output,
       `ok\n\n${'A'.repeat(100)}\n\n${'B'.repeat(394)}\n\n---\n\n[TRUNCATED: Response was 1602 chars but only first 500 are shown.]`
@@ -4052,14 +4044,17 @@ describe('contextCompression middleware', () => {
     const mediaOkRes = await runWithTool('ok', [mediaPart], {
       maxInputTokens: 2000,
     });
-    assert.strictEqual(getCc(mediaOkRes), undefined);
+    assert.strictEqual(compressionStats(mediaOkRes), undefined);
     assert.strictEqual(sentToolResp().content?.[0].media?.url, dataUrl);
 
     const mediaTruncRes = await runWithTool('ok', [mediaPart], {
       maxInputTokens: 100,
       toolResponses: { maxChars: 100, preserveRecent: 0 },
     });
-    assert.strictEqual(getCc(mediaTruncRes)?.toolResponsesTruncated, 1);
+    assert.strictEqual(
+      compressionStats(mediaTruncRes)?.toolResponsesTruncated,
+      1
+    );
     const expectedOmittedMediaChars =
       dataUrl.length - '[media: image/png]'.length;
     assert.strictEqual(
@@ -4176,8 +4171,7 @@ describe('contextCompression middleware', () => {
     });
 
     assert.strictEqual(summaryCalled, false);
-    const cc = (res.custom as Record<string, unknown>)?.contextCompression as
-      Record<string, unknown> | undefined;
+    const cc = compressionStats(res);
     assert.ok(cc);
     assert.strictEqual(cc.summarizationSkipped, true);
     assert.strictEqual(cc.toolResponsesTruncated, 1);
@@ -4198,8 +4192,7 @@ describe('contextCompression middleware', () => {
         }),
       ],
     });
-    const ccNoSum = (resWithoutSummarize.custom as Record<string, unknown>)
-      ?.contextCompression as Record<string, unknown> | undefined;
+    const ccNoSum = compressionStats(resWithoutSummarize);
     assert.strictEqual(ccNoSum?.toolResponsesTruncated, 1);
     assert.strictEqual(ccNoSum?.messagesAfter, 7);
     assert.strictEqual(capturedRequest!.messages.length, 7);
@@ -4305,8 +4298,7 @@ describe('contextCompression middleware', () => {
     });
 
     assert.strictEqual(summaryCalled, 1);
-    const cc = (res.custom as Record<string, unknown>)?.contextCompression as
-      Record<string, unknown> | undefined;
+    const cc = compressionStats(res);
     assert.ok(cc);
     assert.strictEqual(cc.summarized, true);
     assert.strictEqual(cc.truncationNoticeInserted, false);
@@ -4353,9 +4345,53 @@ describe('contextCompression middleware', () => {
             }),
           ],
         }),
-      (err: Error) => err.name === 'AbortError'
+      (err: unknown) =>
+        err instanceof GenerationAbortedError && err.status === 'CANCELLED'
     );
     assert.strictEqual(mainCalledAfterAbort, false);
+  });
+
+  it('falls back when the summarizer times out without the caller aborting', async () => {
+    const ai = genkit({});
+    let mainCalled = false;
+    const pm = ai.defineModel({ name: 'timeoutMain' }, async () => {
+      mainCalled = true;
+      return {
+        message: { role: 'model', content: [{ text: 'done' }] },
+        usage: { inputTokens: 10 },
+      };
+    });
+    // The loop classifies a TimeoutError as aborted, so throwIfError() throws
+    // GenerationAbortedError; it is still the summarizer's own failure.
+    const summaryModel = ai.defineModel(
+      { name: 'timeoutSummarizer' },
+      async () => {
+        const timeoutErr = new Error('The operation timed out');
+        timeoutErr.name = 'TimeoutError';
+        throw timeoutErr;
+      }
+    );
+
+    const res = await ai.generate({
+      model: pm,
+      messages: [
+        { role: 'user', content: [{ text: 'u1 ' + 'A'.repeat(170) }] },
+        { role: 'model', content: [{ text: 'm1 ' + 'B'.repeat(170) }] },
+        { role: 'user', content: [{ text: 'u2 ' + 'C'.repeat(170) }] },
+        { role: 'model', content: [{ text: 'm2 ' + 'D'.repeat(170) }] },
+        { role: 'user', content: [{ text: 'u3 ' + 'E'.repeat(170) }] },
+      ],
+      use: [
+        contextCompression({
+          maxInputTokens: 200,
+          summarize: { model: summaryModel },
+        }),
+      ],
+    });
+
+    assert.strictEqual(mainCalled, true);
+    assert.strictEqual(res.error, undefined);
+    assert.notStrictEqual(compressionStats(res)?.summarized, true);
   });
 
   it('keeps the previous anchor user message when a re-truncation keeps it at the head of the tail', async () => {
@@ -4700,11 +4736,14 @@ function anchoredToolLoopHistory(
   ];
 }
 
-function compressionStats(response: { custom: unknown }) {
-  return (
-    response.custom as
-      { contextCompression?: Record<string, unknown> } | undefined
-  )?.contextCompression;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The compression stats the middleware reports on a response, if any. */
+function compressionStats(response: { metadata?: Record<string, unknown> }) {
+  const stats = response.metadata?.contextCompressionStats;
+  return isRecord(stats) ? stats : undefined;
 }
 
 function compressionMetadata(target: { metadata?: Record<string, unknown> }) {

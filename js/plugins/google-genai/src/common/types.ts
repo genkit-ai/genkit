@@ -146,22 +146,29 @@ export declare interface DynamicRetrievalConfig {
 export declare interface GoogleSearchRetrievalTool {
   /** Optional. {@link GoogleSearchRetrieval}. */
   googleSearchRetrieval?: GoogleSearchRetrieval;
-  googleSearch?: GoogleSearchRetrieval;
-  google_search?: {
-    searchTypes?: {
-      webSearch?: {};
-      imageSearch?: {};
-    };
-  };
+  /** Optional. {@link GoogleSearch}. */
+  googleSearch?: GoogleSearch;
 }
 export function isGoogleSearchRetrievalTool(
   tool: Tool
 ): tool is GoogleSearchRetrievalTool {
   return (
     (tool as GoogleSearchRetrievalTool).googleSearchRetrieval !== undefined ||
-    (tool as GoogleSearchRetrievalTool).googleSearch !== undefined ||
-    (tool as GoogleSearchRetrievalTool).google_search !== undefined
+    (tool as GoogleSearchRetrievalTool).googleSearch !== undefined
   );
+}
+
+/**
+ * Google Search grounding (the generateContent `googleSearch` tool). Other
+ * fields (e.g. `timeRangeFilter`, or `excludeDomains` on Gemini Enterprise
+ * Agent Platform) are passed through.
+ */
+export declare interface GoogleSearch {
+  /** The search types to use. Web search is used if not set. */
+  searchTypes?: {
+    webSearch?: {};
+    imageSearch?: {};
+  };
 }
 
 export declare interface UrlContextTool {
@@ -493,7 +500,24 @@ export declare interface UsageMetadata {
   trafficType?: string;
 }
 
-export const TaskTypeSchema = z.enum([
+/**
+ * A string field whose known values are listed, but that also accepts any
+ * other string, so values added to the API later work without a plugin
+ * release (the server rejects values it doesn't support).
+ *
+ * The declared return type, with `string & {}` rather than `string`, keeps
+ * the listed values in TypeScript autocomplete (a plain `string` would
+ * absorb them). The schema itself uses z.string(), so its JSON schema is
+ * `{ "type": "string" }` (z.custom would become `{}`, which accepts any
+ * type).
+ */
+export function openEnum<const T extends readonly [string, ...string[]]>(
+  values: T
+): z.ZodType<T[number] | (string & {}), T[number] | (string & {})> {
+  return z.union([z.enum(values), z.string()]);
+}
+
+export const TaskTypeSchema = openEnum([
   'RETRIEVAL_DOCUMENT',
   'RETRIEVAL_QUERY',
   'SEMANTIC_SIMILARITY',
@@ -744,9 +768,9 @@ export declare interface CodeExecutionResult {
   outcome: Outcome;
   /**
    * Contains stdout when code execution is successful, stderr or other
-   * description otherwise.
+   * description otherwise. Left out when there is no output.
    */
-  output: string;
+  output?: string;
 }
 
 /**
@@ -1030,13 +1054,6 @@ export declare interface Retrieval {
 
   /** Optional. Set to use data source powered by Vertex RAG store. */
   vertexRagStore?: VertexRagStore;
-
-  /**
-   * Optional. Disable using the result from this tool in detecting grounding
-   * attribution. This does not affect how the result is given to the model for
-   * generation.
-   */
-  disableAttribution?: boolean;
 }
 
 /**
@@ -1198,13 +1215,18 @@ export declare interface GenerationConfig {
  * @public
  */
 export declare interface SafetySetting {
-  category: HarmCategory;
-  threshold: HarmBlockThreshold;
+  /** A {@link HarmCategory}, or a category added to the API later. */
+  category: HarmCategory | (string & {});
+  /** A {@link HarmBlockThreshold}, or a threshold added to the API later. */
+  threshold: HarmBlockThreshold | (string & {});
 }
 
 export declare interface FunctionCallingConfig {
-  /** Optional. Function calling mode. */
-  mode?: FunctionCallingMode;
+  /**
+   * Optional. Function calling mode: a {@link FunctionCallingMode}, or a mode
+   * added to the API later.
+   */
+  mode?: FunctionCallingMode | (string & {});
 
   /**
    * Optional. Function names to call. Only set when the Mode is ANY. Function
