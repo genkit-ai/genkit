@@ -90,6 +90,24 @@ describe('actions', () => {
         type: 'model',
         expected: '/model/googleai/gemini-4-hydrogen',
       },
+      {
+        name: 'already-prefixed background-model variant key under model',
+        input: '/background-model/googleai/veo-2.0',
+        type: 'model',
+        expected: '/background-model/googleai/veo-2.0',
+      },
+      {
+        name: 'already-prefixed tool.v2 variant key under tool',
+        input: 'tool.v2/getWeather',
+        type: 'tool',
+        expected: '/tool.v2/getWeather',
+      },
+      {
+        name: 'already-prefixed executable-prompt variant key under prompt',
+        input: '/executable-prompt/greet',
+        type: 'prompt',
+        expected: '/executable-prompt/greet',
+      },
     ])('resolves $name', ({ input, type, expected }) => {
       expect(resolveActionKey(input, type)).toBe(expected);
     });

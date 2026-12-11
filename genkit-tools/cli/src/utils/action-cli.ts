@@ -190,6 +190,11 @@ export async function executeActionRun(
   cmd: Command
 ): Promise<void> {
   const { commandArgs, runtimeCommand } = parseRuntimeCommandArgs(cmd);
+  if (runtimeCommand && commandArgs.length === 0) {
+    logger.error('Missing required action/flow argument before `--`.');
+    process.exitCode = 1;
+    return;
+  }
   const actualData: string | undefined = runtimeCommand
     ? commandArgs.length > 1
       ? commandArgs[1]
