@@ -46,7 +46,7 @@ const { text } = await ai.generate({
 ```
 
 - The `transport` config key selects the API: `'chat_completions'` or `'responses'`. An explicit value always wins. When it is unset, these models use `'responses'` only on OpenAI's own host. Behind a custom base URL (a gateway or proxy) they use `'chat_completions'`.
-- `store` defaults to `false`.
+- `store` defaults to `false`. With `store: false`, the plugin adds `reasoning.encrypted_content` to `include`, so reasoning can be sent back on the next turn.
 - `strict: true` sends a strict output schema, as on Chat Completions.
 - `timeout` (ms) is passed to the OpenAI SDK. Long `pro` runs can need more than the default.
 - Genkit tools are sent as function tools with `strict: false`, as on Chat Completions. `toolChoice` is sent as on Chat Completions: `required` becomes `auto` after a tool response.

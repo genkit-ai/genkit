@@ -354,6 +354,7 @@ describe('toOpenAIResponsesRequestBody', () => {
       temperature: 0,
       top_p: 0,
       store: false,
+      include: ['reasoning.encrypted_content'],
     });
   });
 
@@ -396,9 +397,29 @@ describe('toOpenAIResponsesRequestBody', () => {
     ).toBe(true);
   });
 
-  it('sends no include', () => {
-    const body = toOpenAIResponsesRequestBody('o3-pro', { messages: [] });
-    expect(body).not.toHaveProperty('include');
+  it('asks for encrypted reasoning only when store is false', () => {
+    expect(
+      toOpenAIResponsesRequestBody('o3-pro', { messages: [] }).include
+    ).toEqual(['reasoning.encrypted_content']);
+    expect(
+      toOpenAIResponsesRequestBody('o3-pro', {
+        messages: [],
+        config: { store: true },
+      })
+    ).not.toHaveProperty('include');
+  });
+
+  it('merges caller include entries with encrypted reasoning once', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: [],
+      config: {
+        include: ['file_search_call.results', 'reasoning.encrypted_content'],
+      },
+    });
+    expect(body.include).toEqual([
+      'file_search_call.results',
+      'reasoning.encrypted_content',
+    ]);
   });
 
   it('drops config keys with no Responses equivalent', () => {
@@ -416,7 +437,12 @@ describe('toOpenAIResponsesRequestBody', () => {
         transport: 'responses',
       },
     });
-    expect(Object.keys(body).sort()).toEqual(['input', 'model', 'store']);
+    expect(Object.keys(body).sort()).toEqual([
+      'include',
+      'input',
+      'model',
+      'store',
+    ]);
   });
 
   it('warns once, naming the keys it drops', () => {
@@ -463,7 +489,10 @@ describe('toOpenAIResponsesRequestBody', () => {
       config: { topLogProbs: 2, logProbs: true },
     });
     expect(body).toHaveProperty('top_logprobs', 2);
-    expect(body.include).toEqual(['message.output_text.logprobs']);
+    expect(body.include).toEqual([
+      'message.output_text.logprobs',
+      'reasoning.encrypted_content',
+    ]);
     expect(body).not.toHaveProperty('logprobs');
   });
 
@@ -797,6 +826,7 @@ describe('openAI plugin with Responses-only models', () => {
       model: 'o3-pro',
       input: [{ role: 'user', content: [{ type: 'input_text', text: 'hi' }] }],
       store: false,
+      include: ['reasoning.encrypted_content'],
     });
   });
 
