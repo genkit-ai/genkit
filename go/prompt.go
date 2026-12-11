@@ -182,6 +182,9 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 
 	pOpts := &promptOptions{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		opt.applyPrompt(pOpts)
 	}
 	// Panic at definition rather than at render: this is a wiring mistake, and
@@ -221,13 +224,16 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 
 	var tools []string
 	for _, value := range pOpts.commonGenOptions.Tools {
+		if base.IsNil(value) {
+			continue
+		}
 		tools = append(tools, value.Name())
 	}
 
 	var resources []string
 	for _, value := range pOpts.commonGenOptions.Resources {
 		if base.IsNil(value) {
-			panic(fmt.Sprintf("%s: %q has a nil resource in WithResources", ctor, name))
+			continue
 		}
 		resources = append(resources, value.Name())
 	}
@@ -498,6 +504,9 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 
 	execOpts := &promptExecutionOptions{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		opt.applyPromptExecute(execOpts)
 	}
 	// Messages passed at execution time reach Render through a context scoped

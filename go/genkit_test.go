@@ -499,7 +499,6 @@ func TestInitReturnsErrors(t *testing.T) {
 		opts []InitOption
 		want string
 	}{
-		{"nil default middleware", []InitOption{WithDefaultUse(nil)}, "nil middleware"},
 		{"plugin error", []InitOption{WithPlugins(failingPlugin{})}, `plugin "failing": no credentials`},
 		{"plugin panic", []InitOption{WithPlugins(panickingPlugin{})}, "plugin bug"},
 		{"missing prompt dir", []InitOption{WithPromptDir(t.TempDir() + "/missing")}, "prompt directory"},

@@ -1364,6 +1364,9 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *T
 func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelResponse, error) {
 	genOpts := &generateOptions{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		opt.applyGenerate(genOpts)
 	}
 

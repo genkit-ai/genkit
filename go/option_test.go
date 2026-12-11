@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/internal/genkittest"
 	"genkit.dev/genkit/v2/tool"
 	"github.com/google/go-cmp/cmp"
@@ -604,4 +605,107 @@ func TestOptionNormalization(t *testing.T) {
 			t.Errorf("tool names mismatch (-want +got):\n%s", diff)
 		}
 	})
+
+	t.Run("variadic options and option lists skip nil and typed nil", func(t *testing.T) {
+		t.Parallel()
+		var nilPlugin *nilTestPlugin
+		var nilHooks *genkit.Hooks
+		var nilTool *genkit.Tool[struct{}, string]
+		var nilRes *genkit.Resource
+		var initOpt genkit.InitOption
+		var genOpt genkit.GenerateOption
+		var promptOpt genkit.PromptOption
+		var execOpt genkit.PromptExecuteOption
+		var toolOpt genkit.ToolOption
+		var resOpt genkit.ResourceOption
+
+		g, err := genkit.Init(t.Context(),
+			initOpt,
+			genkit.WithPlugins(nil, nilPlugin),
+			genkit.WithDefaultUse(nil, nilHooks, genkit.MiddlewareFunc(nil)),
+		)
+		if err != nil {
+			t.Fatalf("Init with nil options/items: %v", err)
+		}
+		t.Cleanup(func() { _ = g.Close() })
+
+		sm := genkittest.DefineScriptModel(t, g, "test/nil-skip",
+			genkittest.Turn{Text: "ok"},
+			genkittest.Turn{Text: "ok"},
+		)
+		realTool := genkit.NewTool("real", "real tool", func(context.Context, struct{}) (string, error) {
+			return "ok", nil
+		}, toolOpt)
+		realRes := genkit.NewResource("res", "doc://a", func(context.Context, *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("from-res")}}, nil
+		}, resOpt)
+
+		var mwRan bool
+		realMW := genkit.Hooks{
+			WrapGenerate: func(ctx context.Context, p *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
+				mwRan = true
+				return next(ctx, p)
+			},
+		}
+
+		if _, err := genkit.Generate(t.Context(), g,
+			genOpt,
+			genkit.WithModel(sm.Model),
+			genkit.WithSystemParts(nil, genkit.NewTextPart("sys"), nil),
+			genkit.WithMessages(nil, genkit.NewUserTextMessage("hist"), nil),
+			genkit.WithPromptParts(nil, genkit.NewTextPart("ask "), genkit.NewResourcePart("doc://a"), nil),
+			genkit.WithDocs(nil, genkit.DocumentFromText("doc1", nil), nil),
+			genkit.WithTools(nil, nilTool, realTool),
+			genkit.WithResources(nil, nilRes, realRes),
+			genkit.WithUse(nil, nilHooks, genkit.MiddlewareFunc(nil), realMW),
+		); err != nil {
+			t.Fatalf("Generate with nil options/items: %v", err)
+		}
+		if !mwRan {
+			t.Error("expected real middleware to run")
+		}
+		req := sm.Requests()[0]
+		if len(req.Messages) != 3 {
+			t.Fatalf("Messages len = %d, want 3", len(req.Messages))
+		}
+		if got := req.Messages[0].Text(); got != "sys" {
+			t.Errorf("system = %q, want sys", got)
+		}
+		if got := req.Messages[1].Text(); got != "hist" {
+			t.Errorf("history = %q, want hist", got)
+		}
+		if got := req.Messages[2].Text(); !strings.HasPrefix(got, "ask from-res") {
+			t.Errorf("prompt = %q, want prefix %q", got, "ask from-res")
+		}
+		if len(req.Docs) != 1 || req.Docs[0].Content[0].Text != "doc1" {
+			t.Errorf("Docs = %+v, want [doc1]", req.Docs)
+		}
+		if len(req.Tools) != 1 || req.Tools[0].Name != "real" {
+			t.Errorf("Tools = %+v, want [real]", req.Tools)
+		}
+
+		p := genkit.DefinePrompt[any](g, "nilSkipPrompt",
+			promptOpt,
+			genkit.WithModel(sm.Model),
+			genkit.WithPrompt("hi"),
+			genkit.WithTools(nil, nilTool, realTool),
+			genkit.WithResources(nil, nilRes, realRes),
+			genkit.WithUse(nil, nilHooks),
+		)
+		if _, _, err := p.Execute(t.Context(), nil,
+			execOpt,
+			genkit.WithTools(nil, nilTool),
+			genkit.WithResources(nil, nilRes),
+			genkit.WithDocs(nil),
+			genkit.WithMessages(nil),
+			genkit.WithUse(nil, nilHooks),
+		); err != nil {
+			t.Fatalf("Prompt.Execute with nil options/items: %v", err)
+		}
+	})
 }
+
+type nilTestPlugin struct{}
+
+func (*nilTestPlugin) Name() string                               { return "nil-test" }
+func (*nilTestPlugin) Init(context.Context) ([]action.Any, error) { return nil, nil }

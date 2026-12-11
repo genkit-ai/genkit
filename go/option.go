@@ -91,10 +91,29 @@ func coerceFn[In, Out any](option string, fn func(context.Context, In) (Out, err
 	}
 }
 
+// compactNonNil returns a new slice containing the non-nil elements of xs in
+// order. It skips both untyped nil and typed-nil interfaces.
+func compactNonNil[T any](xs []T) []T {
+	if len(xs) == 0 {
+		return nil
+	}
+	out := make([]T, 0, len(xs))
+	for _, x := range xs {
+		if !base.IsNil(x) {
+			out = append(out, x)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // staticPartsFn adapts fixed parts to a [PartsFn]. It clones per render, so a
 // later append to the message's content cannot reach the parts stored on the
 // prompt.
 func staticPartsFn(parts []*Part) partsFn {
+	parts = compactNonNil(parts)
 	return func(context.Context, any) ([]*Part, error) {
 		return slices.Clone(parts), nil
 	}
@@ -228,9 +247,11 @@ func (o *commonGenOptions) applyPromptExecute(opts *promptExecutionOptions) {
 // only the prompt knows where its examples end and a real conversation begins.
 // Place them with {{history}} in a [WithMessagesTemplate] or
 // [HistoryFromContext] in a [WithMessagesFn].
+// Nil messages are skipped.
 func WithMessages(messages ...*Message) CommonGenOption {
+	messages = compactNonNil(messages)
 	return WithMessagesFn(func(context.Context, any) ([]*Message, error) {
-		return messages, nil
+		return slices.Clone(messages), nil
 	})
 }
 
@@ -280,9 +301,9 @@ func WithMessagesFn[In any](fn func(context.Context, In) ([]*Message, error)) Co
 // tool names ([ToolName]), and [Toolset] values, which are expanded into their
 // tools when the request runs. Repeating this option appends and deduplicates
 // identical tools; distinct tools with the same name are rejected when the
-// request runs.
+// request runs. Nil tools are skipped.
 func WithTools(tools ...ToolArg) CommonGenOption {
-	return &commonGenOptions{Tools: tools}
+	return &commonGenOptions{Tools: compactNonNil(tools)}
 }
 
 // WithModel sets either a [Model] or a [ModelRef] that may contain a config.
@@ -291,15 +312,8 @@ func WithTools(tools ...ToolArg) CommonGenOption {
 // model set. A nil model, such as the nil *Model of a lookup that found
 // nothing, sets no model, so it does not replace an earlier one.
 func WithModel(model ModelArg) CommonGenOption {
-	switch m := model.(type) {
-	case *Model:
-		if m == nil {
-			model = nil
-		}
-	case *BackgroundModel:
-		if m == nil {
-			model = nil
-		}
+	if base.IsNil(model) {
+		model = nil
 	}
 	return &commonGenOptions{Model: model}
 }
@@ -323,8 +337,9 @@ func WithModelName(name string) CommonGenOption {
 // Accepts a middleware config struct (produced by a plugin), a [Hooks] value
 // for stateless inline hooks, or a [MiddlewareFunc] for per-call inline state.
 // The chain applies outer-to-inner, so WithUse(A, B) expands to A { B { ... } }.
+// Nil middleware values are skipped.
 func WithUse(middleware ...Middleware) CommonGenOption {
-	return &commonGenOptions{Use: middleware}
+	return &commonGenOptions{Use: compactNonNil(middleware)}
 }
 
 // WithStepName sets a custom name for the generation step in traces.
@@ -376,9 +391,10 @@ func WithToolChoice(toolChoice ToolChoice) CommonGenOption {
 // WithResources makes resources available during generation, ahead of
 // registered resources. Repeating this option appends. Each argument may be a
 // [*Resource], a [ResourceName] referring to a registered resource, or a
-// [ResourceSet] resolved when a resource part is expanded.
+// [ResourceSet] resolved when a resource part is expanded. Nil resources are
+// skipped.
 func WithResources(resources ...ResourceArg) CommonGenOption {
-	return &commonGenOptions{Resources: resources}
+	return &commonGenOptions{Resources: compactNonNil(resources)}
 }
 
 // inputOptions are options for the input of a prompt.
@@ -650,7 +666,7 @@ func WithSystemFn[In any](fn func(context.Context, In) (string, error)) Promptin
 // the prompt's input.
 //
 // It shares one slot with [WithSystem], [WithSystemFn], and
-// [WithSystemPartsFn]: the last one set wins.
+// [WithSystemPartsFn]: the last one set wins. Nil parts are skipped.
 func WithSystemParts(parts ...*Part) PromptingOption {
 	return &promptingOptions{SystemFn: staticPartsFn(parts)}
 }
@@ -712,7 +728,7 @@ func WithPromptFn[In any](fn func(context.Context, In) (string, error)) Promptin
 //	)
 //
 // It shares one slot with [WithPrompt], [WithPromptFn], and
-// [WithPromptPartsFn]: the last one set wins.
+// [WithPromptPartsFn]: the last one set wins. Nil parts are skipped.
 func WithPromptParts(parts ...*Part) PromptingOption {
 	return &promptingOptions{PromptFn: staticPartsFn(parts)}
 }
@@ -970,8 +986,9 @@ func WithTextDocs(text ...string) DocumentOption {
 
 // WithDocs adds documents as context for generation or as input to an
 // embedder. Repeating this option (or mixing it with [WithTextDocs]) appends.
+// Nil documents are skipped.
 func WithDocs(docs ...*Document) DocumentOption {
-	return &documentOptions{Documents: docs}
+	return &documentOptions{Documents: compactNonNil(docs)}
 }
 
 // WithDocsFn sets the function that selects the context documents for a prompt,
@@ -1014,7 +1031,7 @@ func (o *embedderOptions) applyEmbedder(embedOpts *embedderOptions) {
 // WithEmbedder. A nil *Embedder, such as one from a lookup that found nothing,
 // sets no embedder and does not replace an earlier one.
 func WithEmbedder(embedder EmbedderArg) EmbedderOption {
-	if e, ok := embedder.(*Embedder); ok && e == nil {
+	if base.IsNil(embedder) {
 		embedder = nil
 	}
 	return &embedderOptions{Embedder: embedder}
@@ -1087,9 +1104,14 @@ func (o *generateOptions) applyGenerate(genOpts *generateOptions) {
 //		genkit.WithTools(transferMoney),
 //		genkit.WithResume(parts...),
 //	)
+//
+// Nil parts are skipped.
 func WithResume(parts ...*Part) GenerateOption {
 	o := &generateOptions{resume: true}
 	for _, p := range parts {
+		if p == nil {
+			continue
+		}
 		switch {
 		case p.IsToolResponse():
 			o.RespondParts = append(o.RespondParts, p)

@@ -1217,6 +1217,9 @@ func DefinePromptAgent[State any](
 	requireExperimental(g, "DefinePromptAgent")
 	cfg := &promptAgentOptions[State]{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		if err := opt.applyPromptAgent(cfg); err != nil {
 			panic(fmt.Errorf("DefinePromptAgent %q: %w", name, err))
 		}
@@ -1262,6 +1265,9 @@ func NewCustomAgent[State any](
 ) *Agent[State] {
 	cfg := &agentOptions[State]{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		if err := opt.applyAgent(cfg); err != nil {
 			panic(fmt.Errorf("NewCustomAgent %q: %w", name, err))
 		}

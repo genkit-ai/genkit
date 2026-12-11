@@ -231,6 +231,9 @@ func (e *Embedder) Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse
 func Embed(ctx context.Context, g *Genkit, opts ...EmbedderOption) (*EmbedResponse, error) {
 	embedOpts := &embedderOptions{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		opt.applyEmbedder(embedOpts)
 	}
 

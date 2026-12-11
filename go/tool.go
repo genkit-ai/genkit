@@ -453,6 +453,9 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 func applyToolOptions[In any](ctor, name string, opts []ToolOption) *toolOptions {
 	toolOpts := &toolOptions{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		opt.applyTool(toolOpts)
 	}
 	if toolOpts.InputSchema != nil {

@@ -1339,12 +1339,9 @@ func TestHooksImplementsMiddleware(t *testing.T) {
 		t.Errorf("hook order = %v, want %v", seen, want)
 	}
 
-	// Typed nil *Hooks and nil MiddlewareFunc are rejected rather than panicking.
-	if _, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse((*Hooks)(nil))); !errors.Is(err, status.ErrInvalidArgument) {
-		t.Errorf("typed nil *Hooks err = %v, want INVALID_ARGUMENT", err)
-	}
-	if _, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse(MiddlewareFunc(nil))); !errors.Is(err, status.ErrInvalidArgument) {
-		t.Errorf("nil MiddlewareFunc err = %v, want INVALID_ARGUMENT", err)
+	// Nil, typed-nil *Hooks, and nil MiddlewareFunc are skipped without panicking.
+	if _, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse(nil, (*Hooks)(nil), MiddlewareFunc(nil))); err != nil {
+		t.Errorf("nil middleware values err = %v, want nil", err)
 	}
 }
 

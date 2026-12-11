@@ -1263,10 +1263,13 @@ the interaction and continue it on the next turn.
   to attach global middleware on `genkit.Init`. Single-value `InitOption`s take the last
   value set instead of returning an error when repeated, and `WithPlugins` and
   `WithDefaultUse` accumulate.
-- **A nil model or embedder sets nothing.** `genkit.WithModel` and
-  `genkit.WithEmbedder` ignore the nil `*genkit.Model`, `*genkit.BackgroundModel`, or
-  `*genkit.Embedder` of a lookup that found nothing. It no longer replaces a model
-  set by an earlier option.
+- **Nil options and nil list elements are skipped.** `genkit.WithModel`,
+  `genkit.WithDefaultModel`, and `genkit.WithEmbedder` ignore a nil model or
+  embedder (including a typed nil from a lookup that found nothing). Variadic
+  list options (`WithPlugins`, `WithTools`, `WithResources`, `WithUse`,
+  `WithDefaultUse`, `WithMessages`, `WithSystemParts`, `WithPromptParts`,
+  `WithDocs`, `WithResume`) and `opts ...Option` lists also skip `nil` and typed
+  `nil` values.
 - **Tools have a typed `Run`, and `RunRaw` returns `*ToolResult`.** `(*genkit.Tool[In, Out]).Run(ctx, in)`
   returns an `Out`. `MultipartToolResponse` is renamed to `genkit.ToolResult`,
   `RunRawMultipart` is removed, and `RunRaw` returns `(*genkit.ToolResult, error)` directly.

@@ -278,7 +278,7 @@ func NewResourceTemplate(name, template string, fn ResourceFunc, opts ...Resourc
 func newResource(name, uri, template string, tmpl *uritemplate.Template, fn ResourceFunc, opts []ResourceOption) *Resource {
 	rOpts := &resourceOptions{}
 	for _, opt := range opts {
-		if opt != nil {
+		if !base.IsNil(opt) {
 			opt.applyResource(rOpts)
 		}
 	}
@@ -476,7 +476,7 @@ func validateResourceArgs(g *Genkit, args []ResourceArg) ([]resourceEntry, error
 	entries := make([]resourceEntry, 0, len(args))
 	for _, arg := range args {
 		if base.IsNil(arg) {
-			return nil, status.Errorf(status.ErrInvalidArgument, "nil resource in WithResources")
+			continue
 		}
 		switch v := arg.(type) {
 		case *Resource:

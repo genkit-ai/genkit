@@ -311,13 +311,16 @@ func configsToRefs(configs []Middleware) ([]*MiddlewareRef, error) {
 	refs := make([]*MiddlewareRef, 0, len(configs))
 	for _, c := range configs {
 		if base.IsNil(c) {
-			return nil, status.Errorf(status.ErrInvalidArgument, "ai: nil middleware")
+			continue
 		}
 		if lazy, ok := c.(middlewareRefArg); ok {
 			refs = append(refs, &MiddlewareRef{Name: lazy.name, Config: lazy.config})
 			continue
 		}
 		refs = append(refs, &MiddlewareRef{Name: c.Name(), Config: c})
+	}
+	if len(refs) == 0 {
+		return nil, nil
 	}
 	return refs, nil
 }

@@ -76,7 +76,7 @@ func NewHandler(a action.Any, opts ...HandlerOption) *Handler {
 	}
 	cfg := defaultHandlerConfig()
 	for _, opt := range opts {
-		if opt == nil {
+		if isNil(opt) {
 			continue
 		}
 		if err := opt.applyHandler(&cfg); err != nil {
@@ -147,14 +147,18 @@ func (h *Handler) scopedStreamID(streamID string) string {
 	return hex.EncodeToString(sum[:8]) + "-" + streamID
 }
 
-// isNil reports whether a is nil, including a typed nil pointer in the
-// interface.
-func isNil(a action.Any) bool {
+// isNil reports whether a is nil, including a typed nil in an interface.
+func isNil(a any) bool {
 	if a == nil {
 		return true
 	}
 	v := reflect.ValueOf(a)
-	return v.Kind() == reflect.Pointer && v.IsNil()
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Func, reflect.Slice, reflect.Map, reflect.Chan:
+		return v.IsNil()
+	default:
+		return false
+	}
 }
 
 // extractTraceContext attaches an incoming W3C traceparent/tracestate context

@@ -187,9 +187,9 @@ func (o *genkitOptions) apply(gOpts *genkitOptions) error {
 
 // WithPlugins provides a list of plugins to initialize when creating the Genkit instance.
 // Each plugin's [Plugin.Init] method will be called sequentially during [Init].
-// Plugins from repeated WithPlugins options are added in order.
+// Plugins from repeated WithPlugins options are added in order. Nil plugins are skipped.
 func WithPlugins(plugins ...Plugin) InitOption {
-	return &genkitOptions{Plugins: plugins}
+	return &genkitOptions{Plugins: compactNonNil(plugins)}
 }
 
 // WithDefaultModel sets the default model to use for generation tasks when no
@@ -201,15 +201,8 @@ func WithPlugins(plugins ...Plugin) InitOption {
 // last model set. A nil model sets no default and does not replace an earlier
 // one.
 func WithDefaultModel(model ModelArg) InitOption {
-	switch m := model.(type) {
-	case *Model:
-		if m == nil {
-			model = nil
-		}
-	case *BackgroundModel:
-		if m == nil {
-			model = nil
-		}
+	if base.IsNil(model) {
+		model = nil
 	}
 	return &genkitOptions{DefaultModel: model}
 }
@@ -233,9 +226,9 @@ func WithDefaultModelName(name string) InitOption {
 // in order.
 //
 // Default middleware runs outermost, wrapping prompt-level and per-call [WithUse]
-// middleware (Init defaults -> Prompt -> Call).
+// middleware (Init defaults -> Prompt -> Call). Nil middleware values are skipped.
 func WithDefaultUse(middleware ...Middleware) InitOption {
-	return &genkitOptions{DefaultUse: middleware}
+	return &genkitOptions{DefaultUse: compactNonNil(middleware)}
 }
 
 // WithPromptDir specifies the directory where `.prompt` files are located.
@@ -357,6 +350,9 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 
 	gOpts := &genkitOptions{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		if err := opt.apply(gOpts); err != nil {
 			return nil, fmt.Errorf("Init: error applying options: %w", err)
 		}
@@ -389,6 +385,9 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 	}()
 
 	for _, plugin := range gOpts.Plugins {
+		if base.IsNil(plugin) {
+			continue
+		}
 		logger.Debug(ctx, "initializing plugin", "plugin", plugin.Name())
 		pluginStart := time.Now()
 		actions, err := plugin.Init(ctx)

@@ -1752,13 +1752,20 @@ func TestResumeBareTrueInMemory(t *testing.T) {
 	}
 }
 
-// TestResumeReportsNilPart pins that a nil in the resume list is reported as
-// such rather than as a part of the wrong kind.
-func TestResumeReportsNilPart(t *testing.T) {
+// TestResumeSkipsNilPart pins that nil parts in WithResume are skipped:
+// alongside a valid answer they do not fail the resume, and alone they leave
+// the interrupt unanswered.
+func TestResumeSkipsNilPart(t *testing.T) {
 	r, tool, res := interruptedForResume(t)
 	_, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
 		WithMessages(res.History()...), WithTools(tool), WithResume(nil))
-	if err == nil || !strings.Contains(err.Error(), "part is nil") {
-		t.Errorf("error = %v, want it to report the nil part", err)
+	if !errors.Is(err, status.ErrInvalidArgument) {
+		t.Errorf("WithResume(nil) error = %v, want INVALID_ARGUMENT for unanswered interrupt", err)
 	}
+
+	respPart, err := res.Interrupts()[0].ToToolResponse("answered")
+	assertNoError(t, err)
+	_, err = Generate(testCtx, r, WithModelName("test/resumeModel"),
+		WithMessages(res.History()...), WithTools(tool), WithResume(nil, respPart, nil))
+	assertNoError(t, err)
 }
