@@ -18,18 +18,27 @@ import type {
   ChatCompletionRequest,
   ChatCompletionResponse,
   CompletionChunk,
+  DeltaMessage,
+  ToolCall,
 } from '@mistralai/mistralai-gcp/models/components';
+import { Chat } from '@mistralai/mistralai-gcp/sdk/chat.js';
 import * as assert from 'assert';
 import type { GenerateRequest, GenerateResponseData } from 'genkit';
 import { describe, it } from 'node:test';
 import {
+  defineModel,
   fromMistralCompletionChunk,
+  fromMistralCompletionChunks,
   fromMistralResponse,
   toMistralRequest,
   type MistralConfigSchema,
 } from '../../../src/modelgarden/v2/mistral.js';
 
 const MODEL_ID = 'mistral-large-2411';
+const RUNNER = defineModel('mistral-small-2503', {
+  projectId: 'test-project',
+  location: 'us-central1',
+});
 
 describe('toMistralRequest', () => {
   const testCases: {
@@ -637,6 +646,20 @@ describe('fromMistralCompletionChunk', () => {
     assert.deepEqual(parts, []); // Should skip invalid tool call
   });
 
+  it('should read text from a content chunk array', () => {
+    const parts = fromMistralCompletionChunk(
+      streamChunk({ content: [{ type: 'text', text: 'Bonjour' }] })
+    );
+    assert.deepEqual(parts, [{ text: 'Bonjour' }]);
+  });
+
+  it('should skip empty text', () => {
+    const parts = fromMistralCompletionChunk(
+      streamChunk({ role: 'assistant', content: '' })
+    );
+    assert.deepEqual(parts, []);
+  });
+
   it('should handle mixed content chunk', () => {
     const chunk = {
       id: 'chunk_1',
@@ -674,5 +697,156 @@ describe('fromMistralCompletionChunk', () => {
         },
       },
     ]);
+  });
+});
+
+function streamChunk(
+  delta: DeltaMessage,
+  finishReason: CompletionChunk['choices'][number]['finishReason'] = null
+): CompletionChunk {
+  return {
+    id: 'chunk_1',
+    model: MODEL_ID,
+    choices: [{ index: 0, delta, finishReason }],
+  };
+}
+
+async function* streamEvents(chunks: CompletionChunk[], error?: Error) {
+  for (const data of chunks) {
+    yield { data };
+  }
+  if (error) throw error;
+}
+
+describe('fromMistralCompletionChunks', () => {
+  it('should join streamed text and keep finish reason and usage', () => {
+    const response = fromMistralCompletionChunks([
+      streamChunk({ role: 'assistant', content: '' }),
+      streamChunk({ content: 'Hello' }),
+      {
+        ...streamChunk({ content: ' world' }, 'stop'),
+        usage: { promptTokens: 7, completionTokens: 2, totalTokens: 9 },
+      },
+    ]);
+
+    assert.deepStrictEqual(response.message, {
+      role: 'model',
+      content: [{ text: 'Hello world' }],
+    });
+    assert.strictEqual(response.finishReason, 'stop');
+    assert.deepStrictEqual(response.usage, {
+      inputTokens: 7,
+      outputTokens: 2,
+    });
+  });
+
+  it('should keep streamed tool calls', () => {
+    const toolCall: ToolCall = {
+      id: 'call_123',
+      type: 'function',
+      function: {
+        name: 'get_weather',
+        arguments: '{"location":"Paris"}',
+      },
+    };
+    const response = fromMistralCompletionChunks([
+      streamChunk({ role: 'assistant', content: '' }),
+      streamChunk({ toolCalls: [toolCall] }, 'tool_calls'),
+    ]);
+
+    assert.deepStrictEqual(response.message?.content, [
+      {
+        toolRequest: {
+          ref: 'call_123',
+          name: 'get_weather',
+          input: { location: 'Paris' },
+        },
+      },
+    ]);
+    assert.strictEqual(response.finishReason, 'stop');
+  });
+
+  it('should read text from content chunk arrays', () => {
+    const response = fromMistralCompletionChunks([
+      streamChunk({ content: [{ type: 'text', text: 'Bonjour' }] }),
+      streamChunk({ content: ' tout le monde' }),
+    ]);
+
+    assert.deepStrictEqual(response.message?.content, [
+      { text: 'Bonjour tout le monde' },
+    ]);
+  });
+
+  it('should skip chunks without choices or delta', () => {
+    const response = fromMistralCompletionChunks([
+      { id: 'chunk_1', model: MODEL_ID } as unknown as CompletionChunk,
+      {
+        id: 'chunk_2',
+        model: MODEL_ID,
+        choices: [{ index: 0, finishReason: 'stop' }],
+      } as unknown as CompletionChunk,
+      streamChunk({ content: 'Hi' }),
+    ]);
+
+    assert.deepStrictEqual(response.message?.content, [{ text: 'Hi' }]);
+    assert.strictEqual(response.finishReason, 'stop');
+  });
+
+  it('should skip tool calls without a function like the streamed chunks do', () => {
+    const response = fromMistralCompletionChunks([
+      streamChunk({
+        toolCalls: [{ id: 'call_123' } as unknown as ToolCall],
+      }),
+    ]);
+
+    assert.deepStrictEqual(response.message?.content, []);
+  });
+
+  it('should handle an empty stream', () => {
+    const response = fromMistralCompletionChunks([]);
+
+    assert.deepStrictEqual(response.message?.content, []);
+    assert.strictEqual(response.finishReason, 'other');
+    assert.deepStrictEqual(response.usage, {
+      inputTokens: undefined,
+      outputTokens: undefined,
+    });
+  });
+});
+
+describe('streaming', () => {
+  const request: GenerateRequest<typeof MistralConfigSchema> = {
+    messages: [{ role: 'user', content: [{ text: 'hi' }] }],
+  };
+
+  it('should build the final response from the stream without a second call', async (t) => {
+    t.mock.method(Chat.prototype, 'stream', async () =>
+      streamEvents([
+        streamChunk({ content: 'Hello' }),
+        streamChunk({ content: ' world' }),
+      ])
+    );
+    const complete = t.mock.method(Chat.prototype, 'complete');
+    const chunks: string[] = [];
+
+    const response = await RUNNER(request, {
+      onChunk: (chunk) => chunks.push(chunk.content[0].text ?? ''),
+    });
+
+    assert.strictEqual(complete.mock.callCount(), 0);
+    assert.deepStrictEqual(chunks, ['Hello', ' world']);
+    assert.deepStrictEqual(response.message?.content, [
+      { text: 'Hello world' },
+    ]);
+  });
+
+  it('should reject when the stream fails midway without a second call', async (t) => {
+    t.mock.method(Chat.prototype, 'stream', async () =>
+      streamEvents([streamChunk({ content: 'Hel' })], new Error('dropped'))
+    );
+    const complete = t.mock.method(Chat.prototype, 'complete');
+
+    await assert.rejects(RUNNER(request, { onChunk: () => {} }), /dropped/);
+    assert.strictEqual(complete.mock.callCount(), 0);
   });
 });
