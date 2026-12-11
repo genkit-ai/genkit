@@ -151,6 +151,7 @@ describe('background model', () => {
     let resolved;
     try {
       resolved = await resolveModel(registry, 'old-background-model', {
+        background: true,
         warnDeprecated: true,
       });
     } finally {
