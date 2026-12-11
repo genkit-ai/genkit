@@ -20,33 +20,47 @@ import { yellow } from 'colorette';
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
 import {
   cleanTraceJson,
   formatTraceTree,
 } from '../../utils/trace-formatter.js';
 
+export const TRACE_VIEW_JSON_FIELDS = [
+  'traceId',
+  'displayName',
+  'startTime',
+  'endTime',
+  'spans',
+] as const;
+
 /**
  * Options for the `trace view` CLI command.
  */
-export interface TraceViewOptions {
-  /** If true, outputs parsed nested telemetry JSON instead of the execution tree. */
-  json?: boolean;
+export interface TraceViewOptions extends JsonOutputOptions {
   /** If true, preserves raw base64 data instead of sanitizing them with placeholders. */
   keepBase64?: boolean;
 }
 
 /** Command to view a trace by ID. */
-export const traceView = new Command('view')
-  .description('View a trace by ID')
-  .argument('<traceId>', 'ID of the trace to view')
-  .option('--json', 'Output trace data as JSON')
+export const traceView = addJsonOutputOption(
+  new Command('view')
+    .description('View a trace by ID')
+    .argument('<traceId>', 'ID of the trace to view'),
+  TRACE_VIEW_JSON_FIELDS
+)
   .option('--keep-base64', 'Do not strip base64 data URLs in output')
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit trace view <traceId>',
       '$ genkit trace view <traceId> --json',
+      '$ genkit trace view <traceId> --json --fields traceId,displayName',
     ])
   )
   .action(async (traceId: string, options: TraceViewOptions) => {
@@ -65,7 +79,7 @@ export const traceView = new Command('view')
         const processedTrace = cleanTraceJson(response, keepBase64);
 
         if (options.json) {
-          writeStdout(JSON.stringify(processedTrace, undefined, 2));
+          writeJsonOutput(processedTrace, options);
         } else {
           writeStderr(
             yellow(

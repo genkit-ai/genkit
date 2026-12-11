@@ -78,7 +78,8 @@ describe('trace view command', () => {
     );
 
     // Reset option values on the commander object
-    traceView.setOptionValue('json', false);
+    traceView.setOptionValue('json', undefined);
+    traceView.setOptionValue('fields', undefined);
     traceView.setOptionValue('keepBase64', false);
 
     // Mock writeStdout and writeStderr to avoid spamming test output
@@ -213,5 +214,70 @@ describe('trace view command', () => {
       `Error retrieving trace: Error: ${errorMsg}`
     );
     expect(process.exitCode).toBe(1);
+  });
+
+  it('should support boolean --json placed before <traceId>', async () => {
+    await createCommand().parseAsync([
+      'node',
+      'view',
+      '--json',
+      'test-trace-id',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        { traceId: 'test-id', details: 'mock-trace' },
+        undefined,
+        2
+      )
+    );
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
+  it('should project requested fields when --json --fields <fields> is specified', async () => {
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
+      const mockManager = {
+        getTrace: vi.fn<any>().mockResolvedValue({
+          traceId: 'test-id',
+          displayName: 'myFlow',
+          startTime: 1000,
+          endTime: 2000,
+          spans: {},
+        }),
+      };
+      await fn(mockManager as any);
+    });
+
+    await createCommand().parseAsync([
+      'node',
+      'view',
+      'test-trace-id',
+      '--json',
+      '--fields',
+      'traceId,displayName',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        { traceId: 'test-id', displayName: 'myFlow' },
+        undefined,
+        2
+      )
+    );
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
+  it('should reject invalid --fields before starting manager', async () => {
+    await expect(
+      createCommand().parseAsync([
+        'node',
+        'view',
+        'test-trace-id',
+        '--json',
+        '--fields',
+        'notAField',
+      ])
+    ).rejects.toThrow(/Unknown JSON field: notAField/);
+    expect(mockedRunWithManager).not.toHaveBeenCalled();
   });
 });

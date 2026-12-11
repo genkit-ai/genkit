@@ -26,6 +26,6 @@ export const log = new Command('log')
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit log list --limit 20',
-      '$ genkit log list --trace-id <traceId> --json',
+      '$ genkit log list --trace-id <traceId> --json --fields timestamp,severityText,body',
     ])
   );
