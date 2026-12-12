@@ -32,6 +32,7 @@ import {
   GoogleGenAIVideoConfigSchema,
   googleGenAI,
 } from '../../src/googlegenai/index.js';
+import { LyriaConfigSchema } from '../../src/vertexai/lyria.js';
 import type { GlobalClientOptions } from '../../src/vertexai/types.js';
 import { TEST_ONLY as VERTEX_UTILS_TEST_ONLY } from '../../src/vertexai/utils.js';
 import { VeoConfigSchema } from '../../src/vertexai/veo.js';
@@ -230,7 +231,6 @@ describe('googleGenAI plugin', () => {
         ['gemini-nano-banana-2.1', GoogleGenAIImageConfigSchema],
         ['gemini-omni-1.2-flash', GoogleGenAIVideoConfigSchema],
         ['lyria-3-pro-preview', GoogleGenAILyriaConfigSchema],
-        ['lyria-002', GoogleGenAILyriaConfigSchema],
         ['deep-research-preview-04-2026', GoogleGenAIDeepResearchConfigSchema],
       ] as const;
       for (const [name, schema] of cases) {
@@ -253,6 +253,10 @@ describe('googleGenAI plugin', () => {
         googleGenAI.model('veo-9-new').name,
         'googlegenai/veo-9-new'
       );
+      const lyria002 = googleGenAI.model('lyria-002', { seed: 1 });
+      assert.strictEqual(lyria002.name, 'googlegenai/lyria-002');
+      assert.strictEqual(lyria002.configSchema, LyriaConfigSchema);
+      assert.deepStrictEqual(lyria002.config, { seed: 1 });
     });
 
     it('keeps the config and accepts fields of both backends', () => {

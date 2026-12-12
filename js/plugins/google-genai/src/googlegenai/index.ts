@@ -366,9 +366,13 @@ function model(
   config?: GoogleGenAIDeepResearchConfig
 ): ModelReference<GoogleGenAIDeepResearchConfigSchemaType>;
 function model(
+  name: vertexAILyria.KnownLyriaLegacyModels,
+  config?: vertexAILyria.LyriaConfig
+): ModelReference<vertexAILyria.LyriaConfigSchemaType>;
+function model(
   name:
     | googleAILyria.KnownModels
-    | vertexAILyria.KnownModels
+    | vertexAILyria.KnownLyriaInteractionsModels
     | (googleAILyria.LyriaModelName & {}),
   config?: GoogleGenAILyriaConfig
 ): ModelReference<GoogleGenAILyriaConfigSchemaType>;
@@ -395,6 +399,9 @@ function model(
   if (antigravity.isAntigravityModelName(version)) {
     return antigravity.model(version, config, NAMESPACE);
   }
+  if (version === 'lyria-002') {
+    return vertexAILyria.model(version, config, NAMESPACE);
+  }
   if (
     googleAIGemini.isGemmaModelName(version) ||
     googleAIGemini.isTranscribeModelName(version)
@@ -402,8 +409,7 @@ function model(
     return googleAIGemini.model(version, config, NAMESPACE);
   }
   // Both backends: the combined config. The info comes from the Gemini
-  // Developer API ref (the default backend), except for lyria-002, which
-  // only the Gemini platform API has.
+  // Developer API ref (the default backend).
   if (googleAIDeepResearch.isDeepResearchModelName(version)) {
     return combinedRef(
       googleAIDeepResearch.model(version, {}, NAMESPACE),
@@ -412,11 +418,11 @@ function model(
     );
   }
   if (googleAILyria.isLyriaModelName(version)) {
-    const base =
-      version === 'lyria-002'
-        ? vertexAILyria.model(version, {}, NAMESPACE)
-        : googleAILyria.model(version, {}, NAMESPACE);
-    return combinedRef(base, GoogleGenAILyriaConfigSchema, config);
+    return combinedRef(
+      googleAILyria.model(version, {}, NAMESPACE),
+      GoogleGenAILyriaConfigSchema,
+      config
+    );
   }
   const base = googleAIGemini.model(version, {}, NAMESPACE);
   if (googleAIGemini.isTTSModelName(version)) {

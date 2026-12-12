@@ -202,16 +202,10 @@ export function defineModel(
         responseModalities,
         ...rest
       } = request.config || {};
-      // Gemini platform API fields (googleGenAI's combined config;
-      // negativePrompt, seed and sampleCount are lyria-002's).
+      // A Gemini platform API field (googleGenAI's combined config).
       refuseConfigFields(
         namespace,
-        {
-          location: rest.location,
-          negativePrompt: rest.negativePrompt,
-          seed: rest.seed,
-          sampleCount: rest.sampleCount,
-        },
+        { location: rest.location },
         GEMINI_DEVELOPER_API,
         NEEDS_ENTERPRISE
       );

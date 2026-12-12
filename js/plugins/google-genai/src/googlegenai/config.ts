@@ -38,10 +38,7 @@ import {
   GeminiTtsConfigSchema as VertexAITtsConfigSchema,
   GeminiVideoConfigSchema as VertexAIVideoConfigSchema,
 } from '../vertexai/gemini.js';
-import {
-  Lyria3ConfigSchema as VertexAILyria3ConfigSchema,
-  LyriaConfigSchema as VertexAILyriaConfigSchema,
-} from '../vertexai/lyria.js';
+import { Lyria3ConfigSchema as VertexAILyria3ConfigSchema } from '../vertexai/lyria.js';
 
 /** Gemini models (both backends). */
 export const GoogleGenAIGeminiConfigSchema = GoogleAIGeminiConfigSchema.extend({
@@ -55,7 +52,6 @@ export const GoogleGenAIGeminiConfigSchema = GoogleAIGeminiConfigSchema.extend({
   // The platform's version also has streamFunctionCallArguments.
   functionCallingConfig: VertexAIGeminiConfigSchema.shape.functionCallingConfig,
   // Gemini platform API only.
-  labels: VertexAIGeminiConfigSchema.shape.labels,
   location: VertexAIGeminiConfigSchema.shape.location,
   vertexRetrieval: VertexAIGeminiConfigSchema.shape.vertexRetrieval,
   payGo: VertexAIGeminiConfigSchema.shape.payGo,
@@ -113,13 +109,13 @@ export type GoogleGenAIVideoConfigSchemaType =
 export type GoogleGenAIVideoConfig =
   InferOutput<GoogleGenAIVideoConfigSchemaType>;
 
-/** Lyria models (both backends). */
+/**
+ * Lyria 3 models (both backends). lyria-002 is only on the Gemini platform
+ * API and keeps its own config (vertexAI's LyriaConfigSchema).
+ */
 export const GoogleGenAILyriaConfigSchema = GoogleAILyriaConfigSchema.extend({
-  // Gemini platform API only (negativePrompt, seed, sampleCount: lyria-002).
+  // Gemini platform API only.
   location: VertexAILyria3ConfigSchema.shape.location,
-  negativePrompt: VertexAILyriaConfigSchema.shape.negativePrompt,
-  seed: VertexAILyriaConfigSchema.shape.seed,
-  sampleCount: VertexAILyriaConfigSchema.shape.sampleCount,
 });
 export type GoogleGenAILyriaConfigSchemaType =
   typeof GoogleGenAILyriaConfigSchema;
