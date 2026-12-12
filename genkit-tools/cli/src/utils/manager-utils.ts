@@ -373,6 +373,8 @@ export interface WaitForActionKeysOptions {
   stableForMs?: number;
   /** Hard upper bound as a safety net. */
   timeoutMs?: number;
+  /** Whether to wait for `'all'` keys (default) or `'any'` single key to register. */
+  matchMode?: 'all' | 'any';
 }
 
 /**
@@ -398,6 +400,7 @@ export async function waitForActionKeys(
     pollIntervalMs = 500,
     stableForMs = 5000,
     timeoutMs = 30000,
+    matchMode = 'all',
   }: WaitForActionKeysOptions = {}
 ): Promise<void> {
   const requiredKeys = keys.filter((k) => !!k);
@@ -426,7 +429,13 @@ export async function waitForActionKeys(
       const actions = await manager.listActions();
       const registered = Object.keys(actions);
       const missing = requiredKeys.filter((k) => !registered.includes(k));
-      if (missing.length === 0) return;
+      if (
+        matchMode === 'any'
+          ? missing.length < requiredKeys.length
+          : missing.length === 0
+      ) {
+        return;
+      }
 
       if (registered.length !== lastCount) {
         // Still registering actions; reset the stability window.
@@ -465,6 +474,12 @@ export interface RunWithManagerOptions {
    * registering the target action(s).
    */
   waitForActionKeys?: string[];
+  /**
+   * Candidate action keys where registering any single key satisfies the wait
+   * (e.g., `/model/<name>` or `/background-model/<name>`). Only used for
+   * ephemeral runtimes.
+   */
+  waitForAnyActionKey?: string[];
   /** `--experimental-auth`. */
   auth?: boolean;
 }
@@ -524,8 +539,15 @@ export async function runWithManager(
   }
 
   try {
-    if (useEphemeral && options?.waitForActionKeys?.length) {
-      await waitForActionKeys(manager, options.waitForActionKeys);
+    if (useEphemeral) {
+      if (options?.waitForActionKeys?.length) {
+        await waitForActionKeys(manager, options.waitForActionKeys);
+      }
+      if (options?.waitForAnyActionKey?.length) {
+        await waitForActionKeys(manager, options.waitForAnyActionKey, {
+          matchMode: 'any',
+        });
+      }
     }
     await fn(manager);
   } catch (err) {

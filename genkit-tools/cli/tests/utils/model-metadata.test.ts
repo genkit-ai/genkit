@@ -18,8 +18,8 @@ import { describe, expect, it } from 'vitest';
 import {
   extractModelMetadata,
   formatModelCapabilities,
-} from '../../../src/commands/model/model-metadata.js';
-import { makeAction } from '../../fixtures/actions.js';
+} from '../../src/utils/model-metadata.js';
+import { makeAction } from '../fixtures/actions.js';
 
 describe('model-metadata', () => {
   it('extracts label, stage, versions, supports, and configSchema from action.metadata.model', () => {
