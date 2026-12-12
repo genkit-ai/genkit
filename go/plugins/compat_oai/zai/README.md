@@ -37,7 +37,7 @@ ctx := context.Background()
 plugin := &zai.ZAI{}
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
-    genkit.WithDefaultModel("zai/glm-5.1"),
+    genkit.WithDefaultModelName("zai/glm-5.1"),
 )
 if err != nil {
     log.Fatal(err)

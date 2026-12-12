@@ -33,7 +33,7 @@ ctx := context.Background()
 plugin := &oai.OpenAI{}
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
-    genkit.WithDefaultModel("openai/gpt-5.4"),
+    genkit.WithDefaultModelName("openai/gpt-5.4"),
 )
 if err != nil {
     log.Fatal(err)

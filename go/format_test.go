@@ -626,9 +626,12 @@ func streamItems(t *testing.T, sfh FormatHandler, index int, chunks ...string) [
 		if err != nil {
 			t.Fatalf("ParseChunk(%q) error = %v", text, err)
 		}
+		if out == nil {
+			continue
+		}
 		items, ok := out.([]any)
 		if !ok {
-			t.Fatalf("ParseChunk(%q) returned %T, want []any", text, out)
+			t.Fatalf("ParseChunk(%q) returned %T, want []any or nil", text, out)
 		}
 		for _, item := range items {
 			b, err := json.Marshal(item)
@@ -742,6 +745,69 @@ func TestArrayFormatter(t *testing.T) {
 		got := streamItems(t, sfh, 0, `[{"id"`, `: 1`, `}`, `,`, `{"id": 2}`, `]`)
 		want := []string{`{"id":1}`, `{"id":2}`}
 		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("streamed items mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("ParseMessage validates schema and rejects invalid arrays", func(t *testing.T) {
+		strictSchema := map[string]any{
+			"type":     "array",
+			"minItems": 1,
+			"items": map[string]any{
+				"type":     "object",
+				"required": []any{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{"type": "integer"},
+				},
+			},
+		}
+		handler, err := arrayFormatter{}.Handler(strictSchema)
+		if err != nil {
+			t.Fatalf("Handler() error = %v", err)
+		}
+
+		for _, tc := range []struct {
+			name string
+			text string
+		}{
+			{"non-json prose", "no array here"},
+			{"truncated array", `[{"id": 1`},
+			{"object instead of array", `{"id": 1}`},
+			{"object containing nested array", `{"items": [{"id": 1}]}`},
+			{"empty array violates minItems", `[]`},
+			{"missing required field", `[{}]`},
+			{"wrong field type", `[{"id": "not-an-int"}]`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				msg := &Message{Role: RoleModel, Content: []*Part{NewTextPart(tc.text)}}
+				if got, err := handler.ParseMessage(msg); err == nil {
+					t.Errorf("ParseMessage(%q) = %v, want error", tc.text, got)
+				}
+			})
+		}
+	})
+
+	t.Run("handles non-object arrays in ParseMessage and ParseChunk", func(t *testing.T) {
+		strSchema := map[string]any{
+			"type":  "array",
+			"items": map[string]any{"type": "string"},
+		}
+		handler, err := arrayFormatter{}.Handler(strSchema)
+		if err != nil {
+			t.Fatalf("Handler() error = %v", err)
+		}
+
+		msg := &Message{Role: RoleModel, Content: []*Part{NewTextPart("Here:\n[\"a\", \"b\"]")}}
+		got, err := handler.ParseMessage(msg)
+		if err != nil {
+			t.Fatalf("ParseMessage() error = %v", err)
+		}
+		if diff := cmp.Diff([]any{"a", "b"}, got); diff != "" {
+			t.Errorf("ParseMessage() mismatch (-want +got):\n%s", diff)
+		}
+
+		streamed := streamItems(t, handler, 0, `Here: `, `["al`, `pha", `, `"beta"]`)
+		if diff := cmp.Diff([]string{`"alpha"`, `"beta"`}, streamed); diff != "" {
 			t.Errorf("streamed items mismatch (-want +got):\n%s", diff)
 		}
 	})
@@ -861,7 +927,7 @@ func TestEnumFormatter(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseChunk returns valid enum or empty", func(t *testing.T) {
+	t.Run("ParseChunk returns valid enum or nil", func(t *testing.T) {
 		handler, _ := enumFormatter{}.Handler(schema)
 		sfh := handler
 
@@ -872,8 +938,8 @@ func TestEnumFormatter(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ParseChunk() error = %v", err)
 		}
-		if got1 != "" {
-			t.Errorf("ParseChunk() with partial = %v, want empty", got1)
+		if got1 != nil {
+			t.Errorf("ParseChunk() with partial = %v, want nil", got1)
 		}
 
 		got2, err := sfh.ParseChunk(&ModelResponseChunk{

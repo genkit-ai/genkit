@@ -146,11 +146,6 @@ func echoModelHandler() func(ctx context.Context, req *ModelRequest, cb ModelStr
 			parts = append(parts, fmt.Sprintf("toolChoice=%s", req.ToolChoice))
 		}
 
-		// Echo docs count
-		if len(req.Docs) > 0 {
-			parts = append(parts, fmt.Sprintf("docs=%d", len(req.Docs)))
-		}
-
 		return &ModelResponse{
 			Request: req,
 			Message: NewModelTextMessage(strings.Join(parts, "; ")),
@@ -458,7 +453,7 @@ func defineTool[In, Out any](r *Genkit, name, description string, fn ToolFunc[In
 }
 
 // defineMultipartTool registers a tool made by [newMultipartTool].
-func defineMultipartTool[In any](r *Genkit, name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
+func defineMultipartTool[In any](r *Genkit, name, description string, fn func(context.Context, In) (*ToolResult, error), opts ...ToolOption) *Tool[In, any] {
 	t := newMultipartTool(name, description, fn, opts...)
 	registerAction(r, t)
 	return t
@@ -467,7 +462,7 @@ func defineMultipartTool[In any](r *Genkit, name, description string, fn func(co
 // newMultipartTool makes a tool that builds its whole response envelope,
 // splitting it the way a tool does through the tool verbs: the output is
 // returned, and the content and metadata are attached to the call.
-func newMultipartTool[In any](name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
+func newMultipartTool[In any](name, description string, fn func(context.Context, In) (*ToolResult, error), opts ...ToolOption) *Tool[In, any] {
 	return NewTool(name, description, func(ctx context.Context, in In) (any, error) {
 		resp, err := fn(ctx, in)
 		if err != nil || resp == nil {

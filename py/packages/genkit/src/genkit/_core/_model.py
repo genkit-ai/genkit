@@ -985,6 +985,8 @@ class GenerateActionOptions(GenkitModel):
     # Mirrors the shared schema.
     fail_on_tool_error: bool | None = None
     max_turns: float | None = None
+    # Mirrors the shared schema.
+    max_tool_concurrency: float | None = None
     step_name: str | None = None
     use: list[MiddlewareRef] | None = None
 

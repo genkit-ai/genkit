@@ -506,7 +506,7 @@ func ExampleNewStreamingFlow() {
 func ExampleInit() {
 	ctx := context.Background()
 	g, err := genkit.Init(ctx,
-		genkit.WithDefaultModel("custom/echo"),
+		genkit.WithDefaultModelName("custom/echo"),
 	)
 	if err != nil {
 		log.Fatal(err)

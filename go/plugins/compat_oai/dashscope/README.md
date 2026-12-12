@@ -41,7 +41,7 @@ ctx := context.Background()
 plugin := &dashscope.DashScope{}
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
-    genkit.WithDefaultModel("dashscope/qwen-plus"),
+    genkit.WithDefaultModelName("dashscope/qwen-plus"),
 )
 if err != nil {
     log.Fatal(err)

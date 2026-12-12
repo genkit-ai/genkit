@@ -150,8 +150,8 @@ func AttachParts(ctx context.Context, parts ...*genkit.Part) {
 	}
 }
 
-// AttachMetadata adds metadata to the tool's response, as
-// [genkit.MultipartToolResponse.Metadata]. Like [AttachParts], it works from any
+// AttachMetadata adds metadata to the tool's result, as
+// [genkit.ToolResult.Metadata]. Like [AttachParts], it works from any
 // tool and from a WrapTool hook, and what is attached collects for the whole
 // call. Repeated calls merge, a later key replacing an earlier one, and the
 // result is merged over the metadata of the response the call returns. A nil

@@ -36,7 +36,7 @@ import (
 ctx := context.Background()
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(&mistral.Mistral{}),
-    genkit.WithDefaultModel("mistral/mistral-small-latest"),
+    genkit.WithDefaultModelName("mistral/mistral-small-latest"),
 )
 if err != nil {
     log.Fatal(err)

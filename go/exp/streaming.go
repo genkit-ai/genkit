@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"genkit.dev/genkit/v2/internal/base"
 	"genkit.dev/genkit/v2/status"
 )
 
@@ -154,6 +155,9 @@ func NewInMemoryStreamManager(opts ...StreamManagerOption) *InMemoryStreamManage
 		TTL: 5 * time.Minute,
 	}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		opt.applyInMemoryStreamManager(options)
 	}
 	m := &InMemoryStreamManager{

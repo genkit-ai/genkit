@@ -68,8 +68,22 @@ type Hooks struct {
 	// later stage, such an interrupt of the tool's included, reports
 	// tool.Released here when the interrupted call records that this hook
 	// let it through and the restart keeps the call's input.
-	WrapTool func(ctx context.Context, params *ToolParams, next ToolNext) (*MultipartToolResponse, error)
+	WrapTool func(ctx context.Context, params *ToolParams, next ToolNext) (*ToolResult, error)
 }
+
+// Name returns the placeholder name ("inline") shared by all inline middleware.
+func (Hooks) Name() string { return inlineMiddlewareName }
+
+// New implements [Middleware] by returning a shallow copy of h. Because the
+// hook closures and Tools slice are shared across calls, use [MiddlewareFunc]
+// when a middleware needs fresh per-call state.
+func (h Hooks) New(context.Context) (*Hooks, error) {
+	cp := h
+	return &cp, nil
+}
+
+// MarshalJSON encodes h as null: inline hooks have no config to serialize.
+func (Hooks) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
 
 // GenerateParams holds params for the WrapGenerate hook.
 type GenerateParams struct {
@@ -121,7 +135,7 @@ type GenerateNext = func(ctx context.Context, params *GenerateParams) (*ModelRes
 type ModelNext = func(ctx context.Context, params *ModelParams) (*ModelResponse, error)
 
 // ToolNext is the next function in the WrapTool hook chain.
-type ToolNext = func(ctx context.Context, params *ToolParams) (*MultipartToolResponse, error)
+type ToolNext = func(ctx context.Context, params *ToolParams) (*ToolResult, error)
 
 // Middleware is the contract every value passed to [WithUse] satisfies. The
 // config struct both identifies the middleware (via [Middleware.Name]) and
@@ -296,14 +310,17 @@ func configsToRefs(configs []Middleware) ([]*MiddlewareRef, error) {
 	}
 	refs := make([]*MiddlewareRef, 0, len(configs))
 	for _, c := range configs {
-		if c == nil {
-			return nil, status.Errorf(status.ErrInvalidArgument, "ai: nil middleware")
+		if base.IsNil(c) {
+			continue
 		}
 		if lazy, ok := c.(middlewareRefArg); ok {
 			refs = append(refs, &MiddlewareRef{Name: lazy.name, Config: lazy.config})
 			continue
 		}
 		refs = append(refs, &MiddlewareRef{Name: c.Name(), Config: c})
+	}
+	if len(refs) == 0 {
+		return nil, nil
 	}
 	return refs, nil
 }
@@ -368,11 +385,11 @@ func resolveRefs(ctx context.Context, g *Genkit, refs []*MiddlewareRef) ([]named
 			continue
 		}
 		if ref.Name == inlineMiddlewareName {
-			// A MiddlewareFunc that went through JSON (e.g. a prompt run from
-			// the Dev UI) arrives here as a name with no closure behind it.
-			// The name is checked before the registry so a middleware
-			// registered as "inline" cannot stand in for the lost closure.
-			return nil, status.Errorf(status.ErrFailedPrecondition, "genkit: inline middleware (MiddlewareFunc) cannot run from a serialized request, and the name %q is reserved for it; define a named struct that implements Middleware and register it with NewMiddleware", inlineMiddlewareName)
+			// Inline middleware (Hooks or MiddlewareFunc) that went through JSON
+			// (e.g. a prompt run from the Dev UI) arrives here as a name with no
+			// closure behind it. The name is checked before the registry so a
+			// middleware registered as "inline" cannot stand in for the lost hooks.
+			return nil, status.Errorf(status.ErrFailedPrecondition, "genkit: inline middleware (Hooks or MiddlewareFunc) cannot run from a serialized request, and the name %q is reserved for it; define a named struct that implements Middleware and register it with NewMiddleware", inlineMiddlewareName)
 		}
 		d := LookupMiddleware(g, ref.Name)
 		if d == nil {

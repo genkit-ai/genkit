@@ -83,11 +83,12 @@ type GenerateActionOptions struct {
 	Background bool `json:"background,omitempty"`
 	// Config contains configuration parameters for the generation request.
 	Config any `json:"config,omitempty"`
-	// Docs provides retrieved documents to be used as context for this generation.
-	Docs []*Document `json:"docs,omitempty"`
 	// FailOnToolError, when true, causes a tool execution error to fail the generation
 	// instead of returning the error to the model. Defaults to false.
 	FailOnToolError bool `json:"failOnToolError,omitempty"`
+	// MaxToolConcurrency bounds how many tool calls execute concurrently in a single
+	// turn. Zero or omitted means unbounded; 1 runs tools sequentially in request order.
+	MaxToolConcurrency int `json:"maxToolConcurrency,omitempty"`
 	// MaxTurns is the maximum number of tool call iterations that can be performed
 	// in a single generate call. Defaults to 50 in Go; other runtimes set their own.
 	MaxTurns int `json:"maxTurns,omitempty"`
@@ -264,8 +265,6 @@ type ModelSupports struct {
 	Constrained ConstrainedSupport `json:"constrained,omitempty"`
 	// ContentType lists the content types the model supports for output.
 	ContentType []string `json:"contentType,omitempty"`
-	// Context indicates whether the model can natively support document-based context grounding.
-	Context bool `json:"context,omitempty"`
 	// LongRunning indicates whether the model supports long-running operations.
 	LongRunning bool `json:"longRunning,omitempty"`
 	// Media indicates whether the model can process media as part of the prompt (multimodal input).
@@ -295,8 +294,6 @@ const (
 type ModelRequest struct {
 	// Config holds model-specific configuration parameters.
 	Config any `json:"config,omitempty"`
-	// Docs provides retrieved documents to be used as context for this generation.
-	Docs []*Document `json:"docs,omitempty"`
 	// Messages contains the conversation history for the model.
 	Messages []*Message `json:"messages,omitempty"`
 	// Output describes the desired response format.
@@ -360,8 +357,8 @@ type ModelResponseChunk struct {
 	formatHandler FormatHandler
 }
 
-// MultipartToolResponse represents a tool response with both structured output and content parts.
-type MultipartToolResponse struct {
+// ToolResult represents a tool execution result with both structured output and content parts.
+type ToolResult struct {
 	// Content holds additional message parts providing context or details.
 	Content  []*Part        `json:"content,omitempty"`
 	Metadata map[string]any `json:"metadata,omitempty"`

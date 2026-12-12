@@ -628,7 +628,7 @@ Also built in:
 
 Experimental, in `middleware/exp`: [`ContextCompression`](samples/basic-middleware/context-compression/main.go) keeps long conversations and tool loops inside a context budget, and [`Budget`](samples/basic-middleware/budget/main.go) caps what a run or an agent session spends, then stops it or pauses it for approval.
 
-To build your own, implement [`genkit.Middleware`](https://genkit.dev/docs/go/middleware/#building-your-own-custom-middleware) or wrap a function with `genkit.MiddlewareFunc`. To watch every model call under a context, nested generates and subagents included, add the experimental `genkitx.Observer` with `tracing.WithInstrumentation` ([example](samples/basic-middleware/metering/main.go)).
+To build your own, implement [`genkit.Middleware`](https://genkit.dev/docs/go/middleware/#building-your-own-custom-middleware), pass `genkit.Hooks{...}` inline, or wrap a factory with `genkit.MiddlewareFunc`. Use `genkit.WithDefaultUse` on `genkit.Init` to apply middleware globally. To watch every model call under a context, nested generates and subagents included, add the experimental `genkitx.Observer` with `tracing.WithInstrumentation` ([example](samples/basic-middleware/metering/main.go)).
 
 [Docs](https://genkit.dev/docs/go/middleware/) &middot; [Example](samples/basic-middleware/retry-fallback/main.go)
 
@@ -695,7 +695,7 @@ supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
 )
 ```
 
-Every slot has a function form: `WithSystemFn`, `WithPromptFn`, `WithMessagesFn`, and `WithDocsFn`.
+Every slot has a function form: `WithSystemFn`, `WithPromptFn`, `WithPromptPartsFn`, and `WithMessagesFn`.
 
 [Docs](https://genkit.dev/docs/go/dotprompt/#defining-prompts-in-code) &middot; [Example](samples/basic-prompt-content/main.go)
 

@@ -96,7 +96,7 @@ func TestPluginCountsReasoningApart(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("xai/grok-4.5"))
 
 	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi"))
 	if err != nil {
@@ -165,7 +165,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.3"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("xai/grok-4.3"))
 
 	if plugin.Name() != "xai" {
 		t.Fatalf("Name() = %q, want %q", plugin.Name(), "xai")
@@ -316,7 +316,7 @@ func TestPluginHandlesToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("xai/grok-4.5"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ context.Context, input struct {
@@ -533,7 +533,7 @@ func TestJSONConfigExtraRidesTheWire(t *testing.T) {
 
 	ctx := t.Context()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("xai/grok-4.5"))
 
 	if _, err := genkit.Generate(ctx, g,
 		genkit.WithPrompt("What is new?"),

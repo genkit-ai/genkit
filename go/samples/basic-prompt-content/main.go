@@ -13,14 +13,14 @@
 // limitations under the License.
 
 // This sample demonstrates how a prompt turns your own data into a request. It
-// fills all four content slots (system, conversation, user, and context
-// documents) from one typed input, with the template form of each alongside.
+// fills all three content slots (system, conversation, and user) from one typed
+// input, with the template form of each alongside.
 //
 // The rule: template text is yours, so it is compiled; anything a function
 // returns is content you already produced, so it is sent verbatim. Use a
 // template when the wording is fixed and only values vary, and a function when
-// the content depends on the data, such as branching on a field, trimming a
-// conversation, attaching an image, or choosing documents.
+// the content depends on the data, such as branching on a field, grounding in
+// retrieved text, trimming a conversation, or attaching an image.
 //
 // Run it:
 //
@@ -142,9 +142,9 @@ func main() {
 	}
 }
 
-// DefineSupportAnswer demonstrates all four content functions working from one
-// input: system text chosen by branching, a trimmed conversation, multi-part
-// user content, and documents selected from a field.
+// DefineSupportAnswer demonstrates all three content functions working from one
+// input: system text chosen by branching and grounded in reference material, a
+// trimmed conversation, and multi-part user content.
 func DefineSupportAnswer(g *genkit.Genkit) {
 	// The type parameter is the input type, so every content function and
 	// every Execute call works with a SupportRequest.
@@ -155,11 +155,12 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 		// WithInputType supplies the defaults for a run with no input.
 		genkit.WithInputType(SupportRequest{Area: "api", Tier: "free"}),
 
-		// A function fits because the instruction branches on the data rather
-		// than filling in blanks. Its result is verbatim, so nothing is escaped.
+		// A function fits because the instruction branches on the data and
+		// includes retrieved reference material rather than filling in blanks.
+		// Its result is verbatim, so nothing is escaped.
 		genkit.WithSystemFn(func(ctx context.Context, in SupportRequest) (string, error) {
 			var b strings.Builder
-			b.WriteString("You are a support agent. Answer from the reference material you were given, and say so plainly when it does not cover the question.")
+			b.WriteString("You are a support agent. Answer from the reference material below, and say so plainly when it does not cover the question.")
 			switch in.Tier {
 			case "enterprise":
 				b.WriteString(" This is an enterprise customer: be thorough, and offer to escalate to an engineer.")
@@ -167,6 +168,12 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 				b.WriteString(" This is a pro customer: be direct and specific.")
 			default:
 				b.WriteString(" Keep the answer to a few sentences and point at the docs where you can.")
+			}
+			if refs := knowledgeBase[in.Area]; len(refs) > 0 {
+				b.WriteString("\n\nReference material:\n")
+				for _, text := range refs {
+					fmt.Fprintf(&b, "- %s\n", text)
+				}
 			}
 			return b.String(), nil
 		}),
@@ -200,16 +207,6 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 					genkit.NewMediaPart(in.ScreenshotType, in.Screenshot))
 			}
 			return parts, nil
-		}),
-
-		// Retrieval driven by the input. A real app would query a retriever
-		// here; what comes back becomes the request's context documents.
-		genkit.WithDocsFn(func(ctx context.Context, in SupportRequest) ([]*genkit.Document, error) {
-			var docs []*genkit.Document
-			for _, text := range knowledgeBase[in.Area] {
-				docs = append(docs, genkit.DocumentFromText(text, map[string]any{"area": in.Area}))
-			}
-			return docs, nil
 		}),
 	)
 

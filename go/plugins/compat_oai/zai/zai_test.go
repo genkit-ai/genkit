@@ -154,7 +154,7 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
-		genkit.WithDefaultModel("zai/glm-5.1"),
+		genkit.WithDefaultModelName("zai/glm-5.1"),
 	)
 
 	if plugin.Name() != "zai" {
@@ -360,7 +360,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
-		genkit.WithDefaultModel("zai/glm-5.1"),
+		genkit.WithDefaultModelName("zai/glm-5.1"),
 	)
 	lookup := genkit.DefineTool(
 		g,
@@ -572,7 +572,7 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
-		genkit.WithDefaultModel("zai/glm-5.1"),
+		genkit.WithDefaultModelName("zai/glm-5.1"),
 	)
 
 	_, err := genkit.Generate(

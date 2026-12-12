@@ -327,8 +327,8 @@ func TestToolRunRaw(t *testing.T) {
 			t.Fatalf("RunRaw error: %v", err)
 		}
 		// JSON unmarshalling returns float64 for numbers
-		if output != float64(15) {
-			t.Errorf("output = %v (%T), want 15", output, output)
+		if output.Output != float64(15) {
+			t.Errorf("output = %v (%T), want 15", output.Output, output.Output)
 		}
 	})
 
@@ -349,8 +349,8 @@ func TestToolRunRawMultipart(t *testing.T) {
 	t.Run("returns full response from multipart tool", func(t *testing.T) {
 		r := newTestRegistry(t)
 		tl := defineMultipartTool(r, "provider/fullResp", "Full response",
-			func(ctx context.Context, input struct{}) (*MultipartToolResponse, error) {
-				return &MultipartToolResponse{
+			func(ctx context.Context, input struct{}) (*ToolResult, error) {
+				return &ToolResult{
 					Output: "main output",
 					Content: []*Part{
 						NewTextPart("extra"),
@@ -358,9 +358,9 @@ func TestToolRunRawMultipart(t *testing.T) {
 				}, nil
 			})
 
-		resp, err := tl.RunRawMultipart(context.Background(), map[string]any{})
+		resp, err := tl.RunRaw(context.Background(), map[string]any{})
 		if err != nil {
-			t.Fatalf("RunRawMultipart error: %v", err)
+			t.Fatalf("RunRaw error: %v", err)
 		}
 
 		if resp.Output != "main output" {
@@ -422,8 +422,8 @@ func TestToolInterrupt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if output != "completed" {
-			t.Errorf("output = %v, want %q", output, "completed")
+		if output.Output != "completed" {
+			t.Errorf("output = %v, want %q", output.Output, "completed")
 		}
 	})
 }
@@ -575,17 +575,19 @@ func TestResolveUniqueTools(t *testing.T) {
 		}
 	})
 
-	t.Run("returns error for duplicate tools", func(t *testing.T) {
+	t.Run("deduplicates identical tool refs", func(t *testing.T) {
 		r := newTestRegistry(t)
 		toolRefs := []ToolArg{
 			ToolName("provider/dup"),
 			ToolName("provider/dup"),
 		}
 
-		_, _, err := resolveUniqueTools(context.Background(), r, toolRefs)
-
-		if err == nil {
-			t.Error("expected error for duplicate tools, got nil")
+		names, _, err := resolveUniqueTools(context.Background(), r, toolRefs)
+		if err != nil {
+			t.Fatalf("resolveUniqueTools error: %v", err)
+		}
+		if len(names) != 1 || names[0] != "provider/dup" {
+			t.Errorf("names = %v, want [provider/dup]", names)
 		}
 	})
 
