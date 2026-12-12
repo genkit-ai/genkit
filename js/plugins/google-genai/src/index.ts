@@ -17,7 +17,11 @@
 // Types of the generateContent data in message.metadata (grounding,
 // urlContext, citations, safetyRatings).
 export {
+  HarmCategory,
+  HarmProbability,
+  HarmSeverity,
   type CitationSource,
+  type GoogleDate,
   type GroundingChunk,
   type GroundingChunkCustomMetadata,
   type GroundingChunkImage,

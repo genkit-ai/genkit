@@ -265,17 +265,19 @@ export enum HarmSeverity {
 }
 
 /**
- * Safety rating corresponding to the generated content.
+ * Safety rating corresponding to the generated content. The values come
+ * from the server as sent, so the enum fields also accept values added to
+ * the API later.
  */
 export declare interface SafetyRating {
-  /** The harm category. {@link HarmCategory} */
-  category?: HarmCategory;
-  /** The harm probability. {@link HarmProbability} */
-  probability?: HarmProbability;
+  /** A {@link HarmCategory}, or a category added to the API later. */
+  category?: HarmCategory | (string & {});
+  /** A {@link HarmProbability}, or a value added to the API later. */
+  probability?: HarmProbability | (string & {});
   /** The harm probability score. */
   probabilityScore?: number;
-  /** The harm severity.level {@link HarmSeverity} */
-  severity?: HarmSeverity;
+  /** A {@link HarmSeverity}, or a value added to the API later. */
+  severity?: HarmSeverity | (string & {});
   /** The harm severity score. */
   severityScore?: number;
   /** Whether the content was blocked because of this rating. */
