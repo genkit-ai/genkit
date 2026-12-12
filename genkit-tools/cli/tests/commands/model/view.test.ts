@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelView } from '../../../src/commands/model/view.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeAction } from '../../fixtures/actions.js';
+import { makeModelAction } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -71,22 +71,19 @@ describe('model view command', () => {
 
   it('displays model metadata, capabilities, versions, and config schema', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-4-hydrogen': makeAction({
-        key: '/model/googleai/gemini-4-hydrogen',
-        name: 'googleai/gemini-4-hydrogen',
-        metadata: {
-          model: {
-            label: 'Gemini 4 Hydrogen',
-            stage: 'stable',
-            versions: ['gemini-4-hydrogen-001'],
-            supports: { multiturn: true, tools: true },
-            customOptions: {
-              type: 'object',
-              properties: { temperature: { type: 'number' } },
-            },
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          label: 'Gemini 4 Hydrogen',
+          stage: 'stable',
+          versions: ['gemini-4-hydrogen-001'],
+          supports: { multiturn: true, tools: true },
+          customOptions: {
+            type: 'object',
+            properties: { temperature: { type: 'number' } },
           },
-        },
-      }),
+        }
+      ),
     });
 
     await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
@@ -104,14 +101,11 @@ describe('model view command', () => {
 
   it('preserves non-model metadata keys under Metadata while omitting duplicated model block', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-4-hydrogen': makeAction({
-        key: '/model/googleai/gemini-4-hydrogen',
-        name: 'googleai/gemini-4-hydrogen',
-        metadata: {
-          model: { label: 'Gemini 4 Hydrogen' },
-          custom: 'value',
-        },
-      }),
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        { label: 'Gemini 4 Hydrogen' },
+        { metadata: { custom: 'value' } }
+      ),
     });
 
     await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
@@ -124,16 +118,13 @@ describe('model view command', () => {
 
   it('supports --json with --fields projection', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-4-hydrogen': makeAction({
-        key: '/model/googleai/gemini-4-hydrogen',
-        name: 'googleai/gemini-4-hydrogen',
-        metadata: {
-          model: {
-            supports: { multiturn: true },
-            customOptions: { type: 'object' },
-          },
-        },
-      }),
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          supports: { multiturn: true },
+          customOptions: { type: 'object' },
+        }
+      ),
     });
 
     await modelView.parseAsync([
@@ -172,16 +163,14 @@ describe('model view command', () => {
 
   it('resolves background models by short name', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/background-model/googleai/veo-2.0': makeAction({
-        key: '/background-model/googleai/veo-2.0',
-        name: 'googleai/veo-2.0',
-        metadata: {
-          model: {
-            label: 'Veo 2.0',
-            supports: { longRunning: true, media: true },
-          },
+      '/background-model/googleai/veo-2.0': makeModelAction(
+        'googleai/veo-2.0',
+        {
+          label: 'Veo 2.0',
+          supports: { longRunning: true, media: true },
         },
-      }),
+        { background: true }
+      ),
     });
 
     await modelView.parseAsync([
@@ -207,16 +196,14 @@ describe('model view command', () => {
 
   it('resolves background models by explicit /background-model/ key', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/background-model/googleai/veo-2.0': makeAction({
-        key: '/background-model/googleai/veo-2.0',
-        name: 'googleai/veo-2.0',
-        metadata: {
-          model: {
-            label: 'Veo 2.0',
-            supports: { longRunning: true, media: true },
-          },
+      '/background-model/googleai/veo-2.0': makeModelAction(
+        'googleai/veo-2.0',
+        {
+          label: 'Veo 2.0',
+          supports: { longRunning: true, media: true },
         },
-      }),
+        { background: true }
+      ),
     });
 
     await modelView.parseAsync([
@@ -232,31 +219,13 @@ describe('model view command', () => {
 
   it('forwards -- <command...> with waitForAnyActionKey to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-4-hydrogen': makeAction({
-        key: '/model/googleai/gemini-4-hydrogen',
-        name: 'googleai/gemini-4-hydrogen',
-      }),
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen'
+      ),
     });
-    process.argv = [
-      'node',
-      'genkit',
-      'model',
-      'view',
-      'googleai/gemini-4-hydrogen',
-      '--',
-      'uv',
-      'run',
-      'main.py',
-    ];
-    await modelView.parseAsync([
-      'node',
-      'view',
-      'googleai/gemini-4-hydrogen',
-      '--',
-      'uv',
-      'run',
-      'main.py',
-    ]);
+    const args = ['googleai/gemini-4-hydrogen', '--', 'uv', 'run', 'main.py'];
+    process.argv = ['node', 'genkit', 'model', 'view', ...args];
+    await modelView.parseAsync(['node', 'view', ...args]);
     expect(runWithManager).toHaveBeenCalledWith(
       '/mock/project/root',
       expect.any(Function),

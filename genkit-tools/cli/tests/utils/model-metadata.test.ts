@@ -19,24 +19,18 @@ import {
   extractModelMetadata,
   formatModelCapabilities,
 } from '../../src/utils/model-metadata.js';
-import { makeAction } from '../fixtures/actions.js';
+import { makeAction, makeModelAction } from '../fixtures/actions.js';
 
 describe('model-metadata', () => {
   it('extracts label, stage, versions, supports, and configSchema from action.metadata.model', () => {
-    const action = makeAction({
-      key: '/model/googleai/gemini-4-hydrogen',
-      name: 'googleai/gemini-4-hydrogen',
-      metadata: {
-        model: {
-          label: 'Google AI - Gemini 4 Hydrogen',
-          stage: 'stable',
-          versions: ['gemini-4-hydrogen-001'],
-          supports: { multiturn: true, tools: true, media: true },
-          customOptions: {
-            type: 'object',
-            properties: { temperature: { type: 'number' } },
-          },
-        },
+    const action = makeModelAction('googleai/gemini-4-hydrogen', {
+      label: 'Google AI - Gemini 4 Hydrogen',
+      stage: 'stable',
+      versions: ['gemini-4-hydrogen-001'],
+      supports: { multiturn: true, tools: true, media: true },
+      customOptions: {
+        type: 'object',
+        properties: { temperature: { type: 'number' } },
       },
     });
 
@@ -53,16 +47,10 @@ describe('model-metadata', () => {
   });
 
   it('falls back to metadata.model.configSchema when customOptions is absent', () => {
-    const action = makeAction({
-      key: '/model/googleai/gemini-4-hydrogen',
-      name: 'googleai/gemini-4-hydrogen',
-      metadata: {
-        model: {
-          configSchema: {
-            type: 'object',
-            properties: { topK: { type: 'number' } },
-          },
-        },
+    const action = makeModelAction('googleai/gemini-4-hydrogen', {
+      configSchema: {
+        type: 'object',
+        properties: { topK: { type: 'number' } },
       },
     });
 
@@ -78,6 +66,18 @@ describe('model-metadata', () => {
     expect(extractModelMetadata(makeAction())).toEqual({});
   });
 
+  it('omits empty supports/customOptions and filters non-string versions', () => {
+    const action = makeModelAction('googleai/gemini-4-hydrogen', {
+      supports: {},
+      customOptions: {},
+      versions: ['v1', 42, null, 'v2'],
+    });
+
+    expect(extractModelMetadata(action)).toEqual({
+      versions: ['v1', 'v2'],
+    });
+  });
+
   it('formats boolean, array, and string capabilities while skipping falsy/none values', () => {
     expect(
       formatModelCapabilities({
@@ -90,5 +90,9 @@ describe('model-metadata', () => {
         emptyList: [],
       })
     ).toBe('multiturn, tools, constrained:all, output(text,json)');
+  });
+
+  it('returns an empty string when capabilities are undefined', () => {
+    expect(formatModelCapabilities(undefined)).toBe('');
   });
 });
