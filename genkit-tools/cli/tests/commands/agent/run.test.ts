@@ -115,6 +115,21 @@ describe('agent run command', () => {
         waitForActionKeys: ['/agent/supportAgent'],
       })
     );
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        {
+          result: {
+            sessionId: 'sess_1',
+            result: {
+              message: { role: 'model', content: [{ text: 'Done' }] },
+            },
+          },
+          traceId: 'trace-agent-1',
+        },
+        undefined,
+        2
+      )
+    );
   });
 
   it('accepts raw JSON AgentInput payloads without --prompt', async () => {
@@ -154,6 +169,90 @@ describe('agent run command', () => {
       '{"message":{"role":"user","content":[{"text":"Hi"}]}}',
       '--prompt',
       'Hello',
+    ]);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Cannot specify both [data] and --prompt <text>.'
+    );
+    expect(process.exitCode).toBe(1);
+    expect(runWithManager).not.toHaveBeenCalled();
+  });
+
+  it('allows --prompt with -- <command...> without treating runtime command as [data]', async () => {
+    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
+    const runAction = vi.fn().mockResolvedValue({ result: { ok: true } });
+    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
+      await action({ runAction } as unknown as BaseRuntimeManager);
+    });
+    process.argv = [
+      'node',
+      'genkit',
+      'agent',
+      'run',
+      'supportAgent',
+      '--prompt',
+      'Hello',
+      '--',
+      'npm',
+      'start',
+    ];
+
+    await agentRun.parseAsync([
+      'node',
+      'run',
+      'supportAgent',
+      '--prompt',
+      'Hello',
+      '--',
+      'npm',
+      'start',
+    ]);
+
+    expect(runAction).toHaveBeenCalledWith(
+      {
+        key: '/agent/supportAgent',
+        input: { message: { role: 'user', content: [{ text: 'Hello' }] } },
+        context: undefined,
+      },
+      undefined,
+      expect.any(Function)
+    );
+    expect(runWithManager).toHaveBeenCalledWith(
+      '/mock/project/root',
+      expect.any(Function),
+      expect.objectContaining({
+        runtimeCommand: ['npm', 'start'],
+        waitForActionKeys: ['/agent/supportAgent'],
+      })
+    );
+  });
+
+  it('rejects specifying both [data] and --prompt before -- <command...>', async () => {
+    process.argv = [
+      'node',
+      'genkit',
+      'agent',
+      'run',
+      'supportAgent',
+      '{"a":1}',
+      '--prompt',
+      'Hello',
+      '--',
+      'npm',
+      'start',
+    ];
+
+    await agentRun.parseAsync([
+      'node',
+      'run',
+      'supportAgent',
+      '{"a":1}',
+      '--prompt',
+      'Hello',
+      '--',
+      'npm',
+      'start',
     ]);
 
     expect(logger.error).toHaveBeenCalledWith(

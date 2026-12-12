@@ -48,4 +48,30 @@ describe('agent-metadata', () => {
   it('returns an empty object when agent metadata is absent', () => {
     expect(extractAgentMetadata(makeAction())).toEqual({});
   });
+
+  it('omits invalid field values and empty stateSchema while preserving client/false values', () => {
+    expect(
+      extractAgentMetadata(
+        makeAction({
+          metadata: {
+            agent: {
+              stateManagement: 'invalid',
+              abortable: 'yes',
+              stateSchema: {},
+            },
+          },
+        })
+      )
+    ).toEqual({});
+
+    expect(
+      extractAgentMetadata(
+        makeAction({
+          metadata: {
+            agent: { stateManagement: 'client', abortable: false },
+          },
+        })
+      )
+    ).toEqual({ stateManagement: 'client', abortable: false });
+  });
 });

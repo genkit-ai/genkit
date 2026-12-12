@@ -94,6 +94,8 @@ describe('agent view command', () => {
     expect(rendered).toContain('/agent/supportAgent');
     expect(rendered).toContain('Handles support requests');
     expect(rendered).toContain('server');
+    expect(rendered).toContain('Abortable:');
+    expect(rendered).toContain('yes');
     expect(rendered).toContain('State Schema:');
     expect(rendered).toContain('ticketId');
     expect(rendered).not.toContain('Metadata:');

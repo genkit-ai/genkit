@@ -87,10 +87,10 @@ export const agentRun = addActionRunOptions(
       }
 
       const init: Record<string, unknown> = {};
-      if (options.sessionId) {
+      if (options.sessionId !== undefined) {
         init['sessionId'] = options.sessionId;
       }
-      if (options.snapshotId) {
+      if (options.snapshotId !== undefined) {
         init['snapshotId'] = options.snapshotId;
       }
 
