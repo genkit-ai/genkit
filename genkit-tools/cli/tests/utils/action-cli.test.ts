@@ -444,5 +444,34 @@ describe('action-cli', () => {
       expect(process.exitCode).toBe(1);
       expect(runWithManager).not.toHaveBeenCalled();
     });
+
+    it('forwards extras.init and prefers extras.inputOverride over raw [data]', async () => {
+      const cmd = new Command();
+      cmd.args = ['/agent/supportAgent', '{ignored-raw-data'];
+
+      await executeActionRun(
+        '/agent/supportAgent',
+        '{ignored-raw-data',
+        {},
+        cmd,
+        {
+          init: { sessionId: 'sess_1' },
+          inputOverride: {
+            message: { role: 'user', content: [{ text: 'Hello' }] },
+          },
+        }
+      );
+
+      expect(mockRunAction).toHaveBeenCalledWith(
+        {
+          key: '/agent/supportAgent',
+          input: { message: { role: 'user', content: [{ text: 'Hello' }] } },
+          init: { sessionId: 'sess_1' },
+          context: undefined,
+        },
+        undefined,
+        expect.any(Function)
+      );
+    });
   });
 });
