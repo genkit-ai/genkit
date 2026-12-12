@@ -115,6 +115,38 @@ describe('flow list command', () => {
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
 
+  it('outputs full flow summaries without type or empty description when --json is set', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/flow/summarize': makeAction({
+        key: '/flow/summarize',
+        name: 'summarize',
+        description: 'Summarizes articles',
+      }),
+      '/flow/ping': makeAction({
+        key: '/flow/ping',
+        name: 'ping',
+      }),
+    });
+
+    await flowList.parseAsync(['node', 'list', '--json']);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        [
+          { key: '/flow/ping', name: 'ping' },
+          {
+            key: '/flow/summarize',
+            name: 'summarize',
+            description: 'Summarizes articles',
+          },
+        ],
+        undefined,
+        2
+      )
+    );
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
   it('writes an empty-state message to stderr when no flows exist', async () => {
     mockManager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
@@ -143,7 +175,7 @@ describe('flow list command', () => {
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
 
-  it('forwards -- <command...> and ignores trailing --', async () => {
+  it('forwards -- <command...> to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({});
     process.argv = ['node', 'genkit', 'flow', 'list', '--', 'go', 'run', '.'];
     await flowList.parseAsync(['node', 'list', '--', 'go', 'run', '.']);
@@ -152,9 +184,10 @@ describe('flow list command', () => {
       expect.any(Function),
       { runtimeCommand: ['go', 'run', '.'], auth: undefined }
     );
+  });
 
-    vi.clearAllMocks();
-    flowList.args = [];
+  it('ignores a trailing -- with no runtime command arguments', async () => {
+    mockManager.listActions.mockResolvedValue({});
     process.argv = ['node', 'genkit', 'flow', 'list', '--'];
     await flowList.parseAsync(['node', 'list', '--']);
     expect(runWithManager).toHaveBeenCalledWith(
