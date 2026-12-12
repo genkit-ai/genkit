@@ -17,7 +17,12 @@
 import * as assert from 'assert';
 import { toJsonSchema } from 'genkit/schema';
 import { describe, it } from 'node:test';
-import { isObject, openEnum } from '../../src/common/types.js';
+import {
+  HarmProbability,
+  isObject,
+  openEnum,
+  type SafetyRating,
+} from '../../src/common/types.js';
 
 describe('isObject', () => {
   it('accepts plain objects', () => {
@@ -68,5 +73,23 @@ describe('openEnum', () => {
       $schema: 'http://json-schema.org/draft-07/schema#',
       anyOf: [{ type: 'string', enum: ['LOW', 'HIGH'] }, { type: 'string' }],
     });
+  });
+});
+
+describe('SafetyRating', () => {
+  // Mostly a type check: ratings from message.metadata can be compared with
+  // string literals or the enum, and values added to the API later fit.
+  it('accepts string values, enum values and later values', () => {
+    const ratings: SafetyRating[] = [
+      { category: 'HARM_CATEGORY_HARASSMENT', probability: 'HIGH' },
+      { probability: HarmProbability.LOW, severity: 'HARM_SEVERITY_LOW' },
+      { category: 'HARM_CATEGORY_JAILBREAK', probability: 'VERY_HIGH' },
+    ];
+    assert.deepStrictEqual(
+      ratings.map(
+        (r) => r.probability === 'HIGH' || r.probability === HarmProbability.LOW
+      ),
+      [true, true, false]
+    );
   });
 });

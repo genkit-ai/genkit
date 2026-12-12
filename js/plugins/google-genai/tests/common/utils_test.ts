@@ -823,6 +823,58 @@ describe('Common Utils', () => {
         ' World'
       );
     });
+
+    it('keeps urlContextMetadata from the streamed chunks', () => {
+      const responses: GenerateContentResponse[] = [
+        {
+          candidates: [
+            {
+              index: 0,
+              content: { role: 'model', parts: [{ text: 'Hello' }] },
+              urlContextMetadata: {
+                urlMetadata: [
+                  {
+                    retrievedUrl: 'https://example.com/a',
+                    urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          candidates: [
+            {
+              index: 0,
+              content: { role: 'model', parts: [{ text: ' World' }] },
+              urlContextMetadata: {
+                urlMetadata: [
+                  {
+                    retrievedUrl: 'https://example.com/b',
+                    urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ];
+
+      const aggregated = aggregateResponses(responses);
+
+      assert.deepStrictEqual(aggregated.candidates?.[0].urlContextMetadata, {
+        urlMetadata: [
+          {
+            retrievedUrl: 'https://example.com/a',
+            urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+          },
+          {
+            retrievedUrl: 'https://example.com/b',
+            urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+          },
+        ],
+      });
+    });
   });
 
   describe('toSnakeCaseObj', () => {
