@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelList } from '../../../src/commands/model/list.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeAction } from '../../fixtures/actions.js';
+import { makeAction, makeModelAction } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -66,26 +66,21 @@ describe('model list command', () => {
 
   it('lists registered models and background models with their capabilities in a table', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-4-hydrogen': makeAction({
-        key: '/model/googleai/gemini-4-hydrogen',
-        name: 'googleai/gemini-4-hydrogen',
-        metadata: {
-          model: {
-            label: 'Gemini 4 Hydrogen',
-            supports: { multiturn: true, tools: true, media: true },
-          },
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          label: 'Gemini 4 Hydrogen',
+          supports: { multiturn: true, tools: true, media: true },
+        }
+      ),
+      '/background-model/googleai/veo-2.0': makeModelAction(
+        'googleai/veo-2.0',
+        {
+          label: 'Veo 2.0',
+          supports: { longRunning: true, media: true },
         },
-      }),
-      '/background-model/googleai/veo-2.0': makeAction({
-        key: '/background-model/googleai/veo-2.0',
-        name: 'googleai/veo-2.0',
-        metadata: {
-          model: {
-            label: 'Veo 2.0',
-            supports: { longRunning: true, media: true },
-          },
-        },
-      }),
+        { background: true }
+      ),
       '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
     });
 
@@ -105,16 +100,13 @@ describe('model list command', () => {
 
   it('supports --json with --fields projection', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-4-hydrogen': makeAction({
-        key: '/model/googleai/gemini-4-hydrogen',
-        name: 'googleai/gemini-4-hydrogen',
-        metadata: {
-          model: {
-            label: 'Gemini 4 Hydrogen',
-            supports: { multiturn: true },
-          },
-        },
-      }),
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          label: 'Gemini 4 Hydrogen',
+          supports: { multiturn: true },
+        }
+      ),
     });
 
     await modelList.parseAsync([
@@ -143,22 +135,20 @@ describe('model list command', () => {
 
   it('outputs full model summaries and omits absent optional fields when --json is set', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-4-hydrogen': makeAction({
-        key: '/model/googleai/gemini-4-hydrogen',
-        name: 'googleai/gemini-4-hydrogen',
-        metadata: {
-          model: {
-            label: 'Gemini 4 Hydrogen',
-            stage: 'stable',
-            supports: { multiturn: true },
-            versions: ['gemini-4-hydrogen-001'],
-          },
-        },
-      }),
-      '/background-model/googleai/veo-2.0': makeAction({
-        key: '/background-model/googleai/veo-2.0',
-        name: 'googleai/veo-2.0',
-      }),
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          label: 'Gemini 4 Hydrogen',
+          stage: 'stable',
+          supports: { multiturn: true },
+          versions: ['gemini-4-hydrogen-001'],
+        }
+      ),
+      '/background-model/googleai/veo-2.0': makeModelAction(
+        'googleai/veo-2.0',
+        undefined,
+        { background: true }
+      ),
     });
 
     await modelList.parseAsync(['node', 'list', '--json']);
@@ -208,24 +198,9 @@ describe('model list command', () => {
 
   it('forwards -- <command...> to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({});
-    process.argv = [
-      'node',
-      'genkit',
-      'model',
-      'list',
-      '--json',
-      '--',
-      'npm',
-      'start',
-    ];
-    await modelList.parseAsync([
-      'node',
-      'list',
-      '--json',
-      '--',
-      'npm',
-      'start',
-    ]);
+    const args = ['--json', '--', 'npm', 'start'];
+    process.argv = ['node', 'genkit', 'model', 'list', ...args];
+    await modelList.parseAsync(['node', 'list', ...args]);
     expect(runWithManager).toHaveBeenCalledWith(
       '/mock/project/root',
       expect.any(Function),
