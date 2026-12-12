@@ -99,6 +99,26 @@ describe('agent view command', () => {
     expect(rendered).not.toContain('Metadata:');
   });
 
+  it('preserves non-agent metadata keys under Metadata while omitting duplicated agent block', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/agent/supportAgent': makeAction({
+        key: '/agent/supportAgent',
+        name: 'supportAgent',
+        metadata: {
+          agent: { stateManagement: 'server' },
+          custom: 'value',
+        },
+      }),
+    });
+
+    await agentView.parseAsync(['node', 'view', 'supportAgent']);
+
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
+    expect(rendered).toContain('Metadata:');
+    expect(rendered).toContain('"custom": "value"');
+    expect(rendered).not.toContain('"agent":');
+  });
+
   it('supports --json with --fields projection', async () => {
     mockManager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAction({
