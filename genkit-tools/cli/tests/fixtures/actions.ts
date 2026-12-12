@@ -24,3 +24,27 @@ export function makeAction(overrides: Partial<Action> = {}): Action {
     ...overrides,
   };
 }
+
+/** Builds a model or background-model `Action` with optional `metadata.model` fields. */
+export function makeModelAction(
+  name: string,
+  modelMetadata?: Record<string, unknown>,
+  options: {
+    background?: boolean;
+    metadata?: Record<string, unknown>;
+  } = {}
+): Action {
+  const type = options.background ? 'background-model' : 'model';
+  const metadata =
+    modelMetadata !== undefined || options.metadata !== undefined
+      ? {
+          ...options.metadata,
+          ...(modelMetadata !== undefined ? { model: modelMetadata } : {}),
+        }
+      : undefined;
+  return makeAction({
+    key: `/${type}/${name}`,
+    name,
+    ...(metadata ? { metadata } : {}),
+  });
+}

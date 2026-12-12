@@ -511,6 +511,21 @@ describe('waitForActionKeys', () => {
     // Should return well before the 30s deadline.
     expect(Date.now() - start).toBeLessThan(5000);
   });
+
+  it('resolves as soon as any candidate key registers when matchMode is "any"', async () => {
+    mockManager.listActions
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ '/background-model/googleai/veo-2.0': {} });
+
+    await expect(
+      waitForActionKeys(
+        mockManager,
+        ['/model/googleai/veo-2.0', '/background-model/googleai/veo-2.0'],
+        { pollIntervalMs: 1, matchMode: 'any' }
+      )
+    ).resolves.toBeUndefined();
+    expect(mockManager.listActions).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('runWithManager', () => {
