@@ -26,7 +26,12 @@ import { embedderRef } from 'genkit/embedder';
 import { embedder as pluginEmbedder } from 'genkit/plugin';
 import type { InferOutput } from 'genkit/schema';
 import { toGeminiMessage } from '../common/converters.js';
-import { isKnownKey } from '../common/utils.js';
+import {
+  GEMINI_DEVELOPER_API,
+  isKnownKey,
+  NEEDS_ENTERPRISE,
+  refuseConfigFields,
+} from '../common/utils.js';
 import { embedContent } from './client.js';
 import {
   ClientOptions,
@@ -191,6 +196,16 @@ export function defineEmbedder(
       info: ref.info,
     },
     async (request, _) => {
+      // Gemini platform API fields (googleGenAI's combined config).
+      refuseConfigFields(
+        namespace,
+        {
+          location: request.options?.location,
+          multimodal: request.options?.multimodal,
+        },
+        GEMINI_DEVELOPER_API,
+        NEEDS_ENTERPRISE
+      );
       const embedApiKey = calculateApiKey(
         pluginOptions?.apiKey,
         request.options?.apiKey

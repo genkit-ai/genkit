@@ -109,6 +109,49 @@ describe('Lyria 3', () => {
     });
   });
 
+  describe('Gemini platform API fields', () => {
+    it('refuses location under googlegenai', async () => {
+      const lyria = defineModel(
+        'lyria-3.5',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      await assert.rejects(
+        lyria.run({ ...minimalRequest, config: { location: 'global' } }),
+        {
+          status: 'INVALID_ARGUMENT',
+          message:
+            /config\.location is not supported on the Gemini Developer API\. It needs the Gemini platform API/,
+        }
+      );
+      sinon.assert.notCalled(fetchStub);
+    });
+
+    it('passes fields it does not know through under googlegenai', async () => {
+      const lyria = defineModel(
+        'lyria-3.5',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      mockFetchResponse(mockInteractionResponse);
+      await lyria.run({ ...minimalRequest, config: { seed: 1 } });
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.strictEqual(body.seed, 1);
+    });
+
+    it('passes them through under googleai', async () => {
+      const lyria = defineModel('lyria-3.5', defaultPluginOptions);
+      mockFetchResponse(mockInteractionResponse);
+      await lyria.run({
+        ...minimalRequest,
+        config: { location: 'global', seed: 1 },
+      });
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.strictEqual(body.location, 'global');
+      assert.strictEqual(body.seed, 1);
+    });
+  });
+
   describe('listActions', () => {
     it('lists only Lyria models that support generateContent', () => {
       // As ListModels returns them (Dec 2026).

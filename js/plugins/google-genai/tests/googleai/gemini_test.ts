@@ -1007,6 +1007,8 @@ describe('Google AI Gemini', () => {
           'urlContext',
           'retrievalConfig',
           'serviceTier',
+          // Sent at the top level of the request.
+          'labels',
           'previousInteractionId',
           'store',
           'speechConfig',
@@ -1376,6 +1378,133 @@ describe('Google AI Gemini', () => {
         assert.strictEqual(apiRequest.service_tier, 'flex');
       });
 
+      describe('labels', () => {
+        const labels = { team: 'genkit', safety_identifier: 'user_1' };
+
+        it('sends labels at the top level (generateContent)', async () => {
+          const model = defineModel(
+            'gemini-3.1-flash-lite',
+            defaultPluginOptions
+          );
+          mockFetchResponse(defaultApiResponse);
+          await model.run({ ...minimalRequest, config: { labels } });
+
+          const apiRequest: GenerateContentRequest = JSON.parse(
+            fetchStub.lastCall.args[1].body
+          );
+          assert.deepStrictEqual(apiRequest.labels, labels);
+          assert.ok(!('labels' in (apiRequest.generationConfig ?? {})));
+        });
+
+        it('sends labels at the top level (Interactions API)', async () => {
+          const model = defineModel('gemini-3.8-flash', defaultPluginOptions);
+          mockFetchResponse(defaultApiResponse);
+          await model.run({ ...minimalRequest, config: { labels } });
+
+          const apiRequest: CreateInteractionRequest = JSON.parse(
+            fetchStub.lastCall.args[1].body
+          );
+          assert.deepStrictEqual(apiRequest.labels, labels);
+          assert.ok(!('labels' in (apiRequest.generation_config ?? {})));
+        });
+      });
+
+      describe('streamFunctionCallArguments', () => {
+        const config = {
+          functionCallingConfig: { streamFunctionCallArguments: true },
+        };
+
+        it('sends it in generation_config (Interactions API)', async () => {
+          const model = defineModel('gemini-3.8-flash', defaultPluginOptions);
+          mockFetchResponse(defaultApiResponse);
+          await model.run({ ...minimalRequest, config });
+
+          const apiRequest: CreateInteractionRequest = JSON.parse(
+            fetchStub.lastCall.args[1].body
+          );
+          assert.strictEqual(
+            apiRequest.generation_config?.stream_function_call_arguments,
+            true
+          );
+        });
+
+        it('refuses it under googlegenai on generateContent', async () => {
+          const model = defineModel(
+            'gemini-3.1-flash-lite',
+            defaultPluginOptions,
+            'googlegenai'
+          );
+          await assert.rejects(model.run({ ...minimalRequest, config }), {
+            status: 'INVALID_ARGUMENT',
+            message:
+              /config\.functionCallingConfig\.streamFunctionCallArguments is not supported on the Gemini Developer API for models on generateContent/,
+          });
+          assert.strictEqual(fetchStub.callCount, 0);
+        });
+      });
+
+      describe('Gemini platform API fields', () => {
+        const platformConfig = {
+          location: 'us-central1',
+          payGo: 'flex',
+          vertexRetrieval: { datastore: { dataStoreId: 'store' } },
+        };
+
+        for (const name of ['gemini-3.1-flash-lite', 'gemini-3.8-flash']) {
+          it(`refuses them under googlegenai (${name})`, async () => {
+            const model = defineModel(
+              name,
+              defaultPluginOptions,
+              'googlegenai'
+            );
+            await assert.rejects(
+              model.run({ ...minimalRequest, config: platformConfig }),
+              {
+                status: 'INVALID_ARGUMENT',
+                message:
+                  /config\.location, config\.payGo, config\.vertexRetrieval are not supported on the Gemini Developer API\. It needs the Gemini platform API: googleGenAI\(\{ enterprise: true \}\)\./,
+              }
+            );
+            assert.strictEqual(fetchStub.callCount, 0);
+          });
+        }
+
+        it('refuses videoFormat.gcsUri under googlegenai (Omni)', async () => {
+          const model = defineModel(
+            'gemini-omni-1.2-flash',
+            defaultPluginOptions,
+            'googlegenai'
+          );
+          await assert.rejects(
+            model.run({
+              ...minimalRequest,
+              config: {
+                videoFormat: { delivery: 'uri', gcsUri: 'gs://bucket/out' },
+              },
+            }),
+            {
+              status: 'INVALID_ARGUMENT',
+              message:
+                /config\.videoFormat\.gcsUri is not supported on the Gemini Developer API\..*delivery: 'uri' returns a Files API URI/,
+            }
+          );
+          assert.strictEqual(fetchStub.callCount, 0);
+        });
+
+        it('passes them through under googleai (unknown fields)', async () => {
+          const model = defineModel('gemini-3.8-flash', defaultPluginOptions);
+          mockFetchResponse(defaultApiResponse);
+          await model.run({ ...minimalRequest, config: { location: 'eu' } });
+
+          const apiRequest: CreateInteractionRequest = JSON.parse(
+            fetchStub.lastCall.args[1].body
+          );
+          assert.deepStrictEqual(apiRequest.generation_config, {
+            location: 'eu',
+          });
+        });
+      });
+
       for (const name of [
         'gemini-4-argon',
         'gemini-3.8-flash',
@@ -1428,6 +1557,12 @@ describe('Google AI Gemini', () => {
           assert.strictEqual(ref.name, 'googlegenai/gemma-9-new');
           assert.strictEqual(ref.configSchema, GemmaConfigSchema);
           assert.deepStrictEqual(ref.config, { temperature: 1 });
+        });
+
+        it('names an unknown transcribe model under the given namespace', () => {
+          const ref = model('gemini-9.9-transcribe', {}, 'googlegenai');
+          assert.strictEqual(ref.name, 'googlegenai/gemini-9.9-transcribe');
+          assert.strictEqual(ref.configSchema, GeminiTranscribeConfigSchema);
         });
 
         it('routes by the bare model name under another namespace', async () => {

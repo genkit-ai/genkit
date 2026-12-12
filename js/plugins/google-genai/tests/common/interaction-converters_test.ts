@@ -1261,6 +1261,32 @@ describe('Interaction Converters', () => {
       );
     });
 
+    it('maps the Gemini platform API voice shape (voiceConfig.voice)', () => {
+      assert.deepStrictEqual(
+        toInteractionSpeechConfig({ voiceConfig: { voice: 'Kore' } }),
+        [{ voice: 'Kore' }]
+      );
+      assert.deepStrictEqual(
+        toInteractionSpeechConfig({
+          multiSpeakerVoiceConfig: {
+            speakerVoiceConfigs: [
+              { speaker: 'Joe', voiceConfig: { voice: 'Puck' } },
+              {
+                speaker: 'Jane',
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } },
+              },
+            ],
+          },
+        }),
+        {
+          speakers: [
+            { voice: 'Puck', speaker: 'Joe' },
+            { voice: 'Kore', speaker: 'Jane' },
+          ],
+        }
+      );
+    });
+
     it('applies languageCode to every entry', () => {
       assert.deepStrictEqual(
         toInteractionSpeechConfig({

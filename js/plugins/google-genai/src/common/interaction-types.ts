@@ -692,6 +692,11 @@ export declare interface ModelGenerationConfig {
   stop_sequences?: string[];
   /** The tool choice for the interaction. */
   tool_choice?: string | InteractionToolChoiceConfig;
+  /**
+   * Streams the arguments of a single function call in several
+   * `arguments_delta` pieces. Gemini API (not in the platform's reference).
+   */
+  stream_function_call_arguments?: boolean;
   /** The level of thought tokens that the model should generate. */
   thinking_level?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   /** Whether to include thought summaries in the response. */
@@ -833,13 +838,14 @@ export declare interface CreateInteractionRequest {
   generation_config?: ModelGenerationConfig;
   /** Configuration for the agent. */
   agent_config?: InteractionsAgentConfig;
-  /** */
+  /** The service tier, e.g. `flex` (the supported values depend on the model). */
   service_tier?: ServiceTier;
   /** Safety settings (`block_none` is vertexAI only; googleAI uses `off`). */
   safety_settings?: InteractionSafetySetting[];
   /**
-   * Key-value labels for billing and cost tracking. vertexAI only (accepted
-   * there, though not in its published spec; checked live Oct 2026).
+   * Key-value labels with user-defined metadata (in the Gemini API spec; the
+   * platform accepts them too, though they're not in its published spec:
+   * checked live Oct 2026).
    */
   labels?: Record<string, string>;
 }

@@ -63,7 +63,13 @@ import {
   ModelGenerationConfig,
 } from '../common/interaction-types.js';
 import { openEnum } from '../common/types.js';
-import { isKnownKey, warnDroppedConfigField } from '../common/utils.js';
+import {
+  GEMINI_DEVELOPER_API,
+  NEEDS_ENTERPRISE,
+  isKnownKey,
+  refuseConfigFields,
+  warnDroppedConfigField,
+} from '../common/utils.js';
 import {
   createInteraction,
   createInteractionStream,
@@ -319,6 +325,10 @@ export const GeminiConfigSchema = z.looseObject({
     .optional(),
   serviceTier: openEnum(['standard', 'flex', 'priority'])
     .describe('Service tier for the Gemini API.')
+    .optional(),
+  labels: z
+    .record(z.string(), z.string())
+    .describe('Key-value labels with user-defined metadata for the request.')
     .optional(),
   previousInteractionId: z
     .string()
@@ -969,7 +979,7 @@ export function model(
 
   if (isTranscribeModelName(name)) {
     return modelRef({
-      name: `googleai/${name}`,
+      name: `${namespace}/${name}`,
       config,
       configSchema: GeminiTranscribeConfigSchema,
       info: { ...GENERIC_TRANSCRIBE_MODEL.info },
@@ -1147,6 +1157,8 @@ export function defineModel(
         tools: toolsFromConfig,
         retrievalConfig,
         serviceTier,
+        // Sent at the top level of the request (both APIs).
+        labels,
         previousInteractionId: previousInteractionIdFromConfig,
         store: storeFromConfig,
         responseModalities: responseModalitiesFromConfig,
@@ -1157,6 +1169,19 @@ export function defineModel(
         videoFormat: videoFormatFromConfig,
         ...restOfConfigOptions
       } = requestOptions;
+
+      // Gemini platform API fields (googleGenAI's combined config): the
+      // Gemini API request has no place for them.
+      refuseConfigFields(
+        namespace,
+        {
+          location: requestOptions.location,
+          payGo: requestOptions.payGo,
+          vertexRetrieval: requestOptions.vertexRetrieval,
+        },
+        GEMINI_DEVELOPER_API,
+        NEEDS_ENTERPRISE
+      );
 
       if (!useInteractions) {
         // generateContent rejects unknown generation_config fields with a
@@ -1251,6 +1276,24 @@ export function defineModel(
         }
       }
 
+      // Not in this plugin's schema (googleGenAI's combined config has it).
+      // Interactions: `generation_config.stream_function_call_arguments`;
+      // the Gemini API's generateContent has no such field.
+      const streamFunctionCallArguments =
+        functionCallingConfig?.streamFunctionCallArguments;
+      if (!useInteractions) {
+        refuseConfigFields(
+          namespace,
+          {
+            'functionCallingConfig.streamFunctionCallArguments':
+              streamFunctionCallArguments,
+          },
+          `${GEMINI_DEVELOPER_API} for models on generateContent`,
+          'Use a model on the Interactions API, or the Gemini platform API: ' +
+            'googleGenAI({ enterprise: true }).'
+        );
+      }
+
       let toolConfig: ToolConfig | undefined;
 
       if (functionCallingConfig) {
@@ -1328,6 +1371,10 @@ export function defineModel(
         if (toolChoice) {
           interactionGenerationConfig.tool_choice = toolChoice;
         }
+        if (typeof streamFunctionCallArguments === 'boolean') {
+          interactionGenerationConfig.stream_function_call_arguments =
+            streamFunctionCallArguments;
+        }
         // There's no `response_mime_type` in the Interactions
         // `generation_config` (400 "Unknown parameter"). JSON is asked for
         // with a `response_format` text entry; other values have no
@@ -1401,7 +1448,8 @@ export function defineModel(
                 `speechMetadata (speaker/style) requires a voice for model ` +
                 `'${modelVersion}'. Set ` +
                 'config.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName ' +
-                '(or multiSpeakerVoiceConfig for multiple speakers).',
+                'or voiceConfig.voice (or multiSpeakerVoiceConfig for ' +
+                'multiple speakers).',
             });
           }
         }
@@ -1447,6 +1495,7 @@ export function defineModel(
           // generateContent) get IDs: the API rejects empty ones (400).
           input: toInteractionSteps(ensureToolIds(newMessages)),
           service_tier: serviceTier,
+          labels,
           store,
           // The Gemini API accepts `safety_settings` on interactions (lower
           // case, no HARM_CATEGORY_ prefix; seen live Nov 2026), but not
@@ -1457,6 +1506,19 @@ export function defineModel(
             { blockNoneAsOff: true }
           ),
         };
+
+        // Cloud Storage delivery (googleGenAI's combined config) is a Gemini
+        // platform API feature: the Gemini API returns a Files API URI.
+        refuseConfigFields(
+          namespace,
+          {
+            'videoFormat.gcsUri': isObject(videoFormatFromConfig)
+              ? videoFormatFromConfig.gcsUri
+              : undefined,
+          },
+          GEMINI_DEVELOPER_API,
+          `${NEEDS_ENTERPRISE} Here, delivery: 'uri' returns a Files API URI.`
+        );
 
         // One `response_format` with an entry per output type (the
         // deprecated `response_modalities` and `generation_config
@@ -1562,6 +1624,7 @@ export function defineModel(
         ),
         contents: messages.map((message) => toGeminiMessage(message, ref)),
         serviceTier,
+        labels,
         store: generateContentStore,
       };
 

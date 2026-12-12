@@ -91,9 +91,16 @@ export interface VertexPluginOptions {
   apiKey?: string | false;
   /** The api version (v1 or v1beta1). Default is v1beta1 if none is specified */
   apiVersion?: 'v1' | 'v1beta1';
-  /** The Google Cloud project id to call. */
+  /**
+   * The Google Cloud project ID. Defaults to `GOOGLE_CLOUD_PROJECT` (or
+   * `GCLOUD_PROJECT`), then the credentials' project.
+   */
   projectId?: string;
-  /** The Google Cloud location/region to call. This can be 'global' or a multi-region like 'us' or 'eu' or any of the other locations like us-central1 etc. */
+  /**
+   * The Google Cloud location: `global`, a multi-region (`us`, `eu`) or a
+   * region such as `us-central1`. Defaults to `GOOGLE_CLOUD_LOCATION` (or
+   * `GCLOUD_LOCATION`), else `global`.
+   */
   location?: string;
   /** Provide custom authentication configuration for connecting to Vertex AI. */
   googleAuth?: GoogleAuthOptions;
@@ -128,12 +135,6 @@ export interface RegionalClientOptions extends BaseClientOptions {
   projectId: string;
   authClient: GoogleAuth;
   apiKey?: string; // In addition to regular auth
-  /**
-   * True when `location` is the built-in default (`us-central1`), i.e. no
-   * location was set in the plugin options or `GCLOUD_LOCATION`. Models on
-   * the Interactions API then use `global` instead.
-   */
-  locationDefaulted?: boolean;
 }
 
 export const MULTI_REGIONAL_LOCATIONS = ['eu', 'us'] as const;

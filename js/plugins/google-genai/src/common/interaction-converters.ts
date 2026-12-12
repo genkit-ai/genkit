@@ -580,7 +580,8 @@ export function toInteractionSafetySettings(
  * Converts a Genkit/generateContent-style `speechConfig` to the Interactions
  * API `speech_config`.
  *
- * - `voiceConfig.prebuiltVoiceConfig.voiceName` becomes `[{ voice }]`.
+ * - `voiceConfig.voice` (the Gemini platform API shape) or
+ *   `voiceConfig.prebuiltVoiceConfig.voiceName` becomes `[{ voice }]`.
  * - `multiSpeakerVoiceConfig.speakerVoiceConfigs[]` becomes
  *   `{ speakers: [{ speaker, voice }, ...] }`. Each text part must then name
  *   its speaker via `metadata.speechMetadata.speaker`.
@@ -600,7 +601,13 @@ export function toInteractionSpeechConfig(
       ? speechConfig.languageCode
       : undefined;
   const voiceNameOf = (voiceConfig: unknown): string | undefined => {
-    if (!isObject(voiceConfig) || !isObject(voiceConfig.prebuiltVoiceConfig)) {
+    if (!isObject(voiceConfig)) {
+      return undefined;
+    }
+    if (typeof voiceConfig.voice === 'string') {
+      return voiceConfig.voice;
+    }
+    if (!isObject(voiceConfig.prebuiltVoiceConfig)) {
       return undefined;
     }
     const voiceName = voiceConfig.prebuiltVoiceConfig.voiceName;

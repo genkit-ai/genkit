@@ -26,7 +26,12 @@ import {
   withBasicUsageStats,
 } from '../common/interaction-converters.js';
 import { openEnum } from '../common/types.js';
-import { isKnownKey } from '../common/utils.js';
+import {
+  GEMINI_DEVELOPER_API,
+  NEEDS_ENTERPRISE,
+  isKnownKey,
+  refuseConfigFields,
+} from '../common/utils.js';
 import { createInteraction } from './client.js';
 import {
   ClientOptions,
@@ -197,6 +202,13 @@ export function defineModel(
         responseModalities,
         ...rest
       } = request.config || {};
+      // A Gemini platform API field (googleGenAI's combined config).
+      refuseConfigFields(
+        namespace,
+        { location: rest.location },
+        GEMINI_DEVELOPER_API,
+        NEEDS_ENTERPRISE
+      );
 
       const apiKey = calculateApiKey(pluginOptions?.apiKey, apiKeyConfig);
       const newClientOptions: ClientOptions = {

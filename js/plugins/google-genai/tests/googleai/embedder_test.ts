@@ -85,6 +85,26 @@ describe('defineGoogleAIEmbedder', () => {
         'googlegenai/gemini-embedding-2'
       );
     });
+
+    it('refuses Gemini platform API options under googlegenai', async () => {
+      const embedder = defineEmbedder(
+        'gemini-embedding-2',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      await assert.rejects(
+        embedder.run({
+          input: [new Document({ content: [{ text: 'test' }] })],
+          options: { location: 'us-central1', multimodal: true },
+        }),
+        {
+          status: 'INVALID_ARGUMENT',
+          message:
+            /config\.location, config\.multimodal are not supported on the Gemini Developer API/,
+        }
+      );
+      sinon.assert.notCalled(fetchStub);
+    });
   });
 
   describe('API Key Handling', () => {

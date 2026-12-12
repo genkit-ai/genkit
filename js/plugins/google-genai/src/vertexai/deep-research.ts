@@ -37,7 +37,12 @@ import {
   InteractionTool,
 } from '../common/interaction-types.js';
 import { openEnum } from '../common/types.js';
-import { cleanSchema, isKnownKey } from '../common/utils.js';
+import {
+  GEMINI_PLATFORM_API,
+  cleanSchema,
+  isKnownKey,
+  refuseConfigFields,
+} from '../common/utils.js';
 import {
   cancelInteraction,
   createInteraction,
@@ -50,7 +55,6 @@ import {
   calculateRequestOptions,
   checkModelName,
   extractVersion,
-  toInteractionsClientOptions,
   type PluginNamespace,
 } from './utils.js';
 
@@ -232,12 +236,10 @@ export function defineModel(
     ...ref.info,
     configSchema: ref.configSchema,
     async start(request, options) {
-      // Deep Research is only on global: a defaulted location becomes global.
-      const clientOpt = toInteractionsClientOptions(
-        applyContextOverrides(
-          calculateRequestOptions(clientOptions, request.config),
-          options?.context
-        )
+      // Deep Research is only on global (the default location).
+      const clientOpt = applyContextOverrides(
+        calculateRequestOptions(clientOptions, request.config),
+        options?.context
       );
 
       const {
@@ -251,8 +253,20 @@ export function defineModel(
         responseModalities,
         // Built-in tools, e.g. { googleSearch: {} } or { mcpServer: {...} }.
         tools: toolsFromConfig,
+        // Not in this plugin's schema (googleGenAI's combined config has
+        // them); sent in their snake_case places below.
+        previousInteractionId,
+        collaborativePlanning,
         ...rest
       } = request.config || {};
+      // A Gemini Developer API option; the endpoint comes from the location.
+      refuseConfigFields(
+        namespace,
+        { baseUrl: rest.baseUrl },
+        GEMINI_PLATFORM_API,
+        'Set the location instead, or use the Gemini Developer API: ' +
+          'googleGenAI({ enterprise: false }).'
+      );
 
       const messages = structuredClone(request.messages);
       // Deep Research does not support system instructions, so we map them to
@@ -285,7 +299,15 @@ export function defineModel(
           visualization: visualization
             ? VISUALIZATION[visualization]
             : undefined,
+          collaborative_planning:
+            typeof collaborativePlanning === 'boolean'
+              ? collaborativePlanning
+              : undefined,
         },
+        previous_interaction_id:
+          typeof previousInteractionId === 'string'
+            ? previousInteractionId
+            : undefined,
         // A chosen `store` (request config, else plugin options) is sent as
         // is, even `false`: the server then rejects the request (background
         // interactions must be stored), rather than the plugin storing
@@ -305,18 +327,14 @@ export function defineModel(
     async check(operation, options) {
       const response = await getInteraction(
         operation.id,
-        toInteractionsClientOptions(
-          applyContextOverrides(clientOptions, options?.context)
-        )
+        applyContextOverrides(clientOptions, options?.context)
       );
       return fromInteraction(response);
     },
     async cancel(operation, options) {
       const response = await cancelInteraction(
         operation.id,
-        toInteractionsClientOptions(
-          applyContextOverrides(clientOptions, options?.context)
-        )
+        applyContextOverrides(clientOptions, options?.context)
       );
       return fromInteraction(response);
     },
