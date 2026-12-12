@@ -27,13 +27,12 @@ import (
 	"sync"
 	"testing"
 
+	"genkit.dev/genkit/plugins/internal/plugintest"
+
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/plugins/internal"
 )
 
 // TestModelOptionsKnownModels verifies the curated Claude models resolve through
@@ -70,8 +69,8 @@ func TestModelOptionsKnownModels(t *testing.T) {
 		if !opts.Supports.Tools || !opts.Supports.SystemRole {
 			t.Errorf("modelOptions(%q): expected Tools and SystemRole supported, got %+v", name, opts.Supports)
 		}
-		if opts.Stage != ai.ModelStageStable {
-			t.Errorf("modelOptions(%q): Stage = %q, want %q", name, opts.Stage, ai.ModelStageStable)
+		if opts.Stage != genkit.ModelStageStable {
+			t.Errorf("modelOptions(%q): Stage = %q, want %q", name, opts.Stage, genkit.ModelStageStable)
 		}
 		if opts.Label == "" {
 			t.Errorf("modelOptions(%q): Label is empty", name)
@@ -154,8 +153,8 @@ func TestNewModelDescriptor(t *testing.T) {
 // only the fields it sets, so pinning one capability keeps the curated label
 // and config schema the model needs to work at all.
 func TestModelsOverlaysCuratedCapabilities(t *testing.T) {
-	a := &Anthropic{Models: map[string]ai.ModelOptions{
-		"claude-opus-4-5": {Supports: &ai.ModelSupports{Multiturn: true}},
+	a := &Anthropic{Models: map[string]genkit.ModelOptions{
+		"claude-opus-4-5": {Supports: &genkit.ModelSupports{Multiturn: true}},
 	}}
 
 	opts := a.modelOptions("claude-opus-4-5")
@@ -165,13 +164,13 @@ func TestModelsOverlaysCuratedCapabilities(t *testing.T) {
 	if want := anthropicLabelPrefix + " - Claude Opus 4.5"; opts.Label != want {
 		t.Errorf("Label = %q, want the curated %q kept by an entry that does not set one", opts.Label, want)
 	}
-	if opts.Stage != ai.ModelStageStable {
+	if opts.Stage != genkit.ModelStageStable {
 		t.Errorf("Stage = %q, want the curated stage kept", opts.Stage)
 	}
 
 	// An unknown ID starts from the Claude defaults rather than nothing, so an
 	// entry describing a model this version never heard of is still complete.
-	b := &Anthropic{Models: map[string]ai.ModelOptions{
+	b := &Anthropic{Models: map[string]genkit.ModelOptions{
 		"claude-opus-9": {Label: "Claude Opus 9"},
 	}}
 	unknown := b.modelOptions("claude-opus-9")
@@ -190,17 +189,17 @@ func TestModelConfigIsValidated(t *testing.T) {
 	const name = "claude-opus-4-5"
 	inputSchema := newModel(anthropic.Client{}, name, (&Anthropic{}).modelOptions(name)).Desc().InputSchema
 
-	req := func(config any) *ai.ModelRequest {
-		return &ai.ModelRequest{
-			Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hello"))},
+	req := func(config any) *genkit.ModelRequest {
+		return &genkit.ModelRequest{
+			Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hello"))},
 			Config:   config,
 		}
 	}
 
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": 100, "temperature": 0.4}), inputSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": 100, "temperature": 0.4}), inputSchema); err != nil {
 		t.Errorf("config rejected at the action boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": "lots"}), inputSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": "lots"}), inputSchema); err == nil {
 		t.Error("expected a mistyped max_tokens to be rejected")
 	}
 }
@@ -222,7 +221,7 @@ func TestResolveActionSendsTheIDItWasGiven(t *testing.T) {
 		"claude-not-yet-released",  // an ID no catalog knows
 	} {
 		t.Run(id, func(t *testing.T) {
-			action := a.ResolveAction(api.ActionTypeModel, id)
+			action := a.ResolveAction(action.TypeModel, id)
 			if action == nil {
 				t.Fatal("ResolveAction() = nil, want a model")
 			}
@@ -232,7 +231,7 @@ func TestResolveActionSendsTheIDItWasGiven(t *testing.T) {
 		})
 	}
 
-	if got := a.ResolveAction(api.ActionTypeEmbedder, "anything"); got != nil {
+	if got := a.ResolveAction(action.TypeEmbedder, "anything"); got != nil {
 		t.Errorf("ResolveAction(embedder) = %v, want nil (models are all this plugin serves)", got)
 	}
 }
@@ -289,17 +288,14 @@ func recordingModelsServer(t *testing.T) (url string, lastHeader func() http.Hea
 	}
 }
 
-// TestInitRequiresAuth pins the panic when no authentication is configured
+// TestInitRequiresAuth pins the error when no authentication is configured
 // anywhere: no APIKey, no key or token in the environment, and no Opts.
 func TestInitRequiresAuth(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Init did not panic with no authentication configured")
-		}
-	}()
-	(&Anthropic{}).Init(context.Background())
+	if _, err := (&Anthropic{}).Init(context.Background()); err == nil {
+		t.Fatal("Init did not fail with no authentication configured")
+	}
 }
 
 // TestInitAuthTokenSuffices covers the bearer-token setups the SDK serves
@@ -327,7 +323,11 @@ func TestInitOptsCarryAuth(t *testing.T) {
 	}}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	header := lastHeader()
@@ -359,7 +359,11 @@ func TestInitOptsWinOverFields(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	if fieldHeader() != nil {
@@ -389,7 +393,11 @@ func TestInitAPIKeyRidesAlongsideOptsAuth(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	header := lastHeader()
@@ -416,7 +424,11 @@ func TestInitHeaderDelStripsAPIKey(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	if got := lastHeader().Get("X-Api-Key"); got != "" {
@@ -435,21 +447,21 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	a := &Anthropic{
 		APIKey:  "test-key",
 		BaseURL: modelsListServer(t),
-		Models: map[string]ai.ModelOptions{
-			name: {Label: "Custom Claude", Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+		Models: map[string]genkit.ModelOptions{
+			name: {Label: "Custom Claude", Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 		},
 	}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	if IsDefinedModel(g, name) {
-		t.Fatalf("IsDefinedModel(%q) = true before anything resolved it", name)
+	if genkit.LookupAction(g, action.KeyFromName(action.TypeModel, "anthropic/"+name)) != nil {
+		t.Fatalf("model %q registered before anything resolved it", name)
 	}
 
 	m := genkit.LookupModel(g, "anthropic/"+name)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
+	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
 		t.Fatalf("model metadata missing")
 	}
@@ -465,13 +477,16 @@ func TestModelsOverrideReachesListActions(t *testing.T) {
 	a := &Anthropic{
 		APIKey:  "test-key",
 		BaseURL: modelsListServer(t),
-		Models: map[string]ai.ModelOptions{
+		Models: map[string]genkit.ModelOptions{
 			"claude-opus-4-5-20251101": {Label: "Custom Claude"},
 		},
 	}
-	genkit.Init(context.Background(), genkit.WithPlugins(a))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	actions := a.ListActions(context.Background())
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
@@ -509,95 +524,11 @@ func TestModelRef(t *testing.T) {
 	}
 }
 
-// TestPrefixedNamesAreEquivalent pins that the exported entry points take a
-// model ID either bare or provider-prefixed. The prefix is applied by
-// concatenation, so an untrimmed name would double up and name a model that
-// resolves nowhere.
-func TestPrefixedNamesAreEquivalent(t *testing.T) {
-	a := &Anthropic{APIKey: "test-key", BaseURL: modelsListServer(t)}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
-
-	for _, name := range []string{"claude-opus-4-5", "anthropic/claude-opus-4-5"} {
-		if Model(g, name) == nil {
-			t.Errorf("Model(%q) = nil, want the model resolved under either form", name)
-		}
-		if !IsDefinedModel(g, name) {
-			t.Errorf("IsDefinedModel(%q) = false, want the resolved model found under either form", name)
-		}
-	}
-
-	// Resolving by the prefixed name must find the curated capabilities, not
-	// the unknown-model defaults, which is why the trim precedes the lookup.
-	m := Model(g, "claude-opus-4-5")
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
-	if !ok {
-		t.Fatalf("model metadata missing")
-	}
-	if want := anthropicLabelPrefix + " - Claude Opus 4.5"; model["label"] != want {
-		t.Errorf("label = %v, want %q", model["label"], want)
-	}
-}
-
-// TestIsDefinedModelDoesNotResolve pins that asking whether a model is defined
-// must not itself resolve and register one. The plugin resolves any name the
-// Anthropic API can serve, so a resolving lookup would answer true for every
-// name. The fake endpoint serves the models list to make resolution reachable,
-// which is exactly what this must not trigger.
-func TestIsDefinedModelDoesNotResolve(t *testing.T) {
-	a := &Anthropic{APIKey: "test-key", BaseURL: modelsListServer(t)}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
-
-	if IsDefinedModel(g, "claude-opus-4-5") {
-		t.Fatal("IsDefinedModel() = true for a model nothing has resolved yet")
-	}
-	if genkit.LookupModel(g, "anthropic/claude-opus-4-5") == nil {
-		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
-	}
-	if !IsDefinedModel(g, "claude-opus-4-5") {
-		t.Error("IsDefinedModel() = false after the resolving lookup registered it")
-	}
-}
-
-// TestDefineModelDoesNotRegister pins the deprecated builder: it hands back a
-// model without touching the registry, which is why capabilities passed to it
-// never reach the model that serves a request.
-func TestDefineModelDoesNotRegister(t *testing.T) {
-	t.Setenv("ANTHROPIC_API_KEY", "test-key")
-
-	a := &Anthropic{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
-
-	const name = "claude-opus-4-5"
-	m, err := a.DefineModel(g, name, nil)
-	if err != nil {
-		t.Fatalf("DefineModel() error = %v", err)
-	}
-	if m == nil {
-		t.Fatal("DefineModel() = nil, want the built model")
-	}
-	if IsDefinedModel(g, name) {
-		t.Errorf("IsDefinedModel(%q) = true after DefineModel(), want the deprecated builder to leave the registry alone", name)
-	}
-}
-
-// TestDefineModelRequiresInit pins the guard that was missing while
-// capabilities came from a registration call: an uninitialized plugin has no
-// client, so building a model from it would hand back one that fails much
-// later with an error pointing nowhere near the cause.
-func TestDefineModelRequiresInit(t *testing.T) {
-	a := &Anthropic{}
-	g := genkit.Init(context.Background())
-
-	if _, err := a.DefineModel(g, "claude-opus-4-5", nil); err == nil {
-		t.Error("DefineModel() error = nil on an uninitialized plugin, want it refused")
-	}
-}
-
 // TestOverrideKeysAcceptProviderPrefix mirrors the googlegenai test: both
 // spellings of a model ID must reach the same entry in Models.
 func TestOverrideKeysAcceptProviderPrefix(t *testing.T) {
 	for _, key := range []string{"claude-opus-4-5", "anthropic/claude-opus-4-5"} {
-		a := &Anthropic{Models: map[string]ai.ModelOptions{key: {Label: "custom"}}}
+		a := &Anthropic{Models: map[string]genkit.ModelOptions{key: {Label: "custom"}}}
 		for _, id := range []string{"claude-opus-4-5", "anthropic/claude-opus-4-5"} {
 			if got := a.modelOptions(id).Label; got != "custom" {
 				t.Errorf("Models[%q] did not apply to %q: label = %q", key, id, got)
@@ -638,12 +569,12 @@ func TestGoogleAPIClientHeader(t *testing.T) {
 			option.WithBaseURL("https://aiplatform.googleapis.com/"),
 			option.WithHTTPClient(newCapturingClient(&gotHeader)),
 		}}
-		a.Init(context.Background())
-		_ = a.ListActions(context.Background())
+		_, _ = a.Init(context.Background())
+		_, _ = a.ListActions(context.Background())
 
-		got := gotHeader.Get(internal.XGoogAPIClientHeader)
-		if want := internal.GoogleAPIClientHeader(); got != want {
-			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+		got := gotHeader.Get(xGoogAPIClientHeader)
+		if want := googleAPIClientHeaderValue; got != want {
+			t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
 		}
 	})
 
@@ -651,16 +582,16 @@ func TestGoogleAPIClientHeader(t *testing.T) {
 		var gotHeader http.Header
 		a := &Anthropic{Opts: []option.RequestOption{
 			option.WithBaseURL("https://us-east5-aiplatform.googleapis.com/"),
-			option.WithHeader(internal.XGoogAPIClientHeader, "custom-app/1.0"),
+			option.WithHeader(xGoogAPIClientHeader, "custom-app/1.0"),
 			option.WithHTTPClient(newCapturingClient(&gotHeader)),
 		}}
-		a.Init(context.Background())
-		_ = a.ListActions(context.Background())
+		_, _ = a.Init(context.Background())
+		_, _ = a.ListActions(context.Background())
 
-		got := gotHeader.Get(internal.XGoogAPIClientHeader)
-		want := "custom-app/1.0 " + internal.GoogleAPIClientHeader()
+		got := gotHeader.Get(xGoogAPIClientHeader)
+		want := "custom-app/1.0 " + googleAPIClientHeaderValue
 		if got != want {
-			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+			t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
 		}
 	})
 
@@ -668,17 +599,17 @@ func TestGoogleAPIClientHeader(t *testing.T) {
 		var gotHeader http.Header
 		a := &Anthropic{Opts: []option.RequestOption{
 			option.WithBaseURL("https://aiplatform.googleapis.com/"),
-			option.WithHeaderAdd(internal.XGoogAPIClientHeader, "app-a/1.0"),
-			option.WithHeaderAdd(internal.XGoogAPIClientHeader, "app-b/2.0"),
+			option.WithHeaderAdd(xGoogAPIClientHeader, "app-a/1.0"),
+			option.WithHeaderAdd(xGoogAPIClientHeader, "app-b/2.0"),
 			option.WithHTTPClient(newCapturingClient(&gotHeader)),
 		}}
-		a.Init(context.Background())
-		_ = a.ListActions(context.Background())
+		_, _ = a.Init(context.Background())
+		_, _ = a.ListActions(context.Background())
 
-		got := strings.Join(gotHeader.Values(internal.XGoogAPIClientHeader), " ")
-		want := "app-a/1.0 app-b/2.0 " + internal.GoogleAPIClientHeader()
+		got := strings.Join(gotHeader.Values(xGoogAPIClientHeader), " ")
+		want := "app-a/1.0 app-b/2.0 " + googleAPIClientHeaderValue
 		if got != want {
-			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+			t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
 		}
 	})
 
@@ -691,14 +622,35 @@ func TestGoogleAPIClientHeader(t *testing.T) {
 				option.WithHTTPClient(newCapturingClient(&gotHeader)),
 			},
 		}
-		a.Init(context.Background())
-		_ = a.ListActions(context.Background())
+		_, _ = a.Init(context.Background())
+		_, _ = a.ListActions(context.Background())
 
 		if gotHeader == nil {
 			t.Fatal("no outbound HTTP request captured")
 		}
-		if got := gotHeader.Get(internal.XGoogAPIClientHeader); got != "" {
-			t.Errorf("%s = %q on api.anthropic.com, want empty", internal.XGoogAPIClientHeader, got)
+		if got := gotHeader.Get(xGoogAPIClientHeader); got != "" {
+			t.Errorf("%s = %q on api.anthropic.com, want empty", xGoogAPIClientHeader, got)
 		}
 	})
+}
+
+func TestIsGoogleAPIHost(t *testing.T) {
+	tests := []struct {
+		host string
+		want bool
+	}{
+		{"aiplatform.googleapis.com", true},
+		{"us-east5-aiplatform.googleapis.com", true},
+		{"AIPLATFORM.GOOGLEAPIS.COM.", true},
+		{"googleapis.com", true},
+		{"api.anthropic.com", false},
+		{"notgoogleapis.com", false},
+		{"googleapis.com.evil.example", false},
+		{"", false},
+	}
+	for _, tc := range tests {
+		if got := isGoogleAPIHost(tc.host); got != tc.want {
+			t.Errorf("isGoogleAPIHost(%q) = %v, want %v", tc.host, got, tc.want)
+		}
+	}
 }

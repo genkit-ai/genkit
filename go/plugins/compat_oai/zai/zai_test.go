@@ -25,15 +25,59 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/compat_oai/zai"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/plugins/compat_oai/internal/oaitest"
+	"genkit.dev/genkit/plugins/compat_oai/zai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
+
+func TestContract(t *testing.T) {
+	cfg := &zai.ChatConfig{Thinking: &zai.ThinkingConfig{Type: "enabled"}}
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:     "zai",
+		APIKeyEnv:    "ZAI_API_KEY",
+		BasePath:     "/api/paas/v4",
+		DefaultModel: "glm-5",
+		NewEmpty:     func() genkit.Plugin { return &zai.ZAI{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &zai.ZAI{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		ModelRef:       func(name string) genkit.ModelRef { return zai.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
+		ConfigProps: []string{
+			"temperature", "maxOutputTokens", "stopSequences", "thinking", "reasoningEffort", "doSample", "version", "extra",
+		},
+		ConfigBounds: map[string]map[string]any{
+			"temperature":     {"minimum": 0.0, "maximum": 1.0},
+			"topP":            {"minimum": 0.01, "maximum": 1.0},
+			"maxOutputTokens": {"minimum": 1.0, "maximum": 131072.0},
+			"stopSequences":   {"maxItems": 4.0},
+		},
+		ConfigCheck: func(t *testing.T, props map[string]any) {
+			effort, _ := props["reasoningEffort"].(map[string]any)
+			if got, want := effort["enum"], []any{
+				string(zai.ReasoningEffortNone), string(zai.ReasoningEffortMinimal),
+				string(zai.ReasoningEffortLow), string(zai.ReasoningEffortMedium),
+				string(zai.ReasoningEffortHigh), string(zai.ReasoningEffortXHigh),
+				string(zai.ReasoningEffortMax)}; !reflect.DeepEqual(got, want) {
+				t.Errorf("reasoningEffort enum = %#v, want %#v", got, want)
+			}
+			thinking, _ := props["thinking"].(map[string]any)
+			thinkingProps, _ := thinking["properties"].(map[string]any)
+			thinkingType, _ := thinkingProps["type"].(map[string]any)
+			if got, want := thinkingType["enum"], []any{string(zai.ThinkingTypeEnabled), string(zai.ThinkingTypeDisabled)}; !reflect.DeepEqual(got, want) {
+				t.Errorf("thinking.type enum = %#v, want %#v", got, want)
+			}
+		},
+		UnknownModelCases: map[string]status.Name{
+			`{"error":{"code":"1211","message":"Unknown Model, please check the model code."}}`: status.NotFound,
+			`{"error":{"code":"1214","message":"Invalid parameter."}}`:                          status.InvalidArgument,
+		},
+	})
+}
 
 func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 	var mu sync.Mutex
@@ -107,7 +151,7 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &zai.ZAI{}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("zai/glm-5.1"),
@@ -158,7 +202,7 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 				t.Errorf("LookupModel(%q) = nil", modelName)
 				continue
 			}
-			modelMetadata := model.(api.Action).Desc().Metadata["model"].(map[string]any)
+			modelMetadata := model.Desc().Metadata["model"].(map[string]any)
 			supports := modelMetadata["supports"].(map[string]any)
 			if got := supports["media"]; got != group.wantMedia {
 				t.Errorf("%s media support = %v, want %v", modelName, got, group.wantMedia)
@@ -184,8 +228,8 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 		resp, err := genkit.Generate(
 			ctx,
 			g,
-			ai.WithPrompt("Reply with a short confirmation."),
-			ai.WithConfig(config),
+			genkit.WithPrompt("Reply with a short confirmation."),
+			genkit.WithConfig(config),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -203,9 +247,9 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 		resp, err := genkit.Generate(
 			ctx,
 			g,
-			ai.WithPrompt("Reply with a short streaming confirmation."),
-			ai.WithConfig(config),
-			ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+			genkit.WithPrompt("Reply with a short streaming confirmation."),
+			genkit.WithConfig(config),
+			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				reasoning.WriteString(chunk.Reasoning())
 				text.WriteString(chunk.Text())
 				return nil
@@ -313,7 +357,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/api/paas/v4")}}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("zai/glm-5.1"),
@@ -322,7 +366,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 		g,
 		"lookup",
 		"Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
@@ -332,9 +376,9 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 	resp, err := genkit.Generate(
 		ctx,
 		g,
-		ai.WithPrompt("Use the lookup tool."),
-		ai.WithTools(lookup),
-		ai.WithConfig(map[string]any{
+		genkit.WithPrompt("Use the lookup tool."),
+		genkit.WithTools(lookup),
+		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{
 				"type":          "enabled",
 				"clearThinking": false,
@@ -363,16 +407,16 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 	tests := []struct {
 		name      string
 		model     string
-		options   []ai.GenerateOption
+		options   []genkit.GenerateOption
 		checkBody func(*testing.T, map[string]any)
 		response  string
 	}{
 		{
 			name:  "json output",
 			model: "glm-5.1",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("Return a JSON object."),
-				ai.WithOutputFormat(ai.OutputFormatJSON),
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("Return a JSON object."),
+				genkit.WithOutputFormat(genkit.OutputFormatJSON),
 			},
 			checkBody: func(t *testing.T, body map[string]any) {
 				responseFormat, ok := body["response_format"].(map[string]any)
@@ -388,10 +432,10 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 		{
 			name:  "vision input",
 			model: "glm-5v-turbo",
-			options: []ai.GenerateOption{
-				ai.WithMessages(ai.NewUserMessage(
-					ai.NewMediaPart("image/png", imageDataURI),
-					ai.NewTextPart("Describe this image."),
+			options: []genkit.GenerateOption{
+				genkit.WithMessages(genkit.NewUserMessage(
+					genkit.NewMediaPart("image/png", imageDataURI),
+					genkit.NewTextPart("Describe this image."),
 				)),
 			},
 			checkBody: func(t *testing.T, body map[string]any) {
@@ -427,9 +471,9 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 		{
 			name:  "extra passthrough",
 			model: "glm-5.1",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("hi"),
-				ai.WithConfig(map[string]any{
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("hi"),
+				genkit.WithConfig(map[string]any{
 					"thinking": map[string]any{"type": "disabled"},
 					"extra": map[string]any{
 						"thinking": map[string]any{"type": "enabled"},
@@ -490,9 +534,9 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 
 			ctx := context.Background()
 			plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/api/paas/v4")}}
-			g := genkit.Init(ctx, genkit.WithPlugins(plugin))
-			options := append([]ai.GenerateOption{
-				ai.WithModelName("zai/" + test.model),
+			g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
+			options := append([]genkit.GenerateOption{
+				genkit.WithModelName("zai/" + test.model),
 			}, test.options...)
 
 			resp, err := genkit.Generate(ctx, g, options...)
@@ -525,7 +569,7 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/api/paas/v4")}}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("zai/glm-5.1"),
@@ -534,8 +578,8 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 	_, err := genkit.Generate(
 		ctx,
 		g,
-		ai.WithPrompt("Use a tool."),
-		ai.WithToolChoice(ai.ToolChoiceRequired),
+		genkit.WithPrompt("Use a tool."),
+		genkit.WithToolChoice(genkit.ToolChoiceRequired),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want unsupported tool choice error")
@@ -550,142 +594,17 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 	}
 }
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("ZAI_API_KEY", "")
-
-	defer func() {
-		got := recover()
-		if got != "zai plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&zai.ZAI{}).Init(context.Background())
-}
-
-// TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
-// prefixed name and the typed config, and the registered models advertise the
-// camelCase config contract including the Z.ai-specific fields.
-func TestModelRefAndConfigSchema(t *testing.T) {
-	cfg := &zai.ChatConfig{Thinking: &zai.ThinkingConfig{Type: "enabled"}}
-	for _, name := range []string{"glm-5", "zai/glm-5"} {
-		ref := zai.ModelRef(name, cfg)
-		if want := "zai/glm-5"; ref.Name() != want {
-			t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), want)
-		}
-		if ref.Config() != cfg {
-			t.Errorf("ModelRef(%q).Config() = %v, want the config it was built with", name, ref.Config())
-		}
-	}
-
-	t.Setenv("ZAI_API_KEY", "test-key")
-	plugin := &zai.ZAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
-
-	m := genkit.LookupModel(g, "zai/glm-5")
-	if m == nil {
-		t.Fatal("glm-5 not registered by Init")
-	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions missing, got %v", model["customOptions"])
-	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions has no properties: %v", schema)
-	}
-	for _, key := range []string{"temperature", "maxOutputTokens", "stopSequences", "thinking", "reasoningEffort", "doSample", "version", "extra"} {
-		if props[key] == nil {
-			t.Errorf("config schema is missing the %q property", key)
-		}
-	}
-
-	// The constraints Z.ai documents ride on the schema, where the framework
-	// enforces them: temperature stops at 1 rather than OpenAI's 2, and topP
-	// starts at 0.01.
-	for field, want := range map[string]map[string]any{
-		"temperature":     {"minimum": 0.0, "maximum": 1.0},
-		"topP":            {"minimum": 0.01, "maximum": 1.0},
-		"maxOutputTokens": {"minimum": 1.0, "maximum": 131072.0},
-		"stopSequences":   {"maxItems": 4.0},
-	} {
-		prop, _ := props[field].(map[string]any)
-		for key, value := range want {
-			if got := prop[key]; !reflect.DeepEqual(got, value) {
-				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
-			}
-		}
-	}
-	effort, _ := props["reasoningEffort"].(map[string]any)
-	if got, want := effort["enum"], []any{
-		string(zai.ReasoningEffortNone), string(zai.ReasoningEffortMinimal),
-		string(zai.ReasoningEffortLow), string(zai.ReasoningEffortMedium),
-		string(zai.ReasoningEffortHigh), string(zai.ReasoningEffortXHigh),
-		string(zai.ReasoningEffortMax)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("reasoningEffort enum = %#v, want %#v", got, want)
-	}
-	thinking, _ := props["thinking"].(map[string]any)
-	thinkingProps, _ := thinking["properties"].(map[string]any)
-	thinkingType, _ := thinkingProps["type"].(map[string]any)
-	if got, want := thinkingType["enum"], []any{
-		string(zai.ThinkingTypeEnabled), string(zai.ThinkingTypeDisabled)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("thinking.type enum = %#v, want %#v", got, want)
-	}
-}
-
-// TestModelRefConfigReachesTheWire pins the whole typed path: a ModelRef
-// carrying a typed ChatConfig passes the framework's schema validation, the
-// common fields land on their snake_case wire names, and the Z.ai extras ride
-// along, all in one Generate call.
+// TestModelRefConfigReachesTheWire pins that a typed ChatConfig passes schema
+// validation and lands on Z.ai's wire fields.
 func TestModelRefConfigReachesTheWire(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Model       string         `json:"model"`
-			Temperature float64        `json:"temperature"`
-			MaxTokens   int            `json:"max_tokens"`
-			Thinking    map[string]any `json:"thinking"`
-			Effort      string         `json:"reasoning_effort"`
-			DoSample    *bool          `json:"do_sample"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode request: %v", err)
-			return
-		}
-		if body.Model != "glm-5-20260101" {
-			t.Errorf("model = %q, want the pinned version %q", body.Model, "glm-5-20260101")
-		}
-		if body.Temperature != 0.3 {
-			t.Errorf("temperature = %v, want 0.3", body.Temperature)
-		}
-		if body.MaxTokens != 512 {
-			t.Errorf("max_tokens = %v, want 512", body.MaxTokens)
-		}
-		if got := body.Thinking["type"]; got != "enabled" {
-			t.Errorf("thinking.type = %v, want enabled", got)
-		}
-		if body.Effort != "low" {
-			t.Errorf("reasoning_effort = %q, want low", body.Effort)
-		}
-		if body.DoSample == nil || *body.DoSample != true {
-			t.Errorf("do_sample = %v, want true", body.DoSample)
-		}
+	server, cap := oaitest.NewCaptureServer(t, "glm-5", "typed config works")
 
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"glm-5",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"typed config works"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
+	ctx := t.Context()
 	plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
+		genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
 			RequestConfig:   compat_oai.RequestConfig{Version: "glm-5-20260101"},
 			Temperature:     openai.Ptr(0.3),
 			MaxOutputTokens: 512,
@@ -693,7 +612,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 			ReasoningEffort: zai.ReasoningEffortLow,
 			DoSample:        openai.Ptr(true),
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -701,86 +620,58 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	if got := resp.Text(); got != "typed config works" {
 		t.Fatalf("Text() = %q, want %q", got, "typed config works")
 	}
+
+	body := cap.LastBody(t)
+	for key, want := range map[string]any{
+		"model":            "glm-5-20260101",
+		"temperature":      0.3,
+		"max_tokens":       512.0,
+		"reasoning_effort": "low",
+		"do_sample":        true,
+	} {
+		if got := body[key]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %#v, want %#v", key, got, want)
+		}
+	}
+	if thinking, _ := body["thinking"].(map[string]any); thinking["type"] != "enabled" {
+		t.Errorf("thinking.type = %v, want enabled", thinking["type"])
+	}
 }
 
 // TestPerRequestAPIKey pins the credential override path: a typed config
-// carrying an APIKey authenticates that request alone with the override, the
-// plugin's key serves requests without one, and the key never appears in the
-// request body.
+// carrying an APIKey authenticates that request alone without leaking into the body.
 func TestPerRequestAPIKey(t *testing.T) {
-	var mu sync.Mutex
-	var auths []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		auths = append(auths, r.Header.Get("Authorization"))
-		mu.Unlock()
+	server, cap := oaitest.NewCaptureServer(t, "glm-5", "ok")
 
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read request: %v", err)
-		}
-		if strings.Contains(string(body), "override-key") || strings.Contains(string(body), "apiKey") {
-			t.Errorf("request body leaks the API key: %s", body)
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"glm-5",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
+	ctx := t.Context()
 	plugin := &zai.ZAI{APIKey: "plugin-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
+		genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
 			RequestConfig: compat_oai.RequestConfig{APIKey: "override-key"},
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() with override error = %v", err)
 	}
 
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithModel(zai.ModelRef("glm-5", nil)),
-		ai.WithPrompt("hi"),
+		genkit.WithModel(zai.ModelRef("glm-5", nil)),
+		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() without override error = %v", err)
 	}
 
-	want := []string{"Bearer override-key", "Bearer plugin-key"}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(auths) != 2 || auths[0] != want[0] || auths[1] != want[1] {
-		t.Fatalf("Authorization headers = %v, want %v", auths, want)
-	}
-}
-
-// Z.ai answers an unknown model with 400 and its own code 1211. The plugin reports the status the cause calls for, and leaves any
-// other 400 as INVALID_ARGUMENT.
-func TestUnknownModelIsNotFound(t *testing.T) {
-	for body, want := range map[string]status.Name{
-		`{"error":{"code":"1211","message":"Unknown Model, please check the model code."}}`: status.NotFound,
-		`{"error":{"code":"1214","message":"Invalid parameter."}}`:                          status.InvalidArgument,
-	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, body)
-		}))
-		g := genkit.Init(context.Background(), genkit.WithPlugins(&zai.ZAI{
-			APIKey: "test-key",
-			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
-		}))
-		_, err := genkit.Generate(context.Background(), g,
-			ai.WithModelName("zai/no-such-model"), ai.WithPrompt("hi"))
-		server.Close()
-		if got := status.Of(err); got != want {
-			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)
+	for _, body := range cap.Bodies() {
+		raw, _ := json.Marshal(body)
+		if strings.Contains(string(raw), "override-key") || strings.Contains(string(raw), "apiKey") {
+			t.Errorf("request body leaks the API key: %s", raw)
 		}
+	}
+	headers := cap.Headers()
+	want := []string{"Bearer override-key", "Bearer plugin-key"}
+	if len(headers) != 2 || headers[0].Get("Authorization") != want[0] || headers[1].Get("Authorization") != want[1] {
+		t.Fatalf("Authorization headers = %v, want %v", headers, want)
 	}
 }

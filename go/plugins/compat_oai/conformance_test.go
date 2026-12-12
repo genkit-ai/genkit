@@ -20,17 +20,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/anthropic"
-	"github.com/firebase/genkit/go/plugins/compat_oai/dashscope"
-	"github.com/firebase/genkit/go/plugins/compat_oai/deepseek"
-	"github.com/firebase/genkit/go/plugins/compat_oai/kimi"
-	"github.com/firebase/genkit/go/plugins/compat_oai/mistral"
-	"github.com/firebase/genkit/go/plugins/compat_oai/openrouter"
-	"github.com/firebase/genkit/go/plugins/compat_oai/xai"
-	"github.com/firebase/genkit/go/plugins/compat_oai/zai"
+	"genkit.dev/genkit/plugins/compat_oai/anthropic"
+	"genkit.dev/genkit/plugins/compat_oai/dashscope"
+	"genkit.dev/genkit/plugins/compat_oai/deepseek"
+	"genkit.dev/genkit/plugins/compat_oai/kimi"
+	"genkit.dev/genkit/plugins/compat_oai/mistral"
+	"genkit.dev/genkit/plugins/compat_oai/openrouter"
+	"genkit.dev/genkit/plugins/compat_oai/xai"
+	"genkit.dev/genkit/plugins/compat_oai/zai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 // canonicalTypes is the JSON type each shared config field must have wherever
@@ -74,7 +73,7 @@ func TestConfigSchemaConformance(t *testing.T) {
 	// same either way; TestModelsOverrideConformance is where registration is
 	// pinned.
 	plugins := []struct {
-		plugin api.DynamicPlugin
+		plugin genkit.DynamicPlugin
 		id     string
 	}{
 		{&anthropic.Anthropic{}, "claude-haiku-4-5-20251001"},
@@ -87,16 +86,16 @@ func TestConfigSchemaConformance(t *testing.T) {
 		{&zai.ZAI{}, "glm-5.1"},
 	}
 
-	all := make([]api.Plugin, len(plugins))
+	all := make([]genkit.Plugin, len(plugins))
 	for i, p := range plugins {
 		all[i] = p.plugin
 	}
-	genkit.Init(context.Background(), genkit.WithPlugins(all...))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(all...))
 
 	for _, tc := range plugins {
-		name := api.NewName(tc.plugin.Name(), tc.id)
+		name := action.NewName(tc.plugin.Name(), tc.id)
 		t.Run(name, func(t *testing.T) {
-			action := tc.plugin.ResolveAction(api.ActionTypeModel, tc.id)
+			action := tc.plugin.ResolveAction(action.TypeModel, tc.id)
 			if action == nil {
 				t.Fatalf("%s did not resolve", name)
 			}
@@ -180,19 +179,19 @@ func TestModelsOverrideConformance(t *testing.T) {
 
 	// Keyed provider-prefixed on half of them, bare on the rest: both forms
 	// name the same model.
-	pinned := ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, Media: false}}
+	pinned := genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, Media: false}}
 
-	g := genkit.Init(context.Background(), genkit.WithPlugins(
-		&anthropic.Anthropic{Models: map[string]ai.ModelOptions{
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(
+		&anthropic.Anthropic{Models: map[string]genkit.ModelOptions{
 			"anthropic/claude-haiku-4-5-20251001": pinned}},
-		&dashscope.DashScope{Models: map[string]ai.ModelOptions{"qwen-plus": pinned}},
-		&deepseek.DeepSeek{Models: map[string]ai.ModelOptions{
+		&dashscope.DashScope{Models: map[string]genkit.ModelOptions{"qwen-plus": pinned}},
+		&deepseek.DeepSeek{Models: map[string]genkit.ModelOptions{
 			"deepseek/deepseek-v4-pro": pinned}},
-		&kimi.Kimi{Models: map[string]ai.ModelOptions{"kimi-k3": pinned}},
-		&mistral.Mistral{Models: map[string]ai.ModelOptions{
+		&kimi.Kimi{Models: map[string]genkit.ModelOptions{"kimi-k3": pinned}},
+		&mistral.Mistral{Models: map[string]genkit.ModelOptions{
 			"mistral/mistral-small-latest": pinned}},
-		&xai.XAI{Models: map[string]ai.ModelOptions{"xai/grok-4.5": pinned}},
-		&zai.ZAI{Models: map[string]ai.ModelOptions{"glm-5.1": pinned}},
+		&xai.XAI{Models: map[string]genkit.ModelOptions{"xai/grok-4.5": pinned}},
+		&zai.ZAI{Models: map[string]genkit.ModelOptions{"glm-5.1": pinned}},
 	))
 
 	for _, name := range []string{
@@ -209,7 +208,7 @@ func TestModelsOverrideConformance(t *testing.T) {
 			if m == nil {
 				t.Fatalf("%s not registered by Init", name)
 			}
-			model, ok := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+			model, ok := m.Desc().Metadata["model"].(map[string]any)
 			if !ok {
 				t.Fatalf("model metadata missing for %s", name)
 			}

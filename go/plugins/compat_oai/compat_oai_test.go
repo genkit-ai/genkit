@@ -15,23 +15,17 @@
 package compat_oai
 
 import (
-	"bytes"
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
-	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/genkit"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -76,9 +70,9 @@ func assertHeaderAbsent(t *testing.T, header http.Header, name string) {
 func generateOnce(t *testing.T, o *OpenAICompatible) {
 	t.Helper()
 	ctx := context.Background()
-	g := genkit.Init(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{}))
-	if _, err := genkit.Generate(ctx, g, ai.WithModelName(o.Provider+"/m"), ai.WithPrompt("hi")); err != nil {
+	g := genkit.MustInit(ctx)
+	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{}))
+	if _, err := genkit.Generate(ctx, g, genkit.WithModelName(o.Provider+"/m"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 }
@@ -101,7 +95,7 @@ func TestInitDropsInheritedOpenAIIdentity(t *testing.T) {
 			wantAuth: "Bearer provider-key",
 		},
 		{
-			// The plugins that panic on a missing key never get here; a
+			// The plugins that fail on a missing key never get here; a
 			// plugin that instead authenticates out of Opts, or not at all,
 			// must send nothing rather than OpenAI's key.
 			name:     "no key sends none",
@@ -212,13 +206,13 @@ func TestSDKModelsCountReasoningApart(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "stub", BaseURL: server.URL, SeparateReasoningTokens: true}
 	o.Init(context.Background())
 
-	for name, m := range map[string]api.Action{
-		"NewModel":           o.NewModel("m", ai.ModelOptions{}),
-		"ResolveAction":      o.ResolveAction(api.ActionTypeModel, "m"),
-		"ResolveModelAction": ResolveModelAction(o, api.ActionTypeModel, "m", func(string) ai.ModelOptions { return ai.ModelOptions{} }),
+	for name, m := range map[string]action.Any{
+		"NewModel":           o.NewModel("m", genkit.ModelOptions{}),
+		"ResolveAction":      o.ResolveAction(action.TypeModel, "m"),
+		"ResolveModelAction": ResolveModelAction(o, action.TypeModel, "m", func(string) genkit.ModelOptions { return genkit.ModelOptions{} }),
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp, err := m.(*ai.ModelAction).Generate(context.Background(), &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}, nil)
+			resp, err := m.(*genkit.Model).Generate(context.Background(), &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}, nil)
 			if err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}
@@ -229,108 +223,94 @@ func TestSDKModelsCountReasoningApart(t *testing.T) {
 	}
 }
 
-// TestListActionsWarnsOncePerFailingStreak pins that a listing failure warns
-// once, each repeat logs at debug level instead, and a success re-arms the
-// warning.
-func TestListActionsWarnsOncePerFailingStreak(t *testing.T) {
-	fail := true
-	o := &OpenAICompatible{
-		Provider: "test",
-		ListModels: func(context.Context, *openai.Client) ([]string, error) {
-			if fail {
-				return nil, errors.New("listing broke")
-			}
-			return []string{"m1"}, nil
-		},
+// TestModelsSendToolMediaByMediaSupport pins that each model constructor
+// hands the model's media support to the request builder: media a tool
+// returns reaches a model that reads media, and becomes a note for one that
+// does not, which would otherwise reject the request or drop the media.
+func TestModelsSendToolMediaByMediaSupport(t *testing.T) {
+	var mu sync.Mutex
+	var body struct {
+		Messages []map[string]any `json:"messages"`
 	}
-	var logged bytes.Buffer
-	handler := slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})
-	ctx := logger.WithContext(context.Background(), slog.New(handler))
-	list := func() []api.ActionDesc {
-		logged.Reset()
-		return listActions(ctx, o, func(id string) api.ActionDesc { return api.ActionDesc{Name: id} })
-	}
-	check := func(step string, warns, debugs int) {
-		t.Helper()
-		log := logged.String()
-		if got := strings.Count(log, "level=WARN"); got != warns {
-			t.Errorf("%s: %d warn records, want %d; log %q", step, got, warns, log)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		body.Messages = nil
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decoding request body: %v", err)
 		}
-		if got := strings.Count(log, "level=DEBUG"); got != debugs {
-			t.Errorf("%s: %d debug records, want %d; log %q", step, got, debugs, log)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"id":"c1","object":"chat.completion","created":1,"model":"m",
+			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]
+		}`)
+	}))
+	t.Cleanup(server.Close)
+	o := &OpenAICompatible{Provider: "testprovider", APIKey: "stub", BaseURL: server.URL}
+	o.Init(context.Background())
+
+	messages := []*genkit.Message{
+		genkit.NewUserTextMessage("look"),
+		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Ref: "call_1", Name: "shot", Input: map[string]any{}})),
+		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Ref: "call_1", Name: "shot",
+			Content: []*genkit.Part{genkit.NewMediaPart("image/png", "data:image/png;base64,AAA")},
+		})),
+	}
+	for _, media := range []bool{true, false} {
+		opts := genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, Tools: true, Media: media}}
+		for name, m := range map[string]*genkit.Model{
+			"NewModel":     o.NewModel("m", opts),
+			"NewChatModel": NewChatModel[testChatConfig](o, "m", opts),
+		} {
+			t.Run(fmt.Sprintf("%s/media=%v", name, media), func(t *testing.T) {
+				if _, err := m.Generate(context.Background(), &genkit.ModelRequest{Messages: messages}, nil); err != nil {
+					t.Fatalf("Generate() error = %v", err)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				last := body.Messages[len(body.Messages)-1]
+				if media {
+					if last["role"] != "user" {
+						t.Errorf("last message = %v, want the image in a user message", last)
+					}
+					return
+				}
+				const note = "[image/png content omitted: not supported by the model]"
+				if last["role"] != "tool" || last["content"] != note {
+					t.Errorf("last message = %v, want the tool message with content %q", last, note)
+				}
+			})
 		}
-		if warns+debugs > 0 && strings.Count(log, "listing broke") != warns+debugs {
-			t.Errorf("%s: log %q does not carry the listing error on every record", step, log)
-		}
-	}
-
-	if got := list(); len(got) != 0 {
-		t.Fatalf("first failure listed %v, want nothing", got)
-	}
-	check("first failure", 1, 0)
-	for i := range 2 {
-		list()
-		check(fmt.Sprintf("repeat failure %d", i+1), 0, 1)
-	}
-	fail = false
-	if got := list(); len(got) != 1 {
-		t.Fatalf("success listed %v, want m1", got)
-	}
-	check("success", 0, 0)
-	fail = true
-	list()
-	check("failure after a success", 1, 0)
-}
-
-// TestListActionsCancelledRequestDoesNotWarn pins that a listing that fails
-// because its context was cancelled logs at debug level and leaves the warning
-// armed for a real failure.
-func TestListActionsCancelledRequestDoesNotWarn(t *testing.T) {
-	o := &OpenAICompatible{
-		Provider: "test",
-		ListModels: func(ctx context.Context, _ *openai.Client) ([]string, error) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			return nil, errors.New("listing broke")
-		},
-	}
-	var logged bytes.Buffer
-	handler := slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})
-	base := logger.WithContext(context.Background(), slog.New(handler))
-	desc := func(id string) api.ActionDesc { return api.ActionDesc{Name: id} }
-
-	cancelled, cancel := context.WithCancel(base)
-	cancel()
-	listActions(cancelled, o, desc)
-	if log := logged.String(); strings.Contains(log, "level=WARN") || !strings.Contains(log, "level=DEBUG") {
-		t.Errorf("cancelled listing logged %q, want one debug record and no warning", log)
-	}
-
-	logged.Reset()
-	listActions(base, o, desc)
-	if log := logged.String(); !strings.Contains(log, "level=WARN") {
-		t.Errorf("failure after a cancelled listing logged %q, want a warning", log)
 	}
 }
 
-// TestListActionsExpiredDeadlineWarns pins that a listing that fails because
-// its deadline passed warns, so a hung endpoint is not silent.
-func TestListActionsExpiredDeadlineWarns(t *testing.T) {
+// TestInitDoesNotRunMiddlewareOrHTTP pins that warming up openai-go client
+// options during Init aborts inside RequestConfig.Apply before any middleware
+// or HTTP request executes.
+func TestInitDoesNotRunMiddlewareOrHTTP(t *testing.T) {
+	var middlewareCalled, httpCalled bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpCalled = true
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(server.Close)
+
 	o := &OpenAICompatible{
-		Provider: "test",
-		ListModels: func(ctx context.Context, _ *openai.Client) ([]string, error) {
-			return nil, ctx.Err()
+		Provider: "warmup-test",
+		APIKey:   "test-key",
+		BaseURL:  server.URL + "/v1",
+		Opts: []option.RequestOption{
+			option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+				middlewareCalled = true
+				return next(req)
+			}),
 		},
 	}
-	var logged bytes.Buffer
-	handler := slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})
-	base := logger.WithContext(context.Background(), slog.New(handler))
-
-	expired, cancel := context.WithDeadline(base, time.Now().Add(-time.Second))
-	defer cancel()
-	listActions(expired, o, func(id string) api.ActionDesc { return api.ActionDesc{Name: id} })
-	if log := logged.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, context.DeadlineExceeded.Error()) {
-		t.Errorf("listing past its deadline logged %q, want a warning carrying the deadline error", log)
+	if _, err := o.Init(t.Context()); err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	if middlewareCalled || httpCalled {
+		t.Fatalf("Init ran middleware=%v http=%v, want neither", middlewareCalled, httpCalled)
 	}
 }

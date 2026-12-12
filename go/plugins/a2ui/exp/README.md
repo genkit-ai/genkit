@@ -30,7 +30,7 @@ versions use `{ "envelopes": [...] }`; they are still read.
 ## Usage
 
 The whole server-side integration is the A2UI middleware. Add it to a
-`Generate` call via `ai.WithUse`:
+`Generate` call via `genkit.WithUse`:
 
 ```go
 package main
@@ -38,21 +38,23 @@ package main
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	a2uix "github.com/firebase/genkit/go/plugins/a2ui/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	a2uix "genkit.dev/genkit/plugins/a2ui/exp"
+	"genkit.dev/genkit/plugins/googlegenai"
 )
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	resp, _ := genkit.Generate(ctx, g,
-		ai.WithModel(googlegenai.GoogleAIModel(g, "gemini-flash-latest")),
-		ai.WithSystem("You help users. Render UI when it is clearer than prose."),
-		ai.WithPrompt("show me the weather in Tokyo"),
-		ai.WithUse(&a2uix.Surfaces{}), // defaults to the bundled 'basic' catalog
+		genkit.WithModel(genkit.LookupModel(g, "googleai/gemini-flash-latest")),
+		genkit.WithSystem("You help users. Render UI when it is clearer than prose."),
+		genkit.WithPrompt("show me the weather in Tokyo"),
+		genkit.WithUse(&a2uix.Surfaces{}), // defaults to the bundled 'basic' catalog
 	)
 
 	// A2UI envelopes ride as data parts on the response message.
@@ -101,9 +103,9 @@ catalog, err := a2uix.LoadCatalogFile(g, "./my-catalog.json")
 if err != nil { /* ... */ }
 
 resp, _ := genkit.Generate(ctx, g,
-	ai.WithModel(m),
-	ai.WithPrompt("..."),
-	ai.WithUse(&a2uix.Surfaces{CatalogID: catalog.ID}),
+	genkit.WithModel(m),
+	genkit.WithPrompt("..."),
+	genkit.WithUse(&a2uix.Surfaces{CatalogID: catalog.ID}),
 )
 ```
 
@@ -117,7 +119,7 @@ myCatalog := &a2uix.Catalog{
 	},
 }
 a2uix.LoadCatalog(g, myCatalog)
-// ... ai.WithUse(&a2uix.Surfaces{CatalogID: myCatalog.ID})
+// ... genkit.WithUse(&a2uix.Surfaces{CatalogID: myCatalog.ID})
 ```
 
 Register the bundled basic catalog too (so it shows up in the Dev UI) with
@@ -151,12 +153,15 @@ any message/chunk content.
 
 ## Registering as a plugin (optional)
 
-Passing `&a2uix.Surfaces{}` to `ai.WithUse` is all you need. If you also want the
+Passing `&a2uix.Surfaces{}` to `genkit.WithUse` is all you need. If you also want the
 middleware to appear in the Dev UI and be referenceable by name, register the
 plugin during init:
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}, &googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}, &googlegenai.GoogleAI{}))
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 ## Try it with the web UI

@@ -54,13 +54,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -91,7 +89,7 @@ var imageModel = googlegenai.ModelRef("googleai/gemini-3.1-flash-image", &genai.
 // size of a generated picture, so the 3:2 source comes back 1024x1024 while
 // generateFlow, which sets none, gets the model's own default.
 //
-// It is a whole ref rather than a per-call ai.WithConfig because that option
+// It is a whole ref rather than a per-call genkit.WithConfig because that option
 // replaces a ref's config instead of merging into it, which would drop the
 // minimal thinking level.
 var editModel = googlegenai.ModelRef("googleai/gemini-3.1-flash-image", &genai.GenerateContentConfig{
@@ -136,7 +134,10 @@ func main() {
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
 	plugin := &googlegenai.GoogleAI{}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Uploads go through the plugin's own client, so they authenticate the same
 	// way the model calls do.
@@ -152,9 +153,9 @@ func main() {
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -163,7 +164,7 @@ func main() {
 // of one user message, and the answer is text.
 func DefineDescribe(g *genkit.Genkit, client *genai.Client) {
 	genkit.DefineStreamingFlow(g, "describeFlow",
-		func(ctx context.Context, input DescribeRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input DescribeRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			file, err := uploadImage(ctx, client)
 			if err != nil {
 				return "", err
@@ -171,15 +172,15 @@ func DefineDescribe(g *genkit.Genkit, client *genai.Client) {
 			defer deleteImage(ctx, client, file.Name)
 
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
+				genkit.WithModel(model),
 				// A media part holding a Files API URI stands in for the bytes.
 				// A data: URI here would work the same way and skip the upload,
 				// at the cost of resending the image every time.
-				ai.WithPromptParts(
-					ai.NewTextPart(input.Question),
-					ai.NewMediaPart(imageType, file.URI),
+				genkit.WithPromptParts(
+					genkit.NewTextPart(input.Question),
+					genkit.NewMediaPart(imageType, file.URI),
 				),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
 				}),
 			)
@@ -203,10 +204,10 @@ func DefineEdit(g *genkit.Genkit, client *genai.Client) {
 			defer deleteImage(ctx, client, file.Name)
 
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModel(editModel),
-				ai.WithPromptParts(
-					ai.NewTextPart(input.Instruction),
-					ai.NewMediaPart(imageType, file.URI),
+				genkit.WithModel(editModel),
+				genkit.WithPromptParts(
+					genkit.NewTextPart(input.Instruction),
+					genkit.NewMediaPart(imageType, file.URI),
 				),
 			)
 			if err != nil {
@@ -222,7 +223,7 @@ func DefineEdit(g *genkit.Genkit, client *genai.Client) {
 func DefineGenerate(g *genkit.Genkit) {
 	genkit.DefineFlow(g, "generateFlow",
 		func(ctx context.Context, input DrawRequest) (*Image, error) {
-			resp, err := genkit.Generate(ctx, g, ai.WithModel(imageModel), ai.WithPrompt("Draw %s.", input.Description))
+			resp, err := genkit.Generate(ctx, g, genkit.WithModel(imageModel), genkit.WithPrompt("Draw %s.", input.Description))
 			if err != nil {
 				return nil, fmt.Errorf("could not draw the picture: %w", err)
 			}
@@ -234,12 +235,12 @@ func DefineGenerate(g *genkit.Genkit) {
 // uploadImage puts the sample picture in the Files API and returns the file,
 // whose URI a request can point at instead of carrying the bytes.
 //
-// RunWithContext makes it a step rather than an invisible side trip: it gets
+// Run makes it a step rather than an invisible side trip: it gets
 // its own span, and because the callback is handed the step's context, the
 // SDK's HTTP calls nest underneath it. genkit.Run would time the step correctly
 // but leave those calls hanging off the flow beside it.
 func uploadImage(ctx context.Context, client *genai.Client) (*genai.File, error) {
-	file, err := genkit.RunWithContext(ctx, "upload-image", func(ctx context.Context) (*genai.File, error) {
+	file, err := genkit.Run(ctx, "upload-image", func(ctx context.Context) (*genai.File, error) {
 		return client.Files.UploadFromPath(ctx, imagePath, &genai.UploadFileConfig{
 			MIMEType:    imageType,
 			DisplayName: "sample image",
@@ -257,7 +258,7 @@ func uploadImage(ctx context.Context, client *genai.Client) (*genai.File, error)
 // deleteImage removes the uploaded file, which would otherwise persist for
 // about two days. Its span is where to look when a run leaves files behind.
 func deleteImage(ctx context.Context, client *genai.Client, name string) {
-	_, err := genkit.RunWithContext(ctx, "delete-image", func(ctx context.Context) (any, error) {
+	_, err := genkit.Run(ctx, "delete-image", func(ctx context.Context) (any, error) {
 		_, err := client.Files.Delete(ctx, name, nil)
 		return nil, err
 	})
@@ -271,7 +272,7 @@ func deleteImage(ctx context.Context, client *genai.Client, name string) {
 // image splits a response into what the model said and what it drew. Drawn
 // images arrive as raw base64, so they are wrapped as renderable data: URIs; a
 // part already carrying a URI is passed through untouched.
-func image(resp *ai.ModelResponse) *Image {
+func image(resp *genkit.ModelResponse) *Image {
 	out := &Image{Caption: resp.Text()}
 	for _, p := range resp.MediaParts() {
 		image := p.Text

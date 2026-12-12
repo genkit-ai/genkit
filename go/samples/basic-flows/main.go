@@ -35,62 +35,64 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 )
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx)
+	g, err := genkit.Init(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// basic: two sequential steps, output of the first feeds the second.
 	genkit.DefineFlow(g, "basic", func(ctx context.Context, subject string) (string, error) {
-		foo, err := genkit.Run(ctx, "call-llm", func() (string, error) {
+		foo, err := genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			return "subject: " + subject, nil
 		})
 		if err != nil {
 			return "", err
 		}
-		return genkit.Run(ctx, "call-llm1", func() (string, error) {
+		return genkit.Run(ctx, "call-llm1", func(ctx context.Context) (string, error) {
 			return "foo: " + foo, nil
 		})
 	})
 
 	// parent: calls another flow's function inline.
 	genkit.DefineFlow(g, "parent", func(ctx context.Context, _ struct{}) (string, error) {
-		foo, err := genkit.Run(ctx, "call-llm", func() (string, error) {
+		foo, err := genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			return "subject: foo", nil
 		})
 		if err != nil {
 			return "", err
 		}
-		return genkit.Run(ctx, "call-llm1", func() (string, error) {
+		return genkit.Run(ctx, "call-llm1", func(ctx context.Context) (string, error) {
 			return "foo: " + foo, nil
 		})
 	})
 
 	// multiSteps: several steps of varying output shapes.
 	genkit.DefineFlow(g, "multiSteps", func(ctx context.Context, input string) (int, error) {
-		out1, err := genkit.Run(ctx, "step1", func() (string, error) {
+		out1, err := genkit.Run(ctx, "step1", func(ctx context.Context) (string, error) {
 			return fmt.Sprintf("Hello, %s! step 1", input), nil
 		})
 		if err != nil {
 			return 0, err
 		}
-		out2, err := genkit.Run(ctx, "step2", func() (string, error) {
+		out2, err := genkit.Run(ctx, "step2", func(ctx context.Context) (string, error) {
 			return out1 + " Faf ", nil
 		})
 		if err != nil {
 			return 0, err
 		}
-		out3, err := genkit.Run(ctx, "step3-array", func() ([]string, error) {
+		out3, err := genkit.Run(ctx, "step3-array", func(ctx context.Context) ([]string, error) {
 			return []string{out2, out2}, nil
 		})
 		if err != nil {
 			return 0, err
 		}
-		if _, err := genkit.Run(ctx, "step4-num", func() (string, error) {
+		if _, err := genkit.Run(ctx, "step4-num", func(ctx context.Context) (string, error) {
 			return strings.Join(out3, "-()-"), nil
 		}); err != nil {
 			return 0, err
@@ -100,7 +102,7 @@ func main() {
 
 	// throwy: fails partway, so a step succeeds and the flow span records the error.
 	genkit.DefineFlow(g, "throwy", func(ctx context.Context, subject string) (string, error) {
-		foo, err := genkit.Run(ctx, "call-llm", func() (string, error) {
+		foo, err := genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			return "subject: " + subject, nil
 		})
 		if err != nil {
@@ -109,7 +111,7 @@ func main() {
 		if subject != "" {
 			return "", errors.New(subject)
 		}
-		return genkit.Run(ctx, "call-llm", func() (string, error) {
+		return genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			return "foo: " + foo, nil
 		})
 	})
@@ -117,7 +119,7 @@ func main() {
 	// throwy2: the failure originates inside the step, so the step span is the
 	// failure source and the error propagates through the flow span.
 	genkit.DefineFlow(g, "throwy2", func(ctx context.Context, subject string) (string, error) {
-		foo, err := genkit.Run(ctx, "call-llm", func() (string, error) {
+		foo, err := genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			if subject != "" {
 				return "", errors.New(subject)
 			}
@@ -126,7 +128,7 @@ func main() {
 		if err != nil {
 			return "", err
 		}
-		return genkit.Run(ctx, "call-llm", func() (string, error) {
+		return genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			return "foo: " + foo, nil
 		})
 	})
@@ -135,7 +137,7 @@ func main() {
 	// failing step span carries the error while the flow span succeeds.
 	genkit.DefineFlow(g, "flowMultiStepCaughtError", func(ctx context.Context, input string) (string, error) {
 		i := 1
-		result1, err := genkit.Run(ctx, "step1", func() (string, error) {
+		result1, err := genkit.Run(ctx, "step1", func(ctx context.Context) (string, error) {
 			r := fmt.Sprintf("%s %d,", input, i)
 			i++
 			return r, nil
@@ -144,7 +146,7 @@ func main() {
 			return "", err
 		}
 
-		result2, err := genkit.Run(ctx, "step2", func() (string, error) {
+		result2, err := genkit.Run(ctx, "step2", func(ctx context.Context) (string, error) {
 			if result1 != "" {
 				return "", errors.New("Got an error!")
 			}
@@ -157,14 +159,14 @@ func main() {
 			result2 = ""
 		}
 
-		return genkit.Run(ctx, "step3", func() (string, error) {
+		return genkit.Run(ctx, "step3", func(ctx context.Context) (string, error) {
 			return fmt.Sprintf("%s %d", result2, i), nil
 		})
 	})
 
 	// streamy: streams a running count, then returns a summary.
 	genkit.DefineStreamingFlow(g, "streamy",
-		func(ctx context.Context, count int, stream core.StreamCallback[int]) (string, error) {
+		func(ctx context.Context, count int, stream genkit.StreamCallback[int]) (string, error) {
 			i := 0
 			for ; i < count; i++ {
 				time.Sleep(200 * time.Millisecond)
@@ -179,7 +181,7 @@ func main() {
 
 	// streamyThrowy: streams a few chunks, then fails.
 	genkit.DefineStreamingFlow(g, "streamyThrowy",
-		func(ctx context.Context, count int, stream core.StreamCallback[int]) (string, error) {
+		func(ctx context.Context, count int, stream genkit.StreamCallback[int]) (string, error) {
 			i := 0
 			for ; i < count; i++ {
 				if i == 3 {
@@ -197,8 +199,8 @@ func main() {
 
 	mux := http.NewServeMux()
 	for _, flow := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+flow.Name(), genkit.Handler(flow))
+		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 	}
 	fmt.Println("Starting server on http://127.0.0.1:8080 ...")
-	log.Fatal(server.Start(ctx, "127.0.0.1:8080", mux))
+	log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
 }

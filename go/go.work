@@ -1,0 +1,20 @@
+go 1.25.0
+
+use (
+	.
+	./samples
+	./tests
+	./plugins/a2ui
+	./plugins/anthropic
+	./plugins/compat_oai
+	./plugins/firebase
+	./plugins/googlecloud
+	./plugins/googlegenai
+	./plugins/internal
+	./plugins/mcp
+	./plugins/ollama
+	./plugins/otelgenai
+	./plugins/postgresql
+	./plugins/systemone
+	./plugins/vertexai
+)

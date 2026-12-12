@@ -18,11 +18,12 @@ package dashscope
 
 import (
 	"context"
+	"errors"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -124,28 +125,28 @@ func (c ChatConfig) ApplyToChatCompletion(params *openai.ChatCompletionNewParams
 // output only, the base sends no response_format, and the format instructions
 // the framework injects carry a JSON request instead.
 var (
-	textOnly = ai.ModelSupports{
+	textOnly = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		SystemRole: true,
 		Media:      false,
 		Output:     []string{"text", "json"},
 	}
-	multimodal = ai.ModelSupports{
+	multimodal = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		SystemRole: true,
 		Media:      true,
 		Output:     []string{"text", "json"},
 	}
-	textOnlyNoJSON = ai.ModelSupports{
+	textOnlyNoJSON = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		SystemRole: true,
 		Media:      false,
 		Output:     []string{"text"},
 	}
-	multimodalNoJSON = ai.ModelSupports{
+	multimodalNoJSON = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		SystemRole: true,
@@ -167,7 +168,7 @@ var mediaTypes = []string{"image/*"}
 //
 // Catalog: https://www.alibabacloud.com/help/en/model-studio/models
 // Confirmed against the live GET /compatible-mode/v1/models response.
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	"qwen-flash": {
 		Label:    "Qwen Flash",
 		Supports: &textOnly,
@@ -236,10 +237,10 @@ var supportedModels = map[string]ai.ModelOptions{
 
 // dynamicModelOptions is advertised for Qwen models that resolve dynamically
 // rather than appearing in supportedModels.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Supports: &textOnly,
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // DashScope configures the Alibaba Cloud DashScope (Qwen) plugin.
@@ -259,8 +260,8 @@ type DashScope struct {
 	// plugin resolves, most often for a model released after this version of
 	// the plugin.
 	//
-	//	&dashscope.DashScope{Models: map[string]ai.ModelOptions{
-	//		"qwen-plus": {Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	//	&dashscope.DashScope{Models: map[string]genkit.ModelOptions{
+	//		"qwen-plus": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -269,7 +270,7 @@ type DashScope struct {
 	// ones [DashScope.ListActions] advertises and [DashScope.ResolveAction] builds,
 	// which is the way to describe a curated model differently: Init has
 	// already registered those and nothing can re-register them.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 }
@@ -280,7 +281,7 @@ func (d *DashScope) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (d *DashScope) Init(ctx context.Context) []api.Action {
+func (d *DashScope) Init(ctx context.Context) ([]action.Any, error) {
 	baseURL := os.Getenv("DASHSCOPE_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -291,7 +292,7 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("DASHSCOPE_API_KEY")
 	}
 	if apiKey == "" {
-		panic("dashscope plugin initialization failed: apiKey is required")
+		return nil, errors.New("dashscope plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -303,9 +304,12 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 	d.openAICompatible.Provider = provider
 	d.openAICompatible.MediaTypes = mediaTypes
 	d.openAICompatible.Opts = opts
-	compatActions := d.openAICompatible.Init(ctx)
+	compatActions, err := d.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
-	var actions []api.Action
+	var actions []action.Any
 	actions = append(actions, compatActions...)
 
 	// define default models
@@ -313,11 +317,11 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 		actions = append(actions, d.newModel(model, d.modelOptions(model)))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Qwen model without registering it.
-func (d *DashScope) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (d *DashScope) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	return compat_oai.NewChatModel[ChatConfig](&d.openAICompatible, id, opts)
 }
 
@@ -328,7 +332,7 @@ func (d *DashScope) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
 // Every path that describes a model goes through this one, which is what
 // makes a caller's entry authoritative whether Init, ListActions or
 // ResolveAction gets there first.
-func (d *DashScope) modelOptions(id string) ai.ModelOptions {
+func (d *DashScope) modelOptions(id string) genkit.ModelOptions {
 	return compat_oai.ModelOptionsFor(provider, id, supportedModels, dynamicModelOptions, d.Models)
 }
 
@@ -336,23 +340,23 @@ func (d *DashScope) modelOptions(id string) ai.ModelOptions {
 // config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(dashscope.ModelRef("qwen-plus", &dashscope.ChatConfig{
+//	genkit.WithModel(dashscope.ModelRef("qwen-plus", &dashscope.ChatConfig{
 //		EnableThinking: openai.Ptr(true),
 //	}))
 //
 // id is the model ID, with or without the provider prefix.
-func ModelRef(id string, config *ChatConfig) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
+func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // ListActions lists the models the configured DashScope endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (d *DashScope) ListActions(ctx context.Context) []api.ActionDesc {
+func (d *DashScope) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &d.openAICompatible, d.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the DashScope endpoint,
 // described by the plugin's config schema and capabilities.
-func (d *DashScope) ResolveAction(atype api.ActionType, id string) api.Action {
+func (d *DashScope) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&d.openAICompatible, atype, id, d.modelOptions)
 }

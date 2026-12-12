@@ -21,31 +21,29 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal/registry"
+	"genkit.dev/genkit/v2"
 )
 
 func TestFakeEmbedder(t *testing.T) {
-	r := registry.New()
+	g := genkit.MustInit(context.Background())
 
 	embed := New()
-	emdOpts := &ai.EmbedderOptions{
+	emdOpts := &genkit.EmbedderOptions{
 		Dimensions: 32,
 		Label:      "embed",
-		Supports: &ai.EmbedderSupports{
+		Supports: &genkit.EmbedderSupports{
 			Input: []string{"text"},
 		},
 		ConfigSchema: nil,
 	}
-	emb := ai.NewEmbedder("fake/embed", emdOpts, embed.Embed)
-	emb.Register(r)
-	d := ai.DocumentFromText("fakeembedder test", nil)
+	emb := genkit.DefineEmbedder(g, "fake/embed", emdOpts, embed.Embed)
+	d := genkit.DocumentFromText("fakeembedder test", nil)
 
 	vals := []float32{1, 2}
 	embed.Register(d, vals)
 
 	ctx := context.Background()
-	res, err := ai.Embed(ctx, r, ai.WithEmbedder(emb), ai.WithDocs(d))
+	res, err := genkit.Embed(ctx, g, genkit.WithEmbedder(emb), genkit.WithDocs(d))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +52,7 @@ func TestFakeEmbedder(t *testing.T) {
 		t.Errorf("lookup returned %v, want %v", got, vals)
 	}
 
-	if _, err = ai.Embed(ctx, r, ai.WithEmbedder(emb), ai.WithTextDocs("missing document")); err == nil {
+	if _, err = genkit.Embed(ctx, g, genkit.WithEmbedder(emb), genkit.WithTextDocs("missing document")); err == nil {
 		t.Error("embedding unknown document succeeded unexpectedly")
 	}
 }

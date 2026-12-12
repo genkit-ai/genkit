@@ -34,19 +34,21 @@ plugin struct fields.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/anthropic"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/anthropic"
 )
 
 ctx := context.Background()
-g := genkit.Init(
+g, err := genkit.Init(
     ctx,
     genkit.WithPlugins(&anthropic.Anthropic{}),
     genkit.WithDefaultModel("anthropic/claude-sonnet-5-5"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain constitutional AI."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain constitutional AI."))
 ```
 
 Claude's thinking output is returned as Genkit reasoning parts, available
@@ -65,7 +67,7 @@ such as `claude-opus-4-5-20251101` resolve to the same descriptions, and the
 this plugin:
 
 ```go
-plugin := &anthropic.Anthropic{Models: map[string]ai.ModelOptions{
+plugin := &anthropic.Anthropic{Models: map[string]genkit.ModelOptions{
     "claude-opus-6": {Label: "Claude Opus 6"},
 }}
 ```
@@ -83,24 +85,23 @@ so alias one of them:
 import (
     sdk "github.com/anthropics/anthropic-sdk-go"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/anthropic"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/anthropic"
 )
 
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(anthropic.ModelRef("claude-opus-4-5", &sdk.MessageNewParams{
+    genkit.WithModel(anthropic.ModelRef("claude-opus-4-5", &sdk.MessageNewParams{
         MaxTokens: 1024,
     })),
-    ai.WithPrompt("Answer concisely."),
+    genkit.WithPrompt("Answer concisely."),
 )
 ```
 
 The fields Genkit builds from the request are not config: a config carrying
 `messages`, `system`, `model`, an output format, or a custom function tool is
 rejected with an error naming the Genkit option to use instead
-(`ai.WithMessages`, `ai.WithSystem`, `ai.WithModel`, `ai.WithOutputType`,
-`ai.WithTools`). The config-level `tools` field stays available for
+(`genkit.WithMessages`, `genkit.WithSystem`, `genkit.WithModel`, `genkit.WithOutputType`,
+`genkit.WithTools`). The config-level `tools` field stays available for
 Anthropic's server-side tools, such as web search and code execution.
 
 The advertised schema is reflected from the anthropic-sdk-go version your

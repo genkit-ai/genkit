@@ -103,16 +103,13 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/postgresql"
-	pgexp "github.com/firebase/genkit/go/plugins/postgresql/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/postgresql"
+	postgresqlx "genkit.dev/genkit/plugins/postgresql/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/genai"
 )
@@ -133,7 +130,7 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	plugins := []api.Plugin{&googlegenai.GoogleAI{}}
+	plugins := []genkit.Plugin{&googlegenai.GoogleAI{}}
 	if *storeKind == "postgres" {
 		// The PostgreSQL session store shares the pool of the PostgreSQL
 		// plugin, as the plugin's vector store does.
@@ -148,7 +145,10 @@ func main() {
 		}
 		plugins = append(plugins, &postgresql.Postgres{Engine: engine})
 	}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugins...), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(plugins...), genkit.WithExperimental())
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// "chat" persists every conversation to a snapshot store, so a client
 	// only needs to hold on to the sessionId between requests.
@@ -156,42 +156,39 @@ func main() {
 	if err != nil {
 		log.Fatalf("creating session store: %v", err)
 	}
-	genkitx.DefineAgent(g, "chat",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
+	chatAgent := genkitx.DefineAgent(g, "chat",
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
 		},
-		aix.WithSessionStore(store),
+		genkitx.WithSessionStore(store),
 	)
 
 	// "statelessChat" keeps no state on the server: each response carries
 	// the full conversation state and the client round-trips it on the next
 	// request. This suits deployments where the server must stay stateless.
-	genkitx.DefineAgent[any](g, "statelessChat",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
+	statelessChatAgent := genkitx.DefineAgent[any](g, "statelessChat",
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
 		},
 	)
 
-	// AllAgentRoutes lays out a default HTTP surface for every registered
-	// agent, following each one's capabilities, so the store-backed and
-	// client-managed agents can be served side by side from one call:
+	// AgentRoutes returns each agent's turn route and the companion routes
+	// the agent supports:
 	//
 	//     POST /agents/chat                     one turn per request
 	//     POST /agents/chat/getSnapshot         read a snapshot by ID
 	//     POST /agents/chat/waitForSnapshot     block until a snapshot settles
 	//     POST /agents/chat/abort               abort background work
 	//     POST /agents/statelessChat            one turn per request
-	//
-	// route.Pattern() is its "METHOD /path" and route.Handler() builds the
-	// genkit.Handler, so any router works the same way. For a subset use
-	// genkitx.AgentRoutes(agent), and for flows genkitx.AllFlowRoutes(g).
 	mux := http.NewServeMux()
-	for _, route := range genkitx.AllAgentRoutes(g) {
-		mux.HandleFunc(route.Pattern(), route.Handler())
+	for _, a := range []genkithttpx.Agent{chatAgent, statelessChatAgent} {
+		for _, rt := range genkithttpx.AgentRoutes("/agents/"+a.Name(), a) {
+			mux.Handle(rt.Pattern(), rt.Handler)
+		}
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -199,12 +196,12 @@ func main() {
 // newStore returns the session store that -store selects. With "file",
 // snapshots land under ./.genkit/snapshots/chat/; with "postgres", in a table
 // the store creates when it does not exist.
-func newStore(ctx context.Context, g *genkit.Genkit) (aix.SessionStore[any], error) {
+func newStore(ctx context.Context, g *genkit.Genkit) (genkitx.SessionStore[any], error) {
 	switch *storeKind {
 	case "file":
 		return localstore.NewFileSessionStore[any]("./.genkit/snapshots/chat")
 	case "postgres":
-		return pgexp.NewPostgresSessionStore[any](ctx, g)
+		return postgresqlx.NewPostgresSessionStore[any](ctx, g)
 	default:
 		return nil, fmt.Errorf(`unknown -store %q: want "file" or "postgres"`, *storeKind)
 	}

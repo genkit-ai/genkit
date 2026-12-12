@@ -25,7 +25,7 @@ The plugin supports a wide range of capabilities:
 ### Installation
 
 ```bash
-go get github.com/firebase/genkit/go/plugins/googlegenai
+go get genkit.dev/genkit/plugins/googlegenai
 ```
 
 ### Configuration
@@ -39,18 +39,21 @@ import (
     "context"
     "log"
 
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/googlegenai"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/googlegenai"
 )
 
 func main() {
     ctx := context.Background()
 
-    g := genkit.Init(ctx,
+    g, err := genkit.Init(ctx,
         genkit.WithPlugins(&googlegenai.GoogleAI{
             APIKey: "your-api-key", // Optional: defaults to GEMINI_API_KEY or GOOGLE_API_KEY env var
         }),
     )
+    if err != nil {
+        log.Fatal(err)
+    }
 }
 ```
 
@@ -61,31 +64,37 @@ import (
     "context"
     "log"
 
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/googlegenai"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/googlegenai"
 )
 
 func main() {
     ctx := context.Background()
 
-    g := genkit.Init(ctx,
+    g, err := genkit.Init(ctx,
         genkit.WithPlugins(&googlegenai.VertexAI{
             ProjectID:  "your-project-id", // Optional: defaults to GOOGLE_CLOUD_PROJECT
             Location:   "us-central1",     // Optional: defaults to GOOGLE_CLOUD_LOCATION. Also accepts multi-region ("us", "eu") or "global".
             APIVersion: "v1",              // Optional: defaults to v1beta1. Can be overridden per-request via config.HTTPOptions.APIVersion.
         }),
     )
+    if err != nil {
+        log.Fatal(err)
+    }
 }
 ```
 
 **Using Vertex AI Express Mode (API key, no Google Cloud project):**
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
  genkit.WithPlugins(&googlegenai.VertexAI{
   APIKey: "your-express-mode-api-key", // Optional: defaults to VERTEX_API_KEY, GOOGLE_API_KEY, or GOOGLE_GENAI_API_KEY
  }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 Express Mode authenticates with an API key alone: no project, location, or
@@ -127,7 +136,7 @@ deployment onto a different authentication path.
 Both plugins accept optional fields for nonstandard network setups:
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
  genkit.WithPlugins(&googlegenai.GoogleAI{
   APIVersion: "v1alpha",                           // pin the API version ("v1", "v1beta", or "v1alpha"; default v1beta)
   BaseURL: "https://my-gateway.example.com",       // route through a proxy or API gateway
@@ -135,6 +144,9 @@ g := genkit.Init(ctx,
   HTTPClient: myClient,                            // custom *http.Client, used verbatim
  }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 `VertexAI` additionally accepts `Credentials` (a `*auth.Credentials` from
@@ -144,6 +156,47 @@ itself; use `Credentials` instead if you only need a different identity. Note
 that Vertex AI names its API versions differently: `VertexAI.APIVersion` takes
 `"v1"` or `"v1beta1"` (default `v1beta1`).
 
+### Interactions API
+
+Gemini models are served through the
+[Interactions API](https://ai.google.dev/gemini-api/docs/interactions) on both
+Google AI and Vertex AI. The models the Interactions API does not serve (older
+models such as `gemini-2.5-flash`, TTS models, Gemma models, tuned Vertex AI
+endpoints, and Gemini image models on Vertex AI) are served through
+generateContent. You configure every model with `genai.GenerateContentConfig`
+either way.
+
+The Interactions API cannot express some `GenerateContentConfig` fields:
+`TopK`, `CandidateCount` above 1, `PresencePenalty`, `FrequencyPenalty`,
+`ResponseLogprobs`, `Logprobs`, `ThinkingConfig.ThinkingBudget`,
+`MediaResolution`, and a few others. A request to an Interactions model that
+sets one fails with `INVALID_ARGUMENT` and names the field.
+
+To serve every model through generateContent, set `UseGenerateContent`. Do
+this when `BaseURL` points at a server that implements only generateContent:
+
+```go
+g, err := genkit.Init(ctx,
+    genkit.WithPlugins(&googlegenai.GoogleAI{
+        BaseURL:            "https://my-gateway.example.com",
+        UseGenerateContent: true,
+    }),
+)
+```
+
+Requests are stateless by default: Genkit sends the whole history each turn.
+Set `Store` in the config to let the server keep the conversation. The
+response message then carries the interaction ID in its `interactionId`
+metadata, and the next request sends only the messages after that message:
+
+```go
+resp, err := genkit.Generate(ctx, g,
+    genkit.WithModelName("googleai/gemini-3.8-flash"),
+    genkit.WithConfig(&genai.GenerateContentConfig{Store: genai.Ptr(true)}),
+    genkit.WithMessages(history...),
+)
+```
+
 ### Accessing the underlying client
 
 The plugin's `Client` method returns the `*genai.Client` it uses, so you can
@@ -152,7 +205,10 @@ without constructing and authenticating a second client:
 
 ```go
 plugin := &googlegenai.GoogleAI{}
-g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+g, err := genkit.Init(ctx, genkit.WithPlugins(plugin))
+if err != nil {
+    log.Fatal(err)
+}
 
 client, err := plugin.Client()
 if err != nil {
@@ -184,13 +240,16 @@ The `Models` field on either backend describes or corrects any model, most
 often one released after the SDK version your build links:
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&googlegenai.GoogleAI{
-        Models: map[string]ai.ModelOptions{
+        Models: map[string]genkit.ModelOptions{
             "gemini-4.0-flash": {Label: "Gemini 4.0 Flash"},
         },
     }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 ### Basic Usage
@@ -201,16 +260,15 @@ import (
     "fmt"
     "log"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
+    "genkit.dev/genkit/v2"
 )
 
 func main() {
     // ... Init genkit with googlegenai plugin ...
 
     resp, err := genkit.Generate(ctx, g,
-        ai.WithModelName("googleai/gemini-flash-latest"),
-        ai.WithPrompt("Explain how neural networks learn in simple terms."),
+        genkit.WithModelName("googleai/gemini-flash-latest"),
+        genkit.WithPrompt("Explain how neural networks learn in simple terms."),
     )
     if err != nil {
         log.Fatal(err)
@@ -220,17 +278,17 @@ func main() {
 }
 ```
 
-`googlegenai.ModelRef` binds a typed config to a model name so `ai.WithModel`
+`googlegenai.ModelRef` binds a typed config to a model name so `genkit.WithModel`
 carries both:
 
 ```go
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModel(googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+    genkit.WithModel(googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
         Temperature: genai.Ptr[float32](0.2),
     })),
-    ai.WithPrompt("Explain how neural networks learn in simple terms."),
+    genkit.WithPrompt("Explain how neural networks learn in simple terms."),
 )
 ```
 
@@ -249,8 +307,8 @@ type Character struct {
 
 // Automatically infers schema from the struct and unmarshals the result
 char, resp, err := genkit.GenerateData[Character](ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Generate a profile for a fictional character"),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Generate a profile for a fictional character"),
 )
 if err != nil {
     log.Fatal(err)
@@ -265,9 +323,9 @@ You can also use the standard `Generate` function and unmarshal manually:
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Generate a profile for a fictional character"),
-    ai.WithOutputType(Character{}),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Generate a profile for a fictional character"),
+    genkit.WithOutputType(Character{}),
 )
 if err != nil {
     log.Fatal(err)
@@ -291,29 +349,27 @@ The Gemini API relies on a specific subset of the OpenAPI 3.0 standard. When def
 
 Gemini 2.5 and newer models use an internal thinking process that improves reasoning for complex tasks.
 
-**Thinking Budget:**
+**Thinking Level:**
 
 ```go
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("what is heavier, one kilo of steel or one kilo of feathers"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("what is heavier, one kilo of steel or one kilo of feathers"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         ThinkingConfig: &genai.ThinkingConfig{
-            ThinkingBudget: genai.Ptr[int32](1024), // Number of thinking tokens
-            IncludeThoughts: true,                  // Include thought summaries
+            ThinkingLevel:   genai.ThinkingLevelLow, // How much the model thinks
+            IncludeThoughts: true,                   // Include thought summaries
         },
     }),
 )
 ```
 
+`ThinkingBudget` (a token count) works only on models served through
+generateContent, such as `gemini-2.5-flash`; see [Interactions API](#interactions-api).
+
 ### Context Caching
-
-There are two kinds of caching, and they bill differently. Most traffic wants
-the first one.
-
-#### Implicit caching (automatic, no code)
 
 Gemini 2.5 and newer models cache repeated prompt prefixes on their own. It is
 on by default on both the Gemini API and Vertex AI, there is no storage charge,
@@ -330,57 +386,16 @@ Read the hit off the response:
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithMessages(ai.NewUserTextMessage(largeStableContext)),
-    ai.WithPrompt("Task 1..."),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithMessages(genkit.NewUserTextMessage(largeStableContext)),
+    genkit.WithPrompt("Task 1..."),
 )
-// Tokens billed at the cached rate, implicit or explicit.
+// Tokens billed at the cached rate.
 fmt.Println(resp.Usage.CachedContentTokens)
 ```
 
 See [Gemini API context caching][gemini-caching] and
 [Vertex AI context caching][vertex-caching] for the current thresholds.
-
-#### Explicit caching (`WithCacheTTL`)
-
-`WithCacheTTL` uploads the marked message and everything before it to a cache
-resource, and later requests point at it instead of resending it. This buys a
-guaranteed hit and a lifetime you control. In exchange you pay to store the
-content for that lifetime, so it is worth it when you know you will reuse a
-large prefix and want the hit guaranteed rather than best-effort. If you are
-not sure, start with implicit caching and measure `CachedContentTokens`.
-
-```go
-// Cache this message and everything before it. The marker is inclusive, so
-// keep the question in a separate message.
-cachedMsg := ai.NewUserTextMessage(largeContent).WithCacheTTL(300)
-
-resp1, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithMessages(cachedMsg),
-    ai.WithPrompt("Task 1..."),
-)
-
-// Later requests reuse the same cache. Replaying the history carries the
-// cache name back automatically; rebuilding the same prefix by hand also
-// finds it, because Genkit looks for a cache holding that content before it
-// creates another one.
-resp2, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithMessages(resp1.History()...),
-    ai.WithPrompt("Task 2..."),
-)
-```
-
-The cached prefix travels by reference only: it is not also sent inline, so it
-is billed once. If the cache has expired or no longer matches the request,
-Genkit builds a fresh one rather than failing.
-
-`WithCacheName` points a request at a cache you already hold. Use it when you
-kept the name yourself instead of replaying the history. If that cache is gone,
-the request still goes through, uncached.
-
-Tools and system prompts are not supported with explicit caching.
 
 [gemini-caching]: https://ai.google.dev/gemini-api/docs/caching
 [vertex-caching]: https://cloud.google.com/vertex-ai/generative-ai/docs/context-cache/context-cache-overview
@@ -388,7 +403,7 @@ Tools and system prompts are not supported with explicit caching.
 ### Handling Errors and Blocked Content
 
 API errors carry the status the service reported, so status-aware code
-(retries, fallbacks) can classify them with `core/status`. Rate-limit errors
+(retries, fallbacks) can classify them with `status`. Rate-limit errors
 include the delay the service asked you to wait:
 
 ```go
@@ -403,11 +418,13 @@ if err != nil {
 
 Content blocked by safety filters is not an error. A blocked response comes
 back with `FinishReason` set to `blocked`, an explanation in `FinishMessage`,
-and no content. The raw safety ratings and prompt feedback are available under
-`resp.Custom["candidates"]` and `resp.Custom["promptFeedback"]`.
+and no content. For models served through the Interactions API, `resp.Raw`
+holds the raw `*interactions.Interaction`. For models served through
+generateContent, the raw safety ratings and prompt feedback are available under
+`resp.Raw["candidates"]` and `resp.Raw["promptFeedback"]`.
 
 ```go
-if resp.FinishReason == ai.FinishReasonBlocked {
+if resp.FinishReason == genkit.FinishReasonBlocked {
  log.Printf("response blocked: %s", resp.FinishMessage)
 }
 ```
@@ -420,9 +437,9 @@ You can configure safety settings to control content filtering:
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Your prompt here"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Your prompt here"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         SafetySettings: []*genai.SafetySetting{
             {
                 Category:  genai.HarmCategoryHateSpeech,
@@ -445,9 +462,9 @@ Enable Google Search to provide answers with current information and verifiable 
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("What are the top tech news stories this week?"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("What are the top tech news stories this week?"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         Tools: []*genai.Tool{
             {
                 GoogleSearch: &genai.GoogleSearch{},
@@ -462,12 +479,15 @@ resp, err := genkit.Generate(ctx, g,
 Enable Google Maps to provide location-aware responses.
 
 ```go
-import "google.golang.org/genai"
+import (
+    "google.golang.org/genai"
+    "google.golang.org/genai/interactions/models/interactions"
+)
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Find coffee shops near Times Square"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Find coffee shops near Times Square"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         Tools: []*genai.Tool{
             {
                 GoogleMaps: &genai.GoogleMaps{
@@ -486,11 +506,17 @@ resp, err := genkit.Generate(ctx, g,
     }),
 )
 
-// Access grounding metadata (e.g., for map widget)
-if custom, ok := resp.Custom["candidates"].([]*genai.Candidate); ok {
-    for _, cand := range custom {
-        if cand.GroundingMetadata != nil && cand.GroundingMetadata.GoogleMapsWidgetContextToken != "" {
-            fmt.Printf("Map Widget Token: %s\n", cand.GroundingMetadata.GoogleMapsWidgetContextToken)
+// Access the Maps results (e.g., for the map widget). Models served through
+// generateContent carry them in resp.Raw["candidates"] instead.
+if in, ok := resp.Raw.(*interactions.Interaction); ok {
+    for _, step := range in.Steps {
+        if step.GoogleMapsResultStep == nil {
+            continue
+        }
+        for _, r := range step.GoogleMapsResultStep.Result {
+            if r.WidgetContextToken != nil {
+                fmt.Printf("Map Widget Token: %s\n", *r.WidgetContextToken)
+            }
         }
     }
 }
@@ -504,9 +530,9 @@ Enable the model to write and execute Python code for calculations and logic.
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Calculate the 20th Fibonacci number"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Calculate the 20th Fibonacci number"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         Tools: []*genai.Tool{
             {
                 CodeExecution: &genai.ToolCodeExecution{},
@@ -524,8 +550,8 @@ images natively alongside text. They default `ResponseModalities` to
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-3.1-flash-image"),
-    ai.WithPrompt("Create a picture of a futuristic city and describe it"),
+    genkit.WithModelName("googleai/gemini-3.1-flash-image"),
+    genkit.WithPrompt("Create a picture of a futuristic city and describe it"),
 )
 
 for _, part := range resp.Message.Content {
@@ -538,22 +564,22 @@ for _, part := range resp.Message.Content {
 
 ### Multimodal Input Capabilities
 
-Genkit supports multimodal input (text, image, video, audio) via `ai.Part`.
+Genkit supports multimodal input (text, image, video, audio) via `genkit.Part`.
 
 **Video/Image/Audio/PDF Input:**
 
 ```go
 // Using a URL
-videoPart := ai.NewMediaPart("video/mp4", "https://example.com/video.mp4")
+videoPart := genkit.NewMediaPart("video/mp4", "https://example.com/video.mp4")
 
 // Using inline data (base64)
-imagePart := ai.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
+imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithMessages(
-        ai.NewUserMessage(
-            ai.NewTextPart("Describe this content"),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithMessages(
+        genkit.NewUserMessage(
+            genkit.NewTextPart("Describe this content"),
             videoPart,
         ),
     ),
@@ -572,8 +598,8 @@ resp, err := genkit.Generate(ctx, g,
 
 ```go
 res, err := genkit.Embed(ctx, g,
-    ai.WithEmbedderName("googleai/gemini-embedding-001"),
-    ai.WithTextDocs("Machine learning models process data to make predictions."),
+    genkit.WithEmbedderName("googleai/gemini-embedding-001"),
+    genkit.WithTextDocs("Machine learning models process data to make predictions."),
 )
 if err != nil {
     log.Fatal(err)
@@ -647,7 +673,7 @@ for _, part := range op.Output.Message.Content {
 
 Veo has strict safety policies. If a prompt triggers a safety filter, the operation will complete but return no video. In this case:
 
-1. `FinishReason` will be `ai.FinishReasonBlocked`.
+1. `FinishReason` will be `genkit.FinishReasonBlocked`.
 2. The output message will contain a text part listing the specific reasons the content was filtered.
 3. The original API response (including RAI counts) is available in the `Raw` field.
 
@@ -657,9 +683,9 @@ Generate a video from a text description.
 
 ```go
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("vertexai/veo-3.1-generate-001"),
-    ai.WithMessages(ai.NewUserTextMessage("A majestic dragon soaring over a mystical forest at dawn.")),
-    ai.WithConfig(&genai.GenerateVideosConfig{
+    genkit.WithModelName("vertexai/veo-3.1-generate-001"),
+    genkit.WithMessages(genkit.NewUserTextMessage("A majestic dragon soaring over a mystical forest at dawn.")),
+    genkit.WithConfig(&genai.GenerateVideosConfig{
         AspectRatio:     "16:9",
         DurationSeconds: genai.Ptr(int32(8)),
         Resolution:      "720p",
@@ -679,15 +705,15 @@ Animate a static image using a text prompt.
 
 ```go
 // Load image data (e.g., base64 encoded)
-imagePart := ai.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
+imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("vertexai/veo-3.1-generate-001"),
-    ai.WithMessages(ai.NewUserMessage(
-        ai.NewTextPart("The cat wakes up and starts accelerating the go-kart."),
+    genkit.WithModelName("vertexai/veo-3.1-generate-001"),
+    genkit.WithMessages(genkit.NewUserMessage(
+        genkit.NewTextPart("The cat wakes up and starts accelerating the go-kart."),
         imagePart,
     )),
-    ai.WithConfig(&genai.GenerateVideosConfig{
+    genkit.WithConfig(&genai.GenerateVideosConfig{
         AspectRatio: "16:9",
     }),
 )
@@ -701,15 +727,15 @@ Edit or transform an existing video.
 
 ```go
 // Provide the URI of a Veo-generated video to edit
-videoPart := ai.NewMediaPart("video/mp4", "gs://my-bucket/previous-output.mp4")
+videoPart := genkit.NewMediaPart("video/mp4", "gs://my-bucket/previous-output.mp4")
 
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("vertexai/veo-3.1-generate-001"),
-    ai.WithMessages(ai.NewUserMessage(
-        ai.NewTextPart("Change the video style to be a cartoon from 1950."),
+    genkit.WithModelName("vertexai/veo-3.1-generate-001"),
+    genkit.WithMessages(genkit.NewUserMessage(
+        genkit.NewTextPart("Change the video style to be a cartoon from 1950."),
         videoPart,
     )),
-    ai.WithConfig(&genai.GenerateVideosConfig{
+    genkit.WithConfig(&genai.GenerateVideosConfig{
         AspectRatio: "16:9",
     }),
 )
@@ -734,9 +760,9 @@ the JavaScript Gemini TTS samples, which convert the returned PCM bytes with a
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-3.1-flash-tts-preview"),
-    ai.WithPrompt("Say that Genkit is an amazing AI framework"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-3.1-flash-tts-preview"),
+    genkit.WithPrompt("Say that Genkit is an amazing AI framework"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         SpeechConfig: &genai.SpeechConfig{
             VoiceConfig: &genai.VoiceConfig{
                 PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{

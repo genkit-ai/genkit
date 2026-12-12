@@ -14,47 +14,47 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// A simple, self-contained code generator for JSON Schema.
-// It converts a JSON Schema to equivalent Go api.
+// Command jsonschemagen generates Go types from a JSON Schema $defs document
+// using an opt-in YAML configuration file.
 package main
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
+	"go/token"
+	"io"
 	"log"
+	"maps"
+	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
+)
 
-	gocmp "github.com/google/go-cmp/cmp"
-	"golang.org/x/exp/maps"
+const (
+	schemaEnvVar       = "GENKIT_SCHEMA"
+	localSchemaFile    = "genkit-schema.json"
+	monorepoSchemaPath = "../genkit-tools/genkit-schema.json"
+	defaultConfigPath  = "schemas.yaml"
+	refPrefix          = "#/$defs/"
 )
 
 var (
-	outputDir  = flag.String("outdir", "", "directory to write to, or '-' for stdout")
-	noFormat   = flag.Bool("nofmt", false, "do not format output")
-	configFile = flag.String("config", "", "config filename")
-
-	// fieldOmitEmptyTag maps schemas (e.g., "ModelResponseChunk") to fields (e.g., "index")
-	// that should not receive the `omitempty` JSON tag.
-	fieldOmitEmptyTag = map[string]map[string]struct{}{
-		"ModelResponseChunk": {
-			"index": {}, // fields should be as defined in core/schemas.config
-		},
-		"Operation": {
-			"action": {},
-			"done":   {},
-			"id":     {},
-		},
-	}
+	schemaFlag = flag.String("schema", "", fmt.Sprintf("path or URL to genkit-schema.json (defaults to $%s, ./%s, or %s)", schemaEnvVar, localSchemaFile, monorepoSchemaPath))
+	configFlag = flag.String("config", defaultConfigPath, "path to YAML config file")
+	outputDir  = flag.String("outdir", ".", "root directory to write generated files to")
+	noFormat   = flag.Bool("nofmt", false, "do not gofmt generated output")
 )
 
 func main() {
@@ -62,216 +62,201 @@ func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
-		fmt.Fprintf(out, "usage: jsonschemagen JSON_SCHEMA_FILE DEFAULT_PKG\n")
+		fmt.Fprintf(out, "usage: jsonschemagen [flags]\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if flag.NArg() != 2 {
+	if flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(1)
 	}
-	if err := run(flag.Arg(0), flag.Arg(1), *configFile, *outputDir); err != nil {
+	schemaPath := resolveSchemaPath(*schemaFlag)
+	if err := run(schemaPath, *configFlag, *outputDir, *noFormat); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(infile, defaultPkgPath, configFile, outRoot string) error {
-	// Unmarshal the file, which is a JSON object with a "$defs" key that contains
-	// all the type definitions.
-	data, err := os.ReadFile(infile)
+func resolveSchemaPath(flagVal string) string {
+	if flagVal != "" {
+		return flagVal
+	}
+	if envVal := os.Getenv(schemaEnvVar); envVal != "" {
+		return envVal
+	}
+	if _, err := os.Stat(localSchemaFile); err == nil {
+		return localSchemaFile
+	}
+	return monorepoSchemaPath
+}
+
+func isHTTPURL(s string) bool {
+	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+}
+
+// normalizeSchemaURL rewrites GitHub /blob/ and /raw/ file URLs to
+// raw.githubusercontent.com.
+func normalizeSchemaURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(u.Host, "github.com") {
+		return rawURL
+	}
+	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
+	if len(parts) < 5 || (parts[2] != "blob" && parts[2] != "raw") {
+		return rawURL
+	}
+	u.Host = "raw.githubusercontent.com"
+	u.Path = "/" + parts[0] + "/" + parts[1] + "/" + strings.Join(parts[3:], "/")
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String()
+}
+
+func readSchema(source string) (data []byte, isRemote bool, err error) {
+	if isHTTPURL(source) {
+		fetchURL := normalizeSchemaURL(source)
+		client := &http.Client{Timeout: 30 * time.Second}
+		resp, err := client.Get(fetchURL)
+		if err != nil {
+			return nil, true, fmt.Errorf("fetch %s: %w", fetchURL, err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, true, fmt.Errorf("fetch %s: unexpected HTTP status %s", fetchURL, resp.Status)
+		}
+		data, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, true, fmt.Errorf("read %s: %w", fetchURL, err)
+		}
+		return data, true, nil
+	}
+
+	data, err = os.ReadFile(source)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, fmt.Errorf("schema file %q not found (set -schema flag or %s environment variable to a local path or URL)", source, schemaEnvVar)
+		}
+		return nil, false, err
+	}
+	return data, false, nil
+}
+
+func run(schemaSource, configFile, outRoot string, skipFormat bool) error {
+	data, isRemote, err := readSchema(schemaSource)
 	if err != nil {
 		return err
 	}
 
-	var schema *Schema
-	if err := json.Unmarshal(data, &schema); err != nil {
+	var doc *Schema
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return fmt.Errorf("parse %s: %w", schemaSource, err)
+	}
+	if doc == nil || len(doc.Defs) == 0 {
+		return fmt.Errorf("%s: no $defs found", schemaSource)
+	}
+
+	cfg, err := loadConfig(configFile)
+	if err != nil {
 		return err
 	}
 
-	// Verify that we've captured all the information in the file.
-	// This checks that our Schema struct represents enough of JSONSchema to
-	// capture everything in the input file.
-	// (Even if we put everything in JSONSchema into our struct, there's still no
-	// guarantee that JSONSchema won't add more, or that the input file contains
-	// some extension that we don't know about.)
-	if err := checkSchemaIsComplete(schema, data); err != nil {
+	// Hoist inline enums and structs from $defs so they can be opted into and
+	// referenced as named Go types.
+	allSchemas := doc.Defs
+	nameAnonymousTypes(allSchemas)
+
+	idx, err := buildTypeIndex(cfg, allSchemas)
+	if err != nil {
 		return err
 	}
 
-	// Read the config file, if any.
-	var cfg config
-	if configFile != "" {
-		cfg, err = parseConfigFile(configFile)
-		if err != nil {
-			return err
-		}
+	if outRoot == "" {
+		outRoot = "."
 	}
 
-	// The defs field of the top-level schema is the only interesting part.
-	// It is a map from type name to JSON schema for that api.
-	schemas := schema.Defs
-
-	// Many of the types are anonymous, used directly as the type of fields.
-	// We would end up generating something like
-	//     someField struct { x int; y bool}
-	// While that is legal Go, it is hard to construct values of those api.
-	// Hoist all anonymous types to top level and name them.
-	// We do this as a transformation on the map of schemas.
-	nameAnonymousTypes(schemas)
-
-	// Split schemas by package.
-	schemasByPackage := map[string]map[string]*Schema{}
-	for name, s := range schemas {
-		pkgPath := defaultPkgPath
-		if ic := cfg.configFor(name); ic != nil && ic.pkgPath != "" {
-			pkgPath = ic.pkgPath
-		}
-		m := schemasByPackage[pkgPath]
-		if m == nil {
-			m = map[string]*Schema{}
-			schemasByPackage[pkgPath] = m
-		}
-		m[name] = s
+	type renderedFile struct {
+		path string
+		src  []byte
 	}
+	var outputs []renderedFile
 
-	// Generate code by package.
-	for pkgPath, schemaMap := range schemasByPackage {
-		// Derive package name from path, with config override.
-		pkgName := path.Base(pkgPath)
-		if pc := cfg.configFor(pkgPath); pc != nil && pc.name != "" {
-			pkgName = pc.name
-		}
-		// Generate code for each type in the package.
+	for _, dir := range slices.Sorted(maps.Keys(cfg.Packages)) {
+		pcfg := cfg.Packages[dir]
+		pkg := idx.pkgByDir[path.Clean(dir)]
+
 		gen := &generator{
-			pkgName: pkgName,
-			schemas: schemaMap,
-			cfg:     cfg,
+			pkg:        pkg,
+			pkgCfg:     pcfg,
+			allSchemas: allSchemas,
+			index:      idx,
+			imports:    map[string]bool{},
 		}
 		src, err := gen.generate()
 		if err != nil {
-			return err
+			return fmt.Errorf("package %s: %w", dir, err)
 		}
 
-		// Format and write the source.
-		if !*noFormat {
+		if !skipFormat {
 			src, err = format.Source(src)
 			if err != nil {
-				return fmt.Errorf("file for package %s: %w", pkgPath, err)
+				return fmt.Errorf("format package %s: %w", dir, err)
 			}
 		}
 
-		if outRoot == "" {
-			outRoot = "."
-		}
-		outDir := filepath.Join(outRoot, filepath.FromSlash(pkgPath))
-		if err := os.MkdirAll(outDir, 0o755); err != nil {
-			return err
-		}
-		outFile := filepath.Join(outDir, "gen.go")
-		if err := os.WriteFile(outFile, src, 0o644); err != nil {
-			return err
-		}
-		log.Printf("wrote %s\n", outFile)
+		outFile := filepath.Join(outRoot, filepath.FromSlash(pkg.dir), "gen.go")
+		outputs = append(outputs, renderedFile{path: outFile, src: src})
 	}
 
-	// Report unused config.
-	for name := range cfg.itemConfigs {
-		if !cfg.used[name] {
-			log.Printf("config %s unused", name)
+	for _, out := range outputs {
+		if err := os.MkdirAll(filepath.Dir(out.path), 0o755); err != nil {
+			return err
 		}
+		if err := os.WriteFile(out.path, out.src, 0o644); err != nil {
+			return err
+		}
+		log.Printf("wrote %s\n", out.path)
 	}
+
+	if isRemote {
+		localPath := filepath.Join(outRoot, localSchemaFile)
+		if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(localPath, data, 0o644); err != nil {
+			return err
+		}
+		log.Printf("wrote %s\n", localPath)
+	}
+
 	return nil
 }
 
-// checkSchemaIsComplete compares the given schema to the original JSON it was unmarshaled
-// from to see if the schema is missing anything.
-func checkSchemaIsComplete(s *Schema, orig []byte) error {
-	var want, got any
-	if err := json.Unmarshal(orig, &want); err != nil {
-		return err
-	}
-	data, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(data, &got); err != nil {
-		return err
-	}
-	// Normalize both sides before comparison
-	adjustAdditionalProperties(want)
-	adjustAdditionalProperties(got)
-	diff := gocmp.Diff(want, got)
-	if diff != "" {
-		return fmt.Errorf("mismatch (-want, -got):\n%s", diff)
-	}
-	return nil
-}
-
-// adjustAdditionalProperties changes additionalProperties keys with the value {not{}} to false.
-// It is needed because [Schema.UnmarshalJSON] does the opposite, and we want to compare with
-// the input schema, which always uses false.
-func adjustAdditionalProperties(x any) {
-	if m, ok := x.(map[string]any); ok {
-		for k, v := range m {
-			if k == "additionalProperties" {
-				// TODO: For some reason, m[k] = true fails but m[k] = false works
-				// To fix this we convert true=>{} so that schema generation works
-
-				// Convert true to {}
-				if b, ok := v.(bool); ok && b {
-					m[k] = map[string]any{}
-				}
-				// Convert {not:{}} to false
-				if vm, ok := v.(map[string]any); ok && len(vm) == 1 {
-					if nm, ok := vm["not"].(map[string]any); ok && len(nm) == 0 {
-						m[k] = false
-					}
-				}
-			}
-			if k == "properties" {
-				if pm, ok := v.(map[string]any); ok && len(pm) == 0 {
-					delete(m, k)
-				}
-			}
-			// TODO: Fix this - causing schemagen issues
-			if k == "uniqueItems" {
-				delete(m, k)
-			}
-			adjustAdditionalProperties(v)
-		}
-	} else if a, ok := x.([]any); ok {
-		for _, e := range a {
-			adjustAdditionalProperties(e)
-		}
-	}
-}
-
-// refPrefix is the common prefix for all "ref" schema elements.
-// All references in this file are to other definitions in the same file.
-const refPrefix = "#/$defs/"
-
-// nameAnonymousTypes replaces anonymous types in the schemas with a reference to a named
-// type, which it constructs and adds to the map.
+// nameAnonymousTypes hoists inline enum and struct properties into top-level
+// $defs entries named <Parent><Field> and replaces the inline schema with a $ref.
 func nameAnonymousTypes(schemas map[string]*Schema) {
 	var nameFields func(prefix string, props map[string]*Schema)
 	nameFields = func(prefix string, props map[string]*Schema) {
-		for fieldName, fs := range props {
+		for _, fieldName := range slices.Sorted(maps.Keys(props)) {
+			fs := props[fieldName]
+			if fs == nil {
+				continue
+			}
 			if fs.Enum != nil || (fs.Type.Any() == "object" && fs.Properties != nil) {
 				fname := adjustIdentifier(fieldName)
 				newName := prefix + fname
 				schemas[newName] = fs
 				props[fieldName] = &Schema{Ref: refPrefix + newName}
-				nameFields(prefix+fname, fs.Properties)
+				nameFields(newName, fs.Properties)
 			}
 		}
 	}
-	for typeName, ts := range schemas {
-		nameFields(typeName, ts.Properties)
+	for _, typeName := range slices.Sorted(maps.Keys(schemas)) {
+		if ts := schemas[typeName]; ts != nil {
+			nameFields(typeName, ts.Properties)
+		}
 	}
 }
 
-const license = `
-// Copyright 2026 Google LLC
+const license = `// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -286,239 +271,267 @@ const license = `
 // limitations under the License.
 //
 // SPDX-License-Identifier: Apache-2.0
-
 `
 
+// stdlibImports maps common Go standard library package identifiers used in
+// explicit field type overrides to their full import paths.
+var stdlibImports = map[string]string{
+	"json": "encoding/json",
+	"time": "time",
+	"url":  "net/url",
+}
+
 type generator struct {
-	pkgName string
-	schemas map[string]*Schema
-	cfg     config
-	pr      func(string, ...any)
+	pkg        pkgInfo
+	pkgCfg     PackageConfig
+	allSchemas map[string]*Schema
+	index      *typeIndex
+	imports    map[string]bool
+	buf        bytes.Buffer
 }
 
-// generate produces Go source for the types in schemas.
+func (g *generator) pr(format string, args ...any) {
+	fmt.Fprintf(&g.buf, format, args...)
+}
+
 func (g *generator) generate() ([]byte, error) {
-	var buf bytes.Buffer
+	for _, imp := range g.pkgCfg.Imports {
+		g.imports[imp] = true
+	}
 
-	g.pr = func(format string, args ...any) { fmt.Fprintf(&buf, format, args...) }
+	for _, name := range slices.Sorted(maps.Keys(g.pkgCfg.Types)) {
+		tcfg := g.pkgCfg.Types[name]
+		if tcfg == nil {
+			tcfg = &TypeConfig{}
+		}
+		if err := g.generateType(name, tcfg); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+	}
 
-	g.pr("%s\n\n", license)
-	g.pr("// This file was generated by jsonschemagen. DO NOT EDIT.\n\n")
-	g.pr("package %s\n\n", g.pkgName)
+	var out bytes.Buffer
+	fmt.Fprintf(&out, "%s\n", license)
+	fmt.Fprintf(&out, "// This file was generated by jsonschemagen. DO NOT EDIT.\n\n")
+	fmt.Fprintf(&out, "package %s\n\n", g.pkg.name)
 
-	if pc := g.cfg.configFor(g.pkgName); pc != nil {
-		if len(pc.imports) > 0 {
-			g.pr("import (\n")
-			for _, imp := range pc.imports {
-				g.pr("  %q\n", imp)
+	if len(g.imports) > 0 {
+		var std, other []string
+		for _, imp := range slices.Sorted(maps.Keys(g.imports)) {
+			first, _, _ := strings.Cut(imp, "/")
+			if strings.Contains(first, ".") {
+				other = append(other, imp)
+			} else {
+				std = append(std, imp)
 			}
-			g.pr(")\n\n")
-		} else if pc.pkgPath != "" {
-			g.pr("import %q\n", pc.pkgPath)
 		}
+		fmt.Fprintf(&out, "import (\n")
+		for _, imp := range std {
+			fmt.Fprintf(&out, "\t%q\n", imp)
+		}
+		if len(std) > 0 && len(other) > 0 {
+			fmt.Fprintf(&out, "\n")
+		}
+		for _, imp := range other {
+			fmt.Fprintf(&out, "\t%q\n", imp)
+		}
+		fmt.Fprintf(&out, ")\n\n")
 	}
 
-	// Sort the names so the output is deterministic.
-	for _, name := range sortedKeys(g.schemas) {
-		if ic := g.cfg.configFor(name); ic != nil && ic.omit {
-			continue
-		}
-		if err := g.generateType(name); err != nil {
-			return nil, err
-		}
-	}
-	return buf.Bytes(), nil
+	out.Write(g.buf.Bytes())
+	return out.Bytes(), nil
 }
 
-func (g *generator) generateType(name string) (err error) {
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("%s: %w", name, err)
-		}
-	}()
-
-	s := g.schemas[name]
-	tcfg := g.cfg.configFor(name)
-	if tcfg == nil {
-		tcfg = &itemConfig{}
-	}
+func (g *generator) generateType(name string, tcfg *TypeConfig) error {
+	s := g.allSchemas[name]
 	if s.Type.Any() == nil {
 		if s.AllOf != nil {
-			log.Printf("WARNING: %s: cannot handle allOf", name)
-			return nil
+			return errors.New("cannot generate allOf schema; bind it under externals instead")
 		}
 		if s.AnyOf != nil {
-			log.Printf("WARNING: %s: cannot handle anyOf", name)
-			return nil
+			return errors.New("cannot generate anyOf schema; bind it under externals instead")
 		}
-		return errors.New("no type")
+		return errors.New("schema has no type")
 	}
 	typ, ok := s.Type.Any().(string)
 	if !ok {
-		return fmt.Errorf("cannot handle multiple types: %v", s.Type)
-	}
-	if s.Enum != nil {
-		if typ != "string" {
-			return fmt.Errorf("don't understand enum with type %q", typ)
-		}
-		return g.generateStringEnum(name, s, tcfg)
+		return fmt.Errorf("cannot handle multiple types: %v", s.Type.Any())
 	}
 
-	// Check if we have a typeExpr in the config before checking the type
-	if tcfg != nil && tcfg.typeExpr != "" {
-		log.Printf("Using typeExpr from config for %s: %q", name, tcfg.typeExpr)
-		// Use the type from config directly
-		g.generateDoc(s, tcfg)
-		goName := tcfg.name
-		if goName == "" {
-			goName = adjustIdentifier(name)
+	goName := g.index.types[name].goName
+
+	if s.Enum != nil {
+		if typ != "string" {
+			return fmt.Errorf("unsupported enum type %q", typ)
 		}
-		g.pr("type %s %s\n\n", goName, tcfg.typeExpr)
-		return nil
+		if err := validateNonStructConfig(tcfg); err != nil {
+			return err
+		}
+		return g.generateStringEnum(goName, s, tcfg)
+	}
+
+	if len(tcfg.Values) > 0 {
+		return errors.New("values is only valid for string enums")
 	}
 
 	switch typ {
-	case "object": // a JSONSchema object corresponds to a Go struct
+	case "object":
 		if s.Properties == nil && s.AdditionalProperties != nil {
-			typ, err := g.typeExpr(s)
+			if err := validateNonStructConfig(tcfg); err != nil {
+				return err
+			}
+			expr, err := g.typeExpr(s)
 			if err != nil {
 				return err
 			}
-			g.generateDoc(s, tcfg)
-			goName := tcfg.name
-			if goName == "" {
-				goName = adjustIdentifier(name)
-			}
-			g.pr("type %s %s\n\n", goName, typ)
+			g.generateDoc(s.Description, tcfg.Doc)
+			g.pr("type %s %s\n\n", goName, expr)
 			return nil
 		}
-		if err := g.generateStruct(name, s, tcfg); err != nil {
+		return g.generateStruct(goName, s, tcfg)
+	case "array":
+		if err := validateNonStructConfig(tcfg); err != nil {
 			return err
 		}
-	case "array": // a slice
 		if s.Items == nil {
-			return fmt.Errorf("array type without items")
+			return errors.New("array type without items")
 		}
-		// Generate a type alias for the array
 		itemType, err := g.typeExpr(s.Items)
 		if err != nil {
 			return fmt.Errorf("items: %w", err)
 		}
-		g.generateDoc(s, tcfg)
-		goName := tcfg.name
-		if goName == "" {
-			goName = adjustIdentifier(name)
-		}
+		g.generateDoc(s.Description, tcfg.Doc)
 		g.pr("type %s []%s\n\n", goName, itemType)
+		return nil
 	default:
-		return fmt.Errorf("don't understand type %q", typ)
+		return fmt.Errorf("unsupported schema type %q", typ)
+	}
+}
+
+func validateNonStructConfig(tcfg *TypeConfig) error {
+	if len(tcfg.Fields) > 0 {
+		return errors.New("fields is only valid for struct types")
+	}
+	if len(tcfg.OmitFields) > 0 {
+		return errors.New("omit_fields is only valid for struct types")
+	}
+	if len(tcfg.ExtraFields) > 0 {
+		return errors.New("extra_fields is only valid for struct types")
+	}
+	if tcfg.TypeParams != "" {
+		return errors.New("type_params is only valid for struct types")
 	}
 	return nil
 }
 
-func (g *generator) generateStruct(name string, s *Schema, tcfg *itemConfig) error {
-	g.generateDoc(s, tcfg)
-	goName := tcfg.name
-	if goName == "" {
-		goName = adjustIdentifier(name)
-	}
-	g.pr("type %s%s struct {\n", goName, tcfg.typeparams)
-	for _, field := range sortedKeys(s.Properties) {
-		fcfg := g.cfg.configFor(name + "." + field)
-		if fcfg == nil {
-			fcfg = &itemConfig{}
+func (g *generator) generateStruct(goName string, s *Schema, tcfg *TypeConfig) error {
+	omitted := map[string]bool{}
+	for _, f := range tcfg.OmitFields {
+		if _, ok := s.Properties[f]; !ok {
+			return fmt.Errorf("omit_fields: unknown property %q", f)
 		}
-		if fcfg.omit {
+		omitted[f] = true
+	}
+	for f := range tcfg.Fields {
+		if _, ok := s.Properties[f]; !ok {
+			return fmt.Errorf("fields: unknown property %q", f)
+		}
+		if omitted[f] {
+			return fmt.Errorf("property %q is listed in both omit_fields and fields", f)
+		}
+	}
+
+	g.generateDoc(s.Description, tcfg.Doc)
+	g.pr("type %s%s struct {\n", goName, tcfg.TypeParams)
+
+	for _, field := range slices.Sorted(maps.Keys(s.Properties)) {
+		if omitted[field] {
 			continue
 		}
 		fs := s.Properties[field]
-		// Ignore properties with a non-empty "not" constraint.
-		// They are probably the result of inheriting from a base zod type with a "never" constraint.
-		// E.g. see EmptyPartSchema and its subtypes in js/genkit/src/ai/model.ts.
-		if fs.Not != nil {
+		if g.isNeverSchema(fs) {
 			continue
 		}
-		if fcfg.omit {
-			continue
-		}
-		typeExpr := fcfg.typeExpr
-		if typeExpr == "" {
+
+		fcfg := tcfg.Fields[field]
+		typeExpr := fcfg.Type
+		if typeExpr != "" {
+			g.collectImports(typeExpr)
+		} else {
 			var err error
 			typeExpr, err = g.typeExpr(fs)
 			if err != nil {
 				return fmt.Errorf("%s: %w", field, err)
 			}
 		}
-		g.generateDoc(fs, fcfg)
+
+		g.generateDoc(fs.Description, fcfg.Doc)
 
 		jsonTag := fmt.Sprintf(`json:"%s,omitempty"`, field)
-		if skipOmitEmpty(goName, field) || fcfg.noOmitEmpty {
+		if fcfg.NoOmitEmpty {
 			jsonTag = fmt.Sprintf(`json:"%s"`, field)
 		}
-		fieldName := fcfg.name
+		fieldName := fcfg.Name
 		if fieldName == "" {
 			fieldName = adjustIdentifier(field)
 		}
-		g.pr("  %s %s `%s`\n", fieldName, typeExpr, jsonTag)
+		g.pr("\t%s %s `%s`\n", fieldName, typeExpr, jsonTag)
 	}
-	for _, f := range tcfg.fields {
-		g.pr("  %s %s\n", f.name, f.typeExpr)
+
+	for _, fname := range slices.Sorted(maps.Keys(tcfg.ExtraFields)) {
+		typeExpr := tcfg.ExtraFields[fname]
+		g.collectImports(typeExpr)
+		g.pr("\t%s %s\n", fname, typeExpr)
 	}
+
 	g.pr("}\n\n")
 	return nil
 }
 
-// skipOmitEmpty determines whether a schema field should include the
-// `omitempty` JSON tag
-func skipOmitEmpty(schema, field string) bool {
-	fields, ok := fieldOmitEmptyTag[schema]
-	if !ok {
-		return false
+func (g *generator) generateStringEnum(goName string, s *Schema, tcfg *TypeConfig) error {
+	validVals := map[string]bool{}
+	for _, v := range s.Enum {
+		validVals[v] = true
 	}
-	_, ok = fields[field]
-	return ok
-}
+	for v := range tcfg.Values {
+		if !validVals[v] {
+			return fmt.Errorf("values: unknown enum value %q", v)
+		}
+	}
 
-func (g *generator) generateStringEnum(name string, s *Schema, tcfg *itemConfig) error {
-	g.generateDoc(s, tcfg)
-	goName := tcfg.name
-	if goName == "" {
-		goName = adjustIdentifier(name)
-	}
-	g.pr("type %s string\n", goName)
+	g.generateDoc(s.Description, tcfg.Doc)
+	g.pr("type %s string\n\n", goName)
 	g.pr("const (\n")
 	for _, v := range s.Enum {
-		goVName := goName + adjustIdentifier(v)
-		if ic := g.cfg.configFor(goVName); ic != nil {
-			if ic.name != "" {
-				goVName = ic.name
-			}
-			g.generateDoc(s, ic)
+		if doc := tcfg.Values[v]; doc != "" {
+			g.generateDoc("", doc)
 		}
-		g.pr(`  %s %s = "%s"`, goVName, goName, v)
-		g.pr("\n")
+		goVName := goName + adjustIdentifier(v)
+		g.pr("\t%s %s = %q\n", goVName, goName, v)
 	}
 	g.pr(")\n\n")
 	return nil
 }
 
-func (g *generator) generateDoc(s *Schema, ic *itemConfig) {
-	var lines []string
-	if len(ic.docLines) > 0 {
-		lines = ic.docLines
-	} else if s.Description != "" {
-		lines = []string{s.Description}
+func (g *generator) generateDoc(schemaDesc, cfgDoc string) {
+	text := cfgDoc
+	if text == "" {
+		text = schemaDesc
 	}
-	if len(lines) > 0 {
-		for _, line := range lines {
+	if text == "" {
+		return
+	}
+	text = strings.TrimRight(text, "\n")
+	for _, line := range strings.Split(text, "\n") {
+		if line == "" {
+			g.pr("//\n")
+		} else {
 			g.pr("// %s\n", line)
 		}
 	}
 }
 
-// typeExpr returns a Go type expression denoting the type represented by the schema.
+// typeExpr returns the Go type expression for s, recording any needed imports.
 func (g *generator) typeExpr(s *Schema) (string, error) {
-	// A reference to another type refers to that type by name. Use the name.
 	if s == nil {
 		return "any", nil
 	}
@@ -527,54 +540,28 @@ func (g *generator) typeExpr(s *Schema) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		// Nested refs (e.g. "#/$defs/Foo/properties/bar") don't correspond to a
-		// generated Go type; inline the resolved sub-schema's type instead.
+		// Nested property refs (e.g. "#/$defs/GenerateRequest/properties/messages")
+		// do not denote a top-level Go type; resolve the target sub-schema directly.
 		if strings.Count(s.Ref, "/") > 2 {
 			return g.typeExpr(s2)
 		}
-		ic := g.cfg.configFor(name)
-		if s2 == nil {
-			// If there is no schema, perhaps there is a config value.
-			if ic != nil && ic.name != "" {
-				return ic.name, nil
-			}
-			return "", fmt.Errorf("unknown type in reference: %q", name)
-		}
-		// Apply a config that changes the name.
-		if ic != nil && ic.name != "" {
-			name = ic.name
-		}
-		// If the target type is generic, append its type-args so the
-		// reference is well-formed (e.g. `*SessionState[State]`). The
-		// referencing type is responsible for declaring matching
-		// typeparams; otherwise the generated code won't compile.
-		// Callers can override this with an explicit `type` directive.
-		var typeArgs string
-		if ic != nil {
-			typeArgs = typeParamArgs(ic.typeparams)
-		}
-		if s2.Enum != nil {
-			return name + typeArgs, nil
-		}
-		// If it's not an enum, it's a struct. Use a pointer to it.
-		return "*" + name + typeArgs, nil
+		return g.refTypeExpr(name)
 	}
-	// If there is no specified type, assume the schema represents any type.
+	if inner := unwrapNullable(s); inner != nil {
+		return g.typeExpr(inner)
+	}
 	if s.Type.Any() == nil {
 		return "any", nil
 	}
 	typ, ok := s.Type.Any().(string)
 	if !ok {
-		return "", fmt.Errorf("%+v: type not a string", s)
+		return "", fmt.Errorf("cannot handle multiple types %v (set explicit field type in config)", s.Type.Any())
 	}
 	switch typ {
-	case "object": // a struct or map
+	case "object":
 		if s.Properties == nil {
-			// An object with no properties is a map.
-			// The key type is always string.
-			// The value type is in the additionalProperties schema.
 			if s.AdditionalProperties == nil {
-				return "", errors.New("empty additionalProperties")
+				return "", errors.New("object with no properties or additionalProperties")
 			}
 			vte, err := g.typeExpr(s.AdditionalProperties)
 			if err != nil {
@@ -582,45 +569,173 @@ func (g *generator) typeExpr(s *Schema) (string, error) {
 			}
 			return "map[string]" + vte, nil
 		}
-		// This is an inline struct, which is not going to go well.
-		log.Printf("WARNING: ignoring inline struct %v", s.Properties)
 		return "any", nil
-	case "array": // a slice
+	case "array":
 		el, err := g.typeExpr(s.Items)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("[]%s", el), nil
+		return "[]" + el, nil
 	case "string":
-		if s.Enum != nil {
-			log.Printf("WARNING: ignoring enum %v", s.Enum)
-			return "string", nil
-		}
 		return "string", nil
 	case "boolean":
 		return "bool", nil
 	case "number":
 		return "float64", nil
 	case "":
-		// Assume the empty schema, which means any api.
 		return "any", nil
 	default:
-		return "", fmt.Errorf("typeExpr can't handle type %q", typ)
+		return "", fmt.Errorf("unsupported type %q", typ)
 	}
 }
 
-// resolveRef resolves a JSON schema reference.
-// It handles simple references like "#/$defs/Action" and nested ones like
-// "#/$defs/ActionMetadata/properties/inputJsonSchema".
+// refTypeExpr resolves a top-level $defs name to its Go type expression in g.pkg.
+func (g *generator) refTypeExpr(name string) (string, error) {
+	b, ok := g.index.types[name]
+	if !ok {
+		return "", fmt.Errorf("referenced type %q is not listed in packages or externals", name)
+	}
+	if b.refType != "" {
+		expr := b.refType
+		if b.pkg.dir == g.pkg.dir {
+			expr = stripLocalPkg(expr, g.pkg.name)
+		}
+		g.collectImports(expr)
+		return expr, nil
+	}
+
+	qualName := b.goName
+	if b.pkg.dir != g.pkg.dir {
+		if b.pkg.importPath == "" {
+			return "", fmt.Errorf("cross-package reference to %q requires module in config", name)
+		}
+		g.imports[b.pkg.importPath] = true
+		qualName = b.pkg.name + "." + b.goName
+	}
+
+	typeArgs := typeParamArgs(b.typeParams)
+	if b.valueType {
+		return qualName + typeArgs, nil
+	}
+	return "*" + qualName + typeArgs, nil
+}
+
+// stripLocalPkg removes a package qualifier matching pkgName from typeExpr
+// without modifying identifiers that merely contain pkgName as a substring.
+func stripLocalPkg(typeExpr, pkgName string) string {
+	expr, err := parser.ParseExpr(typeExpr)
+	if err != nil {
+		return typeExpr
+	}
+	var rewrite func(ast.Expr) ast.Expr
+	rewrite = func(e ast.Expr) ast.Expr {
+		switch x := e.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == pkgName {
+				return x.Sel
+			}
+		case *ast.StarExpr:
+			x.X = rewrite(x.X)
+		case *ast.ArrayType:
+			x.Elt = rewrite(x.Elt)
+		case *ast.MapType:
+			x.Key = rewrite(x.Key)
+			x.Value = rewrite(x.Value)
+		case *ast.IndexExpr:
+			x.X = rewrite(x.X)
+			x.Index = rewrite(x.Index)
+		case *ast.IndexListExpr:
+			x.X = rewrite(x.X)
+			for i, idx := range x.Indices {
+				x.Indices[i] = rewrite(idx)
+			}
+		}
+		return e
+	}
+	var buf bytes.Buffer
+	if err := format.Node(&buf, token.NewFileSet(), rewrite(expr)); err != nil {
+		return typeExpr
+	}
+	return buf.String()
+}
+
+// collectImports inspects a Go type expression and adds imports for any
+// qualified package identifiers belonging to the module or known stdlib packages.
+func (g *generator) collectImports(typeExpr string) {
+	expr, err := parser.ParseExpr(typeExpr)
+	if err != nil {
+		return
+	}
+	ast.Inspect(expr, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok || id.Name == g.pkg.name {
+			return true
+		}
+		if imp, ok := g.index.importByIdent[id.Name]; ok && imp != g.pkg.importPath {
+			g.imports[imp] = true
+		} else if imp, ok := stdlibImports[id.Name]; ok {
+			g.imports[imp] = true
+		}
+		return true
+	})
+}
+
+// isNeverSchema reports whether s (following any $ref chain) carries a "not"
+// constraint, which Zod emits for z.never() fields.
+func (g *generator) isNeverSchema(s *Schema) bool {
+	seen := map[string]bool{}
+	for s != nil {
+		if s.Not != nil {
+			return true
+		}
+		if s.Ref == "" || seen[s.Ref] {
+			return false
+		}
+		seen[s.Ref] = true
+		next, _, err := g.resolveRef(s.Ref)
+		if err != nil {
+			return false
+		}
+		s = next
+	}
+	return false
+}
+
+// unwrapNullable unwraps {"anyOf": [T, {"type": "null"}]} to T.
+func unwrapNullable(s *Schema) *Schema {
+	if len(s.AnyOf) != 2 {
+		return nil
+	}
+	isNull := func(sub *Schema) bool {
+		if sub == nil {
+			return false
+		}
+		typ, ok := sub.Type.Any().(string)
+		return ok && typ == "null"
+	}
+	if isNull(s.AnyOf[0]) && !isNull(s.AnyOf[1]) {
+		return s.AnyOf[1]
+	}
+	if isNull(s.AnyOf[1]) && !isNull(s.AnyOf[0]) {
+		return s.AnyOf[0]
+	}
+	return nil
+}
+
+// resolveRef resolves a local JSON Pointer reference against all $defs.
 func (g *generator) resolveRef(ref string) (*Schema, string, error) {
 	name, ok := strings.CutPrefix(ref, refPrefix)
 	if !ok {
 		return nil, "", fmt.Errorf("ref %q does not begin with prefix %q", ref, refPrefix)
 	}
 	parts := strings.Split(name, "/")
-	s, ok := g.schemas[parts[0]]
-	if !ok {
-		return nil, "", fmt.Errorf("unknown type in reference: %q", parts[0])
+	s, ok := g.allSchemas[parts[0]]
+	if !ok || s == nil {
+		return nil, "", fmt.Errorf("unknown or null type in reference: %q", parts[0])
 	}
 	for i := 1; i < len(parts); i++ {
 		switch parts[i] {
@@ -641,45 +756,129 @@ func (g *generator) resolveRef(ref string) (*Schema, string, error) {
 			return nil, "", fmt.Errorf("ref path not found: %q", ref)
 		}
 	}
-	// The caller mostly cares about the direct name in $defs (parts[0]).
 	return s, parts[0], nil
 }
 
-// adjustIdentifier returns name with the first letter capitalized
-// so it is exported, and makes other idiomatic Go adjustments.
-func adjustIdentifier(name string) string {
-	// Replace hyphens with camel case
-	if strings.Contains(name, "-") {
-		parts := strings.Split(name, "-")
-		for i := 1; i < len(parts); i++ {
-			if len(parts[i]) > 0 {
-				parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
-			}
-		}
-		name = strings.Join(parts, "")
-	}
-
-	// "Id" is common; change to "ID".
-	if pre, ok := strings.CutSuffix(name, "Id"); ok {
-		name = pre + "ID"
-	} else if pre, ok := strings.CutSuffix(name, "Ids"); ok {
-		name = pre + "IDs"
-	}
-	return fmt.Sprintf("%c%s", unicode.ToUpper(rune(name[0])), name[1:])
+// commonInitialisms is the standard Go set of initialisms (per the Go style
+// guide and staticcheck ST1003), plus MIME and PID which appear in Genkit schemas.
+var commonInitialisms = map[string]bool{
+	"ACL":   true,
+	"API":   true,
+	"ASCII": true,
+	"CPU":   true,
+	"CSS":   true,
+	"DNS":   true,
+	"EOF":   true,
+	"GID":   true,
+	"GUID":  true,
+	"HTML":  true,
+	"HTTP":  true,
+	"HTTPS": true,
+	"ID":    true,
+	"IP":    true,
+	"JSON":  true,
+	"LHS":   true,
+	"MIME":  true,
+	"PID":   true,
+	"QPS":   true,
+	"RAM":   true,
+	"RHS":   true,
+	"RPC":   true,
+	"SLA":   true,
+	"SMTP":  true,
+	"SQL":   true,
+	"SSH":   true,
+	"TCP":   true,
+	"TLS":   true,
+	"TTL":   true,
+	"UDP":   true,
+	"UI":    true,
+	"UID":   true,
+	"URI":   true,
+	"URL":   true,
+	"UTF8":  true,
+	"UUID":  true,
+	"VM":    true,
+	"XML":   true,
+	"XMPP":  true,
+	"XSRF":  true,
+	"XSS":   true,
 }
 
-func sortedKeys[K cmp.Ordered, V any](m map[K]V) []K {
-	keys := maps.Keys(m)
-	slices.Sort(keys)
-	return keys
+// adjustIdentifier converts a schema identifier (camelCase, PascalCase,
+// kebab-case, or snake_case) into an exported Go identifier with idiomatic
+// initialism capitalization (e.g. "id" -> "ID", "url" -> "URL",
+// "jsonSchema" -> "JSONSchema", "traceIds" -> "TraceIDs").
+func adjustIdentifier(name string) string {
+	words := splitIdentifierWords(name)
+	var b strings.Builder
+	for _, w := range words {
+		b.WriteString(formatIdentifierWord(w))
+	}
+	return b.String()
+}
+
+// splitIdentifierWords splits an identifier on '-', '_', and camelCase/PascalCase
+// word boundaries, preserving existing plural initialisms such as "IDs" or "URLs".
+func splitIdentifierWords(s string) []string {
+	runes := []rune(s)
+	var words []string
+	start := -1
+	flush := func(end int) {
+		if start >= 0 && start < end {
+			words = append(words, string(runes[start:end]))
+		}
+		start = -1
+	}
+	for i, r := range runes {
+		if r == '-' || r == '_' {
+			flush(i)
+			continue
+		}
+		if start < 0 {
+			start = i
+			continue
+		}
+		prev := runes[i-1]
+		if unicode.IsUpper(r) {
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) {
+				flush(i)
+				start = i
+			} else if unicode.IsUpper(prev) && i+1 < len(runes) && unicode.IsLower(runes[i+1]) {
+				isPluralS := runes[i+1] == 's' && (i+2 == len(runes) || !unicode.IsLower(runes[i+2]))
+				if !isPluralS {
+					flush(i)
+					start = i
+				}
+			}
+		}
+	}
+	flush(len(runes))
+	return words
+}
+
+func formatIdentifierWord(w string) string {
+	if w == "" {
+		return ""
+	}
+	upper := strings.ToUpper(w)
+	if commonInitialisms[upper] {
+		return upper
+	}
+	if len(w) > 1 && w[len(w)-1] == 's' {
+		base := strings.ToUpper(w[:len(w)-1])
+		if commonInitialisms[base] {
+			return base + "s"
+		}
+	}
+	runes := []rune(w)
+	runes[0] = unicode.ToUpper(runes[0])
+	return string(runes)
 }
 
 // typeParamArgs converts a Go type-parameter list like "[State any]" or
 // "[A any, B comparable]" into the matching type-argument list "[State]"
-// or "[A, B]". Returns "" for an empty input. Used to forward the
-// type-args of a generic target type onto a reference (e.g. turn a ref
-// to `SessionState` into `SessionState[State]` when SessionState has
-// `typeparams [State any]`).
+// or "[A, B]". Returns "" for an empty input.
 func typeParamArgs(typeparams string) string {
 	inner := strings.TrimSpace(typeparams)
 	if inner == "" {
@@ -699,157 +898,4 @@ func typeParamArgs(typeparams string) string {
 		return ""
 	}
 	return "[" + strings.Join(names, ", ") + "]"
-}
-
-// config is the configuration for a schema file.
-// It describes modifications to the defaults of the code generator.
-type config struct {
-	itemConfigs map[string]*itemConfig
-	used        map[string]bool // which itemConfigs were used
-}
-
-func (c config) configFor(name string) *itemConfig {
-	if ic := c.itemConfigs[name]; ic != nil {
-		c.used[name] = true
-		return ic
-	}
-	return nil
-}
-
-// itemConfig is configuration for one item: a type, a field or a package.
-// Not all itemConfig fields apply to both, but using one type simplifies the parser.
-type itemConfig struct {
-	omit        bool
-	name        string
-	pkgPath     string
-	typeExpr    string
-	docLines    []string
-	fields      []extraField
-	typeparams  string   // Go type parameters (e.g., "[State any]")
-	noOmitEmpty bool     // omit the omitempty tag for this field
-	imports     []string // import paths for the package
-}
-
-// extraField represents an additional unexported field to add to a struct.
-type extraField struct {
-	name     string
-	typeExpr string
-}
-
-// parseConfigFile parses the config file.
-// The config file is line-oriented. Empty lines and lines beginning
-// with '#' are ignored.
-// Other lines start with a word which names either a package, a type or the
-// field of a type (as api.FIELD).
-// Except for packages, the names are always the original JSONSchema names, not Go names.
-// The rest of the line is a directive; one of
-//
-//	omit
-//	    don't generate code for this item
-//	name NAME
-//	    use NAME instead of the default name
-//	type EXPR
-//	    use EXPR for the type expression (for fields only)
-//	doc
-//	    doc is following lines until the line "."; leading whitespace
-//	    is preserved so godoc lists survive generation
-//	pkg
-//	    package path, relative to outdir (last component is package name)
-//	import
-//	    path of package to import (for packages only, may be repeated)
-//	typeparams PARAMS
-//	    Go type parameters to add to the type declaration (e.g., "[State any]").
-//	    References to this type from other generated fields are
-//	    automatically rewritten to include the matching type-args
-//	    (e.g., "*SessionState[State]"). The referencing type must
-//	    declare matching typeparams.
-//	noomitempty
-//	    don't add omitempty to this field's json tag
-//	field NAME TYPE
-//	    add an unexported field to the struct (for types only)
-func parseConfigFile(filename string) (config, error) {
-	c := config{
-		itemConfigs: map[string]*itemConfig{},
-		used:        map[string]bool{},
-	}
-	filedata, err := os.ReadFile(filename)
-	if err != nil {
-		return config{}, err
-	}
-
-	var n int // line number
-
-	errf := func(format string, args ...any) (config, error) {
-		return config{}, fmt.Errorf("%s:%d: %s", filename, n, fmt.Sprintf(format, args...))
-	}
-
-	var docItem *itemConfig // if non-empty, collect doc lines here
-	for i, ln := range bytes.Split(filedata, []byte("\n")) {
-		n = i + 1
-		line := strings.TrimSpace(string(ln))
-		if docItem != nil {
-			if line == "." {
-				docItem = nil
-			} else {
-				// Keep leading whitespace: doc blocks may contain godoc
-				// lists, whose items and continuation lines must stay
-				// indented to render as lists.
-				docItem.docLines = append(docItem.docLines, strings.TrimRight(string(ln), " \t"))
-			}
-			continue
-		}
-		if len(line) == 0 || line[0] == '#' {
-			continue
-		}
-		words := strings.Fields(line)
-		if len(words) < 2 {
-			return errf("need NAME DIRECTIVE ...")
-		}
-		ic := c.itemConfigs[words[0]]
-		if ic == nil {
-			ic = &itemConfig{}
-			c.itemConfigs[words[0]] = ic
-		}
-		switch words[1] {
-		case "omit":
-			ic.omit = true
-		case "name":
-			if len(words) < 3 {
-				return errf("need NAME name NEWNAME")
-			}
-			ic.name = words[2]
-		case "type":
-			if len(words) < 3 {
-				return errf("need NAME type EXPR")
-			}
-			ic.typeExpr = words[2]
-		case "doc":
-			docItem = ic
-		case "pkg":
-			if len(words) < 3 {
-				return errf("need NAME pkg PATH")
-			}
-			ic.pkgPath = words[2]
-		case "import":
-			if len(words) < 3 {
-				return errf("need NAME import PATH")
-			}
-			ic.imports = append(ic.imports, words[2])
-		case "typeparams":
-			if len(words) < 3 {
-				return errf("need NAME typeparams PARAMS")
-			}
-			ic.typeparams = strings.Join(words[2:], " ")
-		case "noomitempty":
-			ic.noOmitEmpty = true
-		case "field":
-			if len(words) < 4 {
-				return errf("need NAME field FIELDNAME TYPE")
-			}
-			ic.fields = append(ic.fields, extraField{name: words[2], typeExpr: words[3]})
-		default:
-			return errf("unknown directive %q", words[1])
-		}
-	}
-	return c, nil
 }

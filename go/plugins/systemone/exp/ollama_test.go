@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package systemonex
 
 import (
 	"net/http/httptest"
@@ -22,9 +22,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/systemone/systemonetest"
+	"genkit.dev/genkit/plugins/systemone/internal/systemonetest"
+	"genkit.dev/genkit/v2"
 )
 
 func TestOllama(t *testing.T) {
@@ -33,13 +32,13 @@ func TestOllama(t *testing.T) {
 	t.Cleanup(srv.Close)
 	p := Ollama()
 	p.BaseURL = srv.URL
-	g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 	const png = "iVBORw0KGgo="
 
 	t.Run("images as raw base64", func(t *testing.T) {
 		if _, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("ollama-decisions/clef"),
-			ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Is the parcel damaged?"), ai.NewMediaPart("image/png", "data:image/png;base64,"+png)))); err != nil {
+			genkit.WithModelName("ollama-decisions/clef"),
+			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Is the parcel damaged?"), genkit.NewMediaPart("image/png", "data:image/png;base64,"+png)))); err != nil {
 			t.Fatal(err)
 		}
 		req, body := fake.Last(t)
@@ -52,18 +51,18 @@ func TestOllama(t *testing.T) {
 	})
 
 	t.Run("a request needs text", func(t *testing.T) {
-		image := ai.NewMediaPart("image/png", "data:image/png;base64,"+png)
+		image := genkit.NewMediaPart("image/png", "data:image/png;base64,"+png)
 		for _, tt := range []struct {
 			name string
-			opt  ai.GenerateOption
+			opt  genkit.GenerateOption
 			want string
 		}{
-			{"images alone", ai.WithMessages(ai.NewUserMessage(image)), "images needs text"},
-			{"turns of images alone", ai.WithMessages(ai.NewUserMessage(image), ai.NewModelMessage(image)), "images needs text"},
-			{"empty prompt", ai.WithPrompt(""), "requires text"},
+			{"images alone", genkit.WithMessages(genkit.NewUserMessage(image)), "images needs text"},
+			{"turns of images alone", genkit.WithMessages(genkit.NewUserMessage(image), genkit.NewModelMessage(image)), "images needs text"},
+			{"empty prompt", genkit.WithPrompt(""), "requires text"},
 		} {
 			calls := fake.Calls()
-			_, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("ollama-decisions/clef"), tt.opt)
+			_, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("ollama-decisions/clef"), tt.opt)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("%s: error = %v, want it refused with %q", tt.name, err, tt.want)
 			}
@@ -74,7 +73,10 @@ func TestOllama(t *testing.T) {
 	})
 
 	t.Run("lists clef", func(t *testing.T) {
-		descs := p.ListActions(t.Context())
+		descs, err := p.ListActions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(descs) != 1 || descs[0].Name != "ollama-decisions/clef" {
 			t.Errorf("listed %d actions, want ollama-decisions/clef alone", len(descs))
 		}

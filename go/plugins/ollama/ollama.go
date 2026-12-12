@@ -33,14 +33,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal"
-	"github.com/firebase/genkit/go/plugins/internal/uri"
-	"github.com/invopop/jsonschema"
+	"genkit.dev/genkit/v2/schema"
+
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/logger"
 )
 
 const (
@@ -61,15 +58,15 @@ var (
 		"granite3.2-vision", "granite3.1-moe", "cogito", "command-r7b", "firefunction-v2",
 		"granite3.3", "command-a", "command-r7b-arabic", "gpt-oss",
 	}
-	roleMapping = map[ai.Role]string{
-		ai.RoleUser:   "user",
-		ai.RoleModel:  "assistant",
-		ai.RoleSystem: "system",
-		ai.RoleTool:   "tool",
+	roleMapping = map[genkit.Role]string{
+		genkit.RoleUser:   "user",
+		genkit.RoleModel:  "assistant",
+		genkit.RoleSystem: "system",
+		genkit.RoleTool:   "tool",
 	}
 	// defaultOllamaSupports preserves the historical fallback for dynamically
 	// discovered Ollama models when capability detection is unavailable.
-	defaultOllamaSupports = ai.ModelSupports{
+	defaultOllamaSupports = genkit.ModelSupports{
 		Multiturn:  true,
 		Media:      true,
 		Tools:      true,
@@ -153,8 +150,8 @@ func (o *Ollama) modelCapabilitiesContext(parent context.Context) (context.Conte
 
 // modelSupportsFromCapabilities derives ModelSupports from capabilities reported
 // by the Ollama /api/show endpoint.
-func modelSupportsFromCapabilities(caps []string) *ai.ModelSupports {
-	return &ai.ModelSupports{
+func modelSupportsFromCapabilities(caps []string) *genkit.ModelSupports {
+	return &genkit.ModelSupports{
 		Multiturn:  true,
 		SystemRole: true,
 		Tools:      slices.Contains(caps, "tools"),
@@ -165,8 +162,8 @@ func modelSupportsFromCapabilities(caps []string) *ai.ModelSupports {
 
 // modelSupportsFromStaticLists preserves the fallback used by explicitly
 // defined models when the server does not report capabilities.
-func modelSupportsFromStaticLists(modelName string) *ai.ModelSupports {
-	return &ai.ModelSupports{
+func modelSupportsFromStaticLists(modelName string) *genkit.ModelSupports {
+	return &genkit.ModelSupports{
 		Multiturn:  true,
 		SystemRole: true,
 		Tools:      slices.Contains(toolSupportedModels, modelName),
@@ -200,14 +197,14 @@ func (o *Ollama) listLocalModels(ctx context.Context) ([]ollamaLocalModel, error
 // DefineModel registers an Ollama model with g. A nil opts takes the
 // capabilities discovery has already found for the model, or the static
 // fallback when it has not been asked about.
-func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.ModelOptions) ai.Model {
+func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *genkit.ModelOptions) *genkit.Model {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.initted {
 		panic("ollama.Init not called")
 	}
 
-	var modelOpts ai.ModelOptions
+	var modelOpts genkit.ModelOptions
 	if opts != nil {
 		modelOpts = *opts
 	} else {
@@ -220,18 +217,18 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.M
 		}
 		// Only chat models use /api/chat, which is the endpoint that accepts tools.
 		supports.Tools = model.Type == "chat" && supports.Tools
-		modelOpts = ai.ModelOptions{
+		modelOpts = genkit.ModelOptions{
 			Label:    model.Name,
 			Supports: supports,
 			Versions: []string{},
 		}
 	}
 
-	meta := &ai.ModelOptions{
-		Label:        internal.ProviderLabel("Ollama", model.Name),
+	meta := &genkit.ModelOptions{
+		Label:        providerLabel("Ollama", model.Name),
 		Supports:     modelOpts.Supports,
 		Versions:     []string{},
-		ConfigSchema: core.InferSchemaMap(GenerateContentConfig{}),
+		ConfigSchema: schema.Infer(GenerateContentConfig{}),
 	}
 	gen := &generator{
 		model:         model,
@@ -239,19 +236,20 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.M
 		timeout:       o.Timeout,
 		client:        o.client,
 		headers:       o.headers,
+		media:         meta.Supports != nil && meta.Supports.Media,
 	}
-	return genkit.DefineModel(g, api.NewName(provider, model.Name), meta, gen.generate)
+	return genkit.DefineModel(g, action.NewName(provider, model.Name), meta, gen.generateAny)
 }
 
 // IsDefinedModel reports whether a model is defined.
 func IsDefinedModel(g *genkit.Genkit, name string) bool {
-	return genkit.LookupModel(g, api.NewName(provider, name)) != nil
+	return genkit.LookupModel(g, action.NewName(provider, name)) != nil
 }
 
-// Model returns the [ai.Model] with the given name.
+// Model returns the [genkit.Model] with the given name.
 // It returns nil if the model was not configured.
-func Model(g *genkit.Genkit, name string) ai.Model {
-	return genkit.LookupModel(g, api.NewName(provider, name))
+func Model(g *genkit.Genkit, name string) *genkit.Model {
+	return genkit.LookupModel(g, action.NewName(provider, name))
 }
 
 // ModelDefinition represents a model with its name and api.
@@ -266,6 +264,9 @@ type generator struct {
 	timeout       int
 	client        *http.Client
 	headers       http.Header
+	// media reports whether the model reads images, which decides whether
+	// the images a tool returns are sent to it or described in a note.
+	media bool
 }
 
 type ollamaMessage struct {
@@ -274,6 +275,8 @@ type ollamaMessage struct {
 	Images    []string         `json:"images,omitempty"`
 	ToolCalls []ollamaToolCall `json:"tool_calls,omitempty"`
 	Thinking  string           `json:"thinking,omitempty"`
+	// ToolName names the tool whose result a tool message carries.
+	ToolName string `json:"tool_name,omitempty"`
 }
 
 // ThinkOption controls thinking/reasoning behavior for models that support it.
@@ -331,17 +334,17 @@ func (t *ThinkOption) UnmarshalJSON(data []byte) error {
 }
 
 // JSONSchema returns a schema allowing either a boolean or a string.
-func (ThinkOption) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{
-		OneOf: []*jsonschema.Schema{
-			{Type: "boolean"},
-			{Type: "string"},
+func (ThinkOption) JSONSchema() map[string]any {
+	return map[string]any{
+		"oneOf": []any{
+			map[string]any{"type": "boolean"},
+			map[string]any{"type": "string"},
 		},
 	}
 }
 
 // GenerateContentConfig is the per-request configuration an Ollama model
-// accepts through [ai.WithConfig]. Every field is optional; an unset one takes
+// accepts through [genkit.WithConfig]. Every field is optional; an unset one takes
 // the model's own default.
 type GenerateContentConfig struct {
 	// Think controls thinking/reasoning mode.
@@ -432,13 +435,13 @@ type ollamaUsage struct {
 	EvalCount             int `json:"eval_count"`
 }
 
-// toGenkit maps Ollama's counts onto [ai.GenerationUsage]'s convention.
+// toGenkit maps Ollama's counts onto [genkit.GenerationUsage]'s convention.
 // Thinking is inside eval_count with no separate count, so ThoughtsTokens
 // stays zero. The input is never less than its cached part, which an older
 // server reports with no prompt_eval_count.
-func (u ollamaUsage) toGenkit() *ai.GenerationUsage {
+func (u ollamaUsage) toGenkit() *genkit.GenerationUsage {
 	input := max(u.PromptEvalCount, u.PromptEvalCachedCount)
-	return &ai.GenerationUsage{
+	return &genkit.GenerationUsage{
 		InputTokens:         input,
 		CachedContentTokens: u.PromptEvalCachedCount,
 		OutputTokens:        u.EvalCount,
@@ -481,7 +484,7 @@ type Ollama struct {
 // briefly, so a server that was down is retried.
 type modelCapabilitiesCacheEntry struct {
 	digest   string
-	supports ai.ModelSupports
+	supports genkit.ModelSupports
 	detected bool
 	expires  time.Time
 }
@@ -494,14 +497,14 @@ func (o *Ollama) Name() string {
 // Init initializes the plugin.
 // Since Ollama models are locally hosted, the plugin doesn't initialize any default models.
 // After downloading a model, call [DefineModel] to use it.
-func (o *Ollama) Init(ctx context.Context) []api.Action {
+func (o *Ollama) Init(ctx context.Context) ([]action.Any, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.initted {
-		panic("ollama.Init already called")
+		return nil, errors.New("ollama.Init already called")
 	}
 	if o == nil || o.ServerAddress == "" {
-		panic("ollama: need ServerAddress")
+		return nil, errors.New("ollama: need ServerAddress")
 	}
 	o.initted = true
 	if o.Timeout == 0 {
@@ -516,12 +519,12 @@ func (o *Ollama) Init(ctx context.Context) []api.Action {
 		o.headers.Set("Authorization", "Bearer "+key)
 	}
 	o.capabilitiesCache = make(map[string]modelCapabilitiesCacheEntry)
-	return []api.Action{}
+	return nil, nil
 }
 
 // supportsCopy returns a copy of the entry's capabilities, so the model built
 // from it cannot reach the cache through the pointer.
-func (e modelCapabilitiesCacheEntry) supportsCopy() *ai.ModelSupports {
+func (e modelCapabilitiesCacheEntry) supportsCopy() *genkit.ModelSupports {
 	supports := e.supports
 	return &supports
 }
@@ -541,7 +544,7 @@ func (o *Ollama) cachedModelCapabilities(name, digest string) (modelCapabilities
 	return entry, true
 }
 
-func (o *Ollama) cacheModelSupports(name, digest string, supports *ai.ModelSupports, detected bool) {
+func (o *Ollama) cacheModelSupports(name, digest string, supports *genkit.ModelSupports, detected bool) {
 	if supports == nil {
 		return
 	}
@@ -568,12 +571,12 @@ func normalizeModelName(name string) string {
 
 // newModel creates an Ollama model without registering it in the Genkit registry.
 // It is used by ListActions (to generate ActionDesc) and ResolveAction (to return an Action).
-func (o *Ollama) newModel(name string, opts ai.ModelOptions) ai.Model {
-	meta := &ai.ModelOptions{
-		Label:        internal.ProviderLabel("Ollama", name),
+func (o *Ollama) newModel(name string, opts genkit.ModelOptions) *genkit.Model {
+	meta := &genkit.ModelOptions{
+		Label:        providerLabel("Ollama", name),
 		Supports:     opts.Supports,
 		Versions:     []string{},
-		ConfigSchema: core.InferSchemaMap(GenerateContentConfig{}),
+		ConfigSchema: schema.Infer(GenerateContentConfig{}),
 	}
 	gen := &generator{
 		model:         ModelDefinition{Name: name, Type: "chat"},
@@ -581,16 +584,16 @@ func (o *Ollama) newModel(name string, opts ai.ModelOptions) ai.Model {
 		timeout:       o.Timeout,
 		client:        o.client,
 		headers:       o.headers,
+		media:         meta.Supports != nil && meta.Supports.Media,
 	}
-	return ai.NewModel(api.NewName(provider, name), meta, gen.generate)
+	return genkit.NewModel(action.NewName(provider, name), meta, gen.generateAny)
 }
 
 // ListActions calls /api/tags to discover locally installed Ollama models.
-func (o *Ollama) ListActions(ctx context.Context) []api.ActionDesc {
+func (o *Ollama) ListActions(ctx context.Context) ([]action.Desc, error) {
 	models, err := o.listLocalModels(ctx)
 	if err != nil {
-		logger.Error(ctx, "unable to list ollama models", "error", err)
-		return nil
+		return nil, err
 	}
 
 	filtered := make([]ollamaLocalModel, 0, len(models))
@@ -602,7 +605,7 @@ func (o *Ollama) ListActions(ctx context.Context) []api.ActionDesc {
 		filtered = append(filtered, m)
 	}
 
-	supports := make([]*ai.ModelSupports, len(filtered))
+	supports := make([]*genkit.ModelSupports, len(filtered))
 	var wg sync.WaitGroup
 	querySlots := make(chan struct{}, maxConcurrentCapabilityQueries)
 
@@ -640,34 +643,26 @@ scheduleQueries:
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		logger.Warn(ctx, "ollama model discovery canceled", "error", err)
-		return nil
+		return nil, err
 	}
 
-	actions := make([]api.ActionDesc, 0, len(filtered))
+	actions := make([]action.Desc, 0, len(filtered))
 	for i, m := range filtered {
-		model := o.newModel(m.Name, ai.ModelOptions{Supports: supports[i]})
-		if action, ok := model.(api.Action); ok {
-			actions = append(actions, action.Desc())
-		}
+		actions = append(actions, o.newModel(m.Name, genkit.ModelOptions{Supports: supports[i]}).Desc())
 	}
-	return actions
+	return actions, nil
 }
 
 // ResolveAction dynamically creates a model action on demand.
-func (o *Ollama) ResolveAction(atype api.ActionType, id string) api.Action {
-	if atype != api.ActionTypeModel {
+func (o *Ollama) ResolveAction(atype action.Type, id string) action.Any {
+	if atype != action.TypeModel {
 		return nil
 	}
 	supports := &defaultOllamaSupports
 	if cached, ok := o.cachedModelCapabilities(id, ""); ok {
 		supports = cached.supportsCopy()
 	}
-	model := o.newModel(id, ai.ModelOptions{Supports: supports})
-	if action, ok := model.(api.Action); ok {
-		return action
-	}
-	return nil
+	return o.newModel(id, genkit.ModelOptions{Supports: supports})
 }
 
 // Ptr returns a pointer to the given value.
@@ -676,7 +671,13 @@ func Ptr[T any](v T) *T {
 }
 
 // Generate makes a request to the Ollama API and processes the response.
-func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
+// generateAny is generate as an [genkit.ModelFunc] that takes its config
+// untyped: generate reads the config from the request itself.
+func (g *generator) generateAny(ctx context.Context, input *genkit.ModelRequest, _ any, cb func(context.Context, *genkit.ModelResponseChunk) error) (*genkit.ModelResponse, error) {
+	return g.generate(ctx, input, cb)
+}
+
+func (g *generator) generate(ctx context.Context, input *genkit.ModelRequest, cb func(context.Context, *genkit.ModelResponseChunk) error) (*genkit.ModelResponse, error) {
 	stream := cb != nil
 	var payload any
 	var thinkingEnabled bool
@@ -684,7 +685,7 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 
 	// Extract images from the request. Ollama will handle unsupported media
 	// gracefully, matching the JS plugin behavior of unconditionally forwarding images.
-	images, err := concatImages(input, []ai.Role{ai.RoleUser, ai.RoleModel})
+	images, err := concatImages(input, []genkit.Role{genkit.RoleUser, genkit.RoleModel})
 	if err != nil {
 		return nil, fmt.Errorf("failed to grab image parts: %v", err)
 	}
@@ -692,8 +693,8 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 	if !isChatModel {
 		payload = ollamaModelRequest{
 			Model:  g.model.Name,
-			Prompt: concatMessages(input, []ai.Role{ai.RoleUser, ai.RoleModel, ai.RoleTool}),
-			System: concatMessages(input, []ai.Role{ai.RoleSystem}),
+			Prompt: concatMessages(input, []genkit.Role{genkit.RoleUser, genkit.RoleModel, genkit.RoleTool}),
+			System: concatMessages(input, []genkit.Role{genkit.RoleSystem}),
 			Images: images,
 			Stream: stream,
 		}
@@ -701,6 +702,14 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 		var messages []*ollamaMessage
 		// Translate all messages to ollama message format.
 		for _, m := range input.Messages {
+			if m.Role == genkit.RoleTool && slices.ContainsFunc(m.Content, (*genkit.Part).IsToolResponse) {
+				tm, err := toolMessages(m.Content, g.media)
+				if err != nil {
+					return nil, fmt.Errorf("failed to convert tool responses: %v", err)
+				}
+				messages = append(messages, tm...)
+				continue
+			}
 			message, err := convertParts(m.Role, m.Content)
 			if err != nil {
 				return nil, fmt.Errorf("failed to convert message parts: %v", err)
@@ -775,7 +784,7 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 			return nil, fmt.Errorf("failed to read response body: %w", err)
 		}
 
-		var response *ai.ModelResponse
+		var response *genkit.ModelResponse
 		if isChatModel {
 			response, err = translateChatResponse(body, thinkingEnabled)
 		} else {
@@ -787,7 +796,7 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 		response.Request = input
 		return response, nil
 	} else {
-		var chunks []*ai.ModelResponseChunk
+		var chunks []*genkit.ModelResponseChunk
 		var usage ollamaUsage
 		decoder := json.NewDecoder(resp.Body)
 		chunkCount := 0
@@ -801,7 +810,7 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 			}
 			chunkCount++
 
-			var chunk *ai.ModelResponseChunk
+			var chunk *genkit.ModelResponseChunk
 			var u ollamaUsage
 			if isChatModel {
 				chunk, u, err = translateChatChunk(string(raw))
@@ -821,27 +830,27 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 		}
 
 		// Create a final response with the merged chunks
-		finalResponse := &ai.ModelResponse{
+		finalResponse := &genkit.ModelResponse{
 			Request:      input,
-			FinishReason: ai.FinishReason("stop"),
-			Message: &ai.Message{
-				Role: ai.RoleModel,
+			FinishReason: genkit.FinishReason("stop"),
+			Message: &genkit.Message{
+				Role: genkit.RoleModel,
 			},
 			Usage: usage.toGenkit(),
 		}
 		// Add all the merged content to the final response's candidate
-		var content []*ai.Part
+		var content []*genkit.Part
 		for _, chunk := range chunks {
 			content = append(content, chunk.Content...)
 		}
-		finalResponse.Message.Content = internal.MergeAdjacentText(content)
+		finalResponse.Message.Content = genkit.MergeAdjacentText(content)
 		return finalResponse, nil // Return the final merged response
 
 	}
 }
 
 // convertTools converts Genkit tool definitions to Ollama tool format
-func convertTools(tools []*ai.ToolDefinition) ([]ollamaTool, error) {
+func convertTools(tools []*genkit.ToolDefinition) ([]ollamaTool, error) {
 	ollamaTools := make([]ollamaTool, 0, len(tools))
 	for _, tool := range tools {
 		ollamaTools = append(ollamaTools, ollamaTool{
@@ -856,7 +865,7 @@ func convertTools(tools []*ai.ToolDefinition) ([]ollamaTool, error) {
 	return ollamaTools, nil
 }
 
-func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
+func convertParts(role genkit.Role, parts []*genkit.Part) (*ollamaMessage, error) {
 	message := &ollamaMessage{
 		Role: roleMapping[role],
 	}
@@ -867,7 +876,7 @@ func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
 		if part.IsText() {
 			contentBuilder.WriteString(part.Text)
 		} else if part.IsMedia() {
-			_, data, err := uri.Data(part)
+			_, data, err := part.InlineData()
 			if err != nil {
 				return nil, fmt.Errorf("failed to extract media data: %v", err)
 			}
@@ -882,12 +891,11 @@ func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
 				},
 			})
 		} else if part.IsToolResponse() {
-			toolResp := part.ToolResponse
-			outputJSON, err := json.Marshal(toolResp.Output)
+			output, err := toolOutputText(part.ToolResponse.Output)
 			if err != nil {
-				return nil, fmt.Errorf("failed to marshal tool response: %v", err)
+				return nil, err
 			}
-			contentBuilder.WriteString(string(outputJSON))
+			contentBuilder.WriteString(output)
 		} else if part.IsReasoning() {
 			contentBuilder.WriteString(part.Text)
 		} else {
@@ -905,11 +913,100 @@ func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
 	return message, nil
 }
 
+// toolMessages converts the tool responses among parts to one tool message
+// each, named for its tool. A tool message carries only text, so a
+// response's text content follows its output, and the inline images it
+// returns go in one user message after the tool messages when media, the
+// model's support for images, is set. Any other content is described in a
+// note. A response whose output is nil but whose content
+// says something sends no output, rather than a "null" ahead of what the
+// tool returned.
+func toolMessages(parts []*genkit.Part, media bool) ([]*ollamaMessage, error) {
+	var messages []*ollamaMessage
+	var images []string
+	for _, p := range parts {
+		if !p.IsToolResponse() {
+			continue
+		}
+		resp := p.ToolResponse
+		var text []string
+		for _, c := range resp.Content {
+			switch {
+			case c == nil:
+			case c.IsText():
+				text = append(text, c.Text)
+			case c.IsMedia():
+				if image, ok := ollamaImage(c); ok && media {
+					images = append(images, image)
+				} else {
+					text = append(text, fmt.Sprintf("[%s content omitted: not supported by the model]", cmp.Or(mediaType(c), "media")))
+				}
+			case c.IsResource() && c.Resource != nil:
+				text = append(text, "Resource: "+c.Resource.URI)
+			case c.IsData():
+				text = append(text, c.DataString())
+			default:
+				b, err := json.Marshal(c)
+				if err != nil {
+					return nil, fmt.Errorf("failed to marshal tool response content: %v", err)
+				}
+				text = append(text, string(b))
+			}
+		}
+		if resp.Output != nil || len(text) == 0 {
+			output, err := toolOutputText(resp.Output)
+			if err != nil {
+				return nil, err
+			}
+			text = slices.Insert(text, 0, output)
+		}
+		messages = append(messages, &ollamaMessage{
+			Role:     roleMapping[genkit.RoleTool],
+			Content:  strings.Join(text, "\n\n"),
+			ToolName: resp.Name,
+		})
+	}
+	if len(images) > 0 {
+		messages = append(messages, &ollamaMessage{
+			Role:    roleMapping[genkit.RoleUser],
+			Content: "Images returned by the tool calls above:",
+			Images:  images,
+		})
+	}
+	return messages, nil
+}
+
+// ollamaImage returns the base64 data of an inline image, the form Ollama
+// takes images in, and false for any other media.
+func ollamaImage(p *genkit.Part) (string, bool) {
+	if !strings.HasPrefix(p.Text, "data:") || !strings.HasPrefix(mediaType(p), "image/") {
+		return "", false
+	}
+	_, data, err := p.InlineData()
+	if err != nil {
+		return "", false
+	}
+	return base64.StdEncoding.EncodeToString(data), true
+}
+
+// mediaType returns a media part's type, lowercased and without parameters:
+// the declared content type, or else the one its data URI names.
+func mediaType(p *genkit.Part) string {
+	contentType := p.ContentType
+	if contentType == "" {
+		if rest, ok := strings.CutPrefix(p.Text, "data:"); ok {
+			contentType, _, _ = strings.Cut(rest, ",")
+		}
+	}
+	contentType, _, _ = strings.Cut(contentType, ";")
+	return strings.ToLower(strings.TrimSpace(contentType))
+}
+
 // translateChatResponse translates Ollama chat response into a genkit response.
 // When thinkingEnabled is true, the function will also parse <think>/<thinking>
 // tags from content text as a fallback for models that don't return a dedicated
 // "thinking" JSON field.
-func translateChatResponse(responseData []byte, thinkingEnabled bool) (*ai.ModelResponse, error) {
+func translateChatResponse(responseData []byte, thinkingEnabled bool) (*genkit.ModelResponse, error) {
 	var response ollamaChatResponse
 
 	if err := json.Unmarshal(responseData, &response); err != nil {
@@ -919,17 +1016,17 @@ func translateChatResponse(responseData []byte, thinkingEnabled bool) (*ai.Model
 		return nil, fmt.Errorf("server reported an error: %s", response.Error)
 	}
 
-	modelResponse := &ai.ModelResponse{
-		FinishReason: ai.FinishReason("stop"),
-		Message: &ai.Message{
-			Role: ai.RoleModel,
+	modelResponse := &genkit.ModelResponse{
+		FinishReason: genkit.FinishReason("stop"),
+		Message: &genkit.Message{
+			Role: genkit.RoleModel,
 		},
 		Usage: response.toGenkit(),
 	}
 
 	// Check for thinking/reasoning in the dedicated JSON field first.
 	if response.Message.Thinking != "" {
-		aiPart := ai.NewReasoningPart(response.Message.Thinking, nil)
+		aiPart := genkit.NewReasoningPart(response.Message.Thinking, nil)
 		modelResponse.Message.Content = append(modelResponse.Message.Content, aiPart)
 	} else if thinkingEnabled {
 		// Only parse <think>/<thinking> tags from content when thinking was
@@ -938,7 +1035,7 @@ func translateChatResponse(responseData []byte, thinkingEnabled bool) (*ai.Model
 		// incorrectly hijacked.
 		thinking, content := parseThinking(response.Message.Content)
 		if thinking != "" {
-			aiPart := ai.NewReasoningPart(thinking, nil)
+			aiPart := genkit.NewReasoningPart(thinking, nil)
 			modelResponse.Message.Content = append(modelResponse.Message.Content, aiPart)
 			response.Message.Content = content
 		}
@@ -946,18 +1043,18 @@ func translateChatResponse(responseData []byte, thinkingEnabled bool) (*ai.Model
 
 	if len(response.Message.ToolCalls) > 0 {
 		for _, toolCall := range response.Message.ToolCalls {
-			toolRequest := &ai.ToolRequest{
+			toolRequest := &genkit.ToolRequest{
 				Name:  toolCall.Function.Name,
 				Input: toolCall.Function.Arguments,
 			}
-			toolPart := ai.NewToolRequestPart(toolRequest)
+			toolPart := genkit.NewToolRequestPart(toolRequest)
 			modelResponse.Message.Content = append(modelResponse.Message.Content, toolPart)
 		}
 	}
 
 	// Add remaining content as text if present
 	if response.Message.Content != "" {
-		aiPart := ai.NewTextPart(response.Message.Content)
+		aiPart := genkit.NewTextPart(response.Message.Content)
 		modelResponse.Message.Content = append(modelResponse.Message.Content, aiPart)
 	}
 
@@ -965,7 +1062,7 @@ func translateChatResponse(responseData []byte, thinkingEnabled bool) (*ai.Model
 }
 
 // translateModelResponse translates Ollama generate response into a genkit response.
-func translateModelResponse(responseData []byte) (*ai.ModelResponse, error) {
+func translateModelResponse(responseData []byte) (*genkit.ModelResponse, error) {
 	var response ollamaModelResponse
 
 	if err := json.Unmarshal(responseData, &response); err != nil {
@@ -975,22 +1072,22 @@ func translateModelResponse(responseData []byte) (*ai.ModelResponse, error) {
 		return nil, fmt.Errorf("server reported an error: %s", response.Error)
 	}
 
-	modelResponse := &ai.ModelResponse{
-		FinishReason: ai.FinishReason("stop"),
-		Message: &ai.Message{
-			Role: ai.RoleModel,
+	modelResponse := &genkit.ModelResponse{
+		FinishReason: genkit.FinishReason("stop"),
+		Message: &genkit.Message{
+			Role: genkit.RoleModel,
 		},
 		Usage: response.toGenkit(),
 	}
 
-	aiPart := ai.NewTextPart(response.Response)
+	aiPart := genkit.NewTextPart(response.Response)
 	modelResponse.Message.Content = append(modelResponse.Message.Content, aiPart)
 	return modelResponse, nil
 }
 
 // translateChatChunk translates an Ollama chat stream chunk into a genkit
 // chunk, and returns the token counts it carries, which only the last has.
-func translateChatChunk(input string) (*ai.ModelResponseChunk, ollamaUsage, error) {
+func translateChatChunk(input string) (*genkit.ModelResponseChunk, ollamaUsage, error) {
 	var response ollamaChatResponse
 
 	if err := json.Unmarshal([]byte(input), &response); err != nil {
@@ -999,25 +1096,25 @@ func translateChatChunk(input string) (*ai.ModelResponseChunk, ollamaUsage, erro
 	if response.Error != "" {
 		return nil, ollamaUsage{}, fmt.Errorf("server reported an error: %s", response.Error)
 	}
-	chunk := &ai.ModelResponseChunk{}
+	chunk := &genkit.ModelResponseChunk{}
 
 	// Check for thinking/reasoning first
 	if response.Message.Thinking != "" {
-		aiPart := ai.NewReasoningPart(response.Message.Thinking, nil)
+		aiPart := genkit.NewReasoningPart(response.Message.Thinking, nil)
 		chunk.Content = append(chunk.Content, aiPart)
 	}
 
 	if response.Message.Content != "" {
-		aiPart := ai.NewTextPart(response.Message.Content)
+		aiPart := genkit.NewTextPart(response.Message.Content)
 		chunk.Content = append(chunk.Content, aiPart)
 	}
 	if len(response.Message.ToolCalls) > 0 {
 		for _, toolCall := range response.Message.ToolCalls {
-			toolRequest := &ai.ToolRequest{
+			toolRequest := &genkit.ToolRequest{
 				Name:  toolCall.Function.Name,
 				Input: toolCall.Function.Arguments,
 			}
-			toolPart := ai.NewToolRequestPart(toolRequest)
+			toolPart := genkit.NewToolRequestPart(toolRequest)
 			chunk.Content = append(chunk.Content, toolPart)
 		}
 	}
@@ -1028,7 +1125,7 @@ func translateChatChunk(input string) (*ai.ModelResponseChunk, ollamaUsage, erro
 // translateGenerateChunk translates an Ollama generate stream chunk into a
 // genkit chunk, and returns the token counts it carries, which only the last
 // has.
-func translateGenerateChunk(input string) (*ai.ModelResponseChunk, ollamaUsage, error) {
+func translateGenerateChunk(input string) (*genkit.ModelResponseChunk, ollamaUsage, error) {
 	var response ollamaModelResponse
 
 	if err := json.Unmarshal([]byte(input), &response); err != nil {
@@ -1037,15 +1134,15 @@ func translateGenerateChunk(input string) (*ai.ModelResponseChunk, ollamaUsage, 
 	if response.Error != "" {
 		return nil, ollamaUsage{}, fmt.Errorf("server reported an error: %s", response.Error)
 	}
-	chunk := &ai.ModelResponseChunk{}
-	aiPart := ai.NewTextPart(response.Response)
+	chunk := &genkit.ModelResponseChunk{}
+	aiPart := genkit.NewTextPart(response.Response)
 	chunk.Content = append(chunk.Content, aiPart)
 	return chunk, response.ollamaUsage, nil
 }
 
 // concatMessages translates a list of messages into a prompt-style format
-func concatMessages(input *ai.ModelRequest, roles []ai.Role) string {
-	roleSet := make(map[ai.Role]bool)
+func concatMessages(input *genkit.ModelRequest, roles []genkit.Role) string {
+	roleSet := make(map[genkit.Role]bool)
 	for _, role := range roles {
 		roleSet[role] = true // Create a set for faster lookup
 	}
@@ -1066,8 +1163,8 @@ func concatMessages(input *ai.ModelRequest, roles []ai.Role) string {
 }
 
 // concatImages grabs the images from genkit message parts
-func concatImages(input *ai.ModelRequest, roleFilter []ai.Role) ([]string, error) {
-	roleSet := make(map[ai.Role]bool)
+func concatImages(input *genkit.ModelRequest, roleFilter []genkit.Role) ([]string, error) {
+	roleSet := make(map[genkit.Role]bool)
 	for _, role := range roleFilter {
 		roleSet[role] = true
 	}
@@ -1083,7 +1180,7 @@ func concatImages(input *ai.ModelRequest, roleFilter []ai.Role) ([]string, error
 				}
 
 				// Get the media type and data
-				mediaType, data, err := uri.Data(part)
+				mediaType, data, err := part.InlineData()
 				if err != nil {
 					return nil, fmt.Errorf("failed to extract image data: %v", err)
 				}
@@ -1115,4 +1212,17 @@ func parseThinking(content string) (string, string) {
 
 	rest := thinkingRegex.ReplaceAllString(content, "")
 	return strings.Join(thinkingParts, "\n\n"), strings.TrimSpace(rest)
+}
+
+// toolOutputText returns the text of a tool's output for its tool message: a
+// string as it is, as in the JS plugin, and any other value as JSON.
+func toolOutputText(output any) (string, error) {
+	if s, ok := output.(string); ok {
+		return s, nil
+	}
+	b, err := json.Marshal(output)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal tool response: %v", err)
+	}
+	return string(b), nil
 }

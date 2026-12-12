@@ -45,10 +45,9 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/anthropic"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/compat_oai/anthropic"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 )
 
 // JokeRequest is what the flow takes. A struct rather than a bare string lets
@@ -72,16 +71,19 @@ func main() {
 	ctx := context.Background()
 
 	// The plugin reads the API key from the ANTHROPIC_API_KEY environment variable.
-	g := genkit.Init(ctx, genkit.WithPlugins(&anthropic.Anthropic{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&anthropic.Anthropic{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.
 	genkit.DefineStreamingFlow(g, "jokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk ai.ModelStreamCallback) (string, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.ModelStreamCallback) (string, error) {
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a joke about %s.", input.Topic),
-				ai.WithStreaming(sendChunk),
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a joke about %s.", input.Topic),
+				genkit.WithStreaming(sendChunk),
 			)
 			if err != nil {
 				return "", fmt.Errorf("could not generate joke: %w", err)
@@ -94,9 +96,9 @@ func main() {
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

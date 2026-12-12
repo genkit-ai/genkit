@@ -26,12 +26,26 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
+	"genkit.dev/genkit/plugins/compat_oai/internal/oaitest"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
+
+func TestContract(t *testing.T) {
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:        "anthropic",
+		APIKeyEnv:       "ANTHROPIC_API_KEY",
+		BasePath:        "/v1",
+		DefaultModel:    "claude-haiku-4-5-20251001",
+		SkipAPIKeyCheck: true,
+		SkipPrecedence:  true,
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &Anthropic{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+	})
+}
 
 // TestChatConfigApply pins the wire contract of the Claude compat config: the
 // camelCase fields land on their snake_case counterparts and thinking rides
@@ -78,13 +92,13 @@ func TestChatConfigApply(t *testing.T) {
 // config contract, without the OpenAI fields Anthropic documents as ignored.
 func TestModelConfigSchema(t *testing.T) {
 	a := &Anthropic{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	m := genkit.LookupModel(g, "anthropic/claude-haiku-4-5-20251001")
 	if m == nil {
 		t.Fatal("claude-haiku-4-5-20251001 not registered by Init")
 	}
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
+	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
 		t.Fatalf("model metadata missing")
 	}
@@ -151,13 +165,13 @@ func TestThinkingBudgetFloorRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModel(ModelRef("claude-haiku-4-5-20251001", &ChatConfig{
+		genkit.WithModel(ModelRef("claude-haiku-4-5-20251001", &ChatConfig{
 			Thinking: &ThinkingConfig{Type: "enabled", BudgetTokens: 512},
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want the 512-token budget rejected")
@@ -178,13 +192,13 @@ func TestDocumentRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModel(ModelRef("claude-sonnet-4-6", nil)),
-		ai.WithMessages(ai.NewUserMessage(
-			ai.NewTextPart("Summarize this."),
-			ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQ="),
+		genkit.WithModel(ModelRef("claude-sonnet-4-6", nil)),
+		genkit.WithMessages(genkit.NewUserMessage(
+			genkit.NewTextPart("Summarize this."),
+			genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQ="),
 		)),
 	)
 	if got := status.Of(err); got != status.InvalidArgument {
@@ -212,17 +226,17 @@ func TestModelRef(t *testing.T) {
 // resolves on demand under either name form, and a [Anthropic.Models] entry
 // describes it without anything having to register it first.
 func TestUncuratedModelResolves(t *testing.T) {
-	a := &Anthropic{Models: map[string]ai.ModelOptions{
+	a := &Anthropic{Models: map[string]genkit.ModelOptions{
 		"claude-something-new": {Label: "Something New"},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	for _, name := range []string{"claude-something-new", "anthropic/claude-something-new"} {
 		m := genkit.LookupModel(g, "anthropic/"+strings.TrimPrefix(name, "anthropic/"))
 		if m == nil {
 			t.Fatalf("LookupModel(%q) = nil, want the model resolved on demand", name)
 		}
-		if got := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)["label"]; got != "Something New" {
+		if got := m.Desc().Metadata["model"].(map[string]any)["label"]; got != "Something New" {
 			t.Errorf("%s label = %v, want the Models entry's", name, got)
 		}
 	}
@@ -272,10 +286,14 @@ func TestDynamicListingAndResolution(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	listed := map[string]bool{}
-	for _, desc := range plugin.ListActions(ctx) {
+	gotDescs, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, desc := range gotDescs {
 		listed[desc.Name] = true
 		if desc.Name == "anthropic/claude-brand-new" {
 			model := desc.Metadata["model"].(map[string]any)
@@ -299,8 +317,8 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	mu.Unlock()
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("anthropic/claude-brand-new"),
-		ai.WithPrompt("hi"),
+		genkit.WithModelName("anthropic/claude-brand-new"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() with an uncurated model error = %v", err)
@@ -343,12 +361,12 @@ func TestPluginConfigPrecedence(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{APIKey: "struct-key"}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	plugin.ListActions(ctx)
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithModelName("anthropic/claude-haiku-4-5-20251001"),
-		ai.WithPrompt("hi"),
+		genkit.WithModelName("anthropic/claude-haiku-4-5-20251001"),
+		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -389,12 +407,12 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	t.Setenv("ANTHROPIC_BASE_URL", server.URL)
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&Anthropic{}))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&Anthropic{}))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("anthropic/claude-haiku-4-5-20251001"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(map[string]any{
+		genkit.WithModelName("anthropic/claude-haiku-4-5-20251001"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{"type": "enabled", "budgetTokens": 2048},
 			"extra": map[string]any{
 				"thinking":       map[string]any{"type": "disabled"},
@@ -443,10 +461,14 @@ func TestListingStopsOnStuckCursor(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{}
-	genkit.Init(ctx, genkit.WithPlugins(plugin))
+	genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	listed := false
-	for _, desc := range plugin.ListActions(ctx) {
+	gotDescs, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, desc := range gotDescs {
 		if desc.Name == "anthropic/claude-stuck" {
 			listed = true
 		}

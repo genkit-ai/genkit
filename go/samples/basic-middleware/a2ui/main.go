@@ -16,7 +16,7 @@
 
 // This sample serves an A2UI-enabled agent over HTTP, compatible with the
 // browser frontend in js/testapps/a2ui/web. The whole A2UI integration is the
-// a2ui middleware in the agent's inline prompt (`ai.WithUse(&a2uix.Surfaces{})`):
+// a2ui middleware in the agent's inline prompt (`genkit.WithUse(&a2uix.Surfaces{})`):
 // it injects the catalog's capabilities into the system prompt and rewrites the
 // model's a2ui fenced blocks into a2ui data parts that the client renderer
 // consumes.
@@ -51,17 +51,16 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	a2uix "github.com/firebase/genkit/go/plugins/a2ui/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	"github.com/firebase/genkit/go/plugins/server"
+	a2uix "genkit.dev/genkit/plugins/a2ui/exp"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	"genkit.dev/genkit/v2/genkithttp"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
+	"genkit.dev/genkit/v2/middleware"
 )
 
 // weatherInput is the getWeather tool's input.
@@ -82,11 +81,14 @@ func main() {
 
 	// Experimental mode is required for agents. Registering the A2UI plugin is
 	// optional (it surfaces the middleware in the Dev UI); the middleware works
-	// via ai.WithUse regardless.
-	g := genkit.Init(ctx,
+	// via genkit.WithUse regardless.
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &a2uix.A2UI{}),
 		genkit.WithExperimental(),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Register the bundled basic catalog in the registry so it shows up in the
 	// Dev UI (GET /api/values?type=a2ui-catalog) alongside any custom catalogs.
@@ -98,7 +100,7 @@ func main() {
 
 	// A demo tool the model can call to fetch (fake) weather data.
 	getWeather := genkit.DefineTool(g, "getWeather", "Gets the current weather for a given city.",
-		func(_ *ai.ToolContext, in weatherInput) (weatherOutput, error) {
+		func(_ context.Context, in weatherInput) (weatherOutput, error) {
 			// Deterministic pseudo-random values so the demo is stable per-city.
 			var seed int
 			for _, c := range in.City {
@@ -118,57 +120,55 @@ func main() {
 	// An in-memory session store makes state server-managed, so the browser
 	// only needs to pass a session id (remoteAgent handles that for it).
 	uiAgent := genkitx.DefineAgent(g, "uiAgent",
-		aix.InlinePrompt{
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithSystem(`You are a helpful assistant that can render rich UI.
+		genkitx.InlinePrompt{
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithSystem(`You are a helpful assistant that can render rich UI.
 Prefer rendering an A2UI surface whenever a result is clearer shown than told —
 for example weather, comparisons, lists, forms, or anything interactive. Keep any
 prose brief; put the substance in the UI. When asked about weather, call the
 getWeather tool, then render a nice Card/Column summarizing it (temperature,
 condition, humidity). Feel free to add a Button (e.g. "Refresh") when useful.`),
-			ai.WithTools(getWeather),
+			genkit.WithTools(getWeather),
 			// Retry transient model failures (UNAVAILABLE, RESOURCE_EXHAUSTED,
 			// etc.) with exponential backoff before giving up.
-			ai.WithUse(&middleware.Retry{MaxRetries: 5}),
-			ai.WithUse(&a2uix.Surfaces{}), // defaults to the bundled basic catalog
+			genkit.WithUse(&middleware.Retry{MaxRetries: 5}),
+			genkit.WithUse(&a2uix.Surfaces{}), // defaults to the bundled basic catalog
 		},
-		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// Serve the agent at /api/uiAgent, the endpoint the web UI's
-	// remoteAgent({ url: '/api/uiAgent' }) talks to, plus the companion
-	// endpoints it derives from that base (/getSnapshot and /abort). Each
-	// handler is wrapped with permissive CORS so the browser can reach it
-	// (a no-op behind the Vite proxy, but handy for `pnpm dev`). The routes
-	// also register bare paths (without the POST method prefix) so the CORS
-	// preflight OPTIONS requests are matched.
+	// remoteAgent({ url: '/api/uiAgent' }) talks to, plus its companion
+	// endpoints (/getSnapshot, /waitForSnapshot, and /abort), wrapped with
+	// permissive CORS so the browser can reach it during `pnpm dev`.
 	mux := http.NewServeMux()
-	handle := func(path string, a api.Action) {
-		mux.Handle(path, withCORS(genkit.Handler(a)))
+	for _, rt := range genkithttpx.AgentRoutes("/api/uiAgent", uiAgent) {
+		mux.Handle(rt.Pattern(), rt.Handler)
 	}
-	handle("/api/uiAgent", uiAgent)
-	handle("/api/uiAgent/getSnapshot", uiAgent.GetSnapshotAction())
-	handle("/api/uiAgent/abort", uiAgent.AbortAction())
 
 	log.Print("A2UI agent server listening on http://localhost:8080 (POST /api/uiAgent)")
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", allowAnyOrigin(mux)); err != nil {
 		log.Fatal(err)
 	}
 }
 
-// withCORS wraps h with permissive CORS headers so a browser served from a
-// different origin (e.g. the Vite dev server on :5173) can call the agent
-// directly. When using `pnpm preview`, requests are same-origin via the Vite
-// proxy and CORS is a no-op, but this keeps `pnpm dev` working too.
-func withCORS(h http.Handler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept, x-genkit-stream-id")
-		if r.Method == http.MethodOptions {
+// allowAnyOrigin lets the web UI, which `pnpm dev` serves from another port,
+// call the agent from the browser. It allows every origin, so it suits local
+// development only; in production use your router's CORS middleware or a
+// library such as github.com/rs/cors with your own origins.
+func allowAnyOrigin(next http.Handler) http.Handler {
+	allowed := strings.Join(genkithttp.DefaultAllowedHeaders(), ", ")
+	exposed := strings.Join(genkithttp.DefaultExposedHeaders(), ", ")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", "*")
+		h.Set("Access-Control-Expose-Headers", exposed)
+		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+			h.Set("Access-Control-Allow-Headers", allowed)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		h.ServeHTTP(w, r)
-	}
+		next.ServeHTTP(w, r)
+	})
 }

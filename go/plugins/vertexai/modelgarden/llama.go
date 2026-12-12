@@ -18,15 +18,16 @@ package modelgarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
+	"strings"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/openai/openai-go/option"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -61,14 +62,17 @@ func (l *Llama) Name() string { return llamaPluginName }
 // Init initializes the Vertex AI Model Garden Llama plugin and registers all
 // known Llama MaaS models. After calling Init you may call DefineModel to
 // register additional Llama models.
-func (l *Llama) Init(ctx context.Context) []api.Action {
+func (l *Llama) Init(ctx context.Context) ([]action.Any, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
-	projectID, location := resolveVertexMaasEnv(l.ProjectID, l.Location)
+	projectID, location, err := resolveVertexMaasEnv(l.ProjectID, l.Location)
+	if err != nil {
+		return nil, err
+	}
 
 	// The token source and oauth2 client outlive Init's ctx — they back every
 	// future generate call. Detach from Init's cancellation so a short-lived
@@ -77,7 +81,7 @@ func (l *Llama) Init(ctx context.Context) []api.Action {
 	bgCtx := context.WithoutCancel(ctx)
 	ts, err := google.DefaultTokenSource(bgCtx, "https://www.googleapis.com/auth/cloud-platform")
 	if err != nil {
-		panic(fmt.Errorf("modelgarden llama: obtaining default Google token source: %w", err))
+		return nil, fmt.Errorf("modelgarden llama: obtaining default Google token source: %w", err)
 	}
 	httpClient := oauth2.NewClient(bgCtx, ts)
 
@@ -89,36 +93,42 @@ func (l *Llama) Init(ctx context.Context) []api.Action {
 	l.oai.Provider = provider
 	l.oai.Opts = openAIClientOptions(baseURL, httpClient)
 
-	var actions []api.Action
-	actions = append(actions, l.oai.Init(ctx)...)
+	actions, err := l.oai.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for name, opts := range LlamaModels {
 		actions = append(actions, l.oai.NewModel(name, opts))
 	}
 
 	l.initted = true
-	return actions
+	return actions, nil
 }
 
-// LlamaModel returns the Llama [ai.Model] with the given id, or nil if it was
+// LlamaModel returns the Llama [genkit.Model] with the given id, or nil if it was
 // not defined.
-func LlamaModel(g *genkit.Genkit, id string) ai.Model {
-	return genkit.LookupModel(g, api.NewName(provider, id))
+func LlamaModel(g *genkit.Genkit, id string) *genkit.Model {
+	return genkit.LookupModel(g, action.NewName(provider, id))
 }
 
 // DefineModel builds a Llama model. The model is not registered: register the
 // returned model with [genkit.RegisterAction] before generating with it.
-func (l *Llama) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, error) {
+func (l *Llama) DefineModel(name string, opts *genkit.ModelOptions) (*genkit.Model, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.initted {
 		return nil, fmt.Errorf("modelgarden llama: plugin not initialized")
 	}
 	if opts == nil {
-		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
+		return nil, fmt.Errorf("DefineModel called with nil genkit.ModelOptions")
 	}
 	return l.oai.NewModel(name, *opts), nil
 }
+
+const xGoogAPIClientHeader = "X-Goog-Api-Client"
+
+var googleAPIClientHeaderValue = "genkit-go/" + genkit.Version() + " gl-go/" + strings.TrimPrefix(runtime.Version(), "go")
 
 // openAIClientOptions builds the openai-go request options shared by Vertex AI
 // Model Garden plugins backed by compat_oai, including Genkit's
@@ -127,6 +137,6 @@ func openAIClientOptions(baseURL string, httpClient *http.Client) []option.Reque
 	return []option.RequestOption{
 		option.WithBaseURL(baseURL),
 		option.WithHTTPClient(httpClient),
-		option.WithHeader(internal.XGoogAPIClientHeader, internal.GoogleAPIClientHeader()),
+		option.WithHeader(xGoogAPIClientHeader, googleAPIClientHeaderValue),
 	}
 }

@@ -16,6 +16,7 @@ package livetest
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -28,8 +29,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/tool"
 )
 
 // The tools carry made-up names and made-up results, so a correct answer can
@@ -77,22 +78,22 @@ const orderCarrier = "Quokka Express"
 // fixtures holds the tools the cases share and the switches that steer the
 // stateful ones.
 type fixtures struct {
-	gablorken *ai.ToolAction[gablorkenInput, float64]
+	gablorken *genkit.Tool[gablorkenInput, float64]
 	// transfer interrupts for approval. Restarted with "approved" set in its
 	// resumed metadata, it completes with [transferCode].
-	transfer *ai.ToolAction[transferInput, transferResult]
+	transfer *genkit.Tool[transferInput, transferResult]
 	// lookupOrder fails while failLookups is above zero, decrementing it on
 	// each failure.
-	lookupOrder *ai.ToolAction[orderInput, orderResult]
+	lookupOrder *genkit.Tool[orderInput, orderResult]
 	failLookups atomic.Int32
 	// diagnostics blocks until its context ends, after signaling started,
 	// while holdDiagnostics is set, and reports at once otherwise: a model
 	// may run it again on a later turn, which must not stall.
-	diagnostics     *ai.ToolAction[diagnosticsInput, string]
+	diagnostics     *genkit.Tool[diagnosticsInput, string]
 	started         chan struct{}
 	holdDiagnostics atomic.Bool
 	// swatch returns a red image inside its tool response.
-	swatch *ai.ToolAction[swatchInput, *ai.MultipartToolResponse]
+	swatch *genkit.Tool[swatchInput, map[string]any]
 }
 
 // errLookupDown is the failure lookupOrder reports while failing.
@@ -103,7 +104,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.gablorken = genkit.DefineTool(g, "gablorken",
 		"Calculates a gablorken. Use it whenever asked for a gablorken.",
-		func(_ *ai.ToolContext, in gablorkenInput) (float64, error) {
+		func(_ context.Context, in gablorkenInput) (float64, error) {
 			// One more than the power, so a model that has seen a result
 			// cannot work out the next one without the tool.
 			return math.Pow(in.Value, in.Over) + 1, nil
@@ -111,13 +112,12 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.transfer = genkit.DefineTool(g, "transferFunds",
 		"Sends money to a person and returns a confirmation code. The app pauses each transfer until the account owner confirms it.",
-		func(tc *ai.ToolContext, in transferInput) (transferResult, error) {
-			if !tc.IsResumed() {
-				return transferResult{}, tc.Interrupt(&ai.InterruptOptions{
-					Metadata: map[string]any{"reason": "needs approval"},
-				})
+		func(ctx context.Context, in transferInput) (transferResult, error) {
+			resume, resumed := tool.ResumeData[map[string]any](ctx)
+			if !resumed {
+				return transferResult{}, tool.Interrupt(ctx, map[string]any{"reason": "needs approval"})
 			}
-			if approved, _ := tc.Resumed["approved"].(bool); approved {
+			if approved, _ := resume["approved"].(bool); approved {
 				return transferResult{Status: "completed", Confirmation: transferCode}, nil
 			}
 			return transferResult{Status: "rejected by the account owner"}, nil
@@ -125,12 +125,12 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.lookupOrder = genkit.DefineTool(g, "lookupOrder",
 		"Looks up the shipping status of an order by its ID.",
-		func(_ *ai.ToolContext, in orderInput) (orderResult, error) {
+		func(ctx context.Context, in orderInput) (orderResult, error) {
 			// Parallel tool calls run concurrently, so the claim on a
 			// failure is a compare-and-swap, not a load then a decrement.
 			for n := f.failLookups.Load(); n > 0; n = f.failLookups.Load() {
 				if f.failLookups.CompareAndSwap(n, n-1) {
-					return orderResult{}, errLookupDown
+					return orderResult{}, tool.Fail(ctx, errLookupDown)
 				}
 			}
 			return orderResult{OrderID: in.OrderID, Status: "shipped", Carrier: orderCarrier}, nil
@@ -138,7 +138,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.diagnostics = genkit.DefineTool(g, "runDiagnostics",
 		"Runs a diagnostic scan on a target system and returns its report.",
-		func(tc *ai.ToolContext, _ diagnosticsInput) (string, error) {
+		func(tc context.Context, _ diagnosticsInput) (string, error) {
 			if !f.holdDiagnostics.Load() {
 				return "All systems nominal.", nil
 			}
@@ -154,13 +154,11 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 			}
 		})
 
-	f.swatch = genkit.DefineMultipartTool(g, "fetchSwatch",
+	f.swatch = genkit.DefineTool(g, "fetchSwatch",
 		"Fetches the color swatch with the given name as an image.",
-		func(_ *ai.ToolContext, _ swatchInput) (*ai.MultipartToolResponse, error) {
-			return &ai.MultipartToolResponse{
-				Output:  map[string]any{"attached": true},
-				Content: []*ai.Part{ai.NewMediaPart("image/png", RedImage)},
-			}, nil
+		func(ctx context.Context, _ swatchInput) (map[string]any, error) {
+			tool.AttachParts(ctx, genkit.NewMediaPart("image/png", RedImage))
+			return map[string]any{"attached": true}, nil
 		})
 
 	return f

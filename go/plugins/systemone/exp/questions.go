@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package exp serves decision models, the models that speak the System One
+// Package systemonex serves decision models, the models that speak the System One
 // protocol, and holds the question types a decision is declared with. A
 // decision model does not generate text. It evaluates a state against typed
 // questions and returns one typed answer per question, with calibrated
@@ -41,11 +41,14 @@
 //		IsUrgent   systemonex.Noul         `json:"is_urgent"  jsonschema_description:"Does the ticket explicitly communicate time pressure?"`
 //	}
 //
-//	g := genkit.Init(ctx, genkit.WithPlugins(systemonex.TypeSafe()))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(systemonex.TypeSafe()))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 //	out, resp, err := genkit.GenerateData[Triage](ctx, g,
-//		ai.WithModelName("typesafe/jev-1.13.0"),
-//		ai.WithPrompt(ticket))
+//		genkit.WithModelName("typesafe/jev-1.13.0"),
+//		genkit.WithPrompt(ticket))
 //	if out.Department.Confidence < 0.6 {
 //		// route to a human
 //	}
@@ -63,19 +66,19 @@
 // and the other constructors set it up for the known ones.
 //
 // This package is a preview: its API may change in any minor release.
-package exp
+package systemonex
 
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
 	"strconv"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/plugins/internal/systemone"
+	systemone "genkit.dev/genkit/plugins/systemone/internal"
+	"genkit.dev/genkit/v2"
 	"github.com/invopop/jsonschema"
 )
 
@@ -413,7 +416,7 @@ func withInstructions(s *jsonschema.Schema, instructions any) *jsonschema.Schema
 }
 
 // Schema is the output schema that asks the given questions, each answered
-// under its key. Pass it with [ai.WithOutputSchema] and read the answers as
+// under its key. Pass it with [genkit.WithOutputSchema] and read the answers as
 // a map of [Answer]:
 //
 //	options := make([]systemonex.ChoiceOption, 0, len(tools))
@@ -421,15 +424,15 @@ func withInstructions(s *jsonschema.Schema, instructions any) *jsonschema.Schema
 //		options = append(options, systemonex.ChoiceOption{Name: tool.Name, Criteria: tool.Description})
 //	}
 //	answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
-//		ai.WithModelName("typesafe/jev-1.13.0"),
-//		ai.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
+//		genkit.WithModelName("typesafe/jev-1.13.0"),
+//		genkit.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
 //			"tool": systemonex.ChoiceQuestion{Instructions: "Which tool serves the request?", Options: options},
 //		})),
-//		ai.WithPrompt(request))
+//		genkit.WithPrompt(request))
 //	if err != nil {
 //		return err
 //	}
-//	tool := (*answers)["tool"].Choice
+//	tool := answers["tool"].Choice
 func Schema(questions map[string]Question) map[string]any {
 	ids := slices.Sorted(maps.Keys(questions))
 	props := jsonschema.NewProperties()
@@ -441,12 +444,20 @@ func Schema(questions map[string]Question) map[string]any {
 			props.Set(id, &jsonschema.Schema{})
 		}
 	}
-	return base.SchemaAsMap(&jsonschema.Schema{
+	b, err := json.Marshal(&jsonschema.Schema{
 		Type:                 "object",
 		Properties:           props,
 		Required:             ids,
 		AdditionalProperties: jsonschema.FalseSchema,
 	})
+	if err != nil {
+		panic(fmt.Sprintf("marshaling a question schema: %v", err))
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		panic(fmt.Sprintf("unmarshaling a question schema: %v", err))
+	}
+	return m
 }
 
 // Answer is the answer to a question of a [Schema], with the fields of its
@@ -561,10 +572,27 @@ type Info = systemone.Info
 // ResponseInfo reads the [Info] of a decision model's response, from the
 // model or from JSON that carried one, such as a flow's output or a stored
 // trace. It is the zero Info for a response from any other model.
-func ResponseInfo(resp *ai.ModelResponse) Info {
+func ResponseInfo(resp *genkit.ModelResponse) Info {
 	if resp == nil {
 		return Info{}
 	}
-	info, _ := base.ConvertTo[Info](resp.Raw)
-	return info
+	switch raw := resp.Raw.(type) {
+	case Info:
+		return raw
+	case *Info:
+		if raw != nil {
+			return *raw
+		}
+	case map[string]any:
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return Info{}
+		}
+		var info Info
+		if err := json.Unmarshal(b, &info); err != nil {
+			return Info{}
+		}
+		return info
+	}
+	return Info{}
 }

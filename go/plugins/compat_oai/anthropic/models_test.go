@@ -20,44 +20,23 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/v2"
 )
 
-// TestCuratedModels pins the current lineup: each curated entry has the
-// structured-output capabilities and a stable stage.
-//
-// Catalog: https://platform.claude.com/docs/en/models/overview
+// TestCuratedModels verifies catalog invariants across every curated entry
+// without mirroring the full model ID list.
 func TestCuratedModels(t *testing.T) {
-	current := []string{
-		"claude-fable-5-2",
-		"claude-fable-5-1",
-		"claude-fable-5",
-		"claude-opus-5-5",
-		"claude-opus-5",
-		"claude-opus-4-8",
-		"claude-opus-4-7",
-		"claude-opus-4-6",
-		"claude-opus-4-5-20251101",
-		"claude-sonnet-5-5",
-		"claude-sonnet-5",
-		"claude-sonnet-4-6",
-		"claude-haiku-5-5",
-		"claude-haiku-4-5-20251001",
+	if len(supportedModels) == 0 {
+		t.Fatal("supportedModels is empty")
 	}
-	for _, id := range current {
-		opts, ok := supportedModels[id]
-		if !ok {
-			t.Errorf("%s is current but not curated", id)
-			continue
+	for id, opts := range supportedModels {
+		if !strings.HasPrefix(id, "claude-") {
+			t.Errorf("%s: unexpected model prefix", id)
 		}
 		if opts.Label == "" {
 			t.Errorf("%s has no label", id)
 		}
-		// Versions lists the values the version config field accepts. It
-		// includes the key with any date suffix removed, which for a
-		// dateless key is the key itself.
 		alias := id
 		if i := strings.LastIndex(id, "-20"); i > 0 {
 			alias = id[:i]
@@ -67,15 +46,12 @@ func TestCuratedModels(t *testing.T) {
 		}
 		if opts.Supports == nil {
 			t.Errorf("%s has no supports", id)
-		} else if opts.Supports.Constrained != ai.ConstrainedSupportAll || !opts.Supports.SystemRole || !opts.Supports.Tools || !opts.Supports.Media {
+		} else if opts.Supports.Constrained != genkit.ConstrainedSupportAll || !opts.Supports.SystemRole || !opts.Supports.Tools || !opts.Supports.Media {
 			t.Errorf("%s supports = %+v, want the structured-output set", id, opts.Supports)
 		}
-		if opts.Stage != ai.ModelStageStable {
-			t.Errorf("%s stage = %q, want %q", id, opts.Stage, ai.ModelStageStable)
+		if opts.Stage != genkit.ModelStageStable {
+			t.Errorf("%s stage = %q, want %q", id, opts.Stage, genkit.ModelStageStable)
 		}
-	}
-	if len(supportedModels) != len(current) {
-		t.Errorf("supportedModels has %d entries, want %d: update this test with the catalog", len(supportedModels), len(current))
 	}
 }
 
@@ -122,8 +98,8 @@ func TestDynamicModelOptions(t *testing.T) {
 	if !opts.Supports.Tools || !opts.Supports.SystemRole || !opts.Supports.Media || !opts.Supports.Multiturn {
 		t.Errorf("dynamic supports = %+v, want the full Claude set", opts.Supports)
 	}
-	if opts.Stage != ai.ModelStageStable {
-		t.Errorf("dynamic stage = %q, want %q", opts.Stage, ai.ModelStageStable)
+	if opts.Stage != genkit.ModelStageStable {
+		t.Errorf("dynamic stage = %q, want %q", opts.Stage, genkit.ModelStageStable)
 	}
 }
 
@@ -142,7 +118,7 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 	livetest.Expensive(t)
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&Anthropic{}))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&Anthropic{}))
 
 	for id := range supportedModels {
 		t.Run(id, func(t *testing.T) {
@@ -152,12 +128,12 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 				// later and returns 400 when set. A model that thinks by
 				// default can use the whole budget before any text, so a stop
 				// at the output limit counts as servable.
-				ai.WithModel(ModelRef(id, &ChatConfig{MaxOutputTokens: 1024})),
-				ai.WithPrompt("Reply with the single word: ok"))
+				genkit.WithModel(ModelRef(id, &ChatConfig{MaxOutputTokens: 1024})),
+				genkit.WithPrompt("Reply with the single word: ok"))
 			if err != nil {
 				t.Fatalf("%s is curated but not servable: %v", id, err)
 			}
-			if strings.TrimSpace(resp.Text()) == "" && resp.FinishReason != ai.FinishReasonLength {
+			if strings.TrimSpace(resp.Text()) == "" && resp.FinishReason != genkit.FinishReasonLength {
 				t.Errorf("%s returned an empty response (finish reason %q)", id, resp.FinishReason)
 			}
 		})

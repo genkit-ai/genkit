@@ -18,14 +18,14 @@ package modelgarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -63,14 +63,17 @@ func (m *Mistral) Name() string { return mistralPluginName }
 
 // Init initializes the Vertex AI Model Garden Mistral plugin and registers
 // all known Mistral/Codestral MaaS models.
-func (m *Mistral) Init(ctx context.Context) []api.Action {
+func (m *Mistral) Init(ctx context.Context) ([]action.Any, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
-	projectID, location := resolveVertexMaasEnv(m.ProjectID, m.Location)
+	projectID, location, err := resolveVertexMaasEnv(m.ProjectID, m.Location)
+	if err != nil {
+		return nil, err
+	}
 
 	// The token source and oauth2 client outlive Init's ctx — they back every
 	// future generate call. Detach from Init's cancellation so a short-lived
@@ -79,7 +82,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	bgCtx := context.WithoutCancel(ctx)
 	ts, err := google.DefaultTokenSource(bgCtx, "https://www.googleapis.com/auth/cloud-platform")
 	if err != nil {
-		panic(fmt.Errorf("modelgarden mistral: obtaining default Google token source: %w", err))
+		return nil, fmt.Errorf("modelgarden mistral: obtaining default Google token source: %w", err)
 	}
 	httpClient := oauth2.NewClient(bgCtx, ts)
 	// Wrap the oauth2 transport with one that rewrites /chat/completions
@@ -99,42 +102,40 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	m.oai.Provider = provider
 	m.oai.Opts = openAIClientOptions(baseURL, httpClient)
 
-	var actions []api.Action
-	actions = append(actions, m.oai.Init(ctx)...)
+	actions, err := m.oai.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for name, opts := range MistralModels {
-		act, ok := m.oai.DefineModel(provider, name, opts).(api.Action)
-		if !ok {
-			panic(fmt.Sprintf("modelgarden: Mistral model %q does not implement api.Action", name))
-		}
-		actions = append(actions, act)
+		actions = append(actions, m.oai.NewModel(name, opts))
 	}
 
 	m.initted = true
-	return actions
+	return actions, nil
 }
 
-// MistralModel returns the Mistral/Codestral [ai.Model] with the given id,
+// MistralModel returns the Mistral/Codestral [genkit.Model] with the given id,
 // or nil if it was not defined. Both bare ids ("mistral-small-2503") and
 // publisher-qualified ids ("mistralai/mistral-small-2503") resolve to the
 // same registered model.
-func MistralModel(g *genkit.Genkit, id string) ai.Model {
+func MistralModel(g *genkit.Genkit, id string) *genkit.Model {
 	id = strings.TrimPrefix(id, mistralPublisher+"/")
-	return genkit.LookupModel(g, api.NewName(provider, id))
+	return genkit.LookupModel(g, action.NewName(provider, id))
 }
 
 // DefineModel adds a Mistral model to the registry. The optional
 // "mistralai/" publisher prefix on name is stripped so registration stays in
 // the bare-id namespace.
-func (m *Mistral) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, error) {
+func (m *Mistral) DefineModel(name string, opts *genkit.ModelOptions) (*genkit.Model, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.initted {
 		return nil, fmt.Errorf("modelgarden mistral: plugin not initialized")
 	}
 	if opts == nil {
-		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
+		return nil, fmt.Errorf("DefineModel called with nil genkit.ModelOptions")
 	}
 	name = strings.TrimPrefix(name, mistralPublisher+"/")
-	return m.oai.DefineModel(provider, name, *opts), nil
+	return m.oai.NewModel(name, *opts), nil
 }

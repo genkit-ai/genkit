@@ -9,9 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"genkit.dev/genkit/plugins/internal/plugintest"
+
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -70,8 +71,8 @@ func testClient(t *testing.T) *genai.Client {
 // every call.
 func validateConfig(t *testing.T, inputSchema map[string]any, config any) error {
 	t.Helper()
-	return base.ValidateValue(&ai.ModelRequest{
-		Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hello"))},
+	return plugintest.ValidateValue(&genkit.ModelRequest{
+		Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hello"))},
 		Config:   config,
 	}, inputSchema)
 }
@@ -84,11 +85,21 @@ func TestModelConfigSchema(t *testing.T) {
 	t.Parallel()
 	client := testClient(t)
 
-	gemini := newModel(client, gemini25Flash, GetModelOptions(gemini25Flash, googleAIProvider)).Desc()
-	imagen := newModel(client, "imagen-4.0-generate-001", GetModelOptions("imagen-4.0-generate-001", googleAIProvider)).Desc()
+	gemini := newModel(client, gemini25Flash, GetModelOptions(gemini25Flash, googleAIProvider), false).Desc()
+	imagen := newModel(client, "imagen-4.0-generate-001", GetModelOptions("imagen-4.0-generate-001", googleAIProvider), false).Desc()
 
 	assertAdvertises(t, "gemini", gemini.Metadata["model"].(map[string]any)["customOptions"], geminiConfigSchema)
 	assertAdvertises(t, "imagen", imagen.Metadata["model"].(map[string]any)["customOptions"], imagenConfigSchema)
+
+	// A model served through the Interactions API hides the fields that API
+	// cannot express; a schema the caller supplied is kept.
+	interactions := newModel(client, "gemini-3.8-flash", GetModelOptions("gemini-3.8-flash", googleAIProvider), true).Desc()
+	assertAdvertises(t, "interactions", interactions.Metadata["model"].(map[string]any)["customOptions"], interactionsConfigSchema)
+	custom := map[string]any{"type": "object", "properties": map[string]any{"temperature": map[string]any{"type": "number"}}}
+	opts := GetModelOptions("gemini-3.8-flash", googleAIProvider)
+	opts.ConfigSchema = custom
+	overridden := newModel(client, "gemini-3.8-flash", opts, true).Desc()
+	assertAdvertises(t, "overridden", overridden.Metadata["model"].(map[string]any)["customOptions"], custom)
 
 	accepted := []struct {
 		name   string
@@ -151,19 +162,19 @@ func TestModelConfigSchema(t *testing.T) {
 // schema violation cannot.
 func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 	t.Parallel()
-	inputSchema := newModel(testClient(t), gemini25Flash, GetModelOptions(gemini25Flash, googleAIProvider)).Desc().InputSchema
+	inputSchema := newModel(testClient(t), gemini25Flash, GetModelOptions(gemini25Flash, googleAIProvider), false).Desc().InputSchema
 
 	tests := []struct {
 		name    string
 		config  map[string]any
 		wantErr string
 	}{
-		{"systemInstruction", map[string]any{"systemInstruction": map[string]any{"parts": []any{map[string]any{"text": "talk like a pirate"}}}}, "ai.WithSystem()"},
-		{"cachedContent", map[string]any{"cachedContent": "some cache uuid"}, "(*ai.Message).WithCacheTTL()"},
+		{"systemInstruction", map[string]any{"systemInstruction": map[string]any{"parts": []any{map[string]any{"text": "talk like a pirate"}}}}, "genkit.WithSystem()"},
+		{"cachedContent", map[string]any{"cachedContent": "some cache uuid"}, "cached content is not supported"},
 		{"responseSchema", map[string]any{"responseSchema": map[string]any{"type": "object"}}, "response schema must be set using Genkit feature"},
 		{"responseMimeType", map[string]any{"responseMimeType": "image/png"}, "response MIME type must be set using Genkit feature"},
-		{"responseJsonSchema", map[string]any{"responseJsonSchema": map[string]any{"type": "object"}}, "ai.WithOutputSchema()"},
-		{"functionDeclarations", map[string]any{"tools": []any{map[string]any{"functionDeclarations": []any{map[string]any{"name": "myCustomTool"}}}}}, "ai.WithTools()"},
+		{"responseJsonSchema", map[string]any{"responseJsonSchema": map[string]any{"type": "object"}}, "genkit.WithOutputSchema()"},
+		{"functionDeclarations", map[string]any{"tools": []any{map[string]any{"functionDeclarations": []any{map[string]any{"name": "myCustomTool"}}}}}, "genkit.WithTools()"},
 		{"candidateCount above 1", map[string]any{"candidateCount": 2}, "multiple candidates is not supported"},
 	}
 
@@ -172,8 +183,8 @@ func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 			if err := validateConfig(t, inputSchema, tt.config); err != nil {
 				t.Fatalf("rejected at the action boundary, so the plugin's error is unreachable: %v", err)
 			}
-			req := &ai.ModelRequest{Config: tt.config}
-			_, err := toGeminiRequestFromRaw(req, nil)
+			req := &genkit.ModelRequest{Config: tt.config}
+			_, err := toGeminiRequestFromRaw(req)
 			if err == nil {
 				t.Fatalf("toGeminiRequest accepted %v, want an error naming the primitive to use", tt.config)
 			}
@@ -196,7 +207,7 @@ func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 	if err := validateConfig(t, inputSchema, map[string]any{"candidateCount": 1}); err != nil {
 		t.Fatalf("candidateCount 1 rejected at the action boundary: %v", err)
 	}
-	if _, err := toGeminiRequestFromRaw(&ai.ModelRequest{Config: map[string]any{"candidateCount": 1}}, nil); err != nil {
+	if _, err := toGeminiRequestFromRaw(&genkit.ModelRequest{Config: map[string]any{"candidateCount": 1}}); err != nil {
 		t.Errorf("candidateCount 1 should be accepted, got %v", err)
 	}
 }
@@ -234,12 +245,12 @@ func TestEmbedderConfigSchema(t *testing.T) {
 		map[string]any{"taskType": "RETRIEVAL_QUERY"},
 		nil,
 	} {
-		if err := base.ValidateValue(&ai.EmbedRequest{Options: options}, desc.InputSchema); err != nil {
+		if err := plugintest.ValidateValue(&genkit.EmbedRequest{Options: options}, desc.InputSchema); err != nil {
 			t.Errorf("embedder options %#v rejected at the action boundary: %v", options, err)
 		}
 	}
 
-	if err := base.ValidateValue(&ai.EmbedRequest{
+	if err := plugintest.ValidateValue(&genkit.EmbedRequest{
 		Options: map[string]any{"taskType": 42},
 	}, desc.InputSchema); err == nil {
 		t.Error("expected a mistyped taskType to be rejected")

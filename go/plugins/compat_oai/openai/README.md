@@ -25,19 +25,21 @@ export OPENAI_API_KEY=<your-api-key>
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    oai "github.com/firebase/genkit/go/plugins/compat_oai/openai"
+    "genkit.dev/genkit/v2"
+    oai "genkit.dev/genkit/plugins/compat_oai/openai"
 )
 
 ctx := context.Background()
 plugin := &oai.OpenAI{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("openai/gpt-5.4"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Write a haiku about Go."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Write a haiku about Go."))
 ```
 
 Client options such as a different base URL or an organization ride the
@@ -63,8 +65,8 @@ To silence the warning for a model, give it a `Models` entry with a stable
 stage. The entry applies to the exact ID, so a dated snapshot needs its own:
 
 ```go
-plugin := &oai.OpenAI{Models: map[string]ai.ModelOptions{
-    "gpt-4o": {Stage: ai.ModelStageStable},
+plugin := &oai.OpenAI{Models: map[string]genkit.ModelOptions{
+    "gpt-4o": {Stage: genkit.ModelStageStable},
 }}
 ```
 
@@ -99,7 +101,7 @@ Use the `Models` field to describe or correct any model, most often one
 released after this plugin:
 
 ```go
-plugin := &oai.OpenAI{Models: map[string]ai.ModelOptions{
+plugin := &oai.OpenAI{Models: map[string]genkit.ModelOptions{
     "gpt-7": {Label: "GPT-7", Supports: &compat_oai.Multimodal},
 }}
 ```
@@ -121,11 +123,11 @@ carries a config with the model ID:
 import "github.com/openai/openai-go"
 
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(oai.ModelRef("gpt-5.4", &openai.ChatCompletionNewParams{
+    genkit.WithModel(oai.ModelRef("gpt-5.4", &openai.ChatCompletionNewParams{
         Temperature:         openai.Float(0.2),
         MaxCompletionTokens: openai.Int(1024),
     })),
-    ai.WithPrompt("Answer concisely."),
+    genkit.WithPrompt("Answer concisely."),
 )
 ```
 
@@ -150,10 +152,10 @@ what the plugin knows the way `Models` does. Embedders take a typed
 
 ```go
 res, err := genkit.Embed(ctx, g,
-    ai.WithEmbedder(oai.NewEmbedderRef("text-embedding-3-small", &oai.TextEmbeddingConfig{
+    genkit.WithEmbedder(oai.NewEmbedderRef("text-embedding-3-small", &oai.TextEmbeddingConfig{
         Dimensions: 256,
     })),
-    ai.WithTextDocs("Genkit is an AI framework."),
+    genkit.WithTextDocs("Genkit is an AI framework."),
 )
 ```
 

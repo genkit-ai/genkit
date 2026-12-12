@@ -23,9 +23,9 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // genaiSpan is the tracing.Span over one OTel span. StartSpan records what is
@@ -48,7 +48,7 @@ type genaiSpan struct {
 
 // modelCall is the model-span state End needs.
 type modelCall struct {
-	request *ai.ModelRequest
+	request *genkit.ModelRequest
 	// metricAttrs are the low-cardinality attributes shared by both metrics.
 	metricAttrs []attribute.KeyValue
 	start       time.Time

@@ -16,11 +16,11 @@
 //
 // A WrapModel hook sees only the model calls of the Generate it is attached
 // to. Here the answering model calls a tool that asks a second, cheaper model,
-// and that call happens in a Generate of its own. An aix.Observer added to the
+// and that call happens in a Generate of its own. An genkitx.Observer added to the
 // context with tracing.WithInstrumentation sees both, so the meter bills each
 // model at its own rate:
 //
-//	ctx = tracing.WithInstrumentation(ctx, aix.Observer{ModelDone: ...})
+//	ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{ModelDone: ...})
 //
 // Run it:
 //
@@ -49,12 +49,11 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // QuestionRequest is what answerFlow takes. The fields carry descriptions and
@@ -68,17 +67,17 @@ type QuestionRequest struct {
 // concurrently, so it is guarded.
 type Meter struct {
 	mu    sync.Mutex
-	usage map[string]map[string]*ai.GenerationUsage
+	usage map[string]map[string]*genkit.GenerationUsage
 }
 
 // Add records one model call's usage against tenant.
-func (m *Meter) Add(tenant, model string, u *ai.GenerationUsage) {
+func (m *Meter) Add(tenant, model string, u *genkit.GenerationUsage) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.usage[tenant] == nil {
-		m.usage[tenant] = map[string]*ai.GenerationUsage{}
+		m.usage[tenant] = map[string]*genkit.GenerationUsage{}
 	}
-	m.usage[tenant][model] = ai.SumUsage(m.usage[tenant][model], u)
+	m.usage[tenant][model] = genkit.SumUsage(m.usage[tenant][model], u)
 }
 
 // Tokens returns tenant's total tokens, by model.
@@ -94,35 +93,38 @@ func (m *Meter) Tokens(tenant string) map[string]int {
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
-	meter := &Meter{usage: map[string]map[string]*ai.GenerationUsage{}}
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
+	meter := &Meter{usage: map[string]map[string]*genkit.GenerationUsage{}}
 
 	// The tool's Generate is a separate call, which middleware on the outer
 	// Generate does not see.
 	factCheck := genkit.DefineTool(g, "factCheck", "Checks a claim and says whether it holds.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Claim string `json:"claim"`
 		}) (string, error) {
 			return genkit.GenerateText(ctx, g,
-				ai.WithModelName("googleai/gemini-flash-lite-latest"),
-				ai.WithPrompt("In one sentence, is this true? %s", in.Claim),
+				genkit.WithModelName("googleai/gemini-flash-lite-latest"),
+				genkit.WithPrompt("In one sentence, is this true? %s", in.Claim),
 			)
 		})
 
 	genkit.DefineFlow(g, "answerFlow", func(ctx context.Context, in QuestionRequest) (string, error) {
 		// Every model call under ctx reaches the observer, the tool's
 		// included, and failed calls too.
-		ctx = tracing.WithInstrumentation(ctx, aix.Observer{
-			ModelDone: func(_ context.Context, call *aix.ModelCall) {
+		ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{
+			ModelDone: func(_ context.Context, call *genkitx.ModelCall) {
 				if u := call.Response.Usage; u != nil {
 					meter.Add(in.Tenant, call.Model, u)
 				}
 			},
 		})
 		answer, err := genkit.GenerateText(ctx, g,
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithPrompt("Answer in two sentences, fact-checking your main claim first: %s", in.Question),
-			ai.WithTools(factCheck),
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithPrompt("Answer in two sentences, fact-checking your main claim first: %s", in.Question),
+			genkit.WithTools(factCheck),
 		)
 		if err != nil {
 			return "", fmt.Errorf("could not answer: %w", err)
@@ -136,9 +138,9 @@ func main() {
 
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

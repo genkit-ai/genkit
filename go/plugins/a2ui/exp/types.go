@@ -14,27 +14,27 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package exp provides in-preview A2UI ("Agent to UI") support for Genkit
+// Package a2uix provides in-preview A2UI ("Agent to UI") support for Genkit
 // agents.
 //
 // A2UI is a transport-agnostic, JSON-based streaming UI protocol
 // (https://a2ui.org/). An A2UI-enabled agent can stream not just prose, but
 // rich, interactive UI "surfaces" that a client renders incrementally.
 //
-// The whole server-side integration is the [ai.Middleware], added to a
-// [github.com/firebase/genkit/go/ai.Generate] call via
-// [github.com/firebase/genkit/go/ai.WithUse]. It injects the catalog's
+// The whole server-side integration is the [genkit.Middleware], added to a
+// [genkit.dev/genkit/v2/genkit.Generate] call via
+// [genkit.dev/genkit/v2/genkit.WithUse]. It injects the catalog's
 // capabilities into the system prompt, then intercepts model output (streamed
 // chunks and the final message), extracts a2ui fenced blocks, validates them
 // against the catalog, and rewrites them into a2ui data parts.
 //
 // Examples here import this package as a2uix
-// ("github.com/firebase/genkit/go/plugins/a2ui/exp"), the alias used across the
+// ("genkit.dev/genkit/plugins/a2ui/exp"), the alias used across the
 // Genkit docs and samples.
 //
 // APIs in this package are under active development and may change in any
 // minor version release.
-package exp
+package a2uix
 
 // A2UIMimeType identifies an A2UI payload. It is stamped onto the
 // metadata.mimeType of the Genkit data part that carries A2UI envelopes,

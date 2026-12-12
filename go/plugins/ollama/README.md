@@ -22,7 +22,7 @@ The plugin supports a wide range of capabilities, relying on the models you have
 ### Installation
 
 ```bash
-go get github.com/firebase/genkit/go/plugins/ollama
+go get genkit.dev/genkit/plugins/ollama
 ```
 
 ### Configuration
@@ -33,8 +33,8 @@ You can configure the Ollama plugin with your server address. By default, Ollama
 import (
  "context"
 
- "github.com/firebase/genkit/go/genkit"
- "github.com/firebase/genkit/go/plugins/ollama"
+ "genkit.dev/genkit/v2"
+ "genkit.dev/genkit/plugins/ollama"
 )
 
 func main() {
@@ -46,7 +46,10 @@ func main() {
   Timeout:       60,                       // Optional: Response timeout in seconds (default: 30)
  }
 
- g := genkit.Init(ctx, genkit.WithPlugins(o))
+ g, err := genkit.Init(ctx, genkit.WithPlugins(o))
+ if err != nil {
+     log.Fatal(err)
+ }
 }
 ```
 
@@ -90,9 +93,8 @@ import (
  "fmt"
  "log"
 
- "github.com/firebase/genkit/go/ai"
- "github.com/firebase/genkit/go/genkit"
- "github.com/firebase/genkit/go/plugins/ollama"
+ "genkit.dev/genkit/v2"
+ "genkit.dev/genkit/plugins/ollama"
 )
 
 func main() {
@@ -100,8 +102,8 @@ func main() {
 
  m := ollama.Model(g, "tinyllama")
  resp, err := genkit.Generate(ctx, g,
-  ai.WithModel(m),
-  ai.WithPrompt("Explain how neural networks learn in simple terms."),
+  genkit.WithModel(m),
+  genkit.WithPrompt("Explain how neural networks learn in simple terms."),
  )
  if err != nil {
   log.Fatal(err)
@@ -120,12 +122,12 @@ The plugin provides an `ollama.Ptr` helper function to easily initialize optiona
 :::
 
 ```go
-import "github.com/firebase/genkit/go/plugins/ollama"
+import "genkit.dev/genkit/plugins/ollama"
 
 resp, err := genkit.Generate(ctx, g,
- ai.WithModel(m),
- ai.WithPrompt("Write a poem about the sea."),
- ai.WithConfig(&ollama.GenerateContentConfig{
+ genkit.WithModel(m),
+ genkit.WithPrompt("Write a poem about the sea."),
+ genkit.WithConfig(&ollama.GenerateContentConfig{
   Temperature: ollama.Ptr(0.8),
   TopK:        ollama.Ptr(40),
   TopP:        ollama.Ptr(0.9),
@@ -151,15 +153,15 @@ m := ollama.Model(g, "llama3.1")
 
 // Define a tool
 weatherTool := genkit.DefineTool(g, "getWeather", "gets the weather",
- func(ctx *ai.ToolContext, input *WeatherInput) (*WeatherOutput, error) {
+ func(ctx context.Context, input *WeatherInput) (*WeatherOutput, error) {
   return &WeatherOutput{Temp: 72}, nil
  },
 )
 
 resp, err := genkit.Generate(ctx, g,
- ai.WithModel(m),
- ai.WithPrompt("What is the weather in New York?"),
- ai.WithTools(weatherTool),
+ genkit.WithModel(m),
+ genkit.WithPrompt("What is the weather in New York?"),
+ genkit.WithTools(weatherTool),
 )
 ```
 
@@ -167,15 +169,21 @@ resp, err := genkit.Generate(ctx, g,
 The Ollama plugin supports receiving text content alongside tool calls. If a model returns both a text response and a tool request, both will be preserved in the message content.
 :::
 
+Each tool response is sent as its own tool message. A tool message carries
+only text, so a response's text content follows its output there, and the
+inline images that tools return go in one user message after the tool
+messages when the model reads images. Other media, and images for a model
+that does not, become a text note in the tool message.
+
 ### Thinking and Reasoning
 
 The plugin supports models with reasoning capabilities (like `deepseek-r1`).
 
 ```go
 resp, err := genkit.Generate(ctx, g,
- ai.WithModel(m),
- ai.WithPrompt("What is heavier, one kilo of steel or one kilo of feathers?"),
- ai.WithConfig(&ollama.GenerateContentConfig{
+ genkit.WithModel(m),
+ genkit.WithPrompt("What is heavier, one kilo of steel or one kilo of feathers?"),
+ genkit.WithConfig(&ollama.GenerateContentConfig{
   Think: ollama.ThinkEnabled(true), // Enable thinking mode for supported models
  }),
 )
@@ -205,13 +213,13 @@ o.DefineModel(g, ollama.ModelDefinition{
 m := ollama.Model(g, "llava")
 
 // Using inline data (base64)
-imagePart := ai.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
+imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
 resp, err := genkit.Generate(ctx, g,
- ai.WithModel(m),
- ai.WithMessages(
-  ai.NewUserMessage(
-   ai.NewTextPart("Describe this image"),
+ genkit.WithModel(m),
+ genkit.WithMessages(
+  genkit.NewUserMessage(
+   genkit.NewTextPart("Describe this image"),
    imagePart,
   ),
  ),
@@ -239,8 +247,8 @@ embedder := ollama.Embedder(g, "nomic-embed-text")
 
 ```go
 res, err := genkit.Embed(ctx, g,
- ai.WithEmbedder(embedder),
- ai.WithTextDocs("Machine learning models process data to make predictions."),
+ genkit.WithEmbedder(embedder),
+ genkit.WithTextDocs("Machine learning models process data to make predictions."),
 )
 if err != nil {
  log.Fatal(err)

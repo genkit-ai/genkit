@@ -17,11 +17,10 @@ package openai_test
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/openai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
+	"genkit.dev/genkit/plugins/compat_oai/openai"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/internal/oailive"
+	"genkit.dev/genkit/v2"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )
@@ -48,6 +47,9 @@ func TestPluginLive(t *testing.T) {
 			// Chat completions read input_audio on the audio models only.
 			AudioModel:    openai.ModelRef("gpt-audio-1.5", nil),
 			DocumentModel: luna,
+			// Images a tool returns go in a user message after the tool
+			// messages.
+			ToolResponseMedia: true,
 			LimitConfig: &openaiGo.ChatCompletionNewParams{
 				MaxCompletionTokens: openaiGo.Int(16),
 			},
@@ -58,7 +60,7 @@ func TestPluginLive(t *testing.T) {
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   oai.Embedder(g, "text-embedding-3-small"),
+		Embedder:   genkit.LookupEmbedder(g, "openai/text-embedding-3-small"),
 		Dimensions: 1536,
 		Normalized: true,
 	})
@@ -67,13 +69,13 @@ func TestPluginLive(t *testing.T) {
 	// models accept only at effort none. gpt-5.6-luna rejects stop sequences.
 	t.Run("sdk config", func(t *testing.T) {
 		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModel(openai.ModelRef("gpt-5.6-luna", &openaiGo.ChatCompletionNewParams{
+			genkit.WithModel(openai.ModelRef("gpt-5.6-luna", &openaiGo.ChatCompletionNewParams{
 				ReasoningEffort:     shared.ReasoningEffort("none"),
 				Temperature:         openaiGo.Float(0.2),
 				MaxCompletionTokens: openaiGo.Int(50),
 				TopP:                openaiGo.Float(0.5),
 			})),
-			ai.WithPrompt("Write a short sentence about artificial intelligence."),
+			genkit.WithPrompt("Write a short sentence about artificial intelligence."),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)

@@ -27,10 +27,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
+	"genkit.dev/genkit/v2/schema"
+
+	"genkit.dev/genkit/plugins/internal/plugintest"
+
+	"genkit.dev/genkit/v2"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )
@@ -180,7 +181,7 @@ func TestSDKConfigSchema(t *testing.T) {
 // SDK: an entry whose path no longer resolves stopped describing or hiding
 // anything when the SDK renamed the field, and applying it is a silent no-op.
 func TestSDKSchemaOverridePathsResolve(t *testing.T) {
-	if stale := sdkSchemaOverrides.UnresolvedPaths(sdkConfigSchema()); len(stale) > 0 {
+	if stale := sdkSchemaOverrides.Unresolved(sdkConfigSchema()); len(stale) > 0 {
 		t.Errorf("override paths do not resolve against the reflected SDK schema: %v", stale)
 	}
 }
@@ -194,12 +195,12 @@ func TestRejectManagedSDKConfig(t *testing.T) {
 		config openai.ChatCompletionNewParams
 		want   string
 	}{
-		{"messages", openai.ChatCompletionNewParams{Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("hi")}}, "ai.WithMessages()"},
-		{"tools", openai.ChatCompletionNewParams{Tools: []openai.ChatCompletionToolParam{{Function: shared.FunctionDefinitionParam{Name: "t"}}}}, "ai.WithTools()"},
-		{"functions", openai.ChatCompletionNewParams{Functions: []openai.ChatCompletionNewParamsFunction{{Name: "f"}}}, "ai.WithTools()"},
-		{"tool_choice", openai.ChatCompletionNewParams{ToolChoice: openai.ChatCompletionToolChoiceOptionUnionParam{OfAuto: openai.String("auto")}}, "ai.WithToolChoice()"},
-		{"function_call", openai.ChatCompletionNewParams{FunctionCall: openai.ChatCompletionNewParamsFunctionCallUnion{OfFunctionCallMode: openai.String("none")}}, "ai.WithToolChoice()"},
-		{"response_format", openai.ChatCompletionNewParams{ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{OfJSONObject: &shared.ResponseFormatJSONObjectParam{}}}, "ai.WithOutputType()"},
+		{"messages", openai.ChatCompletionNewParams{Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("hi")}}, "genkit.WithMessages()"},
+		{"tools", openai.ChatCompletionNewParams{Tools: []openai.ChatCompletionToolParam{{Function: shared.FunctionDefinitionParam{Name: "t"}}}}, "genkit.WithTools()"},
+		{"functions", openai.ChatCompletionNewParams{Functions: []openai.ChatCompletionNewParamsFunction{{Name: "f"}}}, "genkit.WithTools()"},
+		{"tool_choice", openai.ChatCompletionNewParams{ToolChoice: openai.ChatCompletionToolChoiceOptionUnionParam{OfAuto: openai.String("auto")}}, "genkit.WithToolChoice()"},
+		{"function_call", openai.ChatCompletionNewParams{FunctionCall: openai.ChatCompletionNewParamsFunctionCallUnion{OfFunctionCallMode: openai.String("none")}}, "genkit.WithToolChoice()"},
+		{"response_format", openai.ChatCompletionNewParams{ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{OfJSONObject: &shared.ResponseFormatJSONObjectParam{}}}, "genkit.WithOutputType()"},
 		{"n", openai.ChatCompletionNewParams{N: openai.Int(2)}, "first candidate only"},
 	}
 	for _, tc := range cases {
@@ -280,10 +281,10 @@ func TestEmbeddingConfigReleasedLayout(t *testing.T) {
 // embedder schema is not walked by the chat conformance test, so the help
 // text on every field is checked here too.
 func TestEmbeddingConfigSchema(t *testing.T) {
-	schema := base.SchemaAsMap(base.InferJSONSchema(EmbeddingConfig{}))
-	props, ok := schema["properties"].(map[string]any)
+	s := schema.Infer(EmbeddingConfig{})
+	props, ok := s["properties"].(map[string]any)
 	if !ok {
-		t.Fatalf("schema has no properties: %v", schema)
+		t.Fatalf("schema has no properties: %v", s)
 	}
 
 	encoding, _ := props["encodingFormat"].(map[string]any)
@@ -339,7 +340,7 @@ func TestNewChatModelDescriptor(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key"}
 	o.Init(context.Background())
 
-	desc := NewChatModel[testChatConfig](o, "test-model", ai.ModelOptions{}).Desc()
+	desc := NewChatModel[testChatConfig](o, "test-model", genkit.ModelOptions{}).Desc()
 	if desc.Name != "testprovider/test-model" {
 		t.Errorf("name = %q, want testprovider/test-model", desc.Name)
 	}
@@ -396,40 +397,40 @@ func TestConfigValidationAtBoundary(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key"}
 	o.Init(context.Background())
 
-	req := func(config any) *ai.ModelRequest {
-		return &ai.ModelRequest{
-			Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hi"))},
+	req := func(config any) *genkit.ModelRequest {
+		return &genkit.ModelRequest{
+			Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hi"))},
 			Config:   config,
 		}
 	}
 
-	sdkSchema := newSDKModel(o, "sdk-model", ai.ModelOptions{}).Desc().InputSchema
-	if err := base.ValidateValue(req(openai.ChatCompletionNewParams{Temperature: openai.Float(0.5)}), sdkSchema); err != nil {
+	sdkSchema := newSDKModel(o, "sdk-model", genkit.ModelOptions{}).Desc().InputSchema
+	if err := plugintest.ValidateValue(req(openai.ChatCompletionNewParams{Temperature: openai.Float(0.5)}), sdkSchema); err != nil {
 		t.Errorf("partial typed SDK config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": "lots"}), sdkSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": "lots"}), sdkSchema); err == nil {
 		t.Error("expected a mistyped max_tokens to be rejected")
 	}
 
-	chatSchema := NewChatModel[testChatConfig](o, "chat-model", ai.ModelOptions{}).Desc().InputSchema
+	chatSchema := NewChatModel[testChatConfig](o, "chat-model", genkit.ModelOptions{}).Desc().InputSchema
 	typed := testChatConfig{
 		Temperature:     openai.Ptr(0.0),
 		MaxOutputTokens: 5,
 		EnableSearch:    openai.Ptr(true),
 	}
-	if err := base.ValidateValue(req(typed), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(typed), chatSchema); err != nil {
 		t.Errorf("typed provider config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"temperature": 0.2, "enableSearch": true, "version": "v"}), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"temperature": 0.2, "enableSearch": true, "version": "v"}), chatSchema); err != nil {
 		t.Errorf("camelCase map config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"enable_search": true}), chatSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"enable_search": true}), chatSchema); err == nil {
 		t.Error("wire-name map config accepted, want the camelCase contract enforced")
 	}
-	if err := base.ValidateValue(req(map[string]any{"extra": map[string]any{"safe_mode": true, "beta_features": []any{"x"}}}), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"extra": map[string]any{"safe_mode": true, "beta_features": []any{"x"}}}), chatSchema); err != nil {
 		t.Errorf("extra passthrough config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"extra": "safe_mode"}), chatSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"extra": "safe_mode"}), chatSchema); err == nil {
 		t.Error("non-object extra accepted, want the passthrough constrained to an object")
 	}
 }
@@ -463,7 +464,7 @@ func TestAPIKeyNeverSerializes(t *testing.T) {
 
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key"}
 	o.Init(context.Background())
-	model, _ := NewChatModel[testChatConfig](o, "keyed-model", ai.ModelOptions{}).Desc().Metadata["model"].(map[string]any)
+	model, _ := NewChatModel[testChatConfig](o, "keyed-model", genkit.ModelOptions{}).Desc().Metadata["model"].(map[string]any)
 	schema, _ := model["customOptions"].(map[string]any)
 	props, _ := schema["properties"].(map[string]any)
 	if props["apiKey"] != nil {
@@ -645,7 +646,7 @@ func TestNewEmbedderWithConfig(t *testing.T) {
 
 	o := &OpenAICompatible{Provider: "acme", APIKey: "plugin-key", BaseURL: server.URL}
 	o.Init(context.Background())
-	embedder := NewEmbedderWithConfig[testEmbedConfig](o, "acme-embed", ai.EmbedderOptions{})
+	embedder := NewEmbedderWithConfig[testEmbedConfig](o, "acme-embed", genkit.EmbedderOptions{})
 
 	desc := embedder.Desc()
 	if desc.Name != "acme/acme-embed" {
@@ -662,8 +663,8 @@ func TestNewEmbedderWithConfig(t *testing.T) {
 		t.Errorf("customOptions properties = %v, want the config type's schema without the key", props)
 	}
 
-	_, err := embedder.Embed(context.Background(), &ai.EmbedRequest{
-		Input:   []*ai.Document{ai.DocumentFromText("hi", nil)},
+	_, err := embedder.Embed(context.Background(), &genkit.EmbedRequest{
+		Input:   []*genkit.Document{genkit.DocumentFromText("hi", nil)},
 		Options: testEmbedConfig{Size: 2, APIKey: "request-key", Extra: map[string]any{"output_dtype": "float"}},
 	})
 	if err != nil {
@@ -707,13 +708,13 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	ctx := context.Background()
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
 	o.Init(ctx)
-	g := genkit.Init(ctx)
-	genkit.RegisterAction(g, NewChatModel[testChatConfig](o, "extra-model", ai.ModelOptions{}))
+	g := genkit.MustInit(ctx)
+	genkit.RegisterAction(g, NewChatModel[testChatConfig](o, "extra-model", genkit.ModelOptions{}))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/extra-model"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(map[string]any{
+		genkit.WithModelName("testprovider/extra-model"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{
 			"maxOutputTokens": 5,
 			"enableSearch":    false,
 			"extra": map[string]any{
@@ -746,78 +747,12 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	mu.Unlock()
 
 	_, err = genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/extra-model"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(map[string]any{"extra": map[string]any{"messages": "mine now"}}),
+		genkit.WithModelName("testprovider/extra-model"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{"extra": map[string]any{"messages": "mine now"}}),
 	)
 	if err == nil || !strings.Contains(err.Error(), "messages") {
 		t.Fatalf("Generate() error = %v, want the managed field named in a rejection", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if requests != 1 {
-		t.Errorf("requests = %d, want the rejected config to fail before anything is sent", requests)
-	}
-}
-
-// TestDefineModelKeepsConfigUntyped pins the deprecated
-// [OpenAICompatible.DefineModel] contract the not-yet-migrated plugins ride:
-// config is not validated at the action boundary, so a map key the SDK does
-// not model reaches the wire as a JSON extra. The same request against a
-// model built by [OpenAICompatible.NewModel] fails the schema before
-// anything is sent.
-func TestDefineModelKeepsConfigUntyped(t *testing.T) {
-	var mu sync.Mutex
-	requests := 0
-	var body map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		requests++
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decoding request body: %v", err)
-		}
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"legacy-model",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
-	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
-	o.Init(ctx)
-	g := genkit.Init(ctx)
-	genkit.RegisterAction(g, o.DefineModel("testprovider", "legacy-model", ai.ModelOptions{}).(api.Action))
-	genkit.RegisterAction(g, o.NewModel("sdk-model", ai.ModelOptions{}))
-
-	config := map[string]any{"enable_thinking": true, "topP": 0.3}
-	if _, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/legacy-model"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(config),
-	); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-
-	mu.Lock()
-	if got := body["enable_thinking"]; got != true {
-		t.Errorf("enable_thinking = %v, want the unmodeled key on the wire", got)
-	}
-	if got := body["top_p"]; got != 0.3 {
-		t.Errorf("top_p = %v, want the camelCase key rewritten to the wire name", got)
-	}
-	mu.Unlock()
-
-	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/sdk-model"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(config),
-	)
-	if err == nil || !strings.Contains(err.Error(), "did not match expected schema") {
-		t.Fatalf("Generate() error = %v, want the SDK-typed model to reject the unmodeled key", err)
 	}
 	mu.Lock()
 	defer mu.Unlock()

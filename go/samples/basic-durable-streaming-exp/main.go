@@ -24,7 +24,7 @@
 // replayed before live updates resume. Reconnect after the run has finished and
 // the whole stream comes back, final result included.
 //
-// The stream manager lives in core/x/streaming, whose API is still in preview,
+// The stream manager lives in core/exp (corex), whose API is still in preview,
 // which is what the -exp in this sample's name marks.
 //
 // Run it:
@@ -63,9 +63,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/firebase/genkit/go/core/x/streaming"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/genkithttp"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
 )
 
 type (
@@ -89,7 +90,10 @@ type (
 func main() {
 	ctx := context.Background()
 
-	g := genkit.Init(ctx)
+	g, err := genkit.Init(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// A slow flow, so there is time to reconnect while it is still running.
 	countdown := genkit.DefineStreamingFlow(g, "countdown",
@@ -120,10 +124,10 @@ func main() {
 	// reconnect works for that long and a restart loses them all. Serving the
 	// flow without it leaves the flow itself unchanged and the stream ordinary.
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /countdown", genkit.Handler(countdown,
-		genkit.WithStreamManager(streaming.NewInMemoryStreamManager(streaming.WithTTL(10*time.Minute))),
+	mux.Handle("POST /countdown", genkithttp.NewHandler(countdown,
+		genkithttpx.WithStreamManager(genkitx.NewInMemoryStreamManager(genkitx.WithStreamTTL(10*time.Minute))),
 	))
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

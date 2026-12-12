@@ -7,27 +7,26 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
 * **Registry-First Thinking**: Genkit is built around a central registry. Always use `genkit.DefineX` (e.g., `DefineFlow`, `DefineTool`) for any component that should be discoverable by tools or the Dev UI.
 * **Context is Mandatory**: Every Genkit function and tool execution requires a `context.Context`. Pass it through faithfully; never use `context.Background()` inside an implementation unless it is the entry point.
 * **Schema Strictness**: When defining input/output types for Flows or Tools, use clear, JSON-tagged Go structs. The model uses these tags and types to understand the interface.
-* **Search Before Implementing**: Many common utilities exist in `internal/base` or `ai/`. Check there before implementing new JSON parsing or string manipulation logic.
+* **Search Before Implementing**: Many common utilities exist in `internal/base` or the root `genkit` package. Check there before implementing new JSON parsing or string manipulation logic.
 * **Idiomatic Concurrency**: Prefer Go's native concurrency (goroutines/channels) but be mindful of the `context` lifecycle within long-running background tasks.
 
 ## Architecture & Patterns
 
 * **Package Structure**:
-  * `genkit`: The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools.
-  * `ai`: Contains the core AI types and interfaces (Model, Prompt, Tool, Embedder, Retriever, etc.).
-  * `core`: Contains the underlying framework primitives (Actions, Flows, Tracing, Registry). Mostly for internal use or plugin development.
-  * `plugins`: Contains implementations for specific providers (Google AI, Vertex AI, Ollama, etc.).
-  * `internal`: Contains private implementations, shared utilities, and development tools.
-    * `base`: Low-level utilities for JSON (extraction, normalization, validation) and context handling.
-    * `cmd`: Internal command-line tools for code generation (`jsonschemagen`), file synchronization (`copy`), and documentation (`weave`).
-    * `registry`: Implementation of the Genkit action and schema registry.
-    * `metrics`: OpenTelemetry instrumentation for framework metrics.
-    * `fakeembedder`: Testing utilities for simulating embedding providers.
+  * Module root (package `genkit`, import path `genkit.dev/genkit/v2`): The primary entry point for application developers. Contains `Genkit`, flows, plugins, models, prompts, tools, embedders, resources, middleware interfaces, and functional options.
+  * `action` and `action/exp` (package `actionx`): Low-level action primitives, descriptors, background operations, key/context helpers, and experimental bidirectional streaming actions for plugins and transports.
+  * `status`, `logger`, `schema`, `tracing`: Focused leaf subpackages for canonical error statuses, context-scoped `slog` logging, JSON schema helpers, and pluggable tracing.
+  * `tool`: In-tool runtime verbs (`tool.Interrupt`, `tool.Fail`, `tool.AttachParts`, `tool.SendChunk`) and tool hints (`tool.Hints`).
+  * `exp` (package `genkitx`): Experimental APIs (agents, durable streaming) with `exp/localstore` and `exp/sessionstoretest`.
+  * `genkithttp` and `genkithttp/exp`: `net/http` handlers for serving actions and agents over HTTP.
+  * `middleware` and `middleware/exp`: Reusable generation middleware implementations.
+  * `plugins`: Independent Go modules for providers (Google AI, Vertex AI, Anthropic, Ollama, etc.).
+  * `internal`: Private implementations, shared utilities, and development tools (`base`, `cmd`, `metrics`, `wire`, `fakeembedder`).
 * **Constructors**:
-  * **`DefineX`** (e.g., `DefineFlow`, `DefineTool`): Creates **and registers** a component with the registry. Use this for components that should be discoverable by the reflection API (and thus the Dev UI).
-  * **`NewX`** (e.g., `NewTool`): Creates a component **without registering it**. Use this for internal components, dynamic creation, or testing.
+  * **`DefineX`** (e.g., `DefineFlow`, `DefineTool`): Creates **and registers** a component with a `*Genkit` instance. Use this for components that should be discoverable by the reflection API (and thus the Dev UI).
+  * **`NewX`** (e.g., `NewTool`): Creates a component **without registering it**. Use this for plugins, dynamic creation, or testing.
 * **Options Pattern**:
-  * Use functional options (e.g., `ai.WithModel`, `genkit.WithPlugins`) for optional configuration parameters in constructors and method calls. This maintains API stability while allowing for expansion.
+  * Use functional options (e.g., `genkit.WithModel`, `genkit.WithPlugins`) for optional configuration parameters in constructors and method calls. This maintains API stability while allowing for expansion.
 
 ## Canonical Coding Patterns
 
@@ -47,7 +46,7 @@ type OrderOutput struct {
 var GetOrderStatusFlow = genkit.DefineFlow(g, "getOrderStatus",
 	func(ctx context.Context, input *OrderInput) (*OrderOutput, error) {
 		// Use genkit.Run to create a trace span for a specific step
-		status, err := genkit.Run(ctx, "lookup-db", func() (string, error) {
+		status, err := genkit.Run(ctx, "lookup-db", func(ctx context.Context) (string, error) {
 			return "Shipped", nil 
 		})
 		if err != nil {
@@ -67,7 +66,7 @@ type WeatherInput struct {
 }
 
 var WeatherTool = genkit.DefineTool(g, "getWeather", "fetches current weather for a location",
-	func(ctx *ai.ToolContext, input *WeatherInput) (string, error) {
+	func(ctx context.Context, input *WeatherInput) (string, error) {
 		// Implementation logic
 		return "Sunny", nil
 	},
@@ -84,16 +83,19 @@ type Recipe struct {
 }
 
 recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
-	ai.WithModelName("googleai/gemini-flash-latest"),
-	ai.WithPrompt("Suggest a pancake recipe"),
+	genkit.WithModelName("googleai/gemini-flash-latest"),
+	genkit.WithPrompt("Suggest a pancake recipe"),
 )
 ```
 
 ## Code Quality & Linting
 
-* **Run Linting**: Always run `go vet ./...` from the `go/` directory for all Go code changes.
+* **Modules**: The core is the module at the root (`genkit.dev/genkit/v2`). Each directory in `plugins/` is a module of its own (`genkit.dev/genkit/plugins/<name>`), and so are `plugins/internal` (test helpers only), `samples`, and `tests` (end-to-end and SDK/static-analysis tests). `go.work` joins them for development. In workspace mode `./...` matches only the module in the current directory, so name each module: `go vet ./... ./plugins/googlegenai/...`.
+* **Public API only in plugins**: A plugin imports only exported core packages, never `internal/`. A helper that several plugins need goes into a public core package, or each plugin keeps its own copy.
+* **Run Linting**: Always run `go vet` on each module you change, from the `go/` directory.
 * **Format Code**: Run `bin/fmt` (which runs `go fmt`) to ensure code is formatted correctly.
-* **Pass All Tests**: Ensure all unit tests pass (`go test ./...`).
+* **Pass All Tests**: Ensure all unit tests pass in each module you change (`go test ./... ./plugins/<name>/...`). A change to the core module also runs `./tests/...`, which holds the core's SDK integration tests and static-analysis checks.
+* **Tidy Modules**: After changing imports, run `GOWORK=off go mod tidy` in each changed module. CI checks that each module builds on its own.
 * **Production Ready**: The objective is to produce production-grade code.
 * **Shift Left**: Employ a "shift left" strategy—catch errors early.
 * **Strict Typing**: Go is statically typed. Do not use `interface{}` (or `any`) unless absolutely necessary and documented.
@@ -103,10 +105,10 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
 ## Generated Files & Data Model
 
 * **Do Not Edit Generated Files**: Files generated by tools (like protobufs or strict-type generators) should not be modified directly.
-* **Do Not Edit gen.go**: `go/ai/gen.go` is an auto-generated file. **DO NOT MODIFY IT DIRECTLY.**
+* **Do Not Edit gen.go**: `go/gen.go`, `go/exp/gen.go`, and `go/status/gen.go` are auto-generated files. **DO NOT MODIFY THEM DIRECTLY.**
 * **Generator/Sanitizer**: Any necessary transformations to the core types must be applied to the generator script or the schema sanitizer.
 * **Canonical Parity**: The data model MUST be identical to the JSON schema defined in the JavaScript (canonical) implementation.
-* **Regenerating gen.go**: If updates to types in `go/ai/gen.go` are needed:
+* **Regenerating gen.go**: If updates to generated types are needed:
   1. Modify the Zod schemas in `genkit-tools/common/src/types/` (e.g., `model.ts` for `ToolDefinition`).
   2. Regenerate the JSON schema:
 
@@ -117,11 +119,19 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
   3. Regenerate the Go code:
 
      ```bash
-     cd go/core && go run ../internal/cmd/jsonschemagen -outdir .. -config schemas.config ../../genkit-tools/genkit-schema.json ai
+     cd go && go generate .
      ```
 
+     To point at a schema file or URL outside this repository, set `GENKIT_SCHEMA`:
+
+     ```bash
+     cd go && GENKIT_SCHEMA=https://github.com/genkit-ai/genkit/blob/<ref>/genkit-tools/genkit-schema.json go generate .
+     ```
+
+     GitHub `/blob/` and `/raw/` URLs are rewritten to `raw.githubusercontent.com` automatically. Fetching from a remote URL also writes `genkit-schema.json` locally so subsequent offline `go generate .` runs stay reproducible.
+
+  * **Opt-In Config**: `go/schemas.yaml` lists the types generated into each package. Only types listed under `packages` are emitted.
   * **Overwrite Risk**: Do not edit `genkit-tools/genkit-schema.json` directly. It is a generated file and will be overwritten by the `export:schemas` script.
-  * **Note**: When adding new Part types, ensure `schemas.config` is updated to add the new Part type on all existing Parts and add "omit" to it accordingly.
 
 ## Detailed Coding Guidelines
 
@@ -171,7 +181,7 @@ functions instead of mocking types.
 * Use default input values for flows and actions to make them easier to use.
 * In the samples, explain the whys, hows, and whats of the sample in the package comment so the user learns more about the feature being demonstrated. Also explain how to test the sample.
 * Avoid mentioning sample specific stuff in core framework or plugin code.
-* Always check for missing dependencies in `go.mod` for each sample and add them if we're using them.
+* All samples are in the `samples` module. Run `GOWORK=off go mod tidy` in `samples` after a sample imports something new.
 * When a plugin such as a model provider is updated or changes, please also update relevant documentation and samples.
 * Avoid boilerplate comments in the code. Comments should tell why, not what.
 * Always update the README.md (if exists) to match the updated code changes.
@@ -205,7 +215,7 @@ functions instead of mocking types.
       ```
 
 * **Scope**: Write comprehensive unit tests following the fail-fast approach.
-* **Execution**: Run via `go test ./...`.
+* **Execution**: Run via `go test` with each changed module named (see Modules).
 * **Porting**: Maintain 1:1 logic parity accurately if porting tests. Do not invent behavior.
 * **Fixes**: Fix underlying code issues rather than special-casing tests.
 * **Modernize**: Consider using `modernize` to update code to modern Go idioms (e.g., `slices`, `maps`) when fixing underlying issues.
@@ -217,7 +227,7 @@ functions instead of mocking types.
 
 ### Logging
 
-* **Library**: Use the `core/logger` package-level functions (`logger.Debug(ctx, ...)`, `logger.Info`, `logger.Warn`, `logger.Error`) whenever a `context.Context` is available; they use the context's logger and let handlers correlate records with the active trace span (Dev UI, Cloud Logging). Fall back to `log/slog` only where there is no context (package init, load-time code).
+* **Library**: Use the `logger` package-level functions (`logger.Debug(ctx, ...)`, `logger.Info`, `logger.Warn`, `logger.Error`) whenever a `context.Context` is available; they use the context's logger and let handlers correlate records with the active trace span (Dev UI, Cloud Logging). Fall back to `log/slog` only where there is no context (package init, load-time code).
 * **Format**: Use structured logging keys and values. Messages are lowercase, stable phrases with no trailing punctuation; put variable data in attributes, never `fmt.Sprintf` into the message. Use `"error"` (not `"err"`) as the key for errors.
 * **Levels**: `Debug` for per-request detail (spans, model turns, tool runs, middleware hooks); `Info` sparingly for one-time lifecycle events (init complete, server listening); `Warn` for misconfiguration, fallbacks, and skipped work; `Error` only where the error is not also returned to the caller (background goroutines, server handlers writing 500s). Never log-and-return the same error.
 

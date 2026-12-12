@@ -20,87 +20,43 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/dashscope"
+	"genkit.dev/genkit/plugins/compat_oai/dashscope"
+	"genkit.dev/genkit/plugins/compat_oai/internal/oaitest"
+	"genkit.dev/genkit/v2"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("DASHSCOPE_API_KEY", "")
-	// An OPENAI_API_KEY must never be picked up as a fallback: sending it to
-	// DashScope would silently authenticate with the wrong provider's key.
-	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
-
-	defer func() {
-		got := recover()
-		if got != "dashscope plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&dashscope.DashScope{}).Init(context.Background())
-}
-
-func TestPluginConfigPrecedence(t *testing.T) {
-	var mu sync.Mutex
-	var rightHit, wrongHit bool
-	var gotAuth string
-
-	right := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		rightHit = true
-		gotAuth = r.Header.Get("Authorization")
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"qwen-plus",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer right.Close()
-
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		wrongHit = true
-		mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer wrong.Close()
-
-	// Explicit configuration must win over env vars: the struct field for the
-	// key, and an Opts [option.WithBaseURL] for the endpoint, which the
-	// plugin applies after its own defaults.
-	t.Setenv("DASHSCOPE_API_KEY", "env-key")
-	t.Setenv("DASHSCOPE_BASE_URL", wrong.URL+"/compatible-mode/v1")
-
-	ctx := context.Background()
-	plugin := &dashscope.DashScope{
-		APIKey: "struct-key",
-		Opts:   []option.RequestOption{option.WithBaseURL(right.URL + "/compatible-mode/v1")},
-	}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
-
-	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !rightHit || wrongHit {
-		t.Fatalf("rightHit = %v, wrongHit = %v, want explicit configuration to take precedence over env vars", rightHit, wrongHit)
-	}
-	if gotAuth != "Bearer struct-key" {
-		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer struct-key")
-	}
+func TestContract(t *testing.T) {
+	cfg := &dashscope.ChatConfig{EnableThinking: openai.Ptr(true)}
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:         "dashscope",
+		APIKeyEnv:        "DASHSCOPE_API_KEY",
+		BaseURLEnv:       "DASHSCOPE_BASE_URL",
+		BasePath:         "/compatible-mode/v1",
+		DefaultModel:     "qwen-plus",
+		DynamicModel:     "qwen-brand-new",
+		DynamicSchemaKey: "enableThinking",
+		NewEmpty:         func() genkit.Plugin { return &dashscope.DashScope{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &dashscope.DashScope{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		ModelRef:       func(name string) genkit.ModelRef { return dashscope.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
+		ConfigProps:    []string{"temperature", "maxOutputTokens", "stopSequences", "seed", "enableThinking", "thinkingBudget", "enableSearch", "version", "extra"},
+		ConfigBounds: map[string]map[string]any{
+			"temperature":     {"minimum": 0.0, "exclusiveMaximum": 2.0},
+			"topP":            {"exclusiveMinimum": 0.0, "maximum": 1.0},
+			"presencePenalty": {"minimum": -2.0, "maximum": 2.0},
+			"seed":            {"minimum": 0.0, "maximum": 2147483647.0},
+			"maxOutputTokens": {"minimum": 1.0},
+		},
+	})
 }
 
 func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
@@ -157,7 +113,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	if plugin.Name() != "dashscope" {
 		t.Fatalf("Name() = %q, want %q", plugin.Name(), "dashscope")
@@ -188,7 +144,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 				t.Errorf("LookupModel(%q) = nil", modelID)
 				continue
 			}
-			desc := model.(api.Action).Desc()
+			desc := model.Desc()
 			if got, want := desc.Name, "dashscope/"+modelID; got != want {
 				t.Errorf("%s Desc().Name = %q, want %q", modelID, got, want)
 			}
@@ -214,7 +170,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	// above asserts it reaches the wire as enable_thinking.
 	config := map[string]any{"enableThinking": true}
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Say hi."), ai.WithConfig(config))
+		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Say hi."), genkit.WithConfig(config))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -229,9 +185,9 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	t.Run("streaming", func(t *testing.T) {
 		var reasoning, text strings.Builder
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithPrompt("Say hi, streamed."),
-			ai.WithConfig(config),
-			ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+			genkit.WithPrompt("Say hi, streamed."),
+			genkit.WithConfig(config),
+			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				reasoning.WriteString(chunk.Reasoning())
 				text.WriteString(chunk.Text())
 				return nil
@@ -328,17 +284,17 @@ func TestPluginHandlesToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
 		},
 	)
 
-	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Use the lookup tool."), ai.WithTools(lookup))
+	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Use the lookup tool."), genkit.WithTools(lookup))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -387,16 +343,16 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 	tests := []struct {
 		name      string
 		model     string
-		options   []ai.GenerateOption
+		options   []genkit.GenerateOption
 		checkBody func(*testing.T, map[string]any)
 		response  string
 	}{
 		{
 			name:  "json output",
 			model: "qwen-plus",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("Return a JSON object."),
-				ai.WithOutputFormat(ai.OutputFormatJSON),
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("Return a JSON object."),
+				genkit.WithOutputFormat(genkit.OutputFormatJSON),
 			},
 			checkBody: func(t *testing.T, body map[string]any) {
 				responseFormat, ok := body["response_format"].(map[string]any)
@@ -415,9 +371,9 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 			// would fail on, carried by the framework's format instructions.
 			name:  "json output without structured output support",
 			model: "qwen3.7-max",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("Return a JSON object."),
-				ai.WithOutputFormat(ai.OutputFormatJSON),
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("Return a JSON object."),
+				genkit.WithOutputFormat(genkit.OutputFormatJSON),
 			},
 			checkBody: func(t *testing.T, body map[string]any) {
 				if got, ok := body["response_format"]; ok {
@@ -429,10 +385,10 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 		{
 			name:  "vision input",
 			model: "qwen3-vl-plus",
-			options: []ai.GenerateOption{
-				ai.WithMessages(ai.NewUserMessage(
-					ai.NewMediaPart("image/png", imageDataURI),
-					ai.NewTextPart("Describe this image."),
+			options: []genkit.GenerateOption{
+				genkit.WithMessages(genkit.NewUserMessage(
+					genkit.NewMediaPart("image/png", imageDataURI),
+					genkit.NewTextPart("Describe this image."),
 				)),
 			},
 			checkBody: checkImageBody,
@@ -444,10 +400,10 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 			// reach the wire.
 			name:  "vision input on the multimodal max snapshot",
 			model: "qwen3.7-max-2026-06-08",
-			options: []ai.GenerateOption{
-				ai.WithMessages(ai.NewUserMessage(
-					ai.NewMediaPart("image/png", imageDataURI),
-					ai.NewTextPart("Describe this image."),
+			options: []genkit.GenerateOption{
+				genkit.WithMessages(genkit.NewUserMessage(
+					genkit.NewMediaPart("image/png", imageDataURI),
+					genkit.NewTextPart("Describe this image."),
 				)),
 			},
 			checkBody: checkImageBody,
@@ -456,9 +412,9 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 		{
 			name:  "extra passthrough",
 			model: "qwen-plus",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("hi"),
-				ai.WithConfig(map[string]any{
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("hi"),
+				genkit.WithConfig(map[string]any{
 					"enableSearch": false,
 					"extra": map[string]any{
 						"enable_search":  true,
@@ -510,8 +466,8 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 
 			ctx := context.Background()
 			plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-			g := genkit.Init(ctx, genkit.WithPlugins(plugin))
-			options := append([]ai.GenerateOption{ai.WithModelName("dashscope/" + test.model)}, test.options...)
+			g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
+			options := append([]genkit.GenerateOption{genkit.WithModelName("dashscope/" + test.model)}, test.options...)
 
 			resp, err := genkit.Generate(ctx, g, options...)
 			if err != nil {
@@ -538,9 +494,9 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
-	_, err := genkit.Generate(ctx, g, ai.WithPrompt("Use a tool."), ai.WithToolChoice(ai.ToolChoiceRequired))
+	_, err := genkit.Generate(ctx, g, genkit.WithPrompt("Use a tool."), genkit.WithToolChoice(genkit.ToolChoiceRequired))
 	if err == nil {
 		t.Fatal("Generate() error = nil, want unsupported tool choice error")
 	}
@@ -573,10 +529,10 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	model := genkit.LookupModel(g, "dashscope/qwen-plus")
-	desc := model.(api.Action).Desc()
+	desc := model.Desc()
 	modelMetadata := desc.Metadata["model"].(map[string]any)
 	versions, _ := modelMetadata["versions"].([]string)
 	wantVersions := []string{"qwen-plus", "qwen-plus-2025-07-28", "qwen-plus-2025-09-11", "qwen-plus-2025-12-01"}
@@ -586,8 +542,8 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 
 	t.Run("supported version is accepted", func(t *testing.T) {
 		_, err := genkit.Generate(ctx, g,
-			ai.WithPrompt("hi"),
-			ai.WithConfig(map[string]any{"version": "qwen-plus-2025-09-11"}),
+			genkit.WithPrompt("hi"),
+			genkit.WithConfig(map[string]any{"version": "qwen-plus-2025-09-11"}),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -599,8 +555,8 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 		before := requests
 		mu.Unlock()
 		_, err := genkit.Generate(ctx, g,
-			ai.WithPrompt("hi"),
-			ai.WithConfig(map[string]any{"version": "qwen-plus-9999-01-01"}),
+			genkit.WithPrompt("hi"),
+			genkit.WithConfig(map[string]any{"version": "qwen-plus-9999-01-01"}),
 		)
 		if err == nil {
 			t.Fatal("Generate() error = nil, want unsupported version error")
@@ -611,114 +567,4 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 			t.Errorf("requests = %d, want no additional request for rejected version", requests)
 		}
 	})
-}
-
-// TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
-// prefixed name and the typed config, and the registered models advertise the
-// camelCase config contract including the DashScope-specific fields.
-func TestModelRefAndConfigSchema(t *testing.T) {
-	cfg := &dashscope.ChatConfig{EnableThinking: openai.Ptr(true)}
-	for _, name := range []string{"qwen-plus", "dashscope/qwen-plus"} {
-		ref := dashscope.ModelRef(name, cfg)
-		if want := "dashscope/qwen-plus"; ref.Name() != want {
-			t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), want)
-		}
-		if ref.Config() != cfg {
-			t.Errorf("ModelRef(%q).Config() = %v, want the config it was built with", name, ref.Config())
-		}
-	}
-
-	plugin := &dashscope.DashScope{APIKey: "test-key"}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
-
-	m := genkit.LookupModel(g, "dashscope/qwen-plus")
-	if m == nil {
-		t.Fatal("qwen-plus not registered by Init")
-	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions missing, got %v", model["customOptions"])
-	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions has no properties: %v", schema)
-	}
-	for _, key := range []string{"temperature", "maxOutputTokens", "stopSequences", "seed", "enableThinking", "thinkingBudget", "enableSearch", "version", "extra"} {
-		if props[key] == nil {
-			t.Errorf("config schema is missing the %q property", key)
-		}
-	}
-
-	// The constraints DashScope documents ride on the schema, where the
-	// framework enforces them, exclusive ends included: temperature is [0, 2)
-	// and topP is (0, 1].
-	for field, want := range map[string]map[string]any{
-		"temperature":     {"minimum": 0.0, "exclusiveMaximum": 2.0},
-		"topP":            {"exclusiveMinimum": 0.0, "maximum": 1.0},
-		"presencePenalty": {"minimum": -2.0, "maximum": 2.0},
-		"seed":            {"minimum": 0.0, "maximum": 2147483647.0},
-		"maxOutputTokens": {"minimum": 1.0},
-	} {
-		prop, _ := props[field].(map[string]any)
-		for key, value := range want {
-			if got := prop[key]; !reflect.DeepEqual(got, value) {
-				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
-			}
-		}
-	}
-}
-
-// TestDynamicListingAndResolution pins the on-demand surface: models the
-// endpoint reports are listed with the plugin's config schema, and generating
-// with an uncurated name resolves it instead of failing with model-not-found.
-func TestDynamicListingAndResolution(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/compatible-mode/v1/models" {
-			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"qwen-brand-new","object":"model"}]}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"qwen-brand-new",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"resolved"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
-	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
-
-	var listed *api.ActionDesc
-	for _, desc := range plugin.ListActions(ctx) {
-		if desc.Name == "dashscope/qwen-brand-new" {
-			listed = &desc
-			break
-		}
-	}
-	if listed == nil {
-		t.Fatal("ListActions() does not include the endpoint's model")
-	}
-	model := listed.Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("listed model has no customOptions: %v", model)
-	}
-	props, _ := schema["properties"].(map[string]any)
-	if props["enableThinking"] == nil {
-		t.Error("listed model schema is missing the plugin's enableThinking property")
-	}
-
-	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("dashscope/qwen-brand-new"),
-		ai.WithPrompt("hi"),
-	)
-	if err != nil {
-		t.Fatalf("Generate() with an uncurated model error = %v", err)
-	}
-	if got := resp.Text(); got != "resolved" {
-		t.Fatalf("Text() = %q, want %q", got, "resolved")
-	}
 }

@@ -25,9 +25,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 )
 
 func main() {
@@ -37,10 +36,13 @@ func main() {
 	}
 
 	ctx := context.Background()
-	g := genkit.Init(ctx)
+	g, err := genkit.Init(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
 	model := genkit.DefineModel(g, "customReflector", nil, echo)
 	genkit.DefineFlow(g, "testFlow", func(ctx context.Context, in string) (string, error) {
-		res, err := genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt(in))
+		res, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt(in))
 		if err != nil {
 			return "", err
 		}
@@ -62,23 +64,21 @@ func main() {
 
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:3400", mux); err != nil {
-		log.Fatal(err)
-	}
+	log.Fatal(http.ListenAndServe("127.0.0.1:3400", mux))
 }
 
-func echo(ctx context.Context, req *ai.ModelRequest, cb func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
+func echo(ctx context.Context, req *genkit.ModelRequest, _ any, cb func(context.Context, *genkit.ModelResponseChunk) error) (*genkit.ModelResponse, error) {
 	jsonBytes, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
-	return &ai.ModelResponse{
+	return &genkit.ModelResponse{
 		FinishReason: "stop",
-		Message: &ai.Message{
+		Message: &genkit.Message{
 			Role:    "model",
-			Content: []*ai.Part{ai.NewTextPart(string(jsonBytes))},
+			Content: []*genkit.Part{genkit.NewTextPart(string(jsonBytes))},
 		},
 	}, nil
 }

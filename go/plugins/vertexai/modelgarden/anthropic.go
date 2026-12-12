@@ -18,18 +18,17 @@ package modelgarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/anthropics/anthropic-sdk-go"
 	anthropicoption "github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/anthropics/anthropic-sdk-go/vertex"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
 
-	"github.com/firebase/genkit/go/plugins/internal"
-	ant "github.com/firebase/genkit/go/plugins/internal/anthropic"
+	anthropicplugin "genkit.dev/genkit/plugins/anthropic"
 )
 
 const pluginName = "vertex-model-garden-anthropic"
@@ -51,14 +50,17 @@ func (a *Anthropic) Name() string {
 
 // Init initializes the VertexAI Model Garden for Anthropic plugin and all its known models.
 // After calling Init, you may call [DefineModel] to create and register any additional models.
-func (a *Anthropic) Init(ctx context.Context) []api.Action {
+func (a *Anthropic) Init(ctx context.Context) ([]action.Any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
-	projectID, location := resolveVertexMaasEnv(a.ProjectID, a.Location)
+	projectID, location, err := resolveVertexMaasEnv(a.ProjectID, a.Location)
+	if err != nil {
+		return nil, err
+	}
 
 	c := anthropic.NewClient(anthropicClientOptions(
 		vertex.WithGoogleAuth(ctx, location, projectID, "https://www.googleapis.com/auth/cloud-platform"),
@@ -68,39 +70,39 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 
 	// Claude models in VertexAI cannot be listed using the Anthropic SDK
 	// Models must be defined manually
-	var actions []api.Action
+	var actions []action.Any
 	for name, opts := range AnthropicModels {
 		// The catalog stores bare display names ("Claude Opus 4.6"). Prefix
 		// the provider so these sit alongside the other Vertex AI models in a
 		// picker instead of looking like they came from somewhere else.
-		opts.Label = internal.ProviderLabel(ant.DisplayName(provider), opts.Label)
-		actions = append(actions, ant.NewModel(a.client, provider, name, opts))
+		opts.Label = providerLabel(vertexLabel, opts.Label)
+		actions = append(actions, anthropicplugin.NewModel(a.client, provider, name, opts))
 	}
 
-	return actions
+	return actions, nil
 }
 
-// AnthropicModel returns the [ai.Model] with the given id.
+// AnthropicModel returns the [genkit.Model] with the given id.
 // It returns nil if the model was not defined
-func AnthropicModel(g *genkit.Genkit, id string) ai.Model {
-	return genkit.LookupModel(g, api.NewName(provider, id))
+func AnthropicModel(g *genkit.Genkit, id string) *genkit.Model {
+	return genkit.LookupModel(g, action.NewName(provider, id))
 }
 
 // DefineModel builds a Model Garden Claude model and returns it. It does not
 // register the model: generation resolves a model from its name, so passing
-// the result to ai.WithModel contributes only that name and serves the request
+// the result to genkit.WithModel contributes only that name and serves the request
 // with a model resolved from it instead. Pass the result to
 // [genkit.RegisterAction] to make these capabilities the ones used.
-func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, error) {
+func (a *Anthropic) DefineModel(name string, opts *genkit.ModelOptions) (*genkit.Model, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.initted {
 		return nil, fmt.Errorf("modelgarden anthropic: plugin not initialized")
 	}
 	if opts == nil {
-		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
+		return nil, fmt.Errorf("DefineModel called with nil genkit.ModelOptions")
 	}
-	return ant.NewModel(a.client, provider, name, *opts), nil
+	return anthropicplugin.NewModel(a.client, provider, name, *opts), nil
 }
 
 // anthropicClientOptions combines the Vertex auth option with Genkit's
@@ -109,6 +111,6 @@ func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, e
 func anthropicClientOptions(authOpt anthropicoption.RequestOption) []anthropicoption.RequestOption {
 	return []anthropicoption.RequestOption{
 		authOpt,
-		anthropicoption.WithHeader(internal.XGoogAPIClientHeader, internal.GoogleAPIClientHeader()),
+		anthropicoption.WithHeader(xGoogAPIClientHeader, googleAPIClientHeaderValue),
 	}
 }

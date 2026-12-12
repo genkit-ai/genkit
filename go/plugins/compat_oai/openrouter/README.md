@@ -30,18 +30,20 @@ The plugin uses `https://openrouter.ai/api/v1` by default. Set
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/openrouter"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/compat_oai/openrouter"
 )
 
 ctx := context.Background()
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&openrouter.OpenRouter{}),
     genkit.WithDefaultModel("openrouter/anthropic/claude-sonnet-4.5"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain reinforcement learning."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain reinforcement learning."))
 ```
 
 `SiteURL` and `AppName` are optional. They name the application on
@@ -58,9 +60,9 @@ hundreds of models and adds more weekly, so every model resolves on demand
 instead:
 
 ```go
-ai.WithModelName("openrouter/openai/gpt-5")
-ai.WithModelName("openrouter/anthropic/claude-sonnet-4.5")
-ai.WithModelName("openrouter/meta-llama/llama-4-70b-instruct:free")
+genkit.WithModelName("openrouter/openai/gpt-5")
+genkit.WithModelName("openrouter/anthropic/claude-sonnet-4.5")
+genkit.WithModelName("openrouter/meta-llama/llama-4-70b-instruct:free")
 ```
 
 A model ID keeps its upstream vendor's prefix, so a Genkit action name carries
@@ -83,10 +85,10 @@ returns the same typed result.
 Correct a model whose real capabilities are narrower through `Models`:
 
 ```go
-plugin := &openrouter.OpenRouter{Models: map[string]ai.ModelOptions{
+plugin := &openrouter.OpenRouter{Models: map[string]genkit.ModelOptions{
     // A text-only model, so Genkit refuses media locally rather than paying
     // for the upstream rejection.
-    "mistralai/mistral-7b-instruct": {Supports: &ai.ModelSupports{
+    "mistralai/mistral-7b-instruct": {Supports: &genkit.ModelSupports{
         Multiturn: true, Tools: true, SystemRole: true,
     }},
 }}
@@ -106,7 +108,7 @@ route through it. `openrouter.ModelRef` carries the config with the model ID:
 
 ```go
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(openrouter.ModelRef("openai/gpt-5", &openrouter.ChatConfig{
+    genkit.WithModel(openrouter.ModelRef("openai/gpt-5", &openrouter.ChatConfig{
         Provider: &openrouter.ProviderRouting{
             Sort:           openrouter.ProviderSortPrice,
             DataCollection: openrouter.DataCollectionDeny,
@@ -114,7 +116,7 @@ response, err := genkit.Generate(ctx, g,
         Models:    []string{"anthropic/claude-sonnet-4.5"},
         Reasoning: &openrouter.ReasoningConfig{Effort: openrouter.ReasoningEffortHigh},
     })),
-    ai.WithPrompt("Work through this step by step."),
+    genkit.WithPrompt("Work through this step by step."),
 )
 ```
 
@@ -180,7 +182,7 @@ status. It returns the text produced before the failure, a finish reason of
 before trusting a short answer:
 
 ```go
-if response.FinishReason == ai.FinishReasonOther && response.FinishMessage != "" {
+if response.FinishReason == genkit.FinishReasonOther && response.FinishMessage != "" {
     // Upstream failed mid-generation. response.Text() is partial.
 }
 ```

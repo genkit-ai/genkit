@@ -25,12 +25,55 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/kimi"
+	"genkit.dev/genkit/plugins/compat_oai/internal/oaitest"
+	"genkit.dev/genkit/plugins/compat_oai/kimi"
+	"genkit.dev/genkit/v2"
 	"github.com/openai/openai-go/option"
 )
+
+func TestContract(t *testing.T) {
+	t.Setenv("MOONSHOT_API_KEY", "")
+	cfg := &kimi.ChatConfig{ReasoningEffort: "high"}
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:     "kimi",
+		APIKeyEnv:    "KIMI_API_KEY",
+		BasePath:     "/v1",
+		DefaultModel: "kimi-k3",
+		NewEmpty:     func() genkit.Plugin { return &kimi.Kimi{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &kimi.Kimi{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		ModelRef:       func(name string) genkit.ModelRef { return kimi.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
+		ConfigProps: []string{
+			"maxOutputTokens", "stopSequences", "logProbs", "topLogProbs", "thinking", "reasoningEffort", "version", "extra",
+		},
+		ConfigAbsentProps: []string{"temperature", "topP", "frequencyPenalty", "presencePenalty"},
+		ConfigBounds: map[string]map[string]any{
+			"maxOutputTokens": {"minimum": 1.0},
+			"stopSequences":   {"maxItems": 5.0},
+			"topLogProbs":     {"minimum": 0.0, "maximum": 20.0},
+			"reasoningEffort": {"enum": []any{
+				string(kimi.ReasoningEffortLow), string(kimi.ReasoningEffortHigh), string(kimi.ReasoningEffortMax),
+			}},
+		},
+		ConfigCheck: func(t *testing.T, props map[string]any) {
+			stop, _ := props["stopSequences"].(map[string]any)
+			if stopItems, _ := stop["items"].(map[string]any); stopItems["maxLength"] != 32.0 {
+				t.Errorf("stopSequences items maxLength = %v, want 32", stopItems["maxLength"])
+			}
+			thinking, _ := props["thinking"].(map[string]any)
+			thinkingProps, _ := thinking["properties"].(map[string]any)
+			thinkingType, _ := thinkingProps["type"].(map[string]any)
+			if got, want := thinkingType["enum"], []any{string(kimi.ThinkingTypeEnabled), string(kimi.ThinkingTypeDisabled)}; !reflect.DeepEqual(got, want) {
+				t.Errorf("thinking.type enum = %#v, want %#v", got, want)
+			}
+			if keep, _ := thinkingProps["keep"].(map[string]any); keep["enum"] != nil {
+				t.Errorf("thinking.keep enum = %v, want none", keep["enum"])
+			}
+		},
+	})
+}
 
 func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 	var mu sync.Mutex
@@ -97,7 +140,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		APIKey: "test-key",
 		Opts:   []option.RequestOption{option.WithBaseURL(server.URL + "/v1")},
 	}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("kimi/kimi-k3"),
@@ -121,7 +164,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 			t.Errorf("LookupModel(%q) = nil", model)
 			continue
 		}
-		supports := m.(api.Action).Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
+		supports := m.Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
 		if got := supports["toolChoice"]; got != wantToolChoice {
 			t.Errorf("%s toolChoice support = %v, want %v", model, got, wantToolChoice)
 		}
@@ -133,21 +176,21 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		"kimi-k2.7-code",
 		"kimi-k2.7-code-highspeed",
 	} {
-		action := genkit.LookupModel(g, "kimi/"+model).(api.Action)
+		action := genkit.LookupModel(g, "kimi/"+model)
 		modelMetadata := action.Desc().Metadata["model"].(map[string]any)
 		supports := modelMetadata["supports"].(map[string]any)
 		if got := supports["media"]; got != true {
 			t.Errorf("%s media support = %v, want true", model, got)
 		}
 	}
-	k25Metadata := genkit.LookupModel(g, "kimi/kimi-k2.5").(api.Action).
+	k25Metadata := genkit.LookupModel(g, "kimi/kimi-k2.5").
 		Desc().Metadata["model"].(map[string]any)
-	if got := k25Metadata["stage"]; got != ai.ModelStageDeprecated {
-		t.Errorf("%s stage = %v, want %q", "kimi-k2.5", got, ai.ModelStageDeprecated)
+	if got := k25Metadata["stage"]; got != genkit.ModelStageDeprecated {
+		t.Errorf("%s stage = %v, want %q", "kimi-k2.5", got, genkit.ModelStageDeprecated)
 	}
 
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Solve this."))
+		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Solve this."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -169,8 +212,8 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		resp, err := genkit.Generate(
 			ctx,
 			g,
-			ai.WithPrompt("Solve this."),
-			ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+			genkit.WithPrompt("Solve this."),
+			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				for _, part := range chunk.Content {
 					switch {
 					case part.IsReasoning():
@@ -300,7 +343,7 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("kimi/kimi-k3"),
@@ -309,7 +352,7 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 		g,
 		"lookup",
 		"Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
@@ -319,10 +362,10 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 	resp, err := genkit.Generate(
 		ctx,
 		g,
-		ai.WithPrompt("Use the lookup tool."),
-		ai.WithTools(lookup),
-		ai.WithToolChoice(ai.ToolChoiceRequired),
-		ai.WithConfig(map[string]any{
+		genkit.WithPrompt("Use the lookup tool."),
+		genkit.WithTools(lookup),
+		genkit.WithToolChoice(genkit.ToolChoiceRequired),
+		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{
 				"type": "enabled",
 				"keep": "all",
@@ -369,12 +412,12 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("kimi/kimi-k3"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(map[string]any{
+		genkit.WithModelName("kimi/kimi-k3"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{"type": "disabled"},
 			"extra": map[string]any{
 				"thinking":  map[string]any{"type": "enabled"},
@@ -397,103 +440,6 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	}
 }
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("KIMI_API_KEY", "")
-	t.Setenv("MOONSHOT_API_KEY", "")
-
-	defer func() {
-		got := recover()
-		if got != "kimi plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&kimi.Kimi{}).Init(context.Background())
-}
-
-// TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
-// prefixed name and the typed config, and the registered models advertise the
-// camelCase config contract including the Kimi-specific fields.
-func TestModelRefAndConfigSchema(t *testing.T) {
-	cfg := &kimi.ChatConfig{ReasoningEffort: "high"}
-	for _, name := range []string{"kimi-k3", "kimi/kimi-k3"} {
-		ref := kimi.ModelRef(name, cfg)
-		if want := "kimi/kimi-k3"; ref.Name() != want {
-			t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), want)
-		}
-		if ref.Config() != cfg {
-			t.Errorf("ModelRef(%q).Config() = %v, want the config it was built with", name, ref.Config())
-		}
-	}
-
-	plugin := &kimi.Kimi{APIKey: "test-key"}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
-
-	m := genkit.LookupModel(g, "kimi/kimi-k3")
-	if m == nil {
-		t.Fatal("kimi-k3 not registered by Init")
-	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions missing, got %v", model["customOptions"])
-	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions has no properties: %v", schema)
-	}
-	for _, key := range []string{"maxOutputTokens", "stopSequences", "logProbs", "topLogProbs", "thinking", "reasoningEffort", "version", "extra"} {
-		if props[key] == nil {
-			t.Errorf("config schema is missing the %q property", key)
-		}
-	}
-	// Moonshot documents these for the legacy moonshot-v1 family only, so the
-	// K-series models this plugin serves must not advertise them.
-	for _, key := range []string{"temperature", "topP", "frequencyPenalty", "presencePenalty"} {
-		if props[key] != nil {
-			t.Errorf("config schema advertises %q, which the Kimi K-series does not take", key)
-		}
-	}
-
-	// The constraints Moonshot documents ride on the schema, where the
-	// framework enforces them.
-	for field, want := range map[string]map[string]any{
-		"maxOutputTokens": {"minimum": 1.0},
-		"stopSequences":   {"maxItems": 5.0},
-		"topLogProbs":     {"minimum": 0.0, "maximum": 20.0},
-		"reasoningEffort": {"enum": []any{
-			string(kimi.ReasoningEffortLow), string(kimi.ReasoningEffortHigh),
-			string(kimi.ReasoningEffortMax)}},
-	} {
-		prop, _ := props[field].(map[string]any)
-		for key, value := range want {
-			if got := prop[key]; !reflect.DeepEqual(got, value) {
-				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
-			}
-		}
-	}
-	// The per-entry limit lands on the items schema, where each sequence is
-	// checked against Moonshot's 32 maximum.
-	stop, _ := props["stopSequences"].(map[string]any)
-	stopItems, _ := stop["items"].(map[string]any)
-	if got := stopItems["maxLength"]; got != 32.0 {
-		t.Errorf("stopSequences items maxLength = %v, want 32 to match Moonshot's per-entry limit", got)
-	}
-	thinking, _ := props["thinking"].(map[string]any)
-	thinkingProps, _ := thinking["properties"].(map[string]any)
-	thinkingType, _ := thinkingProps["type"].(map[string]any)
-	if got, want := thinkingType["enum"], []any{
-		string(kimi.ThinkingTypeEnabled), string(kimi.ThinkingTypeDisabled)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("thinking.type enum = %#v, want %#v", got, want)
-	}
-	// keep carries no enum: Moonshot documents a single value today, and a
-	// list of one would reject whatever it adds next.
-	keep, _ := thinkingProps["keep"].(map[string]any)
-	if got, has := keep["enum"]; has {
-		t.Errorf("thinking.keep enum = %v, want none since the set is Moonshot's to grow", got)
-	}
-}
-
 // TestToolChoiceRejectedOnK2Generation pins the capability split: Moonshot
 // rejects tool_choice required on the K2 generation as "incompatible with
 // thinking enabled", and thinking is on by default, so those models advertise
@@ -506,9 +452,9 @@ func TestToolChoiceRejectedOnK2Generation(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
@@ -516,10 +462,10 @@ func TestToolChoiceRejectedOnK2Generation(t *testing.T) {
 
 	for _, model := range []string{"kimi-k2.5", "kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"} {
 		if _, err := genkit.Generate(ctx, g,
-			ai.WithModelName("kimi/"+model),
-			ai.WithPrompt("Use the lookup tool."),
-			ai.WithTools(lookup),
-			ai.WithToolChoice(ai.ToolChoiceRequired),
+			genkit.WithModelName("kimi/"+model),
+			genkit.WithPrompt("Use the lookup tool."),
+			genkit.WithTools(lookup),
+			genkit.WithToolChoice(genkit.ToolChoiceRequired),
 		); err == nil {
 			t.Errorf("%s Generate() error = nil, want the tool choice rejected", model)
 		}
@@ -537,12 +483,12 @@ func TestStopSequenceLengthRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("kimi/kimi-k3"),
-		ai.WithPrompt("Say OK."),
-		ai.WithConfig(map[string]any{"stopSequences": []string{strings.Repeat("x", 33)}}),
+		genkit.WithModelName("kimi/kimi-k3"),
+		genkit.WithPrompt("Say OK."),
+		genkit.WithConfig(map[string]any{"stopSequences": []string{strings.Repeat("x", 33)}}),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want the 33-character stop sequence rejected")

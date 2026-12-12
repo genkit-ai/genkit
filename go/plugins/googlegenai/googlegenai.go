@@ -5,7 +5,7 @@
 // models and embedders through the Gemini Developer API ([GoogleAI], provider
 // "googleai") and Google Cloud Vertex AI ([VertexAI], provider "vertexai").
 //
-// Both plugins implement [api.DynamicPlugin] and resolve Gemini, Imagen, and
+// Both plugins implement [genkit.DynamicPlugin] and resolve Gemini, Imagen, and
 // embedder IDs served by the backend on demand when referenced with their
 // required "<provider>/<model-id>" prefix (for example,
 // "googleai/gemini-flash-latest" or "vertexai/gemini-3.8-flash"), including
@@ -13,20 +13,34 @@
 // models, which only Vertex AI serves, resolve on demand as background models
 // via [VideoModelRef] and [genkit.GenerateOperation].
 //
+// Gemini models are served through the Interactions API
+// (https://ai.google.dev/gemini-api/docs/interactions) where it serves them,
+// and through generateContent otherwise. Set UseGenerateContent on the plugin
+// to serve every model through generateContent, for example behind a gateway
+// that implements only that API. Requests are stateless by default: the whole
+// history is sent each turn. With [genai.GenerateContentConfig.Store] set,
+// the server keeps the interaction, the response message carries its ID in
+// its "interactionId" metadata, and the next request sends only the messages
+// after that message.
+//
 // Example:
 //
-//	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 //	genkit.DefineFlow(g, "helloFlow", func(ctx context.Context, name string) (string, error) {
 //		return genkit.GenerateText(ctx, g,
-//			ai.WithModelName("googleai/gemini-flash-latest"),
-//			ai.WithPrompt("Say hello to %s", name),
+//			genkit.WithModelName("googleai/gemini-flash-latest"),
+//			genkit.WithPrompt("Say hello to %s", name),
 //		)
 //	})
 package googlegenai
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -36,12 +50,10 @@ import (
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials"
 	"cloud.google.com/go/auth/httptransport"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 
 	"google.golang.org/genai"
 )
@@ -62,23 +74,12 @@ func displayName(provider string) string {
 	return googleAILabelPrefix
 }
 
-// rejectBackgroundModel refuses IDs whose modality is served by a background
-// action. They deserialize a different config type and speak a different API
-// method, so building one as a plain model yields an action that advertises
-// video fields and can only fail at the API.
-func rejectBackgroundModel(provider, id string) error {
-	if ClassifyModel(id).ActionType() == api.ActionTypeBackgroundModel {
-		return status.Errorf(status.ErrInvalidArgument, "%s: %q is a background model; generate with it directly instead of defining it as a model", provider, id)
-	}
-	return nil
-}
-
 // GoogleAI is a Genkit plugin for the Google AI (Gemini Developer API) service
 // under the "googleai" provider prefix.
 //
-// It implements [api.DynamicPlugin] and resolves Gemini, Imagen, and embedder
+// It implements [genkit.DynamicPlugin] and resolves Gemini, Imagen, and embedder
 // IDs served by the Gemini API on demand when referenced as "googleai/<id>"
-// (for example, ai.WithModelName("googleai/gemini-flash-latest")). The Gemini
+// (for example, genkit.WithModelName("googleai/gemini-flash-latest")). The Gemini
 // API no longer serves Veo, so a "googleai/veo-*" model fails with
 // UNIMPLEMENTED before any request; generate video through [VertexAI].
 type GoogleAI struct {
@@ -99,6 +100,19 @@ type GoogleAI struct {
 	// wrapping its transport with otelhttp.NewTransport. Optional.
 	HTTPClient *http.Client
 
+	// UseGenerateContent serves every Gemini model through the
+	// generateContent API instead of the Interactions API. Set it when
+	// BaseURL points at a server that implements only generateContent, such
+	// as a gateway in front of another provider. Optional.
+	//
+	// Without it, Gemini models are served through the Interactions API,
+	// except those the Interactions API does not serve: older models, TTS
+	// models, and Gemma models. The config type is the same either way, but
+	// the Interactions API cannot express every [genai.GenerateContentConfig]
+	// field; a request that sets one of those (TopK, for example) fails with
+	// INVALID_ARGUMENT and names the field.
+	UseGenerateContent bool
+
 	// Models overrides what the plugin knows about a model, keyed by bare
 	// model ID (without the "googleai/" prefix; callers still reference the
 	// model as "googleai/<model-id>"). Every model the backend serves already
@@ -107,8 +121,8 @@ type GoogleAI struct {
 	// correct or extend what the plugin resolves, most often to describe a
 	// model released after this version of the plugin.
 	//
-	//	&googlegenai.GoogleAI{Models: map[string]ai.ModelOptions{
-	//		"gemini-flash-latest": {Supports: &ai.ModelSupports{Tools: true, Multiturn: true}},
+	//	&googlegenai.GoogleAI{Models: map[string]genkit.ModelOptions{
+	//		"gemini-flash-latest": {Supports: &genkit.ModelSupports{Tools: true, Multiturn: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -116,13 +130,13 @@ type GoogleAI struct {
 	// schema. Gemini, Imagen and Veo IDs are all keyed the same way, and
 	// entries apply to the actions [GoogleAI.ListActions] advertises as well
 	// as the ones [GoogleAI.ResolveAction] builds to serve a request.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	// Embedders overrides what the plugin knows about an embedder, keyed by
 	// bare embedder ID (without the "googleai/" prefix; callers still
 	// reference the embedder as "googleai/<embedder-id>"). It works exactly as
 	// Models does.
-	Embedders map[string]ai.EmbedderOptions
+	Embedders map[string]genkit.EmbedderOptions
 
 	gclient *genai.Client // Client for the Google AI service.
 	mu      sync.Mutex    // Mutex to control access.
@@ -132,9 +146,9 @@ type GoogleAI struct {
 // VertexAI is a Genkit plugin for Google Cloud Vertex AI under the "vertexai"
 // provider prefix.
 //
-// It implements [api.DynamicPlugin] and resolves Gemini, Imagen, and embedder
+// It implements [genkit.DynamicPlugin] and resolves Gemini, Imagen, and embedder
 // IDs served by Vertex AI on demand when referenced as "vertexai/<id>"
-// (for example, ai.WithModelName("vertexai/gemini-3.8-flash")). Veo video
+// (for example, genkit.WithModelName("vertexai/gemini-3.8-flash")). Veo video
 // models resolve as background models via [VideoModelRef] and
 // [genkit.GenerateOperation].
 type VertexAI struct {
@@ -168,19 +182,26 @@ type VertexAI struct {
 	// Mutually exclusive with Credentials. Optional.
 	HTTPClient *http.Client
 
+	// UseGenerateContent serves every Gemini model through the
+	// generateContent API instead of the Interactions API; see
+	// [GoogleAI.UseGenerateContent]. On Vertex AI, tuned model endpoints and
+	// Gemini image models are always served through generateContent.
+	// Optional.
+	UseGenerateContent bool
+
 	// Models overrides what the plugin knows about a model, keyed by bare
 	// model ID (without the "vertexai/" prefix; callers still reference the
 	// model as "vertexai/<model-id>"); see [GoogleAI.Models]. Tuned Gemini
 	// endpoints are keyed in either the short form `endpoints/ID` or the full
 	// resource path `projects/PROJECT/locations/LOCATION/endpoints/ID`,
 	// whichever form the request names them by.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	// Embedders overrides what the plugin knows about an embedder, keyed by
 	// bare embedder ID (without the "vertexai/" prefix; callers still
 	// reference the embedder as "vertexai/<embedder-id>"); see
 	// [GoogleAI.Embedders].
-	Embedders map[string]ai.EmbedderOptions
+	Embedders map[string]genkit.EmbedderOptions
 
 	gclient *genai.Client // Client for the Vertex AI service.
 	mu      sync.Mutex    // Mutex to control access.
@@ -250,30 +271,31 @@ func (v *VertexAI) Name() string {
 
 // expressAPIKey returns the API key that selects Express Mode, or "".
 // An explicit APIKey always selects Express Mode, and combining it with
-// project, location, or credentials panics. Explicit project, location, or
+// project, location, or credentials is an error. Explicit project, location, or
 // credentials always select credential authentication instead. With nothing
 // configured, an environment key applies only when the environment names
 // neither a project nor a location, the same precedence rule the genai SDK
 // applies to its variables (the key names follow the JS plugin; see
 // vertexAPIKeyFromEnv). For a key from the environment, source names the
 // variable it came from; for an explicit key, source is "".
-func (v *VertexAI) expressAPIKey() (key, source string) {
+func (v *VertexAI) expressAPIKey() (key, source string, err error) {
 	if v.APIKey != "" {
 		if v.ProjectID != "" || v.Location != "" {
-			panic("Vertex AI: APIKey (Express Mode) is mutually exclusive with ProjectID and Location")
+			return "", "", errors.New("Vertex AI: APIKey (Express Mode) is mutually exclusive with ProjectID and Location")
 		}
 		if v.Credentials != nil {
-			panic("Vertex AI: APIKey (Express Mode) is mutually exclusive with Credentials")
+			return "", "", errors.New("Vertex AI: APIKey (Express Mode) is mutually exclusive with Credentials")
 		}
-		return v.APIKey, ""
+		return v.APIKey, "", nil
 	}
 	if v.ProjectID != "" || v.Location != "" || v.Credentials != nil {
-		return "", ""
+		return "", "", nil
 	}
 	if os.Getenv("GOOGLE_CLOUD_PROJECT") != "" || vertexLocationFromEnv() != "" {
-		return "", ""
+		return "", "", nil
 	}
-	return vertexAPIKeyFromEnv()
+	key, source = vertexAPIKeyFromEnv()
+	return key, source, nil
 }
 
 // customEndpointOnly reports whether the only configuration present, here or
@@ -292,24 +314,24 @@ func (v *VertexAI) customEndpointOnly() bool {
 // models and embedders are resolved on demand via "googleai/<id>" (see
 // [GoogleAI]). Configure [GoogleAI.Models] or [GoogleAI.Embedders] only to
 // override capabilities for a specific ID.
-func (ga *GoogleAI) Init(ctx context.Context) []api.Action {
+func (ga *GoogleAI) Init(ctx context.Context) ([]action.Any, error) {
 	ga.mu.Lock()
 	defer ga.mu.Unlock()
 	if ga.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
 	switch ga.APIVersion {
 	case "", "v1", "v1beta", "v1alpha":
 	default:
-		panic(fmt.Sprintf("Google AI APIVersion must be %q, %q, or %q, got %q", "v1", "v1beta", "v1alpha", ga.APIVersion))
+		return nil, fmt.Errorf("Google AI APIVersion must be %q, %q, or %q, got %q", "v1", "v1beta", "v1alpha", ga.APIVersion)
 	}
 
 	apiKey := ga.APIKey
 	if apiKey == "" {
 		apiKey = firstEnv("GEMINI_API_KEY", "GOOGLE_API_KEY")
 		if apiKey == "" {
-			panic("Google AI requires setting GEMINI_API_KEY or GOOGLE_API_KEY in the environment. You can get an API key at https://ai.google.dev")
+			return nil, errors.New("Google AI requires setting GEMINI_API_KEY or GOOGLE_API_KEY in the environment. You can get an API key at https://ai.google.dev")
 		}
 	}
 
@@ -332,29 +354,29 @@ func (ga *GoogleAI) Init(ctx context.Context) []api.Action {
 
 	client, err := genai.NewClient(ctx, &gc)
 	if err != nil {
-		panic(fmt.Errorf("GoogleAI.Init: %w", err))
+		return nil, fmt.Errorf("GoogleAI.Init: %w", err)
 	}
 	ga.gclient = client
 	ga.initted = true
 
-	return []api.Action{}
+	return nil, nil
 }
 
 // Init initializes the Vertex AI client. It registers no actions up front;
 // models and embedders are resolved on demand via "vertexai/<id>" (see
 // [VertexAI]). Configure [VertexAI.Models] or [VertexAI.Embedders] only to
 // override capabilities for a specific ID.
-func (v *VertexAI) Init(ctx context.Context) []api.Action {
+func (v *VertexAI) Init(ctx context.Context) ([]action.Any, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
 	switch v.APIVersion {
 	case "", "v1", "v1beta1":
 	default:
-		panic(fmt.Sprintf("Vertex AI APIVersion must be %q or %q, got %q", "v1", "v1beta1", v.APIVersion))
+		return nil, fmt.Errorf("Vertex AI APIVersion must be %q or %q, got %q", "v1", "v1beta1", v.APIVersion)
 	}
 
 	gc := genai.ClientConfig{
@@ -366,7 +388,10 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 		},
 	}
 
-	apiKey, keySource := v.expressAPIKey()
+	apiKey, keySource, err := v.expressAPIKey()
+	if err != nil {
+		return nil, err
+	}
 	switch {
 	case apiKey != "":
 		// Express Mode: the API key alone authenticates; no project,
@@ -391,7 +416,7 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 		if projectID == "" {
 			projectID = os.Getenv("GOOGLE_CLOUD_PROJECT")
 			if projectID == "" {
-				panic("Vertex AI requires setting GOOGLE_CLOUD_PROJECT in the environment, or an Express Mode API key in VERTEX_API_KEY or GOOGLE_API_KEY. You can get a project ID at https://console.cloud.google.com/home/dashboard")
+				return nil, errors.New("Vertex AI requires setting GOOGLE_CLOUD_PROJECT in the environment, or an Express Mode API key in VERTEX_API_KEY or GOOGLE_API_KEY. You can get a project ID at https://console.cloud.google.com/home/dashboard")
 			}
 		}
 
@@ -399,7 +424,7 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 		if location == "" {
 			location = vertexLocationFromEnv()
 			if location == "" {
-				panic("Vertex AI requires setting GOOGLE_CLOUD_LOCATION or GOOGLE_CLOUD_REGION in the environment. You can get a location at https://cloud.google.com/vertex-ai/docs/general/locations")
+				return nil, errors.New("Vertex AI requires setting GOOGLE_CLOUD_LOCATION or GOOGLE_CLOUD_REGION in the environment. You can get a location at https://cloud.google.com/vertex-ai/docs/general/locations")
 			}
 		}
 
@@ -409,7 +434,7 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 
 		if v.HTTPClient != nil {
 			if v.Credentials != nil {
-				panic("Vertex AI: HTTPClient and Credentials are mutually exclusive; a custom HTTP client must handle authentication itself")
+				return nil, errors.New("Vertex AI: HTTPClient and Credentials are mutually exclusive; a custom HTTP client must handle authentication itself")
 			}
 			gc.HTTPClient = v.HTTPClient
 		} else {
@@ -420,12 +445,12 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 					Scopes: []string{"https://www.googleapis.com/auth/cloud-platform"},
 				})
 				if err != nil {
-					panic(fmt.Errorf("failed to find default credentials: %w", err))
+					return nil, fmt.Errorf("failed to find default credentials: %w", err)
 				}
 			}
 			quotaProjectID, err := cred.QuotaProjectID(ctx)
 			if err != nil {
-				panic(fmt.Errorf("failed to get quota project ID: %w", err))
+				return nil, fmt.Errorf("failed to get quota project ID: %w", err)
 			}
 			var headers http.Header
 			if quotaProjectID != "" {
@@ -439,7 +464,7 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 				Headers:          headers,
 			})
 			if err != nil {
-				panic(fmt.Errorf("failed to create http client: %w", err))
+				return nil, fmt.Errorf("failed to create http client: %w", err)
 			}
 			gc.HTTPClient = httpClient
 		}
@@ -447,12 +472,12 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 
 	client, err := genai.NewClient(ctx, &gc)
 	if err != nil {
-		panic(fmt.Errorf("VertexAI.Init: %w", err))
+		return nil, fmt.Errorf("VertexAI.Init: %w", err)
 	}
 	v.gclient = client
 	v.initted = true
 
-	return []api.Action{}
+	return nil, nil
 }
 
 // Client returns the underlying Google GenAI SDK client used by the plugin.
@@ -477,186 +502,4 @@ func (v *VertexAI) Client() (*genai.Client, error) {
 		return nil, status.Errorf(status.ErrFailedPrecondition, "VertexAI plugin not initialized")
 	}
 	return v.gclient, nil
-}
-
-// DefineModel defines an unknown model with the given ID.
-// The second argument describes the capability of the model.
-//
-// Deprecated: describe the model through [GoogleAI.Models] instead. This
-// method builds the model and ignores g, so the result carries only the
-// model's name: generation resolves a model from that name and serves the
-// request with the capabilities the plugin resolves, not the ones passed
-// here. An entry in Models reaches both paths.
-func (ga *GoogleAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (ai.Model, error) {
-	ga.mu.Lock()
-	defer ga.mu.Unlock()
-	if !ga.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "GoogleAI plugin not initialized")
-	}
-	id = internal.TrimProvider(googleAIProvider, id)
-	if err := rejectBackgroundModel(googleAIProvider, id); err != nil {
-		return nil, err
-	}
-	if opts != nil {
-		return newModel(ga.gclient, id, *opts), nil
-	}
-
-	c := ga.catalog()
-	models, err := listModels(googleAIProvider)
-	if err != nil {
-		return nil, err
-	}
-	if _, known := models[id]; !known && !c.modelOverridden(id) {
-		return nil, status.Errorf(status.ErrInvalidArgument, "called with unknown model %q and nil ModelOptions", id)
-	}
-
-	return newModel(ga.gclient, id, c.modelOptions(id)), nil
-}
-
-// DefineModel defines an unknown model with the given ID.
-// The second argument describes the capability of the model.
-//
-// Tuned Gemini endpoints are accepted in either the short form `endpoints/ID`
-// or the full resource path
-// `projects/PROJECT/locations/LOCATION/endpoints/ID`, and take the default
-// Gemini capability set when opts is nil.
-//
-// Deprecated: describe the model through [VertexAI.Models] instead; see
-// [GoogleAI.DefineModel] for why the result of this method is not what serves
-// the request.
-func (v *VertexAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (ai.Model, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if !v.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "VertexAI plugin not initialized")
-	}
-	id = internal.TrimProvider(vertexAIProvider, id)
-	if err := rejectBackgroundModel(vertexAIProvider, id); err != nil {
-		return nil, err
-	}
-	if opts != nil {
-		return newModel(v.gclient, id, *opts), nil
-	}
-
-	c := v.catalog()
-	if !isTunedGeminiName(id) && !c.modelOverridden(id) {
-		models, err := listModels(vertexAIProvider)
-		if err != nil {
-			return nil, err
-		}
-		if _, known := models[id]; !known {
-			return nil, status.Errorf(status.ErrInvalidArgument, "called with unknown model %q and nil ModelOptions", id)
-		}
-	}
-
-	return newModel(v.gclient, id, c.modelOptions(id)), nil
-}
-
-// DefineEmbedder defines an embedder with a given ID.
-//
-// Deprecated: describe the embedder through [GoogleAI.Embedders] instead.
-// Like [GoogleAI.DefineModel], this method builds the embedder and ignores g,
-// so embedding by that name serves the request with the capabilities the
-// plugin resolves rather than the ones passed here.
-func (ga *GoogleAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.EmbedderOptions) (ai.Embedder, error) {
-	ga.mu.Lock()
-	defer ga.mu.Unlock()
-	if !ga.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "GoogleAI plugin not initialized")
-	}
-	id = internal.TrimProvider(googleAIProvider, id)
-	if embedOpts == nil {
-		opts := ga.catalog().embedderOptions(id)
-		embedOpts = &opts
-	}
-	return newEmbedder(ga.gclient, id, embedOpts), nil
-}
-
-// DefineEmbedder defines an embedder with a given ID.
-//
-// Deprecated: describe the embedder through [VertexAI.Embedders] instead; see
-// [GoogleAI.DefineEmbedder].
-func (v *VertexAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.EmbedderOptions) (ai.Embedder, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if !v.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "VertexAI plugin not initialized")
-	}
-	id = internal.TrimProvider(vertexAIProvider, id)
-	if embedOpts == nil {
-		opts := v.catalog().embedderOptions(id)
-		embedOpts = &opts
-	}
-	return newEmbedder(v.gclient, id, embedOpts), nil
-}
-
-// isDefined reports whether an action of atype is registered with g under the
-// provider-prefixed ID. The lookup deliberately does not resolve
-// dynamically: these plugins resolve actions on demand, so a resolving lookup
-// would register the very action the caller is checking for and answer true
-// for any ID.
-func isDefined(g *genkit.Genkit, atype api.ActionType, provider, id string) bool {
-	return genkit.LookupAction(g, api.NewKey(atype, provider, internal.TrimProvider(provider, id))) != nil
-}
-
-// IsDefinedEmbedder reports whether the [ai.Embedder] is defined by this plugin.
-//
-// Deprecated: this existed to guard a registration call that could panic on a
-// duplicate. Capabilities now come from [GoogleAI.Embedders], which nothing
-// has to register and which no ordering can defeat, leaving this a question
-// about registry state that applications do not need to ask.
-func (ga *GoogleAI) IsDefinedEmbedder(g *genkit.Genkit, id string) bool {
-	return isDefined(g, api.ActionTypeEmbedder, googleAIProvider, id)
-}
-
-// IsDefinedEmbedder reports whether the [ai.Embedder] is defined by this plugin.
-//
-// Deprecated: see [GoogleAI.IsDefinedEmbedder]; capabilities now come from
-// [VertexAI.Embedders].
-func (v *VertexAI) IsDefinedEmbedder(g *genkit.Genkit, id string) bool {
-	return isDefined(g, api.ActionTypeEmbedder, vertexAIProvider, id)
-}
-
-// GoogleAIModel resolves and returns the [ai.Model] with the given ID, or nil
-// if the model cannot be resolved (for example, the [GoogleAI] plugin is not
-// initialized or the ID names a Veo background model).
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass ai.WithModelName("googleai/<id>") or
-// [ModelRef]. Use [genkit.LookupModel] when the action itself is what you need.
-func GoogleAIModel(g *genkit.Genkit, id string) ai.Model {
-	return genkit.LookupModel(g, api.NewName(googleAIProvider, id))
-}
-
-// VertexAIModel resolves and returns the [ai.Model] with the given ID, or nil
-// if the model cannot be resolved (for example, the [VertexAI] plugin is not
-// initialized or the ID names a Veo background model).
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass ai.WithModelName("vertexai/<id>") or
-// [ModelRef]. Use [genkit.LookupModel] when the action itself is what you need.
-func VertexAIModel(g *genkit.Genkit, id string) ai.Model {
-	return genkit.LookupModel(g, api.NewName(vertexAIProvider, id))
-}
-
-// GoogleAIEmbedder resolves and returns the [ai.Embedder] with the given ID, or
-// nil if the [GoogleAI] plugin is not initialized.
-//
-// Deprecated: Embedding resolves an embedder from its name, so looking one up
-// first is rarely necessary: pass ai.WithEmbedderName("googleai/<id>") or
-// [EmbedderRef]. Use [genkit.LookupEmbedder] when the action itself is what you
-// need.
-func GoogleAIEmbedder(g *genkit.Genkit, id string) ai.Embedder {
-	return genkit.LookupEmbedder(g, api.NewName(googleAIProvider, id))
-}
-
-// VertexAIEmbedder resolves and returns the [ai.Embedder] with the given ID, or
-// nil if the [VertexAI] plugin is not initialized.
-//
-// Deprecated: Embedding resolves an embedder from its name, so looking one up
-// first is rarely necessary: pass ai.WithEmbedderName("vertexai/<id>") or
-// [EmbedderRef]. Use [genkit.LookupEmbedder] when the action itself is what you
-// need.
-func VertexAIEmbedder(g *genkit.Genkit, id string) ai.Embedder {
-	return genkit.LookupEmbedder(g, api.NewName(vertexAIProvider, id))
 }

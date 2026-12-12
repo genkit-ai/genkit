@@ -48,12 +48,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/middleware"
 	"google.golang.org/genai"
 )
 
@@ -88,16 +86,19 @@ func main() {
 
 	// Registering the Middleware plugin exposes the built-in middleware
 	// (Filesystem, Retry, Fallback, ...) to the Dev UI.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	DefineExploreFlow(g)
 	DefineEditFlow(g)
 
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -106,13 +107,13 @@ func main() {
 // search_and_replace are never registered and the model cannot modify anything.
 func DefineExploreFlow(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "exploreFlow",
-		func(ctx context.Context, input ExploreRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input ExploreRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are a helpful project analyst. Use the filesystem tools to explore the workspace before answering."),
-				ai.WithPrompt(input.Question),
-				ai.WithUse(&middleware.Filesystem{RootDir: workspaceDir}),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithModel(model),
+				genkit.WithSystem("You are a helpful project analyst. Use the filesystem tools to explore the workspace before answering."),
+				genkit.WithPrompt(input.Question),
+				genkit.WithUse(&middleware.Filesystem{RootDir: workspaceDir}),
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					// Every tool turn streams as well, and those chunks carry no
 					// text, so the answer looks like it starts late rather than
 					// arriving blank.
@@ -136,19 +137,19 @@ func DefineExploreFlow(g *genkit.Genkit) {
 // workspace may report "search content not found".
 func DefineEditFlow(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "editFlow",
-		func(ctx context.Context, input EditRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input EditRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem(
+				genkit.WithModel(model),
+				genkit.WithSystem(
 					"You are a careful project editor. Use the tools available to you to interact with the workspace. "+
 						"Keep unrelated content unchanged.",
 				),
-				ai.WithPrompt("Apply the following change to the workspace and report what you did:\n\n%s", input.Instruction),
-				ai.WithUse(&middleware.Filesystem{
+				genkit.WithPrompt("Apply the following change to the workspace and report what you did:\n\n%s", input.Instruction),
+				genkit.WithUse(&middleware.Filesystem{
 					RootDir:          workspaceDir,
 					AllowWriteAccess: true,
 				}),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					if text := chunk.Text(); text != "" {
 						return sendChunk(ctx, text)
 					}

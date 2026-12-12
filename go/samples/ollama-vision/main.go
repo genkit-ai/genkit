@@ -24,9 +24,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/ollama"
+	"genkit.dev/genkit/plugins/ollama"
+	"genkit.dev/genkit/v2"
 )
 
 // getContentTypeFromExtension returns a MIME type based on file extension
@@ -80,17 +79,14 @@ func main() {
 	base64Image := base64.StdEncoding.EncodeToString(imageData)
 	dataURI := fmt.Sprintf("data:%s;base64,%s", contentType, base64Image)
 
-	// Create a new Genkit instance
-	g := genkit.Init(context.Background())
-
-	// Initialize the Ollama plugin
+	// Create a new Genkit instance with the Ollama plugin
 	ollamaPlugin := &ollama.Ollama{
 		ServerAddress: "http://localhost:11434", // Default Ollama server address
 	}
-
-	// Initialize the plugin
-	actions := ollamaPlugin.Init(context.Background())
-	log.Printf("Initialized Ollama plugin with %d actions", len(actions))
+	g, err := genkit.Init(context.Background(), genkit.WithPlugins(ollamaPlugin))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define a model that supports images (llava is one of the supported models)
 	modelName := "llava"
@@ -103,16 +99,16 @@ func main() {
 	ctx := context.Background()
 
 	// Create a request with text and image
-	request := &ai.ModelRequest{
+	request := &genkit.ModelRequest{
 		Config: &ollama.GenerateContentConfig{
 			Temperature: ollama.Ptr(0.4),
 		},
-		Messages: []*ai.Message{
+		Messages: []*genkit.Message{
 			{
-				Role: ai.RoleUser,
-				Content: []*ai.Part{
-					ai.NewTextPart("Describe what you see in this image:"),
-					ai.NewMediaPart(contentType, dataURI),
+				Role: genkit.RoleUser,
+				Content: []*genkit.Part{
+					genkit.NewTextPart("Describe what you see in this image:"),
+					genkit.NewMediaPart(contentType, dataURI),
 				},
 			},
 		},

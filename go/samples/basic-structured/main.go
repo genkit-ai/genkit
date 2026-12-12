@@ -49,12 +49,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -105,7 +103,10 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	DefineSimpleJoke(g)
 	DefineStructuredJoke(g)
@@ -114,9 +115,9 @@ func main() {
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -125,11 +126,11 @@ func main() {
 // the format stays "text", so nothing is parsed.
 func DefineSimpleJoke(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "simpleJokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a long joke about %s.", input.Topic),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a long joke about %s.", input.Topic),
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
 				}),
 			)
@@ -149,10 +150,10 @@ func DefineSimpleJoke(g *genkit.Genkit) {
 // as one whose fields have not arrived yet.
 func DefineStructuredJoke(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "structuredJokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk core.StreamCallback[Joke]) (Joke, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[Joke]) (Joke, error) {
 			for val, err := range genkit.GenerateDataStream[Joke](ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a long joke about %s.", input.Topic),
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a long joke about %s.", input.Topic),
 			) {
 				if err != nil {
 					return Joke{}, fmt.Errorf("could not generate joke: %w", err)
@@ -171,7 +172,7 @@ func DefineStructuredJoke(g *genkit.Genkit) {
 // it a caller wants to watch fill in.
 func DefineRecipe(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "recipeFlow",
-		func(ctx context.Context, input RecipeRequest, sendChunk core.StreamCallback[[]Ingredient]) (Recipe, error) {
+		func(ctx context.Context, input RecipeRequest, sendChunk genkit.StreamCallback[[]Ingredient]) (Recipe, error) {
 			// Generate takes the request the caller already has in hand, so a
 			// prompt needing string manipulation is simply built first. See
 			// basic-prompt-content for the content functions registered prompts
@@ -185,9 +186,9 @@ func DefineRecipe(g *genkit.Genkit) {
 			}
 
 			for val, err := range genkit.GenerateDataStream[Recipe](ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are an experienced chef. Come up with easy, creative recipes."),
-				ai.WithPrompt(prompt),
+				genkit.WithModel(model),
+				genkit.WithSystem("You are an experienced chef. Come up with easy, creative recipes."),
+				genkit.WithPrompt(prompt),
 			) {
 				if err != nil {
 					return Recipe{}, fmt.Errorf("could not generate recipe: %w", err)

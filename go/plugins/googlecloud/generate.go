@@ -26,8 +26,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal"
+	"genkit.dev/genkit/v2"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -97,8 +96,8 @@ func (g *GenerateTelemetry) Tick(span sdktrace.ReadOnlySpan, logInputOutput bool
 	inputStr := extractStringAttribute(attributes, "genkit:input")
 	outputStr := extractStringAttribute(attributes, "genkit:output")
 
-	var input ai.GenerateActionOptions
-	var output ai.ModelResponse
+	var input genkit.GenerateActionOptions
+	var output genkit.ModelResponse
 
 	if inputStr != "" {
 		json.Unmarshal([]byte(inputStr), &input)
@@ -136,7 +135,7 @@ func (g *GenerateTelemetry) Tick(span sdktrace.ReadOnlySpan, logInputOutput bool
 }
 
 // recordGenerateActionMetrics records all metrics for a generate action
-func (g *GenerateTelemetry) recordGenerateActionMetrics(modelName, featureName, path string, output *ai.ModelResponse, errName string) {
+func (g *GenerateTelemetry) recordGenerateActionMetrics(modelName, featureName, path string, output *genkit.ModelResponse, errName string) {
 	status := "success"
 	if errName != "" {
 		status = "failure"
@@ -148,7 +147,7 @@ func (g *GenerateTelemetry) recordGenerateActionMetrics(modelName, featureName, 
 		attribute.String("path", path),
 		attribute.String("status", status),
 		attribute.String("source", "go"),
-		attribute.String("sourceVersion", internal.Version),
+		attribute.String("sourceVersion", genkit.Version()),
 	}
 
 	errorAttrs := attrs
@@ -180,7 +179,7 @@ func (g *GenerateTelemetry) recordGenerateActionMetrics(modelName, featureName, 
 }
 
 // recordGenerateActionConfigLogs logs configuration information
-func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, input *ai.GenerateActionOptions, projectID, sessionID, threadName string) {
+func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, input *genkit.GenerateActionOptions, projectID, sessionID, threadName string) {
 	ctx := trace.ContextWithSpanContext(context.Background(), span.SpanContext())
 	path := truncatePath(toDisplayPath(qualifiedPath))
 	sharedMetadata := createCommonLogAttributes(span, projectID)
@@ -191,7 +190,7 @@ func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnl
 		"qualifiedPath": qualifiedPath,
 		"featureName":   featureName,
 		"source":        "go",
-		"sourceVersion": internal.Version,
+		"sourceVersion": genkit.Version(),
 	}
 
 	if sessionID != "" {
@@ -217,14 +216,14 @@ func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnl
 	}
 
 	logData["source"] = "go"
-	logData["sourceVersion"] = internal.Version
+	logData["sourceVersion"] = genkit.Version()
 
 	message := fmt.Sprintf("[genkit] Config[%s, %s]", path, model)
 	slog.InfoContext(ctx, message, "data", logData)
 }
 
 // recordGenerateActionInputLogs logs input information
-func (g *GenerateTelemetry) recordGenerateActionInputLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, input *ai.GenerateActionOptions, projectID, sessionID, threadName string) {
+func (g *GenerateTelemetry) recordGenerateActionInputLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, input *genkit.GenerateActionOptions, projectID, sessionID, threadName string) {
 	if input.Messages == nil {
 		return
 	}
@@ -275,7 +274,7 @@ func (g *GenerateTelemetry) recordGenerateActionInputLogs(span sdktrace.ReadOnly
 }
 
 // recordGenerateActionOutputLogs logs output information
-func (g *GenerateTelemetry) recordGenerateActionOutputLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, output *ai.ModelResponse, projectID, sessionID, threadName string) {
+func (g *GenerateTelemetry) recordGenerateActionOutputLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, output *genkit.ModelResponse, projectID, sessionID, threadName string) {
 	ctx := trace.ContextWithSpanContext(context.Background(), span.SpanContext())
 	path := truncatePath(toDisplayPath(qualifiedPath))
 	sharedMetadata := createCommonLogAttributes(span, projectID)
@@ -298,7 +297,7 @@ func (g *GenerateTelemetry) recordGenerateActionOutputLogs(span sdktrace.ReadOnl
 		baseLogData[k] = v
 	}
 
-	var message *ai.Message
+	var message *genkit.Message
 	if output.Message != nil {
 		message = output.Message
 	}
@@ -377,11 +376,11 @@ func (g *GenerateTelemetry) xOfY(x, y int) string {
 }
 
 // toPartLogContent processes different part types correctly based on Part.Kind
-func (g *GenerateTelemetry) toPartLogContent(part *ai.Part) string {
+func (g *GenerateTelemetry) toPartLogContent(part *genkit.Part) string {
 	switch part.Kind {
-	case ai.PartText:
+	case genkit.PartText:
 		return truncate(part.Text)
-	case ai.PartData:
+	case genkit.PartData:
 		if part.Data != nil {
 			if s, ok := part.Data.(string); ok {
 				return truncate(s)
@@ -389,18 +388,18 @@ func (g *GenerateTelemetry) toPartLogContent(part *ai.Part) string {
 			data, _ := json.Marshal(part.Data)
 			return truncate(string(data))
 		}
-	case ai.PartMedia:
+	case genkit.PartMedia:
 		return g.toPartLogMedia(part)
-	case ai.PartCustom:
+	case genkit.PartCustom:
 		if part.Custom != nil {
 			data, _ := json.Marshal(part.Custom)
 			return truncate(string(data))
 		}
-	case ai.PartToolRequest:
+	case genkit.PartToolRequest:
 		if part.ToolRequest != nil {
 			return g.toPartLogToolRequest(part.ToolRequest)
 		}
-	case ai.PartToolResponse:
+	case genkit.PartToolResponse:
 		if part.ToolResponse != nil {
 			return g.toPartLogToolResponse(part.ToolResponse)
 		}
@@ -408,7 +407,7 @@ func (g *GenerateTelemetry) toPartLogContent(part *ai.Part) string {
 	return "<unknown format>"
 }
 
-func (g *GenerateTelemetry) toPartLogMedia(part *ai.Part) string {
+func (g *GenerateTelemetry) toPartLogMedia(part *genkit.Part) string {
 	// For media parts, the content is stored in the Text field
 	// and ContentType indicates the media type
 	if strings.HasPrefix(part.Text, "data:") {
@@ -425,7 +424,7 @@ func (g *GenerateTelemetry) toPartLogMedia(part *ai.Part) string {
 	return truncate(part.Text)
 }
 
-func (g *GenerateTelemetry) toPartLogToolRequest(tool *ai.ToolRequest) string {
+func (g *GenerateTelemetry) toPartLogToolRequest(tool *genkit.ToolRequest) string {
 	var inputText string
 	if str, ok := tool.Input.(string); ok {
 		inputText = str
@@ -436,7 +435,7 @@ func (g *GenerateTelemetry) toPartLogToolRequest(tool *ai.ToolRequest) string {
 	return truncate(fmt.Sprintf("Tool request: %s, ref: %s, input: %s", tool.Name, tool.Ref, inputText))
 }
 
-func (g *GenerateTelemetry) toPartLogToolResponse(tool *ai.ToolResponse) string {
+func (g *GenerateTelemetry) toPartLogToolResponse(tool *genkit.ToolResponse) string {
 	var outputText string
 	if str, ok := tool.Output.(string); ok {
 		outputText = str

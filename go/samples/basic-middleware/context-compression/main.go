@@ -50,12 +50,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/middleware"
+	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 )
 
 // ResearchRequest is what the flow takes. The field carries a description and
@@ -97,17 +96,20 @@ func main() {
 
 	// Registering the experimental middleware plugin exposes ContextCompression
 	// to the Dev UI.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	searchReports := genkit.DefineTool(g, "searchReports", "Searches for the IDs of reports about a project.",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Project string `json:"project"`
 		}) ([]string, error) {
 			return []string{"report-101", "report-102", "report-103"}, nil
 		})
 
 	fetchReport := genkit.DefineTool(g, "fetchReport", "Fetches the full text of one report by ID.",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			ReportID string `json:"reportId"`
 		}) (Report, error) {
 			r, ok := reports[input.ReportID]
@@ -123,22 +125,22 @@ func main() {
 	genkit.DefineFlow(g, "researchFlow", func(ctx context.Context, input ResearchRequest) (*ResearchResult, error) {
 		// lastView records what the model received on its latest call. Listed
 		// after ContextCompression, it sees the compressed view.
-		var lastView []*ai.Message
-		recordView := ai.MiddlewareFunc(func(ctx context.Context) (*ai.Hooks, error) {
-			return &ai.Hooks{WrapModel: func(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+		var lastView []*genkit.Message
+		recordView := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
+			return &genkit.Hooks{WrapModel: func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 				lastView = params.Request.Messages
 				return next(ctx, params)
 			}}, nil
 		})
 
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithSystem("You are an investigative research assistant. Search for reports first, "+
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithSystem("You are an investigative research assistant. Search for reports first, "+
 				"then fetch every report, one fetchReport call per turn, and finish with a short summary of the findings."),
-			ai.WithPrompt("Investigate %s.", input.Project),
-			ai.WithTools(searchReports, fetchReport),
-			ai.WithMaxTurns(10),
-			ai.WithUse(
+			genkit.WithPrompt("Investigate %s.", input.Project),
+			genkit.WithTools(searchReports, fetchReport),
+			genkit.WithMaxTurns(10),
+			genkit.WithUse(
 				&middlewarex.ContextCompression{
 					// Small on purpose, so compression starts partway through the
 					// loop. A real budget sits well below the model's window.
@@ -169,17 +171,17 @@ func main() {
 			HistoryMessages: len(resp.History()),
 			ModelMessages:   len(lastView),
 		}
-		if custom, ok := resp.Custom.(map[string]any); ok {
-			result.Compression = custom["contextCompression"]
+		if raw, ok := resp.Raw.(map[string]any); ok {
+			result.Compression = raw["contextCompression"]
 		}
 		return result, nil
 	})
 
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

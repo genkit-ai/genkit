@@ -36,7 +36,8 @@ if ! uv run --directory "${TOP_DIR}/py" ruff format --preview .; then
   exit 1
 fi
 
-# Format all Go code.
-if ! go fmt -C "${TOP_DIR}/go" ./...; then
+# Format all Go code. gofmt walks directories, so it reaches every module in
+# go/go.work; go fmt ./... would format only the root module.
+if ! gofmt -l -w "${TOP_DIR}/go"; then
   exit 1
 fi

@@ -78,12 +78,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/middleware"
+	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 )
 
 // The incident: checkout-api started failing at 14:03. The logs and the deploy
@@ -155,10 +153,10 @@ var (
 
 // defineCommanderAgent registers the incident tools, two investigator
 // sub-agents, and the commander that runs them in the background.
-func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
+func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	queryLogs := genkit.DefineTool(g, "query_logs",
 		"Scans the last 30 minutes of warnings and errors for one service. The scan is slow.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Service string `json:"service" jsonschema_description:"The service to scan e.g. checkout-api"`
 		}) (string, error) {
 			if err := slowBackend(ctx, logScanLatency); err != nil {
@@ -173,7 +171,7 @@ func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
 
 	recentDeploys := genkit.DefineTool(g, "recent_deploys",
 		"Lists what shipped to one service in the last 24 hours, newest first.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Service string `json:"service" jsonschema_description:"The service to list deploys for e.g. checkout-api"`
 		}) (string, error) {
 			if err := slowBackend(ctx, deployLookupLatency); err != nil {
@@ -188,13 +186,13 @@ func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
 
 	readStatusBoard := genkit.DefineTool(g, "read_status_board",
 		"Reads the incident channel: the updates posted so far, plus whatever other responders have said since. Cheap and safe to call while waiting on an investigation.",
-		func(ctx *ai.ToolContext, in struct{}) (string, error) {
+		func(ctx context.Context, in struct{}) (string, error) {
 			return renderStatusBoard(), nil
 		})
 
 	postStatus := genkit.DefineTool(g, "post_status",
 		"Posts an update to the incident channel. Use it to keep responders informed while the investigation runs.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Message string `json:"message" jsonschema_description:"The update to post, one or two sentences"`
 		}) (string, error) {
 			statusPage.Lock()
@@ -210,50 +208,50 @@ func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
 	// commander's model in the injected <sub-agents> block and tell it which
 	// delegations are worth backgrounding.
 	logAnalyst := genkitx.DefineAgent(g, "log_analyst",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithTools(queryLogs),
-			ai.WithSystem("You are a log analyst on an incident call. Scan the logs of the " +
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithTools(queryLogs),
+			genkit.WithSystem("You are a log analyst on an incident call. Scan the logs of the " +
 				"service you are given, and of any other service those logs implicate. " +
 				"Report the failure signature, when it started, and how it spread. Report " +
 				"only what the logs show: naming the cause is someone else's job. Answer " +
 				"in at most five lines."),
 			// A transient model error settles the task as failed, and the only
 			// recovery from there is a fresh delegation.
-			ai.WithUse(&middleware.Retry{MaxRetries: 5}),
+			genkit.WithUse(&middleware.Retry{MaxRetries: 5}),
 		},
-		aix.WithSessionStore(mustStore[any]("log_analyst")),
-		aix.WithDescription[any]("Scans service logs and reports the failure signature. Slow: a scan takes tens of seconds."),
+		genkitx.WithSessionStore(mustStore[any]("log_analyst")),
+		genkitx.WithDescription[any]("Scans service logs and reports the failure signature. Slow: a scan takes tens of seconds."),
 	)
 
 	deployAuditor := genkitx.DefineAgent(g, "deploy_auditor",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithTools(recentDeploys),
-			ai.WithSystem("You are a release auditor on an incident call. List what shipped " +
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithTools(recentDeploys),
+			genkit.WithSystem("You are a release auditor on an incident call. List what shipped " +
 				"to the service you are given near the time of the incident. Name the " +
 				"deploy most likely to be responsible, say what in it could cause the " +
 				"symptoms, and name the deploys you rule out. Answer in at most five lines."),
-			ai.WithUse(&middleware.Retry{MaxRetries: 5}),
+			genkit.WithUse(&middleware.Retry{MaxRetries: 5}),
 		},
-		aix.WithSessionStore(mustStore[any]("deploy_auditor")),
-		aix.WithDescription[any]("Reviews recent deploys around an incident and names the likely culprit. Slow: a lookup takes several seconds."),
+		genkitx.WithSessionStore(mustStore[any]("deploy_auditor")),
+		genkitx.WithDescription[any]("Reviews recent deploys around an incident and names the likely culprit. Slow: a lookup takes several seconds."),
 	)
 
 	return genkitx.DefineAgent(g, "commander",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithTools(postStatus, readStatusBoard),
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithTools(postStatus, readStatusBoard),
 			// Collecting in the background costs tool rounds a blocking
 			// delegation does not: launch, post, wait, read the board, post,
 			// wait, post is seven before the commander says anything, and it
 			// may read the board more than once. The default cap is five.
-			ai.WithMaxTurns(15),
+			genkit.WithMaxTurns(15),
 			// The middleware already explains how background delegation works,
 			// so the runbook says only when to use it. Without a rule this
 			// explicit the model often delegates synchronously, which is
 			// correct but leaves the channel silent until the work ends.
-			ai.WithSystem("You are the incident commander for an on-call rotation. You run the " +
+			genkit.WithSystem("You are the incident commander for an on-call rotation. You run the " +
 				"incident. You do not investigate it yourself.\n\n" +
 				"Your runbook:\n" +
 				"1. Start every investigation in the background, with \"background\": true. " +
@@ -271,22 +269,22 @@ func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
 				"once. Do not restart a task that returned a result.\n\n" +
 				"Say what you are about to do in one short sentence before each tool call. " +
 				"Keep every message short enough to read on a phone."),
-			ai.WithUse(
+			genkit.WithUse(
 				// Async is the only difference from the orchestrator agent's
 				// configuration. HistoryLength is left at 0 on purpose: both
 				// sub-agents have stores, and history is never forwarded to a
 				// sub-agent with a store, so setting it would suggest a
 				// context the investigators never receive.
 				&middlewarex.Agents{
-					Agents:         []aix.AgentRef{logAnalyst.Ref(), deployAuditor.Ref()},
+					Agents:         []genkitx.AgentRef{logAnalyst.Ref(), deployAuditor.Ref()},
 					Async:          true,
 					MaxDelegations: 6,
 				},
 				&middleware.Retry{MaxRetries: 5},
 			),
 		},
-		aix.WithSessionStore(mustStore[any]("commander")),
-		aix.WithDescription[any]("Incident commander (runs sub-agents in the background via the agents middleware)"),
+		genkitx.WithSessionStore(mustStore[any]("commander")),
+		genkitx.WithDescription[any]("Incident commander (runs sub-agents in the background via the agents middleware)"),
 	)
 }
 

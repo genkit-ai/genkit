@@ -54,12 +54,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -101,7 +99,10 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	DefineCharacterWithJSON(g)
 	DefineCastWithJSONL(g)
@@ -110,9 +111,9 @@ func main() {
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -124,11 +125,11 @@ func DefineCharacterWithJSON(g *genkit.Genkit) {
 		// Asking for a value rather than a pointer means every chunk is usable
 		// as it lands: a half-filled Character reads the same as one whose
 		// fields have not arrived yet, so there is nothing to nil-check.
-		func(ctx context.Context, input StoryRequest, sendChunk core.StreamCallback[Character]) (Character, error) {
+		func(ctx context.Context, input StoryRequest, sendChunk genkit.StreamCallback[Character]) (Character, error) {
 			for val, err := range genkit.GenerateDataStream[Character](ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
-				ai.WithPrompt("Invent one character for a story about %s.", input.Premise),
+				genkit.WithModel(model),
+				genkit.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
+				genkit.WithPrompt("Invent one character for a story about %s.", input.Premise),
 			) {
 				if err != nil {
 					return Character{}, fmt.Errorf("could not invent a character: %w", err)
@@ -150,14 +151,14 @@ func DefineCharacterWithJSON(g *genkit.Genkit) {
 // item per line, so it needs an array schema to work from.
 func DefineCastWithJSONL(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "castFlow",
-		func(ctx context.Context, input StoryRequest, sendChunk core.StreamCallback[Character]) ([]Character, error) {
+		func(ctx context.Context, input StoryRequest, sendChunk genkit.StreamCallback[Character]) ([]Character, error) {
 			for val, err := range genkit.GenerateDataStream[[]Character](ctx, g,
-				ai.WithModel(model),
+				genkit.WithModel(model),
 				// The schema comes from the type parameter either way; this
 				// changes only how the model is asked to write it out.
-				ai.WithOutputFormat(ai.OutputFormatJSONL),
-				ai.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
-				ai.WithPrompt("Invent four characters for a story about %s.", input.Premise),
+				genkit.WithOutputFormat(genkit.OutputFormatJSONL),
+				genkit.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
+				genkit.WithPrompt("Invent four characters for a story about %s.", input.Premise),
 			) {
 				if err != nil {
 					return nil, fmt.Errorf("could not invent a cast: %w", err)
@@ -184,20 +185,20 @@ func DefineRatingWithEnum(g *genkit.Genkit) {
 	genkit.DefineFlow(g, "ratingFlow",
 		func(ctx context.Context, input StoryRequest) (Rating, error) {
 			rating, _, err := genkit.GenerateData[Rating](ctx, g,
-				ai.WithModel(model),
-				ai.WithOutputEnums(RatingAllAges, RatingYoungAdult, RatingAdult),
-				ai.WithPrompt("Which audience is a story about %s written for?", input.Premise),
+				genkit.WithModel(model),
+				genkit.WithOutputEnums(RatingAllAges, RatingYoungAdult, RatingAdult),
+				genkit.WithPrompt("Which audience is a story about %s written for?", input.Premise),
 			)
 			if err != nil {
 				return "", fmt.Errorf("could not rate the story: %w", err)
 			}
-			// GenerateData answers with a nil value and no error when the
-			// response carried no text to parse, as a blocked or truncated one
-			// does, so a typed result is worth checking before dereferencing.
-			if rating == nil {
+			// GenerateData answers with the zero value and no error when the
+			// response carried no text to parse, as a truncated one does, so
+			// an empty rating is worth checking before it is used.
+			if rating == "" {
 				return "", status.Errorf(status.ErrInternal, "the model answered with no rating")
 			}
-			return *rating, nil
+			return rating, nil
 		},
 	)
 }

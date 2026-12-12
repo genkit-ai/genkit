@@ -14,17 +14,18 @@
 
 // This sample demonstrates a tool whose answer is more than one value: a slow
 // deployment that streams progress while it runs and attaches a chart to what
-// it returns. The runtime helpers in ai/tool do the work without changing the
-// tool's signature (*[ai.ToolContext] embeds the context they take):
+// it returns. The runtime helpers in ai/tool do the work through the tool's
+// context, without changing its signature:
 //
 //   - tool.AttachParts attaches the chart, so the tool returns a plain *Rollout
-//     instead of an *[ai.MultipartToolResponse]. The signature stops having to
+//     instead of an *[genkit.MultipartToolResponse]. The signature stops having to
 //     announce that the tool sometimes has more to say.
 //   - tool.SendChunk streams progress while the rollout runs, so a slow tool
 //     does not look like a hang.
-//   - tool.Fail returns an error to the model instead of failing the flow. Ask
-//     for a service that does not exist ("Ship checkout to production.") and
-//     the model reads the names of the real ones and calls the tool again.
+//   - Returning a plain error from a tool sends it back to the model instead of
+//     failing the flow. Ask for a service that does not exist ("Ship checkout
+//     to production.") and the model reads the names of the real ones and calls
+//     the tool again. Wrap an error with tool.Fail to stop the loop instead.
 //
 // Streaming is best-effort: with a caller that is not streaming, SendChunk is a
 // no-op, so the tool still works when nobody is listening, and the returned
@@ -64,13 +65,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/ai/tool"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tool"
 	"google.golang.org/genai"
 )
 
@@ -133,21 +132,26 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The name and description are all the model knows about a tool, beside
 	// the schemas inferred from the types. They are prompt, so they are worth
 	// writing as carefully as one.
 	deployService := genkit.DefineTool(g, "deployService",
 		"Deploys a service to an environment and reports how the rollout went.",
-		func(ctx *ai.ToolContext, input Deploy) (*Rollout, error) {
-			// A wrong name is a mistake the model can fix, so it answers the
-			// call rather than failing the flow. Any other error still would.
+		func(ctx context.Context, input Deploy) (*Rollout, error) {
+			// A wrong name is a mistake the model can fix: returning a plain
+			// error answers the call so the model can retry with a valid name.
+			// Use tool.Fail(ctx, err) for unrecoverable failures that must stop
+			// the loop.
 			if !slices.Contains(services, input.Service) {
-				return nil, tool.Fail(ctx, fmt.Errorf("no service named %q; the services are %s",
-					input.Service, strings.Join(services, ", ")))
+				return nil, fmt.Errorf("no service named %q; the services are %s",
+					input.Service, strings.Join(services, ", "))
 			}
 
 			latencies := make([]float64, 0, len(rolloutStages))
@@ -165,7 +169,7 @@ func main() {
 
 			// The model receives this as a picture, so it can describe the
 			// shape of the rollout rather than only its last number.
-			tool.AttachParts(ctx, ai.NewMediaPart("image/png", barChartPNG(latencies)))
+			tool.AttachParts(ctx, genkit.NewMediaPart("image/png", barChartPNG(latencies)))
 
 			return &Rollout{
 				Service:  input.Service,
@@ -176,12 +180,12 @@ func main() {
 		})
 
 	genkit.DefineStreamingFlow(g, "deployFlow",
-		func(ctx context.Context, input DeployRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input DeployRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			for val, err := range genkit.GenerateStream(ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are a release assistant. Deploy what the user asks for, then report the outcome and what the latency chart shows, in two sentences."),
-				ai.WithPrompt(input.Request),
-				ai.WithTools(deployService),
+				genkit.WithModel(model),
+				genkit.WithSystem("You are a release assistant. Deploy what the user asks for, then report the outcome and what the latency chart shows, in two sentences."),
+				genkit.WithPrompt(input.Request),
+				genkit.WithTools(deployService),
 			) {
 				if err != nil {
 					return "", fmt.Errorf("could not deploy: %w", err)
@@ -195,7 +199,7 @@ func main() {
 				// model's own text.
 				for _, part := range val.Chunk.Content {
 					switch {
-					case part.IsText() && val.Chunk.Role == ai.RoleTool:
+					case part.IsText() && val.Chunk.Role == genkit.RoleTool:
 						sendChunk(ctx, "deploy: "+part.Text) // From sendProgress.
 					case part.IsText():
 						sendChunk(ctx, part.Text) // The model writing its report.
@@ -208,9 +212,9 @@ func main() {
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -219,9 +223,9 @@ func main() {
 // marks the chunk as the tool's, which is how deployFlow tells it from the
 // model's own text.
 func sendProgress(ctx context.Context, line string) {
-	tool.SendChunk(ctx, &ai.ModelResponseChunk{
-		Role:    ai.RoleTool,
-		Content: []*ai.Part{ai.NewTextPart(line)},
+	tool.SendChunk(ctx, &genkit.ModelResponseChunk{
+		Role:    genkit.RoleTool,
+		Content: []*genkit.Part{genkit.NewTextPart(line)},
 	})
 }
 

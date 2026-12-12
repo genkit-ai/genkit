@@ -17,20 +17,28 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 )
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	// Mistral and Codestral MaaS are served from us-central1. Override Location
 	// if your project has Mistral enabled in a different region.
-	g := genkit.Init(ctx, genkit.WithPlugins(
+	g, err := genkit.Init(ctx, genkit.WithPlugins(
 		&modelgarden.Mistral{Location: "us-central1"},
 	))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer g.Close()
 
 	// Define a flow that uses Mistral Small to list three interesting facts.
 	genkit.DefineFlow(g, "mistralFlow", func(ctx context.Context, input string) (string, error) {
@@ -40,8 +48,8 @@ func main() {
 		}
 
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("List three interesting facts about %s", input))
+			genkit.WithModel(m),
+			genkit.WithPrompt("List three interesting facts about %s", input))
 		if err != nil {
 			return "", err
 		}
@@ -56,8 +64,8 @@ func main() {
 		}
 
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("Write a small Go function that does the following: %s", input))
+			genkit.WithModel(m),
+			genkit.WithPrompt("Write a small Go function that does the following: %s", input))
 		if err != nil {
 			return "", err
 		}

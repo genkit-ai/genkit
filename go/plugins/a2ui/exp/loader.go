@@ -14,19 +14,20 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package a2uix
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"reflect"
 
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
+	"genkit.dev/genkit/v2"
 )
 
 // LoadCatalog registers an A2UI catalog in the Genkit registry under the key
-// `/a2ui-catalog/<id>` (using the catalog's own ID), so the [ai.Middleware] can
+// `/a2ui-catalog/<id>` (using the catalog's own ID), so the [genkit.Middleware] can
 // resolve it by id via [Surfaces.CatalogID], and tooling such as the Dev UI can
 // enumerate catalogs (GET /api/values?type=a2ui-catalog). This mirrors the JS
 // and Dart plugins, keeping the catalog representation identical across
@@ -43,7 +44,7 @@ import (
 //
 //	a2uix.LoadCatalog(g, myCatalog)
 //	// ... then reference it by id:
-//	ai.WithUse(&a2uix.Surfaces{CatalogID: myCatalog.ID})
+//	genkit.WithUse(&a2uix.Surfaces{CatalogID: myCatalog.ID})
 func LoadCatalog(g *genkit.Genkit, catalog *Catalog) error {
 	if catalog == nil {
 		return fmt.Errorf("a2ui: LoadCatalog: catalog is nil")
@@ -96,11 +97,14 @@ func RegisterBasicCatalog(g *genkit.Genkit) error {
 }
 
 // readCatalogFile reads and parses a catalog from a JSON file (without
-// registering it). base.ReadJSONFile handles the read-plus-decode; only the
-// a2ui-specific error wrapping and the components check live here.
+// registering it).
 func readCatalogFile(path string) (*Catalog, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("a2ui: failed to read catalog file %q: %w", path, err)
+	}
 	var catalog Catalog
-	if err := base.ReadJSONFile(path, &catalog); err != nil {
+	if err := json.Unmarshal(b, &catalog); err != nil {
 		return nil, fmt.Errorf("a2ui: failed to read catalog file %q: %w", path, err)
 	}
 	if catalog.Components == nil {

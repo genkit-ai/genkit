@@ -27,11 +27,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	ollamaPlugin "github.com/firebase/genkit/go/plugins/ollama"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	ollamaPlugin "genkit.dev/genkit/plugins/ollama"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 // The live test runs against the Ollama server OLLAMA_HOST names, with these
@@ -81,12 +80,12 @@ func TestPluginLive(t *testing.T) {
 
 	model := "ollama/" + envOr("GENKIT_OLLAMA_MODEL", defaultModel)
 	livetest.Run(t, g, livetest.Suite{
-		Model: ai.NewModelRef(model, &ollamaPlugin.GenerateContentConfig{Think: ollamaPlugin.ThinkEnabled(false)}),
-		ReasoningModel: ai.NewModelRef(model, &ollamaPlugin.GenerateContentConfig{
+		Model: genkit.NewModelRef(model, &ollamaPlugin.GenerateContentConfig{Think: ollamaPlugin.ThinkEnabled(false)}),
+		ReasoningModel: genkit.NewModelRef(model, &ollamaPlugin.GenerateContentConfig{
 			Think: ollamaPlugin.ThinkEnabled(true),
 		}),
 		ReasoningContent: true,
-		VisionModel:      ai.NewModelRef("ollama/"+envOr("GENKIT_OLLAMA_VISION_MODEL", defaultVisionModel), nil),
+		VisionModel:      genkit.NewModelRef("ollama/"+envOr("GENKIT_OLLAMA_VISION_MODEL", defaultVisionModel), nil),
 		LimitConfig: &ollamaPlugin.GenerateContentConfig{
 			NumPredict: ollamaPlugin.Ptr(16),
 			Think:      ollamaPlugin.ThinkEnabled(false),
@@ -105,8 +104,11 @@ func TestPluginLive(t *testing.T) {
 	t.Run("dynamic discovery", func(t *testing.T) {
 		dynamic := envOr("GENKIT_OLLAMA_DYNAMIC_MODEL", defaultDynamicModel)
 		capabilities, detected := getLiveModelCapabilities(t, t.Context(), server, dynamic)
-		actions := o.ListActions(t.Context())
-		i := slices.IndexFunc(actions, func(a api.ActionDesc) bool { return sameLiveModelName(a.Name, dynamic) })
+		actions, err := o.ListActions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(actions, func(a action.Desc) bool { return sameLiveModelName(a.Name, dynamic) })
 		if i < 0 {
 			t.Fatalf("ListActions() did not include %q; pull it first", dynamic)
 		}
@@ -116,15 +118,12 @@ func TestPluginLive(t *testing.T) {
 		if m == nil {
 			t.Fatalf("Model(%q) = nil, want the model resolved", dynamic)
 		}
-		resolved, ok := m.(api.Action)
-		if !ok {
-			t.Fatalf("Model(%q) is a %T, not an action", dynamic, m)
-		}
+		resolved := m
 		assertLiveCapabilities(t, resolved.Desc(), capabilities, detected)
 
 		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModel(m),
-			ai.WithPrompt("Say hello in one sentence."))
+			genkit.WithModel(m),
+			genkit.WithPrompt("Say hello in one sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -176,7 +175,7 @@ func getLiveModelCapabilities(t *testing.T, ctx context.Context, serverAddress, 
 	return *showResp.Capabilities, true
 }
 
-func assertLiveCapabilities(t *testing.T, desc api.ActionDesc, capabilities []string, detected bool) {
+func assertLiveCapabilities(t *testing.T, desc action.Desc, capabilities []string, detected bool) {
 	t.Helper()
 
 	modelMetadata, ok := desc.Metadata["model"].(map[string]any)

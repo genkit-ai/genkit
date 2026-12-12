@@ -28,7 +28,7 @@ type serves every model that speaks it, and a fallback from one to another
 needs no second type.
 
 ```go
-import systemonex "github.com/firebase/genkit/go/plugins/systemone/exp"
+import systemonex "genkit.dev/genkit/plugins/systemone/exp"
 
 // The options of a choice belong to their type, with their criteria.
 type Dept string
@@ -53,11 +53,14 @@ type Triage struct {
 	Frustration systemonex.Score[Anger] `json:"frustration" jsonschema_description:"How frustrated is the customer?"`
 }
 
-g := genkit.Init(ctx, genkit.WithPlugins(systemonex.TypeSafe())) // TYPESAFE_API_KEY
+g, err := genkit.Init(ctx, genkit.WithPlugins(systemonex.TypeSafe())) // TYPESAFE_API_KEY
+if err != nil {
+    log.Fatal(err)
+}
 
 out, resp, err := genkit.GenerateData[Triage](ctx, g,
-	ai.WithModelName("typesafe/jev-1.13.0"),
-	ai.WithPrompt(ticket))
+	genkit.WithModelName("typesafe/jev-1.13.0"),
+	genkit.WithPrompt(ticket))
 if err != nil {
 	return err
 }
@@ -135,10 +138,10 @@ question, and `resp.Text()` is the option.
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-	ai.WithModelName("typesafe/jev-1.13.0"),
-	ai.WithSystem("Which team should handle this ticket?"),
-	ai.WithOutputEnums(Billing, Technical, Sales),
-	ai.WithPrompt(ticket))
+	genkit.WithModelName("typesafe/jev-1.13.0"),
+	genkit.WithSystem("Which team should handle this ticket?"),
+	genkit.WithOutputEnums(Billing, Technical, Sales),
+	genkit.WithPrompt(ticket))
 team := Dept(resp.Text())
 ```
 
@@ -158,8 +161,8 @@ for _, tool := range tools {
 	options = append(options, systemonex.ChoiceOption{Name: tool.Name, Criteria: tool.Description})
 }
 answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
-	ai.WithModelName("typesafe/jev-1.13.0"),
-	ai.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
+	genkit.WithModelName("typesafe/jev-1.13.0"),
+	genkit.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
 		"tool": systemonex.ChoiceQuestion{Instructions: "Which tool serves the request?", Options: options},
 		"personal": systemonex.NoulQuestion{
 			Instructions: "Does the request involve the user's own data?",
@@ -167,11 +170,11 @@ answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
 			No:           "Asks about the world at large",
 		},
 	})),
-	ai.WithPrompt(request))
+	genkit.WithPrompt(request))
 if err != nil {
 	return err
 }
-if a := (*answers)["tool"]; a.Confidence >= 0.8 {
+if a := answers["tool"]; a.Confidence >= 0.8 {
 	return run(a.Choice)
 }
 ```
@@ -197,7 +200,7 @@ To judge a transcript that has its own system prompt, leave that prompt out of
 the messages.
 
 - One message is sent as its value: the string of a text part, or the JSON of a
-  data part. `ai.WithPromptParts(ai.NewDataPart(v))` sends any value as an
+  data part. `genkit.WithPromptParts(genkit.NewDataPart(v))` sends any value as an
   object state, which the vendors recommend so that a question can name a field.
 - Several messages are sent as an array of `{role, content}` records, roles
   included, so a question can refer to what the user said and what the model
@@ -220,17 +223,17 @@ text of the same messages stays the state; a message of media alone is a turn
 with empty text. A request may carry media and no text, except to Ollama. Media
 goes out as a base64 data URL, or as raw base64 to Ollama; a part given as a URL
 is refused rather than fetched, so download it first, for example with the
-`ai.DownloadRequestMedia` middleware. Any other media type is refused. The
+`middleware.DownloadRequestMedia` middleware. Any other media type is refused. The
 Gemini API is the exception on all three counts: it also reads PDFs, it takes
 an HTTPS URL that it fetches itself, and it gets media as content blocks; see
 [Gemini API](#gemini-api).
 
 ```go
 damage, _, err := genkit.GenerateData[Damage](ctx, g,
-	ai.WithModelName("liquid/d1"),
-	ai.WithMessages(ai.NewUserMessage(
-		ai.NewTextPart("Customer's note: arrived like this."),
-		ai.NewMediaPart("image/jpeg", photoDataURL))))
+	genkit.WithModelName("liquid/d1"),
+	genkit.WithMessages(genkit.NewUserMessage(
+		genkit.NewTextPart("Customer's note: arrived like this."),
+		genkit.NewMediaPart("image/jpeg", photoDataURL))))
 ```
 
 Media is an extension to the protocol, and a server that does not know a field
@@ -296,11 +299,14 @@ each release. Pin a version in production.
 ```go
 ts := systemonex.TypeSafe()
 ts.APIKey = key // when not in TYPESAFE_API_KEY
-g := genkit.Init(ctx, genkit.WithPlugins(ts))
+g, err := genkit.Init(ctx, genkit.WithPlugins(ts))
+if err != nil {
+    log.Fatal(err)
+}
 
 out, resp, err := genkit.GenerateData[Triage](ctx, g,
-	ai.WithModelName("typesafe/jev-1.13.0"),
-	ai.WithPrompt(ticket))
+	genkit.WithModelName("typesafe/jev-1.13.0"),
+	genkit.WithPrompt(ticket))
 ```
 
 ### OpenRouter
@@ -310,11 +316,14 @@ An alias that follows the latest release starts with a tilde, as
 `~typesafe/jev-latest` does; `typesafe/jev-latest` is not an ID.
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(systemonex.OpenRouter())) // OPENROUTER_API_KEY
+g, err := genkit.Init(ctx, genkit.WithPlugins(systemonex.OpenRouter())) // OPENROUTER_API_KEY
+if err != nil {
+    log.Fatal(err)
+}
 
 out, resp, err := genkit.GenerateData[Triage](ctx, g,
-	ai.WithModelName("openrouter-decisions/liquid/d1"),
-	ai.WithPrompt(ticket))
+	genkit.WithModelName("openrouter-decisions/liquid/d1"),
+	genkit.WithPrompt(ticket))
 if err != nil {
 	return err
 }
@@ -334,13 +343,16 @@ models pulled.
 ```go
 ollama := systemonex.Ollama()
 ollama.BaseURL = "http://gpu-box:11434" // when not on localhost
-g := genkit.Init(ctx, genkit.WithPlugins(ollama))
+g, err := genkit.Init(ctx, genkit.WithPlugins(ollama))
+if err != nil {
+    log.Fatal(err)
+}
 
 damage, _, err := genkit.GenerateData[Damage](ctx, g,
-	ai.WithModelName("ollama-decisions/clef"),
-	ai.WithMessages(ai.NewUserMessage(
-		ai.NewTextPart("Customer's note: arrived like this."), // Ollama needs text beside images
-		ai.NewMediaPart("image/jpeg", photoDataURL))))
+	genkit.WithModelName("ollama-decisions/clef"),
+	genkit.WithMessages(genkit.NewUserMessage(
+		genkit.NewTextPart("Customer's note: arrived like this."), // Ollama needs text beside images
+		genkit.NewMediaPart("image/jpeg", photoDataURL))))
 ```
 
 ### Gemini API
@@ -414,19 +426,22 @@ included. The account ID is the argument, or `CLOUDFLARE_ACCOUNT_ID` when it is
 empty.
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(systemonex.WorkersAI(""))) // CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+g, err := genkit.Init(ctx, genkit.WithPlugins(systemonex.WorkersAI(""))) // CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+if err != nil {
+    log.Fatal(err)
+}
 
 out, _, err := genkit.GenerateData[Triage](ctx, g,
-	ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"),
-	ai.WithPrompt(ticket))
+	genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"),
+	genkit.WithPrompt(ticket))
 
 // Clef-omni hears and sees: audio and video go beside the text.
 check, _, err := genkit.GenerateData[FanCheck](ctx, g,
-	ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-omni"),
-	ai.WithMessages(ai.NewUserMessage(
-		ai.NewTextPart("Clip from the server room."),
-		ai.NewMediaPart("audio/wav", fanAudioDataURL),
-		ai.NewMediaPart("video/mp4", fanVideoDataURL))))
+	genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-omni"),
+	genkit.WithMessages(genkit.NewUserMessage(
+		genkit.NewTextPart("Clip from the server room."),
+		genkit.NewMediaPart("audio/wav", fanAudioDataURL),
+		genkit.NewMediaPart("video/mp4", fanVideoDataURL))))
 ```
 
 Clef-omni takes up to 4 images, 4 audio clips of up to 5 minutes, and 2 videos
@@ -454,14 +469,17 @@ applying a threshold tuned for one.
 
 ```go
 cf, or := systemonex.WorkersAI(""), systemonex.OpenRouter()
-g := genkit.Init(ctx, genkit.WithPlugins(cf, or))
+g, err := genkit.Init(ctx, genkit.WithPlugins(cf, or))
+if err != nil {
+    log.Fatal(err)
+}
 
 out, resp, err := genkit.GenerateData[Triage](ctx, g,
-	ai.WithModelName("cloudflare-decisions/typesafe/jev"),
-	ai.WithUse(&middleware.Fallback{Models: []ai.ModelRef{
+	genkit.WithModelName("cloudflare-decisions/typesafe/jev"),
+	genkit.WithUse(&middleware.Fallback{Models: []genkit.ModelRef{
 		or.ModelRef("typesafe/jev-1.13", nil),
 	}}),
-	ai.WithPrompt(ticket))
+	genkit.WithPrompt(ticket))
 if err != nil {
 	return err
 }
@@ -489,7 +507,10 @@ liquid := &systemonex.SystemOne{
 	Images:     systemonex.MediaSupported, // d1 reads images
 }
 
-g := genkit.Init(ctx, genkit.WithPlugins(liquid)) // liquid/d1
+g, err := genkit.Init(ctx, genkit.WithPlugins(liquid)) // liquid/d1
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 A proxy that forwards the native protocol, such as LiteLLM, is reached the same
@@ -553,7 +574,7 @@ a reference with a config is needed, such as a fallback list, the plugin's
 
 ## Tests
 
-`go test ./plugins/systemone/... ./plugins/internal/systemone/...` runs against
+`go test ./plugins/systemone/...` runs against
 a fake endpoint. With `OPENROUTER_API_KEY` set, `TestOpenRouterLive` runs the
 decision, guidance, enum, history, runtime-question, document, listing, and
 model-version paths against jev and d1 through OpenRouter. With

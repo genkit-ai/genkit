@@ -29,19 +29,21 @@ to use another compatible endpoint.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/zai"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/compat_oai/zai"
 )
 
 ctx := context.Background()
 plugin := &zai.ZAI{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("zai/glm-5.1"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 GLM's `reasoning_content` output is returned as Genkit reasoning parts and is
@@ -57,7 +59,7 @@ ceiling: any model ID Z.ai serves resolves on demand, and the `Models` field
 describes or corrects any model, curated or not:
 
 ```go
-plugin := &zai.ZAI{Models: map[string]ai.ModelOptions{
+plugin := &zai.ZAI{Models: map[string]genkit.ModelOptions{
     "glm-6": {Label: "GLM 6", Supports: &compat_oai.Multimodal},
 }}
 ```
@@ -73,10 +75,10 @@ carries the config with the model ID:
 
 ```go
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(zai.ModelRef("glm-5.1", &zai.ChatConfig{
+    genkit.WithModel(zai.ModelRef("glm-5.1", &zai.ChatConfig{
         Thinking: &zai.ThinkingConfig{Type: zai.ThinkingTypeDisabled},
     })),
-    ai.WithPrompt("Answer concisely."),
+    genkit.WithPrompt("Answer concisely."),
 )
 ```
 

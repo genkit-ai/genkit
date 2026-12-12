@@ -27,9 +27,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/plugins/compat_oai/internal/hooks"
+	"genkit.dev/genkit/plugins/compat_oai/internal/hooks"
+	"genkit.dev/genkit/plugins/internal/plugintest"
+	"genkit.dev/genkit/v2"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -217,14 +217,14 @@ func TestWrappedSchemaResolvesLocalRefs(t *testing.T) {
 		"kids": []any{map[string]any{"name": "b"}},
 		"all":  []any{map[string]any{"name": "c"}},
 	}}}
-	if err := base.ValidateValue(valid, wrapped); err != nil {
+	if err := plugintest.ValidateValue(valid, wrapped); err != nil {
 		t.Errorf("valid tree failed validation: %v", err)
 	}
 	invalid := map[string]any{"value": []any{map[string]any{
 		"name": "a",
 		"kids": []any{map[string]any{"name": 1}},
 	}}}
-	if err := base.ValidateValue(invalid, wrapped); err == nil {
+	if err := plugintest.ValidateValue(invalid, wrapped); err == nil {
 		t.Error("a kid with a numeric name passed validation, want the rewritten $ref enforced")
 	}
 }
@@ -286,13 +286,13 @@ func TestWrapSchemaRootTreatsNamesAsNames(t *testing.T) {
 	valid := map[string]any{"value": []any{map[string]any{
 		"default": map[string]any{"n": 1}, "other": map[string]any{"n": 2}, "const": map[string]any{"n": 3},
 	}}}
-	if err := base.ValidateValue(valid, got); err != nil {
+	if err := plugintest.ValidateValue(valid, got); err != nil {
 		t.Errorf("valid value failed validation: %v", err)
 	}
 	invalid := map[string]any{"value": []any{map[string]any{
 		"default": map[string]any{"n": 1}, "other": map[string]any{"n": "x"}, "const": map[string]any{"n": 3},
 	}}}
-	if err := base.ValidateValue(invalid, got); err == nil {
+	if err := plugintest.ValidateValue(invalid, got); err == nil {
 		t.Error("a non-numeric other.n passed validation, want the rewritten $ref enforced")
 	}
 }
@@ -328,10 +328,10 @@ func TestWrapSchemaRootHoistsRefsIntoDefinitions(t *testing.T) {
 		gotJSON, _ := json.MarshalIndent(got, "", "  ")
 		t.Errorf("wrapSchemaRoot() =\n%s", gotJSON)
 	}
-	if err := base.ValidateValue(map[string]any{"value": []any{"Ann"}}, got); err != nil {
+	if err := plugintest.ValidateValue(map[string]any{"value": []any{"Ann"}}, got); err != nil {
 		t.Errorf("valid value failed validation: %v", err)
 	}
-	if err := base.ValidateValue(map[string]any{"value": []any{""}}, got); err == nil {
+	if err := plugintest.ValidateValue(map[string]any{"value": []any{""}}, got); err == nil {
 		t.Error("an empty name passed validation, want minLength enforced")
 	}
 }
@@ -465,8 +465,8 @@ func TestStreamUnwrapperDropsWhitespaceAfterTheColonHoweverSplit(t *testing.T) {
 }
 
 func TestApplyResponseFormatWrapsNonObjectRoot(t *testing.T) {
-	jsonOut := func(schema map[string]any) *ai.ModelOutputConfig {
-		return &ai.ModelOutputConfig{Format: ai.OutputFormatJSON, Schema: schema, Constrained: true}
+	jsonOut := func(schema map[string]any) *genkit.ModelOutputConfig {
+		return &genkit.ModelOutputConfig{Format: genkit.OutputFormatJSON, Schema: schema, Constrained: true}
 	}
 	sentSchema := func(g *ModelGenerator) any {
 		if g.request.ResponseFormat.OfJSONSchema == nil {
@@ -556,10 +556,10 @@ func completionBody(content string) string {
 	return `{"id":"1","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":` + string(b) + `},"finish_reason":"stop"}]}`
 }
 
-func wrappedRootRequest() *ai.ModelRequest {
-	return &ai.ModelRequest{
-		Messages: []*ai.Message{ai.NewUserTextMessage("list people")},
-		Output:   &ai.ModelOutputConfig{Format: ai.OutputFormatJSON, Schema: personArray, Constrained: true},
+func wrappedRootRequest() *genkit.ModelRequest {
+	return &genkit.ModelRequest{
+		Messages: []*genkit.Message{genkit.NewUserTextMessage("list people")},
+		Output:   &genkit.ModelOutputConfig{Format: genkit.OutputFormatJSON, Schema: personArray, Constrained: true},
 	}
 }
 
@@ -591,7 +591,7 @@ func TestGenerateStreamUnwrapsCutOffReply(t *testing.T) {
 	var streamed strings.Builder
 	resp, err := NewModelGenerator(client, "m").withObjectSchemaRoot(true).
 		WithMessages(req.Messages).
-		Generate(context.Background(), req, func(_ context.Context, c *ai.ModelResponseChunk) error {
+		Generate(context.Background(), req, func(_ context.Context, c *genkit.ModelResponseChunk) error {
 			streamed.WriteString(c.Text())
 			return nil
 		})
@@ -621,7 +621,7 @@ func TestGenerateStreamUnwrapsWrappedRoot(t *testing.T) {
 	chunks := 0
 	resp, err := NewModelGenerator(client, "m").withObjectSchemaRoot(true).
 		WithMessages(req.Messages).
-		Generate(context.Background(), req, func(_ context.Context, c *ai.ModelResponseChunk) error {
+		Generate(context.Background(), req, func(_ context.Context, c *genkit.ModelResponseChunk) error {
 			chunks++
 			for _, p := range c.Content {
 				if p.IsText() {
@@ -702,7 +702,7 @@ func TestGenerateStreamLeavesToolCallPreambleAlone(t *testing.T) {
 	sawToolRequest := false
 	resp, err := NewModelGenerator(client, "m").withObjectSchemaRoot(true).
 		WithMessages(req.Messages).
-		Generate(context.Background(), req, func(_ context.Context, c *ai.ModelResponseChunk) error {
+		Generate(context.Background(), req, func(_ context.Context, c *genkit.ModelResponseChunk) error {
 			for _, p := range c.Content {
 				switch {
 				case p.IsText():
@@ -725,7 +725,7 @@ func TestGenerateStreamLeavesToolCallPreambleAlone(t *testing.T) {
 	if got := resp.Message.Text(); got != "Let me check. " {
 		t.Errorf("final preamble = %q, want it exactly as sent", got)
 	}
-	if !slices.ContainsFunc(resp.Message.Content, (*ai.Part).IsToolRequest) {
+	if !slices.ContainsFunc(resp.Message.Content, (*genkit.Part).IsToolRequest) {
 		t.Error("final message has no tool request")
 	}
 }

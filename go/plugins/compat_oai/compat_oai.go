@@ -20,19 +20,18 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"net/http"
+	"reflect"
 	"slices"
 	"sync"
-	"sync/atomic"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/plugins/internal"
-	pluginjsonschema "github.com/firebase/genkit/go/plugins/internal/jsonschema"
+	"genkit.dev/genkit/v2/schema"
+
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"github.com/invopop/jsonschema"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -40,7 +39,7 @@ import (
 
 var (
 	// BasicText describes model capabilities for text-only GPT models.
-	BasicText = ai.ModelSupports{
+	BasicText = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		SystemRole: true,
@@ -48,7 +47,7 @@ var (
 	}
 
 	// Multimodal describes model capabilities for multimodal GPT models.
-	Multimodal = ai.ModelSupports{
+	Multimodal = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		SystemRole: true,
@@ -78,10 +77,10 @@ var managedRequestFields = []string{
 // [openai.ChatCompletionNewParams] schema before it is advertised: the SDK
 // structs carry no schema descriptions, and the fields a Genkit option owns
 // are hidden from the dev UI, with [rejectManagedConfig] telling a caller who
-// sets one anyway which option to use. See [internal.SchemaOverrides] for the
+// sets one anyway which option to use. See [schema.Overrides] for the
 // path notation; a stale entry is a no-op, which
 // TestSDKSchemaOverridePathsResolve catches.
-var sdkSchemaOverrides = internal.SchemaOverrides{
+var sdkSchemaOverrides = schema.Overrides{
 	Descriptions: map[string]string{
 		"audio":                        "Audio output settings, required when modalities includes \"audio\": the voice to answer with and the format the audio comes back in.",
 		"audio.format":                 "Output audio format, e.g. wav, mp3, flac, opus, or pcm16.",
@@ -112,12 +111,12 @@ var sdkSchemaOverrides = internal.SchemaOverrides{
 	},
 	Hidden: []string{
 		// Owned by Genkit primitives; rejectManagedConfig names the option.
-		"messages",        // ai.WithMessages / ai.WithPrompt
-		"tools",           // ai.WithTools
-		"tool_choice",     // ai.WithToolChoice
+		"messages",        // genkit.WithMessages / genkit.WithPrompt
+		"tools",           // genkit.WithTools
+		"tool_choice",     // genkit.WithToolChoice
 		"functions",       // the deprecated form of tools
 		"function_call",   // the deprecated form of tool_choice
-		"response_format", // ai.WithOutputType / ai.WithOutputFormat
+		"response_format", // genkit.WithOutputType / genkit.WithOutputFormat
 		// The response path serves the first choice only, so extra candidates
 		// would be billed and dropped.
 		"n",
@@ -132,15 +131,15 @@ var sdkSchemaOverrides = internal.SchemaOverrides{
 // know, so it is mapped here; the result is then curated by
 // [sdkSchemaOverrides].
 var sdkConfigSchema = sync.OnceValue(func() map[string]any {
-	schema := pluginjsonschema.ReflectConfigSchema(openai.ChatCompletionNewParams{}, map[string]*jsonschema.Schema{
+	s := reflectConfigSchema(openai.ChatCompletionNewParams{}, map[string]*jsonschema.Schema{
 		"ChatCompletionNewParamsStopUnion": {AnyOf: []*jsonschema.Schema{
 			{Type: "string"},
 			{Type: "array", Items: &jsonschema.Schema{Type: "string"}},
 		}},
 	})
-	stripParamObjArtifact(schema)
-	internal.ApplySchemaOverrides(schema, sdkSchemaOverrides)
-	return schema
+	stripParamObjArtifact(s)
+	sdkSchemaOverrides.Apply(s)
+	return s
 })
 
 // stripParamObjArtifact removes the "any" property the SDK's embedded
@@ -148,15 +147,15 @@ var sdkConfigSchema = sync.OnceValue(func() map[string]any {
 // reflects into every object in the schema. It is machinery rather than a
 // request field, and it appears at every depth, so the dev UI would render a
 // junk field on each object.
-func stripParamObjArtifact(schema map[string]any) {
-	drop := func(s map[string]any) map[string]any {
-		if props, ok := s["properties"].(map[string]any); ok {
+func stripParamObjArtifact(s map[string]any) {
+	drop := func(sub map[string]any) map[string]any {
+		if props, ok := sub["properties"].(map[string]any); ok {
 			delete(props, "any")
 		}
-		return s
+		return sub
 	}
-	drop(schema)
-	base.WalkSubschemas(schema, drop)
+	drop(s)
+	schema.Walk(s, drop)
 }
 
 // OpenAICompatible is a plugin that provides compatibility with OpenAI's Compatible APIs.
@@ -262,17 +261,14 @@ type OpenAICompatible struct {
 	// model on every reflection poll is wasteful. A plugin instance lists
 	// through one config type, so the cache never mixes schemas.
 	descs sync.Map
-
-	// listFailing records that the last model listing failed.
-	listFailing atomic.Bool
 }
 
 // Init implements genkit.Plugin.
-func (o *OpenAICompatible) Init(ctx context.Context) []api.Action {
+func (o *OpenAICompatible) Init(ctx context.Context) ([]action.Any, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.initted {
-		panic("compat_oai.Init already called")
+		return nil, errors.New("compat_oai.Init already called")
 	}
 
 	// The scrub goes first so everything below wins over it, and it is folded
@@ -291,10 +287,15 @@ func (o *OpenAICompatible) Init(ctx context.Context) []api.Action {
 
 	// create client
 	client := openai.NewClient(o.Opts...)
+	// openai-go's option.WithBaseURL mutates its captured *url.URL.Path on first
+	// Apply when the path lacks a trailing slash, which races under concurrent
+	// first requests. Apply all options once during Init; the trailing nil HTTP
+	// client aborts RequestConfig construction before any middleware or I/O runs.
+	_ = client.Execute(ctx, http.MethodGet, "", nil, nil, option.WithHTTPClient(nil))
 	o.client = &client
 	o.initted = true
 
-	return []api.Action{}
+	return nil, nil
 }
 
 // clearInheritedOpenAIIdentity returns the options that undo the OpenAI
@@ -332,13 +333,15 @@ func (o *OpenAICompatible) reasoningSource() string {
 }
 
 // newGenerator returns a generator for model id served by client, carrying
-// every plugin-level setting that shapes the request or reads the response.
-// Each model constructor starts from it, so none can leave a setting out or
-// apply one after the messages are built.
-func (o *OpenAICompatible) newGenerator(client *openai.Client, id string) *ModelGenerator {
+// every plugin-level setting that shapes the request or reads the response,
+// and the model's media support from supports, which the framework reads as
+// none when nil. Each model constructor starts from it, so none can leave a
+// setting out or apply one after the messages are built.
+func (o *OpenAICompatible) newGenerator(client *openai.Client, id string, supports *genkit.ModelSupports) *ModelGenerator {
 	return NewModelGenerator(client, id).
 		withSeparateReasoning(o.SeparateReasoningTokens).
 		withMediaTypes(o.MediaTypes).
+		withMedia(supports != nil && supports.Media).
 		withOmitStreamOptions(o.OmitStreamOptions).
 		withReasoningAsThinkingChunks(o.reasoningSource()).
 		withObjectSchemaRoot(o.objectSchemaRoot)
@@ -385,58 +388,33 @@ func (o *OpenAICompatible) clientForKey(key string) *openai.Client {
 //
 // The model is not registered: return it from a plugin's Init for the
 // framework to register, or register it with [genkit.RegisterAction].
-func (o *OpenAICompatible) NewModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (o *OpenAICompatible) NewModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	o.checkInitted()
 	return newSDKModel(o, id, opts)
-}
-
-// DefineModel creates an unregistered model that takes its config untyped:
-// the OpenAI SDK's request params, or a map of them whose unknown keys ride
-// to the wire as JSON extras. Nothing is validated before the model function
-// runs; a config the [ModelGenerator.WithConfig] type switch does not
-// recognize fails the request instead.
-//
-// Deprecated: use [OpenAICompatible.NewModel], which names what it does,
-// takes the provider from the plugin, and has the framework validate the
-// config against the SDK schema before the model function runs.
-func (o *OpenAICompatible) DefineModel(provider, id string, opts ai.ModelOptions) ai.Model {
-	o.checkInitted()
-	return ai.NewModel(api.NewName(provider, id), &opts, func(
-		ctx context.Context,
-		input *ai.ModelRequest,
-		cb ai.ModelStreamCallback,
-	) (*ai.ModelResponse, error) {
-		return o.newGenerator(o.client, id).
-			WithMessages(input.Messages).
-			WithConfig(input.Config).
-			WithTools(input.Tools).
-			WithToolChoice(input.ToolChoice).
-			Generate(ctx, input, cb)
-	})
 }
 
 // newSDKModel creates an unregistered model of o's provider whose config is
 // the OpenAI SDK's request params type. A nil ConfigSchema defaults to the
 // reflected SDK schema and an empty label is derived from the provider and
 // the name.
-func newSDKModel(o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.ModelAction {
+func newSDKModel(o *OpenAICompatible, id string, opts genkit.ModelOptions) *genkit.Model {
 	if opts.ConfigSchema == nil {
 		opts.ConfigSchema = sdkConfigSchema()
 	}
 	if opts.Label == "" {
-		opts.Label = internal.ProviderLabel(o.Provider, id)
+		opts.Label = providerLabel(o.Provider, id)
 	}
 
-	return ai.NewModelAction(api.NewName(o.Provider, id), &opts, func(
+	return genkit.NewModel(action.NewName(o.Provider, id), &opts, func(
 		ctx context.Context,
-		input *ai.ModelRequest,
+		input *genkit.ModelRequest,
 		config openai.ChatCompletionNewParams,
-		cb ai.ModelStreamCallback,
-	) (*ai.ModelResponse, error) {
+		cb genkit.ModelStreamCallback,
+	) (*genkit.ModelResponse, error) {
 		if err := rejectManagedConfig(&config); err != nil {
 			return nil, err
 		}
-		return o.newGenerator(o.client, id).
+		return o.newGenerator(o.client, id, opts.Supports).
 			WithParams(config).
 			WithMessages(input.Messages).
 			WithTools(input.Tools).
@@ -464,14 +442,14 @@ func newSDKModel(o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.Model
 func rejectManagedConfig(config *openai.ChatCompletionNewParams) error {
 	switch {
 	case len(config.Messages) > 0:
-		return status.Errorf(status.ErrInvalidArgument, "messages must be set using Genkit feature: ai.WithMessages() or ai.WithPrompt()")
+		return status.Errorf(status.ErrInvalidArgument, "messages must be set using Genkit feature: genkit.WithMessages() or genkit.WithPrompt()")
 	case len(config.Tools) > 0 || len(config.Functions) > 0:
-		return status.Errorf(status.ErrInvalidArgument, "tools must be set using Genkit feature: ai.WithTools()")
+		return status.Errorf(status.ErrInvalidArgument, "tools must be set using Genkit feature: genkit.WithTools()")
 	case config.ToolChoice.OfAuto.Valid() || config.ToolChoice.OfChatCompletionNamedToolChoice != nil ||
 		config.FunctionCall.OfFunctionCallMode.Valid() || config.FunctionCall.OfFunctionCallOption != nil:
-		return status.Errorf(status.ErrInvalidArgument, "tool choice must be set using Genkit feature: ai.WithToolChoice()")
+		return status.Errorf(status.ErrInvalidArgument, "tool choice must be set using Genkit feature: genkit.WithToolChoice()")
 	case config.ResponseFormat.OfText != nil || config.ResponseFormat.OfJSONSchema != nil || config.ResponseFormat.OfJSONObject != nil:
-		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: ai.WithOutputType(), ai.WithOutputFormat(), or ai.WithOutputInstructions()")
+		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: genkit.WithOutputType(), genkit.WithOutputFormat(), or genkit.WithOutputInstructions()")
 	case config.N.Valid():
 		return status.Errorf(status.ErrInvalidArgument, "n is not supported: the response carries the first candidate only, so extra candidates would be billed and dropped")
 	}
@@ -491,18 +469,18 @@ func rejectManagedConfig(config *openai.ChatCompletionNewParams) error {
 //
 // Return the model from the plugin's Init for the framework to register, or
 // register it with [genkit.RegisterAction].
-func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.ModelAction {
+func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts genkit.ModelOptions) *genkit.Model {
 	o.checkInitted()
 	if opts.Label == "" {
-		opts.Label = internal.ProviderLabel(o.Provider, id)
+		opts.Label = providerLabel(o.Provider, id)
 	}
 
-	return ai.NewModelAction(api.NewName(o.Provider, id), &opts, func(
+	return genkit.NewModel(action.NewName(o.Provider, id), &opts, func(
 		ctx context.Context,
-		input *ai.ModelRequest,
+		input *genkit.ModelRequest,
 		config Config,
-		cb ai.ModelStreamCallback,
-	) (*ai.ModelResponse, error) {
+		cb genkit.ModelStreamCallback,
+	) (*genkit.ModelResponse, error) {
 		// A config Version lands on params.Model, which WithParams lets win
 		// over the model ID: it names the exact version the request is
 		// served by.
@@ -512,11 +490,11 @@ func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts ai.Mod
 			return nil, err
 		}
 
-		var supports ai.ModelSupports
+		var supports genkit.ModelSupports
 		if opts.Supports != nil {
 			supports = *opts.Supports
 		}
-		g := o.newGenerator(o.clientForKey(config.RequestAPIKey()), id).
+		g := o.newGenerator(o.clientForKey(config.RequestAPIKey()), id, opts.Supports).
 			WithParams(params).
 			WithMessages(input.Messages).
 			WithTools(input.Tools).
@@ -569,21 +547,12 @@ func forwardEmbeddingExtra(params *openai.EmbeddingNewParams, extra map[string]a
 // request-scoped client. The embedder is not registered: return it from a
 // plugin's Init for the framework to register, or register it with
 // [genkit.RegisterAction].
-func (o *OpenAICompatible) NewEmbedder(id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
+func (o *OpenAICompatible) NewEmbedder(id string, embedOpts *genkit.EmbedderOptions) *genkit.Embedder {
 	return o.newEmbedder(o.Provider, id, embedOpts)
 }
 
-// DefineEmbedder creates an unregistered embedder.
-//
-// Deprecated: use [OpenAICompatible.NewEmbedder], which names what it does and
-// takes the provider from the plugin. Define is the verb for a caller
-// supplying the implementation, which this is not.
-func (o *OpenAICompatible) DefineEmbedder(provider, id string, embedOpts *ai.EmbedderOptions) ai.Embedder {
-	return o.newEmbedder(provider, id, embedOpts)
-}
-
 // newEmbedder builds the embedder both entry points return.
-func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
+func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *genkit.EmbedderOptions) *genkit.Embedder {
 	return newConfigEmbedder[EmbeddingConfig](o, provider, id, embedOpts)
 }
 
@@ -600,18 +569,18 @@ func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *ai.Embedd
 //
 // Return the embedder from the plugin's Init for the framework to register,
 // or register it with [genkit.RegisterAction].
-func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string, opts ai.EmbedderOptions) *ai.EmbedderAction {
+func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string, opts genkit.EmbedderOptions) *genkit.Embedder {
 	if opts.Label == "" {
-		opts.Label = internal.ProviderLabel(o.Provider, id)
+		opts.Label = providerLabel(o.Provider, id)
 	}
 	return newConfigEmbedder[Config](o, o.Provider, id, &opts)
 }
 
 // newConfigEmbedder builds an embedder of provider whose config is Config.
-func newConfigEmbedder[Config EmbedderConfig](o *OpenAICompatible, provider, id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
+func newConfigEmbedder[Config EmbedderConfig](o *OpenAICompatible, provider, id string, embedOpts *genkit.EmbedderOptions) *genkit.Embedder {
 	o.checkInitted()
 
-	return ai.NewEmbedderAction(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, config Config) (*ai.EmbedResponse, error) {
+	return genkit.NewEmbedder(action.NewName(provider, id), embedOpts, func(ctx context.Context, req *genkit.EmbedRequest, config Config) (*genkit.EmbedResponse, error) {
 		var data openai.EmbeddingNewParamsInputUnion
 		for _, doc := range req.Input {
 			for _, p := range doc.Content {
@@ -634,13 +603,13 @@ func newConfigEmbedder[Config EmbedderConfig](o *OpenAICompatible, provider, id 
 			return nil, classifyAPIError(err, o.ClassifyError)
 		}
 
-		resp := &ai.EmbedResponse{}
+		resp := &genkit.EmbedResponse{}
 		for _, emb := range embeddingResp.Data {
 			embedding, err := embeddingFloats(emb)
 			if err != nil {
 				return nil, err
 			}
-			resp.Embeddings = append(resp.Embeddings, &ai.Embedding{Embedding: embedding})
+			resp.Embeddings = append(resp.Embeddings, &genkit.Embedding{Embedding: embedding})
 		}
 		return resp, nil
 	})
@@ -678,55 +647,11 @@ func embeddingFloats(emb openai.Embedding) ([]float32, error) {
 	return embedding, nil
 }
 
-// IsDefinedEmbedder reports whether the named [Embedder] is defined by this
-// plugin. name is the full action name, provider prefix included.
-//
-// Deprecated: this existed to guard a registration call that panics on a
-// duplicate. Embedder options now come from a plugin's Embedders field, which
-// nothing has to register and no ordering can defeat, leaving this a question
-// about registry state that applications do not need to ask.
-func (o *OpenAICompatible) IsDefinedEmbedder(g *genkit.Genkit, name string) bool {
-	return genkit.LookupEmbedder(g, name) != nil
-}
-
-// Embedder returns the [ai.Embedder] with the given name, the full action name
-// with its provider prefix. It returns nil if the embedder was not defined.
-//
-// Deprecated: Embedding resolves an embedder from its name, so passing
-// [ai.WithEmbedderName] is usually enough; a plugin's EmbedderRef carries a
-// typed config with it. Use [genkit.LookupEmbedder] when the action itself is
-// what you need.
-func (o *OpenAICompatible) Embedder(g *genkit.Genkit, name string) ai.Embedder {
-	return genkit.LookupEmbedder(g, name)
-}
-
-// Model returns the [ai.Model] with the given name, the full action name with
-// its provider prefix. It returns nil if the model was not defined.
-//
-// Deprecated: Generation resolves a model from its name, so passing
-// [ai.WithModelName] is usually enough; a plugin's ModelRef carries a typed
-// config with it. Use [genkit.LookupModel] when the action itself is what you
-// need.
-func (o *OpenAICompatible) Model(g *genkit.Genkit, name string) ai.Model {
-	return genkit.LookupModel(g, name)
-}
-
-// IsDefinedModel reports whether the named [Model] is defined by this plugin.
-// name is the full action name, provider prefix included.
-//
-// Deprecated: this existed to guard a registration call that panics on a
-// duplicate. Capabilities now come from a plugin's Models field, which nothing
-// has to register and no ordering can defeat, leaving this a question about
-// registry state that applications do not need to ask.
-func (o *OpenAICompatible) IsDefinedModel(g *genkit.Genkit, name string) bool {
-	return genkit.LookupModel(g, name) != nil
-}
-
 // ListActions lists the models the provider's API reports, described with the
 // SDK config schema and generic multimodal capabilities. Plugins with a config
 // type and curated capabilities of their own use [ListChatActions].
-func (o *OpenAICompatible) ListActions(ctx context.Context) []api.ActionDesc {
-	return listActions(ctx, o, func(id string) api.ActionDesc {
+func (o *OpenAICompatible) ListActions(ctx context.Context) ([]action.Desc, error) {
+	return listActions(ctx, o, func(id string) action.Desc {
 		return newSDKModel(o, id, sdkModelOptions(o.Provider, id)).Desc()
 	})
 }
@@ -734,9 +659,9 @@ func (o *OpenAICompatible) ListActions(ctx context.Context) []api.ActionDesc {
 // ResolveAction resolves a model not registered up front, described with the
 // SDK config schema and generic multimodal capabilities. Plugins with a config
 // type and curated capabilities of their own use [ResolveChatAction].
-func (o *OpenAICompatible) ResolveAction(atype api.ActionType, id string) api.Action {
+func (o *OpenAICompatible) ResolveAction(atype action.Type, id string) action.Any {
 	switch atype {
-	case api.ActionTypeModel:
+	case action.TypeModel:
 		return newSDKModel(o, id, sdkModelOptions(o.Provider, id))
 	}
 	return nil
@@ -744,9 +669,9 @@ func (o *OpenAICompatible) ResolveAction(atype api.ActionType, id string) api.Ac
 
 // sdkModelOptions is [DefaultModelOptions] with the label the SDK-config
 // constructors would otherwise derive.
-func sdkModelOptions(provider, id string) ai.ModelOptions {
+func sdkModelOptions(provider, id string) genkit.ModelOptions {
 	opts := DefaultModelOptions()
-	opts.Label = internal.ProviderLabel(provider, id)
+	opts.Label = providerLabel(provider, id)
 	return opts
 }
 
@@ -754,10 +679,10 @@ func sdkModelOptions(provider, id string) ai.ModelOptions {
 // discovered or resolved dynamically rather than curated by a plugin. Each
 // call returns its own copy of the capabilities, so a caller that adjusts
 // them adjusts one model's description rather than the package's default.
-func DefaultModelOptions() ai.ModelOptions {
+func DefaultModelOptions() genkit.ModelOptions {
 	supports := Multimodal
-	return ai.ModelOptions{
-		Stage:    ai.ModelStageStable,
+	return genkit.ModelOptions{
+		Stage:    genkit.ModelStageStable,
 		Versions: []string{},
 		Supports: &supports,
 	}
@@ -769,7 +694,7 @@ func DefaultModelOptions() ai.ModelOptions {
 // already-prefixed name would double up and name an action that resolves
 // nowhere.
 func ActionName(provider, id string) string {
-	return api.NewName(provider, internal.TrimProvider(provider, id))
+	return action.NewName(provider, trimProvider(provider, id))
 }
 
 // ModelOptionsFor resolves the options a plugin describes a model with:
@@ -784,13 +709,13 @@ func ActionName(provider, id string) string {
 // to the models Init registers, which nothing can re-register afterwards.
 //
 // id is the bare model ID; models is keyed either bare or provider-prefixed
-// (see [internal.LookupOverride]).
-func ModelOptionsFor(provider, id string, curated map[string]ai.ModelOptions, dynamic ai.ModelOptions, models map[string]ai.ModelOptions) ai.ModelOptions {
+// (see [lookupOverride]).
+func ModelOptionsFor(provider, id string, curated map[string]genkit.ModelOptions, dynamic genkit.ModelOptions, models map[string]genkit.ModelOptions) genkit.ModelOptions {
 	opts, ok := curated[id]
 	if !ok {
 		opts = dynamic
 	}
-	if override, ok := internal.LookupOverride(models, provider, id); ok {
+	if override, ok := lookupOverride(models, provider, id); ok {
 		return opts.Overlay(override)
 	}
 	return opts
@@ -804,17 +729,17 @@ func ModelOptionsFor(provider, id string, curated map[string]ai.ModelOptions, dy
 //
 // [OpenAICompatible.ListActions] is the same listing for a plugin with no
 // catalog of its own, describing every model with the generic defaults.
-func ListModelActions(ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) []api.ActionDesc {
-	return listActions(ctx, o, func(id string) api.ActionDesc {
+func ListModelActions(ctx context.Context, o *OpenAICompatible, modelOptions func(id string) genkit.ModelOptions) ([]action.Desc, error) {
+	return listActions(ctx, o, func(id string) action.Desc {
 		return newSDKModel(o, id, modelOptions(id)).Desc()
 	})
 }
 
 // ResolveModelAction resolves a model not registered up front, described by
 // modelOptions and the SDK config schema; see [ListModelActions].
-func ResolveModelAction(o *OpenAICompatible, atype api.ActionType, id string, modelOptions func(id string) ai.ModelOptions) api.Action {
+func ResolveModelAction(o *OpenAICompatible, atype action.Type, id string, modelOptions func(id string) genkit.ModelOptions) action.Any {
 	switch atype {
-	case api.ActionTypeModel:
+	case action.TypeModel:
 		return newSDKModel(o, id, modelOptions(id))
 	}
 	return nil
@@ -824,8 +749,8 @@ func ResolveModelAction(o *OpenAICompatible, atype api.ActionType, id string, mo
 // by modelOptions and the schema of the plugin's Config type. Plugins with
 // curated capabilities pass the same options lookup their ResolveAction uses,
 // so listing and resolving a model can never disagree.
-func ListChatActions[Config ChatConfig](ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) []api.ActionDesc {
-	return listActions(ctx, o, func(id string) api.ActionDesc {
+func ListChatActions[Config ChatConfig](ctx context.Context, o *OpenAICompatible, modelOptions func(id string) genkit.ModelOptions) ([]action.Desc, error) {
+	return listActions(ctx, o, func(id string) action.Desc {
 		return NewChatModel[Config](o, id, modelOptions(id)).Desc()
 	})
 }
@@ -833,47 +758,37 @@ func ListChatActions[Config ChatConfig](ctx context.Context, o *OpenAICompatible
 // ResolveChatAction resolves a model not registered up front, described by
 // modelOptions and the schema of the plugin's Config type; see
 // [ListChatActions].
-func ResolveChatAction[Config ChatConfig](o *OpenAICompatible, atype api.ActionType, id string, modelOptions func(id string) ai.ModelOptions) api.Action {
+func ResolveChatAction[Config ChatConfig](o *OpenAICompatible, atype action.Type, id string, modelOptions func(id string) genkit.ModelOptions) action.Any {
 	switch atype {
-	case api.ActionTypeModel:
+	case action.TypeModel:
 		return NewChatModel[Config](o, id, modelOptions(id))
 	}
 	return nil
 }
 
 // listActions lists the models the provider's API reports, described by desc.
-func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) api.ActionDesc) []api.ActionDesc {
+func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) action.Desc) ([]action.Desc, error) {
 	listModels := o.ListModels
 	if listModels == nil {
 		listModels = listOpenAIModels
 	}
 	models, err := listModels(ctx, o.client)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			logger.Debug(ctx, "model listing cancelled", "provider", o.Provider, "error", err)
-			return nil
-		}
-		if o.listFailing.CompareAndSwap(false, true) {
-			logger.Warn(ctx, "unable to list models", "provider", o.Provider, "error", err)
-		} else {
-			logger.Debug(ctx, "unable to list models", "provider", o.Provider, "error", err)
-		}
-		return nil
+		return nil, err
 	}
-	o.listFailing.Store(false)
-	actions := make([]api.ActionDesc, 0, len(models))
+	actions := make([]action.Desc, 0, len(models))
 	// Descriptors are cached per ID: they are deterministic, and reflection
 	// polls the list often.
 	for _, id := range models {
 		if cached, ok := o.descs.Load(id); ok {
-			actions = append(actions, cached.(api.ActionDesc))
+			actions = append(actions, cached.(action.Desc))
 			continue
 		}
 		d := desc(id)
 		o.descs.Store(id, d)
 		actions = append(actions, d)
 	}
-	return actions
+	return actions, nil
 }
 
 func listOpenAIModels(ctx context.Context, client *openai.Client) ([]string, error) {
@@ -888,4 +803,44 @@ func listOpenAIModels(ctx context.Context, client *openai.Client) ([]string, err
 	}
 
 	return models, nil
+}
+
+// reflectConfigSchema reflects an SDK request-params struct into the JSON
+// schema map a model advertises as its config. The provider SDKs wrap
+// optional primitives in generic Opt types that marshal as bare values but
+// reflect as objects, so those are mapped to their wire shapes; overrides
+// adds SDK-specific mappings by type name (e.g. inline unions) that take
+// precedence.
+func reflectConfigSchema(config any, overrides map[string]*jsonschema.Schema) map[string]any {
+	r := jsonschema.Reflector{
+		DoNotReference:             true, // Prevent $ref usage
+		AllowAdditionalProperties:  false,
+		ExpandedStruct:             true,
+		RequiredFromJSONSchemaTags: true,
+	}
+	r.Mapper = func(t reflect.Type) *jsonschema.Schema {
+		if s, ok := overrides[t.Name()]; ok {
+			return s
+		}
+		switch t.Name() {
+		case "Opt[float64]":
+			return &jsonschema.Schema{Type: "number"}
+		case "Opt[int64]":
+			return &jsonschema.Schema{Type: "integer"}
+		case "Opt[string]":
+			return &jsonschema.Schema{Type: "string"}
+		case "Opt[bool]":
+			return &jsonschema.Schema{Type: "boolean"}
+		}
+		return nil
+	}
+	b, err := json.Marshal(r.Reflect(config))
+	if err != nil {
+		panic(fmt.Sprintf("marshaling a reflected schema: %v", err))
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		panic(fmt.Sprintf("unmarshaling a reflected schema: %v", err))
+	}
+	return m
 }

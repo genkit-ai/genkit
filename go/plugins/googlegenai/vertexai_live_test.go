@@ -21,10 +21,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/genai"
 )
 
@@ -40,8 +39,8 @@ func TestVertexAILive(t *testing.T) {
 	const flash = "gemini-3.5-flash"
 	s := genaiSuite{
 		Suite: livetest.Suite{
-			Model: googlegenai.VertexAIModelRef(flash, nil),
-			ReasoningModel: googlegenai.VertexAIModelRef(flash, &genai.GenerateContentConfig{
+			Model: googlegenai.ModelRef("vertexai/"+flash, nil),
+			ReasoningModel: googlegenai.ModelRef("vertexai/"+flash, &genai.GenerateContentConfig{
 				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
 			}),
 			// Gemini thinks on every request but returns its thought
@@ -50,11 +49,13 @@ func TestVertexAILive(t *testing.T) {
 			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
 			ToolResponseMedia: true,
 		},
-		ref:         googlegenai.VertexAIModelRef,
+		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
+			return googlegenai.ModelRef("vertexai/"+id, c)
+		},
 		flash:       flash,
 		speechModel: "gemini-2.5-flash-tts",
 		videoModel:  "veo-3.1-lite-generate-001",
-		videoRef:    func(id string) ai.ModelRef { return googlegenai.VideoModelRef("vertexai/"+id, nil) },
+		videoRef:    func(id string) genkit.ModelRef { return googlegenai.VideoModelRef("vertexai/"+id, nil) },
 	}
 	// Gemini image output is served only from the global location.
 	if location == "global" {
@@ -63,7 +64,7 @@ func TestVertexAILive(t *testing.T) {
 	runGenAI(t, g, s)
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   googlegenai.VertexAIEmbedder(g, "gemini-embedding-001"),
+		Embedder:   genkit.LookupEmbedder(g, "vertexai/gemini-embedding-001"),
 		Dimensions: 3072,
 		Normalized: true,
 	})
@@ -72,10 +73,10 @@ func TestVertexAILive(t *testing.T) {
 	// checks configure differently from the one above.
 	sayHello := func(t *testing.T, plugin *googlegenai.VertexAI) {
 		t.Helper()
-		gAlt := genkit.Init(t.Context(), genkit.WithPlugins(plugin))
+		gAlt := genkit.MustInit(t.Context(), genkit.WithPlugins(plugin))
 		resp, err := genkit.Generate(t.Context(), gAlt,
-			ai.WithModel(googlegenai.VertexAIModelRef(flash, nil)),
-			ai.WithPrompt("Say hello in one short sentence."))
+			genkit.WithModel(googlegenai.ModelRef("vertexai/"+flash, nil)),
+			genkit.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -93,17 +94,11 @@ func TestVertexAILive(t *testing.T) {
 		if !strings.HasPrefix(name, "endpoints/") && !strings.HasPrefix(name, "projects/") {
 			name = "endpoints/" + name
 		}
-		// The tuned model is defined on the plugin before generation, so
-		// it needs an instance of its own.
-		plugin := &googlegenai.VertexAI{ProjectID: projectID, Location: location}
-		gTuned := genkit.Init(t.Context(), genkit.WithPlugins(plugin))
-		m, err := plugin.DefineModel(gTuned, name, nil)
-		if err != nil {
-			t.Fatalf("DefineModel(%q) error = %v", name, err)
-		}
+		// The plugin resolves a tuned endpoint from its name, in either form.
+		gTuned := genkit.MustInit(t.Context(), genkit.WithPlugins(&googlegenai.VertexAI{ProjectID: projectID, Location: location}))
 		resp, err := genkit.Generate(t.Context(), gTuned,
-			ai.WithModel(m),
-			ai.WithPrompt("Say hello in one short sentence."))
+			genkit.WithModelName("vertexai/"+name),
+			genkit.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -124,5 +119,32 @@ func TestVertexAILive(t *testing.T) {
 
 	t.Run("plugin-level apiVersion override", func(t *testing.T) {
 		sayHello(t, &googlegenai.VertexAI{ProjectID: projectID, Location: location, APIVersion: "v1"})
+	})
+}
+
+// TestVertexAIInteractionsLive runs the checklist against a model the
+// Interactions API serves on Vertex AI.
+func TestVertexAIInteractionsLive(t *testing.T) {
+	projectID := livetest.Env(t, "GOOGLE_CLOUD_PROJECT")
+	location := os.Getenv("GOOGLE_CLOUD_LOCATION")
+	if location == "" {
+		location = "global"
+	}
+	g := livetest.Init(t, &googlegenai.VertexAI{ProjectID: projectID, Location: location})
+
+	const flash = "gemini-3.8-flash"
+	runGenAI(t, g, genaiSuite{
+		Suite: livetest.Suite{
+			Model: googlegenai.ModelRef("vertexai/"+flash, nil),
+			ReasoningModel: googlegenai.ModelRef("vertexai/"+flash, &genai.GenerateContentConfig{
+				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
+			}),
+			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
+			ToolResponseMedia: true,
+		},
+		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
+			return googlegenai.ModelRef("vertexai/"+id, c)
+		},
+		flash: flash,
 	})
 }

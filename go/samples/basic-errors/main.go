@@ -71,13 +71,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -128,13 +126,16 @@ func lookupRecipe(dish string) (string, error) {
 func main() {
 	ctx := context.Background()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Note what this flow does NOT do: it never inspects err.Error() text, and
 	// it wraps with fmt.Errorf rather than a new status, so the classification
 	// chosen at the source survives to the HTTP boundary.
 	genkit.DefineStreamingFlow(g, "cookbookFlow",
-		func(ctx context.Context, input CookbookRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input CookbookRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			dish := input.Dish
 			if strings.TrimSpace(dish) == "" {
 				// A bad request: classify it INVALID_ARGUMENT and make the
@@ -159,9 +160,9 @@ func main() {
 			// says it in one option. improviseFlow below needs to act on a
 			// failure mid-stream, which is what GenerateStream is for.
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Rewrite this recipe as three cheerful numbered steps: %s", recipe),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithModel(model),
+				genkit.WithPrompt("Rewrite this recipe as three cheerful numbered steps: %s", recipe),
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
 				}),
 			)
@@ -174,7 +175,7 @@ func main() {
 	// improviseFlow branches on sentinels with errors.Is and recovers instead
 	// of letting failures propagate.
 	genkit.DefineStreamingFlow(g, "improviseFlow",
-		func(ctx context.Context, input ImproviseRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input ImproviseRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			if strings.TrimSpace(input.Dish) == "" {
 				return "", status.PublicErrorf(status.ErrInvalidArgument, "dish must not be empty")
 			}
@@ -192,7 +193,7 @@ func main() {
 			}
 
 			started := false
-			for val, err := range genkit.GenerateStream(ctx, g, ai.WithModel(model), ai.WithPrompt(prompt)) {
+			for val, err := range genkit.GenerateStream(ctx, g, genkit.WithModel(model), genkit.WithPrompt(prompt)) {
 				switch {
 				case errors.Is(err, status.ErrUnavailable), errors.Is(err, status.ErrResourceExhausted):
 					// Transient trouble: degrade instead of surfacing a 5xx.
@@ -226,9 +227,9 @@ func main() {
 
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

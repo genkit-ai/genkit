@@ -43,7 +43,7 @@
 // # Capabilities
 //
 // A case that needs a capability runs when the model's registered
-// [ai.ModelSupports] claims it. A claim is a promise, so a claimed capability
+// [genkit.ModelSupports] claims it. A claim is a promise, so a claimed capability
 // whose case fails is a defect in the plugin or in its catalog. A known gap,
 // in the plugin or in the provider, is recorded in [Suite.Skip] with its
 // reason; a key there that names no case fails the run, so a typo cannot hide
@@ -61,9 +61,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	"genkit.dev/genkit/v2"
 )
 
 // gateVar is the environment variable that opts into live tests.
@@ -129,9 +127,9 @@ func runSelected() bool {
 
 // Init returns a Genkit instance with plugins and the experimental surface the
 // agent cases need. Plugin live tests build their instance with it.
-func Init(t *testing.T, plugins ...api.Plugin) *genkit.Genkit {
+func Init(t *testing.T, plugins ...genkit.Plugin) *genkit.Genkit {
 	t.Helper()
-	return genkit.Init(context.Background(),
+	return genkit.MustInit(context.Background(),
 		genkit.WithPlugins(plugins...),
 		genkit.WithExperimental(),
 	)
@@ -141,10 +139,10 @@ func Init(t *testing.T, plugins ...api.Plugin) *genkit.Genkit {
 type Suite struct {
 	// Model answers the cheap prompts. Every case that needs no special
 	// model runs against it. Required.
-	Model ai.ModelArg
-	// ReasoningModel emits thinking, usually an [ai.ModelRef] carrying the
+	Model genkit.ModelArg
+	// ReasoningModel emits thinking, usually an [genkit.ModelRef] carrying the
 	// plugin's thinking config. Nil skips the reasoning cases.
-	ReasoningModel ai.ModelArg
+	ReasoningModel genkit.ModelArg
 	// ReasoningContent reports whether the provider returns the thinking
 	// content itself. Endpoints that accept the knob but keep the content
 	// server-side leave this false and still get the no-error checks.
@@ -154,12 +152,12 @@ type Suite struct {
 	StreamOnlyReasoning bool
 	// VisionModel accepts inline images. Nil falls back to Model when Model
 	// claims media support, and skips the vision cases otherwise.
-	VisionModel ai.ModelArg
+	VisionModel genkit.ModelArg
 	// AudioModel accepts audio input. Nil skips the audio case, as models
 	// that read images often read no audio.
-	AudioModel ai.ModelArg
+	AudioModel genkit.ModelArg
 	// DocumentModel accepts PDF input. Nil skips the document case.
-	DocumentModel ai.ModelArg
+	DocumentModel genkit.ModelArg
 	// LimitConfig is a request config for Model that caps output at a few
 	// tokens, to check the length finish reason. Config types differ per
 	// plugin, so the suite cannot build one. Nil skips the case.
@@ -171,7 +169,7 @@ type Suite struct {
 	// BadKeyPlugin is the plugin configured with an API key the provider
 	// rejects, to check that the refusal classifies as UNAUTHENTICATED. Nil
 	// skips the case, for plugins that authenticate ambiently.
-	BadKeyPlugin api.Plugin
+	BadKeyPlugin genkit.Plugin
 	// Skip maps a case name, as in "generate/tool choice none" or
 	// "compat_oai/extra config passthrough", to the reason the plugin or the
 	// provider cannot pass it.
@@ -211,10 +209,10 @@ type runner struct {
 	ctx context.Context
 	// caps, visionCaps and reasoningCaps are what Model, vision and
 	// ReasoningModel claim. A case gates on the claims of the model it runs.
-	caps, visionCaps, reasoningCaps ai.ModelSupports
+	caps, visionCaps, reasoningCaps genkit.ModelSupports
 	tools                           *fixtures
 	// vision is the model for the image cases, nil when none applies.
-	vision ai.ModelArg
+	vision genkit.ModelArg
 	// agents counts the agents defined so far, to keep their names unique.
 	agents int
 }
@@ -251,7 +249,7 @@ func Run(t *testing.T, g *genkit.Genkit, s Suite, groups ...Group) {
 	if s.ReasoningModel != nil {
 		r.reasoningCaps = supportsOf(t, g, s.ReasoningModel)
 	}
-	for field, m := range map[string]ai.ModelArg{"AudioModel": s.AudioModel, "DocumentModel": s.DocumentModel} {
+	for field, m := range map[string]genkit.ModelArg{"AudioModel": s.AudioModel, "DocumentModel": s.DocumentModel} {
 		if m != nil && !supportsOf(t, g, m).Media {
 			t.Fatalf("livetest: Suite.%s %q does not claim media support", field, m.Name())
 		}
@@ -419,7 +417,7 @@ func needNonStreamReasoning(r *runner) string {
 // output to a schema.
 func needConstrained(r *runner) string {
 	switch r.caps.Constrained {
-	case ai.ConstrainedSupportAll, ai.ConstrainedSupportNoTools:
+	case genkit.ConstrainedSupportAll, genkit.ConstrainedSupportNoTools:
 		return ""
 	}
 	return "model does not claim constrained output"
@@ -428,7 +426,7 @@ func needConstrained(r *runner) string {
 // needConstrainedWithTools runs a case only on a model that claims to
 // constrain output on a request that also carries tools.
 func needConstrainedWithTools(r *runner) string {
-	if r.caps.Constrained != ai.ConstrainedSupportAll {
+	if r.caps.Constrained != genkit.ConstrainedSupportAll {
 		return "model does not claim constrained output alongside tools"
 	}
 	return ""
@@ -437,22 +435,18 @@ func needConstrainedWithTools(r *runner) string {
 // supportsOf returns the capabilities the model behind m registered. The
 // descriptor holds them as native Go values, so a JSON round trip turns them
 // into the typed struct.
-func supportsOf(t *testing.T, g *genkit.Genkit, m ai.ModelArg) ai.ModelSupports {
+func supportsOf(t *testing.T, g *genkit.Genkit, m genkit.ModelArg) genkit.ModelSupports {
 	t.Helper()
 	model := genkit.LookupModel(g, m.Name())
 	if model == nil {
 		t.Fatalf("livetest: model %q does not resolve", m.Name())
 	}
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatalf("livetest: model %q is a %T, not an action", m.Name(), model)
-	}
-	meta, _ := action.Desc().Metadata["model"].(map[string]any)
+	meta, _ := model.Desc().Metadata["model"].(map[string]any)
 	b, err := json.Marshal(meta["supports"])
 	if err != nil {
 		t.Fatalf("livetest: model %q supports: %v", m.Name(), err)
 	}
-	var s ai.ModelSupports
+	var s genkit.ModelSupports
 	if err := json.Unmarshal(b, &s); err != nil {
 		t.Fatalf("livetest: model %q supports: %v", m.Name(), err)
 	}

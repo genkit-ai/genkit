@@ -34,12 +34,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/tool"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tool"
 )
 
 // TransferInput and TransferOutput are the tool's contract: the JSON
@@ -80,12 +78,12 @@ var accountBalance = 150.00
 // the interrupted call through it: Interrupted verifies that the part belongs
 // to this tool and decodes its input, and Restart on the claimed call checks
 // the resume payload against the tool's own resume type at compile time.
-var transferMoney *ai.ResumableToolAction[TransferInput, *TransferOutput, Confirmation]
+var transferMoney *genkit.ResumableTool[TransferInput, *TransferOutput, Confirmation]
 
 // defineBankerAgent registers the transferMoney tool and a prompt-backed
 // agent that uses it, then returns the agent. Wire it into the CLI with
 // handleTransferInterrupt as its interrupt handler (see main).
-func defineBankerAgent(g *genkit.Genkit) *aix.Agent[any] {
+func defineBankerAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	const name = "banker"
 
 	// transferMoney is a resumable tool: rather than always returning a
@@ -96,11 +94,9 @@ func defineBankerAgent(g *genkit.Genkit) *aix.Agent[any] {
 		"Transfers money to another account. Use when the user wants to send money.",
 		func(ctx context.Context, input TransferInput, confirm *Confirmation) (*TransferOutput, error) {
 			if input.Amount <= 0 {
-				// A tool error fails the turn. Classify it anyway: the
-				// runtime wraps it as ai.ErrToolFailed with the cause
-				// preserved, so server-side code can still branch with
-				// errors.Is(err, status.ErrInvalidArgument) instead of
-				// matching message text.
+				// Return a plain error so the model sees the constraint and
+				// can ask the user for a positive amount instead of aborting
+				// the turn.
 				return nil, status.Errorf(status.ErrInvalidArgument,
 					"transfer amount must be positive, got $%.2f", input.Amount)
 			}
@@ -142,8 +138,8 @@ func defineBankerAgent(g *genkit.Genkit) *aix.Agent[any] {
 		})
 
 	return genkitx.DefinePromptAgent(g, name,
-		aix.WithSessionStore(mustStore[any](name)),
-		aix.WithDescription[any]("Money transfer assistant (resumable tool + human approval)"),
+		genkitx.WithSessionStore(mustStore[any](name)),
+		genkitx.WithDescription[any]("Money transfer assistant (resumable tool + human approval)"),
 	)
 }
 
@@ -151,13 +147,13 @@ func defineBankerAgent(g *genkit.Genkit) *aix.Agent[any] {
 // typed interrupt payload, asks the user through the Prompter, and returns
 // a restart part carrying their decision. Returning a part rather than
 // touching the connection keeps the handler out of the streaming loop.
-func handleTransferInterrupt(p *Prompter, part *ai.Part) (*ai.Part, error) {
+func handleTransferInterrupt(p *Prompter, part *genkit.Part) (*genkit.Part, error) {
 	call, ok := transferMoney.Interrupted(part)
 	if !ok {
 		// Not our tool's interrupt; let the CLI report it as unresolved.
 		return nil, nil
 	}
-	meta, ok := ai.InterruptAs[TransferInterrupt](part)
+	meta, ok := genkit.InterruptAs[TransferInterrupt](part)
 	if !ok {
 		// The tool's interrupt, but not a payload this handler can ask
 		// about; let the CLI report it as unresolved rather than decline a

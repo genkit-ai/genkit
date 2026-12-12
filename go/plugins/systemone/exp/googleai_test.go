@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package systemonex
 
 import (
 	"net/http"
@@ -22,9 +22,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/systemone/systemonetest"
+	"genkit.dev/genkit/plugins/systemone/internal/systemonetest"
+	"genkit.dev/genkit/v2"
 )
 
 // newGoogleAI starts a fake endpoint that answers as the Decisions API
@@ -55,19 +54,19 @@ func newGoogleAI(t *testing.T, fake *systemonetest.Server, headers http.Header) 
 	t.Setenv("GOOGLE_GEMINI_BASE_URL", srv.URL)
 	p := GoogleAI()
 	p.Headers = headers
-	return genkit.Init(t.Context(), genkit.WithPlugins(p))
+	return genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 }
 
 func TestGoogleAI(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGoogleAI(t, fake, nil)
 	out, resp, err := genkit.GenerateData[triage](t.Context(), g,
-		ai.WithModelName("googleai-decisions/gemini-decision-1"),
-		ai.WithConfig(&Config{MediaResolution: "low"}),
-		ai.WithMessages(ai.NewUserMessage(
-			ai.NewTextPart("Arrived like this."),
-			ai.NewMediaPart("image/png", "https://example.com/box.png"),
-			ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0="))))
+		genkit.WithModelName("googleai-decisions/gemini-decision-1"),
+		genkit.WithConfig(&Config{MediaResolution: "low"}),
+		genkit.WithMessages(genkit.NewUserMessage(
+			genkit.NewTextPart("Arrived like this."),
+			genkit.NewMediaPart("image/png", "https://example.com/box.png"),
+			genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0="))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,13 +100,13 @@ func TestGoogleAIBlocked(t *testing.T) {
 	}}
 	g := newGoogleAI(t, fake, nil)
 	resp, err := genkit.Generate(t.Context(), g,
-		ai.WithModelName("googleai-decisions/gemini-decision-1"),
-		ai.WithOutputType(triage{}),
-		ai.WithPrompt("something unsafe"))
+		genkit.WithModelName("googleai-decisions/gemini-decision-1"),
+		genkit.WithOutputType(triage{}),
+		genkit.WithPrompt("something unsafe"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.FinishReason != ai.FinishReasonBlocked || resp.FinishMessage != "Input blocked." {
+	if resp.FinishReason != genkit.FinishReasonBlocked || resp.FinishMessage != "Input blocked." {
 		t.Errorf("finish = %q %q, want blocked with the API's message", resp.FinishReason, resp.FinishMessage)
 	}
 }
@@ -118,8 +117,8 @@ func TestGoogleAICallerHeaderWins(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGoogleAI(t, fake, http.Header{"x-goog-api-client": {"myapp/1.0"}})
 	if _, _, err := genkit.GenerateData[triage](t.Context(), g,
-		ai.WithModelName("googleai-decisions/gemini-decision-1"),
-		ai.WithPrompt("hi")); err != nil {
+		genkit.WithModelName("googleai-decisions/gemini-decision-1"),
+		genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	req, _ := fake.Last(t)
@@ -132,10 +131,10 @@ func TestMediaResolutionRefusedElsewhere(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGenkit(t, fake)
 	_, err := genkit.Generate(t.Context(), g,
-		ai.WithModelName("typesafe/jev-latest"),
-		ai.WithOutputType(triage{}),
-		ai.WithConfig(&Config{MediaResolution: "low"}),
-		ai.WithPrompt("hi"))
+		genkit.WithModelName("typesafe/jev-latest"),
+		genkit.WithOutputType(triage{}),
+		genkit.WithConfig(&Config{MediaResolution: "low"}),
+		genkit.WithPrompt("hi"))
 	if err == nil || !strings.Contains(err.Error(), "media resolution") || fake.Calls() != 0 {
 		t.Errorf("error = %v, calls = %d, want a refusal before the request", err, fake.Calls())
 	}
@@ -146,10 +145,10 @@ func TestGoogleAIExtraRefused(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGoogleAI(t, fake, nil)
 	_, err := genkit.Generate(t.Context(), g,
-		ai.WithModelName("googleai-decisions/gemini-decision-1"),
-		ai.WithOutputType(triage{}),
-		ai.WithConfig(&Config{Extra: map[string]any{"seed": 1}}),
-		ai.WithPrompt("hi"))
+		genkit.WithModelName("googleai-decisions/gemini-decision-1"),
+		genkit.WithOutputType(triage{}),
+		genkit.WithConfig(&Config{Extra: map[string]any{"seed": 1}}),
+		genkit.WithPrompt("hi"))
 	if err == nil || fake.Calls() != 0 {
 		t.Errorf("error = %v, calls = %d, want a refusal before the request", err, fake.Calls())
 	}

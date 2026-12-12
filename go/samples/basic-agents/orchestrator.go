@@ -15,11 +15,9 @@
 package main
 
 import (
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 )
 
 // defineOrchestratorAgent demonstrates the experimental Agents middleware: an
@@ -33,48 +31,48 @@ import (
 // and only the orchestrator appears in the CLI. Both use the Artifacts
 // middleware to persist output as named artifacts, which ArtifactStrategySession
 // merges into the orchestrator's session for its read_artifact tool.
-func defineOrchestratorAgent(g *genkit.Genkit) *aix.Agent[any] {
+func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	researcher := genkitx.DefineAgent(g, "researcher",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithSystem("You are a research assistant. Be brief. Answer the question " +
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithSystem("You are a research assistant. Be brief. Answer the question " +
 				"concisely. Before saving, send one short sentence saying you're " +
 				"recording your findings, then call write_artifact to store them as a " +
 				"named markdown artifact (for example \"findings.md\")."),
-			ai.WithUse(&middlewarex.Artifacts{}),
+			genkit.WithUse(&middlewarex.Artifacts{}),
 		},
-		aix.WithDescription[any]("Researches a topic and summarizes well-sourced findings."),
+		genkitx.WithDescription[any]("Researches a topic and summarizes well-sourced findings."),
 	)
 
 	engineer := genkitx.DefineAgent(g, "engineer",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithSystem("You are an expert programmer. Be brief. Write clean, " +
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithSystem("You are an expert programmer. Be brief. Write clean, " +
 				"well-commented code. Before saving, send one short sentence saying " +
 				"you're saving the file, then call write_artifact to store it as a " +
 				"named file artifact (for example \"main.go\")."),
-			ai.WithUse(&middlewarex.Artifacts{}),
+			genkit.WithUse(&middlewarex.Artifacts{}),
 		},
-		aix.WithDescription[any]("Writes and explains code, producing file artifacts."),
+		genkitx.WithDescription[any]("Writes and explains code, producing file artifacts."),
 	)
 
 	return genkitx.DefineAgent(g, "orchestrator",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithSystem("You are a project coordinator. Be concise. Analyze the user's " +
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithSystem("You are a project coordinator. Be concise. Analyze the user's " +
 				"request and delegate to the appropriate sub-agent using its delegation " +
 				"tool. Before each tool call, send one short sentence saying what you're " +
 				"about to do, then call the tool. If a request needs both research and " +
 				"code, delegate to each in parallel. After the sub-agents respond you may " +
 				"call read_artifact to review their work, then give a brief final answer."),
-			ai.WithUse(
+			genkit.WithUse(
 				// One delegation tool per sub-agent. Descriptions are
 				// auto-discovered from each agent (set via WithDescription and
 				// captured by Ref). historyLength forwards recent turns to the
 				// client-managed sub-agents; artifactStrategy "session" merges
 				// their artifacts into this session.
 				&middlewarex.Agents{
-					Agents:           []aix.AgentRef{researcher.Ref(), engineer.Ref()},
+					Agents:           []genkitx.AgentRef{researcher.Ref(), engineer.Ref()},
 					MaxDelegations:   5,
 					HistoryLength:    4,
 					ArtifactStrategy: middlewarex.ArtifactStrategySession,
@@ -84,7 +82,7 @@ func defineOrchestratorAgent(g *genkit.Genkit) *aix.Agent[any] {
 				&middlewarex.Artifacts{Readonly: true},
 			),
 		},
-		aix.WithSessionStore(mustStore[any]("orchestrator")),
-		aix.WithDescription[any]("Coordinates research and coding sub-agents via the agents middleware"),
+		genkitx.WithSessionStore(mustStore[any]("orchestrator")),
+		genkitx.WithDescription[any]("Coordinates research and coding sub-agents via the agents middleware"),
 	)
 }

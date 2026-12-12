@@ -48,10 +48,9 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 	"github.com/openai/openai-go"
 )
 
@@ -65,13 +64,13 @@ type JokeRequest struct {
 
 // model pins the model and its config in one place, so switching either is a
 // one-line change. The base plugin ships no typed ModelRef helper, since it
-// knows nothing about the provider it is pointed at, so ai.NewModelRef pins any
+// knows nothing about the provider it is pointed at, so genkit.NewModelRef pins any
 // model the provider serves by name under the plugin's provider prefix.
 //
 // The name after the prefix is OpenRouter's, not Genkit's, and OpenRouter
 // retires models on its own schedule; a 404 saying "no endpoints found" means
 // this one is gone. The current catalog is at https://openrouter.ai/models.
-var model = ai.NewModelRef("openrouter/deepseek/deepseek-chat", &openai.ChatCompletionNewParams{
+var model = genkit.NewModelRef("openrouter/deepseek/deepseek-chat", &openai.ChatCompletionNewParams{
 	Temperature: openai.Float(0.7),
 	MaxTokens:   openai.Int(1024),
 })
@@ -86,20 +85,23 @@ func main() {
 		log.Fatal("OPENROUTER_API_KEY environment variable not set")
 	}
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&compat_oai.OpenAICompatible{
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&compat_oai.OpenAICompatible{
 		Provider: "openrouter",
 		APIKey:   apiKey,
 		BaseURL:  "https://openrouter.ai/api/v1",
 	}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.
 	genkit.DefineStreamingFlow(g, "jokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk ai.ModelStreamCallback) (string, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.ModelStreamCallback) (string, error) {
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a joke about %s.", input.Topic),
-				ai.WithStreaming(sendChunk),
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a joke about %s.", input.Topic),
+				genkit.WithStreaming(sendChunk),
 			)
 			if err != nil {
 				return "", fmt.Errorf("could not generate joke: %w", err)
@@ -112,9 +114,9 @@ func main() {
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

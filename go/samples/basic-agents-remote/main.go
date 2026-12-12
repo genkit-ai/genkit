@@ -50,14 +50,12 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
+	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 )
 
 func main() {
@@ -69,45 +67,47 @@ func main() {
 	}
 	defer researcherStdin.Close()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The researcher is now an agent of this app. The URL is its turn route;
 	// the snapshot routes that background tasks use sit next to it. The
 	// metadata declares what its server supports: it keeps the session and
 	// can stop background work. The middleware gates background tasks on it.
 	researcher := genkitx.DefineRemoteAgent(g, "researcher", "http://127.0.0.1:8081/agents/researcher",
-		aix.WithDescription[any]("Researches one question and answers in a few sentences."),
-		aix.WithAgentMetadata(&aix.AgentMetadata{
-			StateManagement: aix.AgentStateManagementServer,
+		genkitx.WithDescription[any]("Researches one question and answers in a few sentences."),
+		genkitx.WithAgentMetadata(&genkitx.AgentMetadata{
+			StateManagement: genkitx.AgentStateManagementServer,
 			Abortable:       true,
 		}),
 	)
 
-	genkitx.DefineAgent(g, "orchestrator",
-		aix.InlinePrompt{
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithSystem("You are a planning assistant. When a question has several parts, " +
+	orchestrator := genkitx.DefineAgent(g, "orchestrator",
+		genkitx.InlinePrompt{
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithSystem("You are a planning assistant. When a question has several parts, " +
 				"give each part to the researcher as its own task, all of them in the background " +
 				"in one turn, then wait for every task and combine the answers into one reply. " +
 				"Answer a simple question yourself."),
 			// Nothing here says that the researcher is remote.
-			ai.WithUse(&middlewarex.Agents{
-				Agents: []aix.AgentRef{researcher.Ref()},
+			genkit.WithUse(&middlewarex.Agents{
+				Agents: []genkitx.AgentRef{researcher.Ref()},
 				Async:  true,
 			}),
 			// Launch, wait, and answer are three tool rounds at least.
-			ai.WithMaxTurns(10),
+			genkit.WithMaxTurns(10),
 		},
-		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
-	// AllAgentRoutes serves the orchestrator and skips the researcher, which
-	// is another service's agent.
+	// Mount only the orchestrator; the researcher runs on its own service.
 	mux := http.NewServeMux()
-	for _, route := range genkitx.AllAgentRoutes(g) {
-		mux.HandleFunc(route.Pattern(), route.Handler())
+	for _, rt := range genkithttpx.AgentRoutes("/agents/orchestrator", orchestrator) {
+		mux.Handle(rt.Pattern(), rt.Handler)
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -17,17 +17,25 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
 )
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&modelgarden.Anthropic{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&modelgarden.Anthropic{}))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer g.Close()
 
 	// Define a simple flow that generates jokes about a given topic
 	genkit.DefineFlow(g, "jokesFlow", func(ctx context.Context, input string) (string, error) {
@@ -37,11 +45,11 @@ func main() {
 		}
 
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithConfig(&anthropic.MessageNewParams{
+			genkit.WithModel(m),
+			genkit.WithConfig(&anthropic.MessageNewParams{
 				Temperature: anthropic.Float(1.0),
 			}),
-			ai.WithPrompt(`Tell a short joke about %s`, input))
+			genkit.WithPrompt(`Tell a short joke about %s`, input))
 		if err != nil {
 			return "", err
 		}

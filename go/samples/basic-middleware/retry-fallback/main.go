@@ -15,9 +15,9 @@
 // This sample demonstrates composing the Retry and Fallback middlewares into a
 // resilient model pipeline.
 //
-// ai.WithUse composes outer-to-inner, so this:
+// genkit.WithUse composes outer-to-inner, so this:
 //
-//	ai.WithUse(&middleware.Retry{...}, &middleware.Fallback{...})
+//	genkit.WithUse(&middleware.Retry{...}, &middleware.Fallback{...})
 //
 // becomes Retry { Fallback { model } } at call time. Fallback moves down its
 // model list on a fallback-eligible status (UNAVAILABLE, NOT_FOUND,
@@ -51,12 +51,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/middleware"
 	"google.golang.org/genai"
 )
 
@@ -79,26 +77,29 @@ func main() {
 
 	// Registering the Middleware plugin exposes the built-in middleware
 	// (Retry, Fallback, Filesystem, Skills, ...) to the Dev UI.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Streaming starts only once the cascade settles on a model that answers,
 	// so nothing arrives until Fallback has done its work.
 	genkit.DefineStreamingFlow(g, "resilientFlow",
-		func(ctx context.Context, input TopicRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input TopicRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
 				// Deliberately non-existent, so Fallback fires on every request.
-				ai.WithModelName("googleai/gemini-does-not-exist"),
-				ai.WithPrompt("Explain %s in one concise paragraph.", input.Topic),
-				ai.WithUse(
+				genkit.WithModelName("googleai/gemini-does-not-exist"),
+				genkit.WithPrompt("Explain %s in one concise paragraph.", input.Topic),
+				genkit.WithUse(
 					&middleware.Retry{MaxRetries: 1},
 					&middleware.Fallback{
-						Models: []ai.ModelRef{model},
+						Models: []genkit.ModelRef{model},
 					},
 				),
 				// Forwarding every chunk is all this flow does, so WithStreaming
 				// says it in one option. GenerateStream is for a flow that has to
 				// act on the chunks, as basic-tools does.
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
 				}),
 			)
@@ -110,9 +111,9 @@ func main() {
 
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

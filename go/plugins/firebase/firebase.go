@@ -26,17 +26,15 @@ import (
 	"cloud.google.com/go/firestore"
 	firebasev4 "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"google.golang.org/api/option"
 )
 
 const provider = "firebase"
 const projectIdEnv = "FIREBASE_PROJECT_ID"
 
-var genkitUserAgent = fmt.Sprintf("genkit-go/%s", internal.Version)
+var genkitUserAgent = fmt.Sprintf("genkit-go/%s", genkit.Version())
 
 // defaultAppOptions returns the client options for the Firebase app that Init
 // creates when no App is provided. The user agent is sent on the app's Google
@@ -46,22 +44,28 @@ func defaultAppOptions() []option.ClientOption {
 }
 
 const pluginInstruction = "Pass the Firebase plugin to genkit.Init():\n" +
-	"  g := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: \"your-project\"}))"
+	"  g, err := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: \"your-project\"}))"
 
 var errPluginNotInitialized = errors.New("firebase: plugin not initialized. " + pluginInstruction)
 var errPluginNotFound = errors.New("firebase: plugin not found. " + pluginInstruction)
 var errCredentials = "Ensure you have proper credentials. For local development, run: gcloud auth application-default login"
 
 // Firebase is the Genkit plugin for Firebase services.
-// It provides integration with Firebase Firestore for retrievers, indexers, and durable streaming.
+// It provides integration with Firebase Auth, Firestore, and durable streaming.
 //
 // Usage:
 //
-//	g := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: "my-project"}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: "my-project"}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 // Or with an existing Firebase app:
 //
-//	g := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{App: myFirebaseApp}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{App: myFirebaseApp}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 type Firebase struct {
 	// ProjectId is the Firebase/GCP project ID. If set, a Firebase app is created automatically.
 	// Can also be set via the FIREBASE_PROJECT_ID environment variable.
@@ -81,25 +85,25 @@ func (f *Firebase) Name() string {
 }
 
 // Init initializes the Firebase plugin. Called automatically by genkit.Init().
-func (f *Firebase) Init(ctx context.Context) []api.Action {
+func (f *Firebase) Init(ctx context.Context) ([]action.Any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.initted {
-		panic("firebase.Init: plugin already initialized")
+		return nil, errors.New("firebase.Init: plugin already initialized")
 	}
 
 	projectId := resolveProjectId(f.ProjectId)
 
 	if f.App == nil && projectId == "" {
-		panic("firebase.Init: Firebase plugin requires either ProjectId or App to be set.\n" +
+		return nil, errors.New("firebase.Init: Firebase plugin requires either ProjectId or App to be set.\n" +
 			"  Option 1: Set ProjectId directly: &firebase.Firebase{ProjectId: \"your-project-id\"}\n" +
 			"  Option 2: Set FIREBASE_PROJECT_ID environment variable\n" +
 			"  Option 3: Provide an existing Firebase App: &firebase.Firebase{App: yourApp}")
 	}
 
 	if f.App != nil && f.ProjectId != "" {
-		panic("firebase.Init: provide either ProjectId or App, not both")
+		return nil, errors.New("firebase.Init: provide either ProjectId or App, not both")
 	}
 
 	if f.App == nil {
@@ -109,18 +113,18 @@ func (f *Firebase) Init(ctx context.Context) []api.Action {
 			defaultAppOptions()...,
 		)
 		if err != nil {
-			panic(fmt.Errorf("firebase.Init: failed to initialize Firebase App: %v", err))
+			return nil, fmt.Errorf("firebase.Init: failed to initialize Firebase App: %w", err)
 		}
 		f.App = firebaseApp
 	}
 
 	f.initted = true
-	return []api.Action{}
+	return nil, nil
 }
 
 // Firestore returns a cached Firestore client for the Firebase project.
 // The client is created lazily on first call and reused for subsequent calls.
-// This client is shared across all Firebase plugin features (retrievers, stream managers, etc.).
+// This client is shared across all Firebase plugin features (session stores, stream managers, etc.).
 func (f *Firebase) Firestore(ctx context.Context) (*firestore.Client, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -163,26 +167,6 @@ func (f *Firebase) Auth(ctx context.Context) (*auth.Client, error) {
 
 	f.authClient = client
 	return client, nil
-}
-
-// DefineRetriever defines a Firestore vector retriever with the given configuration.
-// The Firebase plugin must be registered with genkit.Init() before calling this function.
-func DefineRetriever(ctx context.Context, g *genkit.Genkit, opts RetrieverOptions) (ai.Retriever, error) {
-	f, err := resolvePlugin(g)
-	if err != nil {
-		return nil, err
-	}
-
-	firestoreClient, err := f.Firestore(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	retriever, err := defineFirestoreRetriever(g, opts, firestoreClient)
-	if err != nil {
-		return nil, fmt.Errorf("firebase.DefineRetriever: failed to initialize retriever %q: %w", opts.Name, err)
-	}
-	return retriever, nil
 }
 
 // resolveProjectId resolves the Firebase project ID from various sources.

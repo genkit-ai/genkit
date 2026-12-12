@@ -18,9 +18,10 @@ package googlegenai
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -28,28 +29,29 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"genkit.dev/genkit/plugins/internal/plugintest"
+
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
 // toGeminiRequestFromRaw runs the two steps a real request goes through: the
 // framework deserializes the type-erased config into the model's config type,
 // then the plugin folds the request into it. The tests below set
-// [ai.ModelRequest.Config] the way callers do, so going through both keeps
+// [genkit.ModelRequest.Config] the way callers do, so going through both keeps
 // them honest about what the model function actually receives.
-func toGeminiRequestFromRaw(input *ai.ModelRequest, cache *genai.CachedContent, modelName ...string) (*genai.GenerateContentConfig, error) {
-	config, err := base.ConvertToExact[genai.GenerateContentConfig](input.Config)
+func toGeminiRequestFromRaw(input *genkit.ModelRequest, modelName ...string) (*genai.GenerateContentConfig, error) {
+	config, err := plugintest.DecodeConfig[genai.GenerateContentConfig](input.Config)
 	if err != nil {
 		return nil, err
 	}
-	return toGeminiRequest(input, &config, cache, modelName...)
+	return toGeminiRequest(input, &config, modelName...)
 }
 
 func TestConvertRequest(t *testing.T) {
 	text := "hello"
-	tool := &ai.ToolDefinition{
+	tool := &genkit.ToolDefinition{
 		Description: "this is a dummy tool",
 		Name:        "myTool",
 		InputSchema: map[string]any{
@@ -61,7 +63,7 @@ func TestConvertRequest(t *testing.T) {
 		OutputSchema: map[string]any{"type": string("string")},
 	}
 
-	req := &ai.ModelRequest{
+	req := &genkit.ModelRequest{
 		Config: genai.GenerateContentConfig{
 			MaxOutputTokens: 10,
 			StopSequences:   []string{"stop"},
@@ -76,9 +78,9 @@ func TestConvertRequest(t *testing.T) {
 				ThinkingBudget:  genai.Ptr[int32](0),
 			},
 		},
-		Tools:      []*ai.ToolDefinition{tool},
-		ToolChoice: ai.ToolChoiceAuto,
-		Output: &ai.ModelOutputConfig{
+		Tools:      []*genkit.ToolDefinition{tool},
+		ToolChoice: genkit.ToolChoiceAuto,
+		Output: &genkit.ModelOutputConfig{
 			Constrained: true,
 			Format:      "json",
 			Schema: map[string]any{
@@ -117,35 +119,35 @@ func TestConvertRequest(t *testing.T) {
 				},
 			},
 		},
-		Messages: []*ai.Message{
+		Messages: []*genkit.Message{
 			{
-				Role: ai.RoleUser,
-				Content: []*ai.Part{
+				Role: genkit.RoleUser,
+				Content: []*genkit.Part{
 					{Text: text},
 				},
 			},
 			{
-				Role: ai.RoleSystem,
-				Content: []*ai.Part{
+				Role: genkit.RoleSystem,
+				Content: []*genkit.Part{
 					{Text: text},
 				},
 			},
 			{
-				Role: ai.RoleUser,
-				Content: []*ai.Part{
+				Role: genkit.RoleUser,
+				Content: []*genkit.Part{
 					{Text: text},
 				},
 			},
 			{
-				Role: ai.RoleSystem,
-				Content: []*ai.Part{
+				Role: genkit.RoleSystem,
+				Content: []*genkit.Part{
 					{Text: text},
 				},
 			},
 		},
 	}
 	t.Run("convert request", func(t *testing.T) {
-		gcc, err := toGeminiRequestFromRaw(req, nil)
+		gcc, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,8 +157,8 @@ func TestConvertRequest(t *testing.T) {
 		if len(gcc.SystemInstruction.Parts) != 2 {
 			t.Errorf("got: %d, want: 2", len(gcc.SystemInstruction.Parts))
 		}
-		if gcc.SystemInstruction.Role != string(ai.RoleSystem) {
-			t.Errorf(" system instruction role: got: %q, want: %q", gcc.SystemInstruction.Role, string(ai.RoleSystem))
+		if gcc.SystemInstruction.Role != string(genkit.RoleSystem) {
+			t.Errorf(" system instruction role: got: %q, want: %q", gcc.SystemInstruction.Role, string(genkit.RoleSystem))
 		}
 		// this is explicitly set to 1 in source
 		if gcc.CandidateCount == 0 {
@@ -227,10 +229,10 @@ func TestConvertRequest(t *testing.T) {
 				},
 			},
 		}
-		req := ai.ModelRequest{
+		req := genkit.ModelRequest{
 			Config: badCfg,
 		}
-		_, err := toGeminiRequestFromRaw(&req, nil)
+		_, err := toGeminiRequestFromRaw(&req)
 		if err != nil {
 			t.Fatalf("expected nil, got: %v", err)
 		}
@@ -264,11 +266,11 @@ func TestConvertRequest(t *testing.T) {
 				err: errors.New("custom function tools should be set using Genkit features"),
 			},
 			{
-				name: "use cache outside genkit",
+				name: "cached content is not supported",
 				cfg: genai.GenerateContentConfig{
 					CachedContent: "some cache uuid",
 				},
-				err: errors.New("cache contents should be set using Genkit features"),
+				err: errors.New("cached content is not supported"),
 			},
 			{
 				name: "use response schema outside genkit",
@@ -290,10 +292,10 @@ func TestConvertRequest(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				req := ai.ModelRequest{
+				req := genkit.ModelRequest{
 					Config: tc.cfg,
 				}
-				_, err := toGeminiRequestFromRaw(&req, nil)
+				_, err := toGeminiRequestFromRaw(&req)
 				if err == nil {
 					t.Fatalf("expected an error: '%v' but got nil", tc.err)
 				}
@@ -301,18 +303,18 @@ func TestConvertRequest(t *testing.T) {
 		}
 	})
 	t.Run("invalid config map", func(t *testing.T) {
-		req := ai.ModelRequest{
+		req := genkit.ModelRequest{
 			Config: map[string]any{
 				"temperature": "not a number", // This should fail map->struct conversion
 			},
 		}
-		_, err := toGeminiRequestFromRaw(&req, nil)
+		_, err := toGeminiRequestFromRaw(&req)
 		if err == nil {
 			t.Fatal("expected error for invalid config map")
 		}
 	})
 	t.Run("convert request for TTS model", func(t *testing.T) {
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: &genai.GenerateContentConfig{
 				SpeechConfig: &genai.SpeechConfig{
 					VoiceConfig: &genai.VoiceConfig{
@@ -322,12 +324,12 @@ func TestConvertRequest(t *testing.T) {
 					},
 				},
 			},
-			Messages: []*ai.Message{
-				ai.NewUserMessage(ai.NewTextPart("say hello")),
+			Messages: []*genkit.Message{
+				genkit.NewUserMessage(genkit.NewTextPart("say hello")),
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -348,13 +350,13 @@ func TestConvertRequest(t *testing.T) {
 		// TTS generateContent requires a speechConfig with a voice; without a
 		// default a bare prompt (e.g. from the dev UI) would be rejected by the
 		// API with INVALID_ARGUMENT.
-		req := &ai.ModelRequest{
-			Messages: []*ai.Message{
-				ai.NewUserMessage(ai.NewTextPart("say hello")),
+		req := &genkit.ModelRequest{
+			Messages: []*genkit.Message{
+				genkit.NewUserMessage(genkit.NewTextPart("say hello")),
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -368,18 +370,18 @@ func TestConvertRequest(t *testing.T) {
 		}
 	})
 	t.Run("convert request for TTS model defaults voice when speech config has no voice", func(t *testing.T) {
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: &genai.GenerateContentConfig{
 				SpeechConfig: &genai.SpeechConfig{
 					LanguageCode: "en-US",
 				},
 			},
-			Messages: []*ai.Message{
-				ai.NewUserMessage(ai.NewTextPart("say hello")),
+			Messages: []*genkit.Message{
+				genkit.NewUserMessage(genkit.NewTextPart("say hello")),
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -395,18 +397,18 @@ func TestConvertRequest(t *testing.T) {
 		}
 	})
 	t.Run("convert request for TTS model defaults voice when voice config has no voice", func(t *testing.T) {
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: &genai.GenerateContentConfig{
 				SpeechConfig: &genai.SpeechConfig{
 					VoiceConfig: &genai.VoiceConfig{},
 				},
 			},
-			Messages: []*ai.Message{
-				ai.NewUserMessage(ai.NewTextPart("say hello")),
+			Messages: []*genkit.Message{
+				genkit.NewUserMessage(genkit.NewTextPart("say hello")),
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -435,18 +437,18 @@ func TestConvertRequest(t *testing.T) {
 				},
 			},
 		}
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: &genai.GenerateContentConfig{
 				SpeechConfig: &genai.SpeechConfig{
 					MultiSpeakerVoiceConfig: msvc,
 				},
 			},
-			Messages: []*ai.Message{
-				ai.NewUserMessage(ai.NewTextPart("say hello")),
+			Messages: []*genkit.Message{
+				genkit.NewUserMessage(genkit.NewTextPart("say hello")),
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -459,13 +461,13 @@ func TestConvertRequest(t *testing.T) {
 	})
 	t.Run("convert request leaves non-TTS speech config untouched", func(t *testing.T) {
 		// Non-TTS models must not get a synthesized speechConfig.
-		req := &ai.ModelRequest{
-			Messages: []*ai.Message{
-				ai.NewUserMessage(ai.NewTextPart("say hello")),
+		req := &genkit.ModelRequest{
+			Messages: []*genkit.Message{
+				genkit.NewUserMessage(genkit.NewTextPart("say hello")),
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil, "googleai/gemini-2.5-flash")
+		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-2.5-flash")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -474,7 +476,7 @@ func TestConvertRequest(t *testing.T) {
 		}
 	})
 	t.Run("convert tools with valid tool", func(t *testing.T) {
-		tools := []*ai.ToolDefinition{tool}
+		tools := []*genkit.ToolDefinition{tool}
 		gt, err := toGeminiTools(tools)
 		if err != nil {
 			t.Fatalf("expected tool convertion but got error: %v", err)
@@ -494,7 +496,7 @@ func TestConvertRequest(t *testing.T) {
 		}
 	})
 	t.Run("convert tools with empty tools", func(t *testing.T) {
-		tools := []*ai.ToolDefinition{}
+		tools := []*genkit.ToolDefinition{}
 		gt, err := toGeminiTools(tools)
 		if err != nil {
 			t.Fatal("should not expect errors")
@@ -504,7 +506,7 @@ func TestConvertRequest(t *testing.T) {
 		}
 	})
 	t.Run("convert tools with invalid name", func(t *testing.T) {
-		tools := []*ai.ToolDefinition{{
+		tools := []*genkit.ToolDefinition{{
 			Description:  tool.Description,
 			InputSchema:  tool.InputSchema,
 			OutputSchema: tool.OutputSchema,
@@ -517,18 +519,18 @@ func TestConvertRequest(t *testing.T) {
 	})
 }
 
-// TestToolMerging tests that ai.WithTools() merges with existing Gemini-specific tools
+// TestToolMerging tests that genkit.WithTools() merges with existing Gemini-specific tools
 // instead of replacing them. This enables using Genkit tools alongside FileSearch,
 // GoogleSearch, and CodeExecution.
 func TestToolMerging(t *testing.T) {
-	genkitTool := &ai.ToolDefinition{
+	genkitTool := &genkit.ToolDefinition{
 		Name:        "my_function",
 		Description: "A test function for tool merging",
 		InputSchema: map[string]any{"type": "object"},
 	}
 
 	t.Run("preserves Retrieval when adding Genkit tools", func(t *testing.T) {
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.5),
 				Tools: []*genai.Tool{
@@ -541,13 +543,13 @@ func TestToolMerging(t *testing.T) {
 					},
 				},
 			},
-			Tools: []*ai.ToolDefinition{genkitTool},
-			Messages: []*ai.Message{
-				{Role: ai.RoleUser, Content: []*ai.Part{{Text: "test"}}},
+			Tools: []*genkit.ToolDefinition{genkitTool},
+			Messages: []*genkit.Message{
+				{Role: genkit.RoleUser, Content: []*genkit.Part{{Text: "test"}}},
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil)
+		gcc, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatalf("toGeminiRequest failed: %v", err)
 		}
@@ -578,20 +580,20 @@ func TestToolMerging(t *testing.T) {
 	})
 
 	t.Run("preserves GoogleSearch when adding Genkit tools", func(t *testing.T) {
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.5),
 				Tools: []*genai.Tool{
 					{GoogleSearch: &genai.GoogleSearch{}},
 				},
 			},
-			Tools: []*ai.ToolDefinition{genkitTool},
-			Messages: []*ai.Message{
-				{Role: ai.RoleUser, Content: []*ai.Part{{Text: "test"}}},
+			Tools: []*genkit.ToolDefinition{genkitTool},
+			Messages: []*genkit.Message{
+				{Role: genkit.RoleUser, Content: []*genkit.Part{{Text: "test"}}},
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil)
+		gcc, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatalf("toGeminiRequest failed: %v", err)
 		}
@@ -610,20 +612,20 @@ func TestToolMerging(t *testing.T) {
 	})
 
 	t.Run("preserves CodeExecution when adding Genkit tools", func(t *testing.T) {
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.5),
 				Tools: []*genai.Tool{
 					{CodeExecution: &genai.ToolCodeExecution{}},
 				},
 			},
-			Tools: []*ai.ToolDefinition{genkitTool},
-			Messages: []*ai.Message{
-				{Role: ai.RoleUser, Content: []*ai.Part{{Text: "test"}}},
+			Tools: []*genkit.ToolDefinition{genkitTool},
+			Messages: []*genkit.Message{
+				{Role: genkit.RoleUser, Content: []*genkit.Part{{Text: "test"}}},
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil)
+		gcc, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatalf("toGeminiRequest failed: %v", err)
 		}
@@ -642,7 +644,7 @@ func TestToolMerging(t *testing.T) {
 	})
 
 	t.Run("preserves multiple Gemini tools when adding Genkit tools", func(t *testing.T) {
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.5),
 				Tools: []*genai.Tool{
@@ -657,13 +659,13 @@ func TestToolMerging(t *testing.T) {
 					{CodeExecution: &genai.ToolCodeExecution{}},
 				},
 			},
-			Tools: []*ai.ToolDefinition{genkitTool},
-			Messages: []*ai.Message{
-				{Role: ai.RoleUser, Content: []*ai.Part{{Text: "test"}}},
+			Tools: []*genkit.ToolDefinition{genkitTool},
+			Messages: []*genkit.Message{
+				{Role: genkit.RoleUser, Content: []*genkit.Part{{Text: "test"}}},
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil)
+		gcc, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatalf("toGeminiRequest failed: %v", err)
 		}
@@ -703,17 +705,17 @@ func TestToolMerging(t *testing.T) {
 	})
 
 	t.Run("works when no existing tools in config", func(t *testing.T) {
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.5),
 			},
-			Tools: []*ai.ToolDefinition{genkitTool},
-			Messages: []*ai.Message{
-				{Role: ai.RoleUser, Content: []*ai.Part{{Text: "test"}}},
+			Tools: []*genkit.ToolDefinition{genkitTool},
+			Messages: []*genkit.Message{
+				{Role: genkit.RoleUser, Content: []*genkit.Part{{Text: "test"}}},
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil)
+		gcc, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatalf("toGeminiRequest failed: %v", err)
 		}
@@ -735,13 +737,13 @@ func TestToolMerging(t *testing.T) {
 	})
 
 	t.Run("merges multiple Genkit tools correctly", func(t *testing.T) {
-		anotherTool := &ai.ToolDefinition{
+		anotherTool := &genkit.ToolDefinition{
 			Name:        "another_function",
 			Description: "Another test function",
 			InputSchema: map[string]any{"type": "object"},
 		}
 
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.5),
 				Tools: []*genai.Tool{
@@ -754,13 +756,13 @@ func TestToolMerging(t *testing.T) {
 					},
 				},
 			},
-			Tools: []*ai.ToolDefinition{genkitTool, anotherTool},
-			Messages: []*ai.Message{
-				{Role: ai.RoleUser, Content: []*ai.Part{{Text: "test"}}},
+			Tools: []*genkit.ToolDefinition{genkitTool, anotherTool},
+			Messages: []*genkit.Message{
+				{Role: genkit.RoleUser, Content: []*genkit.Part{{Text: "test"}}},
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil)
+		gcc, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatalf("toGeminiRequest failed: %v", err)
 		}
@@ -786,11 +788,11 @@ func TestToolMerging(t *testing.T) {
 	})
 
 	t.Run("rejects FunctionDeclarations in config tools", func(t *testing.T) {
-		// Custom function tools must go through ai.WithTools() so they are
+		// Custom function tools must go through genkit.WithTools() so they are
 		// registered with the Genkit tool registry. Passing them via config
 		// would skip registration and the model would call something with no
 		// handler attached.
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.5),
 				Tools: []*genai.Tool{
@@ -802,19 +804,19 @@ func TestToolMerging(t *testing.T) {
 					},
 				},
 			},
-			Tools: []*ai.ToolDefinition{genkitTool},
-			Messages: []*ai.Message{
-				{Role: ai.RoleUser, Content: []*ai.Part{{Text: "test"}}},
+			Tools: []*genkit.ToolDefinition{genkitTool},
+			Messages: []*genkit.Message{
+				{Role: genkit.RoleUser, Content: []*genkit.Part{{Text: "test"}}},
 			},
 		}
 
-		if _, err := toGeminiRequestFromRaw(req, nil); err == nil {
+		if _, err := toGeminiRequestFromRaw(req); err == nil {
 			t.Fatal("expected error rejecting FunctionDeclarations in config tools, got nil")
 		}
 	})
 
 	t.Run("preserves user ToolConfig when no ToolChoice is set", func(t *testing.T) {
-		// Regression: passing ai.WithTools() without ai.WithToolChoice() used
+		// Regression: passing genkit.WithTools() without genkit.WithToolChoice() used
 		// to clobber gcc.ToolConfig to nil, dropping any RetrievalConfig or
 		// IncludeServerSideToolInvocations the user supplied.
 		userToolConfig := &genai.ToolConfig{
@@ -823,18 +825,18 @@ func TestToolMerging(t *testing.T) {
 			},
 			IncludeServerSideToolInvocations: genai.Ptr(true),
 		}
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config: genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.5),
 				ToolConfig:  userToolConfig,
 			},
-			Tools: []*ai.ToolDefinition{genkitTool},
-			Messages: []*ai.Message{
-				{Role: ai.RoleUser, Content: []*ai.Part{{Text: "test"}}},
+			Tools: []*genkit.ToolDefinition{genkitTool},
+			Messages: []*genkit.Message{
+				{Role: genkit.RoleUser, Content: []*genkit.Part{{Text: "test"}}},
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, nil)
+		gcc, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatalf("toGeminiRequest failed: %v", err)
 		}
@@ -928,69 +930,149 @@ func TestValidToolName(t *testing.T) {
 	}
 }
 
-func TestToGeminiParts_MultipartToolResponse(t *testing.T) {
-	t.Run("ValidPartType", func(t *testing.T) {
-		// Create a tool response with both output and additional content (media)
-		toolResp := &ai.ToolResponse{
-			Name:   "generateImage",
-			Output: map[string]any{"status": "success"},
-			Content: []*ai.Part{
-				ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
+func TestToGeminiPart_ToolResponseContent(t *testing.T) {
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	pngBytes, err := base64.StdEncoding.DecodeString(png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdfBytes := []byte("%PDF-")
+
+	tests := []struct {
+		name      string
+		resp      *genkit.ToolResponse
+		wantResp  map[string]any
+		wantParts []*genai.FunctionResponsePart
+	}{
+		{
+			name:     "text without output",
+			resp:     &genkit.ToolResponse{Name: "search", Content: []*genkit.Part{genkit.NewTextPart("first"), genkit.NewTextPart("second")}},
+			wantResp: map[string]any{"name": "search", "text": "first\nsecond"},
+		},
+		{
+			name: "text next to a map output",
+			resp: &genkit.ToolResponse{
+				Name:    "search",
+				Output:  map[string]any{"status": "ok"},
+				Content: []*genkit.Part{genkit.NewTextPart("found it")},
 			},
-		}
-
-		// create a mock ToolResponsePart, setting "multipart" to true is required
-		part := ai.NewToolResponsePart(toolResp)
-		part.Metadata = map[string]any{"multipart": true}
-
-		geminiParts, err := toGeminiParts([]*ai.Part{part})
-		if err != nil {
-			t.Fatalf("toGeminiParts failed: %v", err)
-		}
-
-		// Expecting 1 part which contains the function response with internal parts
-		if len(geminiParts) != 1 {
-			t.Fatalf("expected 1 Gemini part, got %d", len(geminiParts))
-		}
-
-		if geminiParts[0].FunctionResponse == nil {
-			t.Error("expected first part to be FunctionResponse")
-		}
-		if geminiParts[0].FunctionResponse.Name != "generateImage" {
-			t.Errorf("expected function name 'generateImage', got %q", geminiParts[0].FunctionResponse.Name)
-		}
-	})
-
-	t.Run("UnsupportedPartType", func(t *testing.T) {
-		// Create a tool response with text content (unsupported for multipart)
-		toolResp := &ai.ToolResponse{
-			Name:   "generateText",
-			Output: map[string]any{"status": "success"},
-			Content: []*ai.Part{
-				ai.NewTextPart("Generated text"),
+			wantResp: map[string]any{"status": "ok", "text": "found it"},
+		},
+		{
+			name: "map output with its own text key is wrapped",
+			resp: &genkit.ToolResponse{
+				Name:    "search",
+				Output:  map[string]any{"text": "mine"},
+				Content: []*genkit.Part{genkit.NewTextPart("folded")},
 			},
-		}
-
-		part := ai.NewToolResponsePart(toolResp)
-		part.Metadata = map[string]any{"multipart": true}
-
-		_, err := toGeminiParts([]*ai.Part{part})
-		if err == nil {
-			t.Fatal("expected error for unsupported text part in multipart response, got nil")
-		}
-	})
+			wantResp: map[string]any{"name": "search", "content": map[string]any{"text": "mine"}, "text": "folded"},
+		},
+		{
+			name: "text next to a scalar output",
+			resp: &genkit.ToolResponse{
+				Name:    "search",
+				Output:  "done",
+				Content: []*genkit.Part{genkit.NewTextPart("details")},
+			},
+			wantResp: map[string]any{"name": "search", "content": "done", "text": "details"},
+		},
+		{
+			name: "inline image goes to parts",
+			resp: &genkit.ToolResponse{
+				Name: "screenshot",
+				Content: []*genkit.Part{
+					genkit.NewTextPart("the screen"),
+					genkit.NewMediaPart("image/png", "data:image/png;base64,"+png),
+				},
+			},
+			wantResp:  map[string]any{"name": "screenshot", "text": "the screen"},
+			wantParts: []*genai.FunctionResponsePart{genai.NewFunctionResponsePartFromBytes(pngBytes, "image/png")},
+		},
+		{
+			name: "image URL goes to parts as file data",
+			resp: &genkit.ToolResponse{
+				Name:    "logo",
+				Content: []*genkit.Part{genkit.NewMediaPart("image/png", "https://example.com/logo.png")},
+			},
+			wantResp:  map[string]any{"name": "logo"},
+			wantParts: []*genai.FunctionResponsePart{genai.NewFunctionResponsePartFromURI("https://example.com/logo.png", "image/png")},
+		},
+		{
+			name: "resources, text data URLs and unsupported media fold into text",
+			resp: &genkit.ToolResponse{
+				Name: "files",
+				Content: []*genkit.Part{
+					genkit.NewResourcePart("demo://resource/1"),
+					genkit.NewMediaPart("text/plain", "data:text/plain,hello%20world"),
+					genkit.NewMediaPart("", "data:text/markdown;charset=utf-8;base64,"+base64.StdEncoding.EncodeToString([]byte("# title"))),
+					genkit.NewMediaPart("application/gzip", "data:application/gzip;base64,H4sI"),
+					genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,"+base64.StdEncoding.EncodeToString(pdfBytes)),
+				},
+			},
+			wantResp: map[string]any{
+				"name": "files",
+				"text": "Resource: demo://resource/1\nhello world\n# title\n[application/gzip content omitted: not supported by the model]",
+			},
+			wantParts: []*genai.FunctionResponsePart{genai.NewFunctionResponsePartFromBytes(pdfBytes, "application/pdf")},
+		},
+		{
+			name: "CSV stays a document part",
+			resp: &genkit.ToolResponse{
+				Name:    "export",
+				Content: []*genkit.Part{genkit.NewMediaPart("text/csv", "data:text/csv,a%2Cb")},
+			},
+			wantResp:  map[string]any{"name": "export"},
+			wantParts: []*genai.FunctionResponsePart{genai.NewFunctionResponsePartFromBytes([]byte("a,b"), "text/csv")},
+		},
+		{
+			name: "structured data part folds into text as JSON",
+			resp: &genkit.ToolResponse{
+				Name:    "lookup",
+				Content: []*genkit.Part{genkit.NewDataPart(map[string]any{"id": 7})},
+			},
+			wantResp: map[string]any{"name": "lookup", "text": `{"id":7}`},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var output map[string]any
+			if m, ok := tc.resp.Output.(map[string]any); ok {
+				output = maps.Clone(m)
+			}
+			gp, err := toGeminiPart(genkit.NewToolResponsePart(tc.resp))
+			if err != nil {
+				t.Fatalf("toGeminiPart() error = %v", err)
+			}
+			fr := gp.FunctionResponse
+			if fr == nil {
+				t.Fatal("FunctionResponse = nil")
+			}
+			if fr.Name != tc.resp.Name {
+				t.Errorf("Name = %q, want %q", fr.Name, tc.resp.Name)
+			}
+			if !reflect.DeepEqual(fr.Response, tc.wantResp) {
+				t.Errorf("Response = %#v, want %#v", fr.Response, tc.wantResp)
+			}
+			if !reflect.DeepEqual(fr.Parts, tc.wantParts) {
+				t.Errorf("Parts = %#v, want %#v", fr.Parts, tc.wantParts)
+			}
+			if output != nil && !reflect.DeepEqual(tc.resp.Output, output) {
+				t.Errorf("tool output changed to %#v, want it left as %#v", tc.resp.Output, output)
+			}
+		})
+	}
 }
 
 func TestToGeminiParts_SimpleToolResponse(t *testing.T) {
 	// Create a simple tool response (no content)
-	toolResp := &ai.ToolResponse{
+	toolResp := &genkit.ToolResponse{
 		Name:   "search",
 		Output: map[string]any{"result": "foo"},
 	}
 
-	part := ai.NewToolResponsePart(toolResp)
+	part := genkit.NewToolResponsePart(toolResp)
 
-	geminiParts, err := toGeminiParts([]*ai.Part{part})
+	geminiParts, err := toGeminiParts([]*genkit.Part{part})
 	if err != nil {
 		t.Fatalf("toGeminiParts failed: %v", err)
 	}
@@ -1040,8 +1122,25 @@ func TestToGeminiPartCodeExecution(t *testing.T) {
 		t.Errorf("CodeExecutionResult = %+v, want the outcome and output", gp.CodeExecutionResult)
 	}
 
-	if _, err := toGeminiPart(ai.NewCustomPart(map[string]any{"other": 1})); err == nil {
+	if _, err := toGeminiPart(genkit.NewCustomPart(map[string]any{"other": 1})); err == nil {
 		t.Error("toGeminiPart(unknown custom part) error = nil, want it rejected")
+	}
+}
+
+// A history from an Interactions model goes to a generateContent model: the
+// steps the server ran itself are left out, and code execution goes as the
+// generateContent parts it also carries.
+func TestToGeminiPartsSkipsInteractionSteps(t *testing.T) {
+	search := genkit.NewCustomPart(map[string]any{interactionStepKey: map[string]any{"type": "google_search_call", "id": "s1"}})
+	code := newExecutableCodePart("python", "print(1)")
+	code.Custom[interactionStepKey] = map[string]any{"type": "code_execution_call", "id": "c1"}
+
+	got, err := toGeminiParts([]*genkit.Part{search, genkit.NewTextPart("found"), code})
+	if err != nil {
+		t.Fatalf("toGeminiParts() error = %v", err)
+	}
+	if len(got) != 2 || got[0].Text != "found" || got[1].ExecutableCode == nil {
+		t.Errorf("toGeminiParts() = %+v, want the text and the executable code", got)
 	}
 }
 
@@ -1052,7 +1151,7 @@ func TestThoughtSignatureRoundTrip(t *testing.T) {
 
 	t.Run("text part preserves signature", func(t *testing.T) {
 		// Create a Genkit text part with a signature
-		genkitPart := ai.NewTextPart("Hello world")
+		genkitPart := genkit.NewTextPart("Hello world")
 		genkitPart.Metadata = map[string]any{"signature": testSignature}
 
 		// Convert to Gemini part
@@ -1072,7 +1171,7 @@ func TestThoughtSignatureRoundTrip(t *testing.T) {
 
 	t.Run("reasoning part preserves signature", func(t *testing.T) {
 		// Create a Genkit reasoning part (signature is embedded via NewReasoningPart)
-		genkitPart := ai.NewReasoningPart("I'm thinking about this...", testSignature)
+		genkitPart := genkit.NewReasoningPart("I'm thinking about this...", testSignature)
 
 		// Convert to Gemini part
 		geminiPart, err := toGeminiPart(genkitPart)
@@ -1096,7 +1195,7 @@ func TestThoughtSignatureRoundTrip(t *testing.T) {
 
 	t.Run("tool request part preserves signature", func(t *testing.T) {
 		// Create a Genkit tool request part with a signature
-		genkitPart := ai.NewToolRequestPart(&ai.ToolRequest{
+		genkitPart := genkit.NewToolRequestPart(&genkit.ToolRequest{
 			Name:  "myTool",
 			Input: map[string]any{"arg": "value"},
 		})
@@ -1124,7 +1223,7 @@ func TestThoughtSignatureRoundTrip(t *testing.T) {
 
 	t.Run("tool response part preserves signature", func(t *testing.T) {
 		// Create a Genkit tool response part with a signature
-		genkitPart := ai.NewToolResponsePart(&ai.ToolResponse{
+		genkitPart := genkit.NewToolResponsePart(&genkit.ToolResponse{
 			Name:   "myTool",
 			Output: map[string]any{"result": "success"},
 		})
@@ -1152,11 +1251,11 @@ func TestThoughtSignatureRoundTrip(t *testing.T) {
 
 	t.Run("multipart tool response preserves signature", func(t *testing.T) {
 		// Create a multipart tool response with media content
-		genkitPart := ai.NewToolResponsePart(&ai.ToolResponse{
+		genkitPart := genkit.NewToolResponsePart(&genkit.ToolResponse{
 			Name:   "generateImage",
 			Output: map[string]any{"status": "success"},
-			Content: []*ai.Part{
-				ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
+			Content: []*genkit.Part{
+				genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
 			},
 		})
 		genkitPart.Metadata = map[string]any{
@@ -1314,7 +1413,7 @@ func TestTranslateCandidateThoughtSignature(t *testing.T) {
 
 // TestTranslateCandidateMultiFieldPart verifies that a single genai.Part with
 // multiple populated fields (e.g. text alongside InlineData, as returned by
-// image-generation models like Nano Banana 2) is split into separate ai.Parts
+// image-generation models like Nano Banana 2) is split into separate genkit.Parts
 // instead of panicking. Regression test for issue #5195.
 func TestTranslateCandidateMultiFieldPart(t *testing.T) {
 	t.Run("text and inline data in the same part", func(t *testing.T) {
@@ -1393,26 +1492,26 @@ func TestFinishReasonMapping(t *testing.T) {
 	testCases := []struct {
 		name           string
 		geminiReason   genai.FinishReason
-		expectedReason ai.FinishReason
+		expectedReason genkit.FinishReason
 	}{
-		{"stop", genai.FinishReasonStop, ai.FinishReasonStop},
-		{"max tokens", genai.FinishReasonMaxTokens, ai.FinishReasonLength},
-		{"safety", genai.FinishReasonSafety, ai.FinishReasonBlocked},
-		{"recitation", genai.FinishReasonRecitation, ai.FinishReasonBlocked},
-		{"language", genai.FinishReasonLanguage, ai.FinishReasonBlocked},
-		{"blocklist", genai.FinishReasonBlocklist, ai.FinishReasonBlocked},
-		{"prohibited content", genai.FinishReasonProhibitedContent, ai.FinishReasonBlocked},
-		{"spii", genai.FinishReasonSPII, ai.FinishReasonBlocked},
-		{"image safety", genai.FinishReasonImageSafety, ai.FinishReasonBlocked},
-		{"image prohibited content", genai.FinishReasonImageProhibitedContent, ai.FinishReasonBlocked},
-		{"image recitation", genai.FinishReasonImageRecitation, ai.FinishReasonBlocked},
-		{"malformed function call", genai.FinishReasonMalformedFunctionCall, ai.FinishReasonOther},
-		{"unexpected tool call", genai.FinishReasonUnexpectedToolCall, ai.FinishReasonOther},
-		{"no image", genai.FinishReasonNoImage, ai.FinishReasonOther},
-		{"image other", genai.FinishReasonImageOther, ai.FinishReasonOther},
-		{"other", genai.FinishReasonOther, ai.FinishReasonOther},
-		{"missing thought signature", "MISSING_THOUGHT_SIGNATURE", ai.FinishReasonOther},
-		{"unknown reason", "SOME_FUTURE_REASON", ai.FinishReasonUnknown},
+		{"stop", genai.FinishReasonStop, genkit.FinishReasonStop},
+		{"max tokens", genai.FinishReasonMaxTokens, genkit.FinishReasonLength},
+		{"safety", genai.FinishReasonSafety, genkit.FinishReasonBlocked},
+		{"recitation", genai.FinishReasonRecitation, genkit.FinishReasonBlocked},
+		{"language", genai.FinishReasonLanguage, genkit.FinishReasonBlocked},
+		{"blocklist", genai.FinishReasonBlocklist, genkit.FinishReasonBlocked},
+		{"prohibited content", genai.FinishReasonProhibitedContent, genkit.FinishReasonBlocked},
+		{"spii", genai.FinishReasonSPII, genkit.FinishReasonBlocked},
+		{"image safety", genai.FinishReasonImageSafety, genkit.FinishReasonBlocked},
+		{"image prohibited content", genai.FinishReasonImageProhibitedContent, genkit.FinishReasonBlocked},
+		{"image recitation", genai.FinishReasonImageRecitation, genkit.FinishReasonBlocked},
+		{"malformed function call", genai.FinishReasonMalformedFunctionCall, genkit.FinishReasonOther},
+		{"unexpected tool call", genai.FinishReasonUnexpectedToolCall, genkit.FinishReasonOther},
+		{"no image", genai.FinishReasonNoImage, genkit.FinishReasonOther},
+		{"image other", genai.FinishReasonImageOther, genkit.FinishReasonOther},
+		{"other", genai.FinishReasonOther, genkit.FinishReasonOther},
+		{"missing thought signature", "MISSING_THOUGHT_SIGNATURE", genkit.FinishReasonOther},
+		{"unknown reason", "SOME_FUTURE_REASON", genkit.FinishReasonUnknown},
 	}
 
 	for _, tc := range testCases {
@@ -1443,13 +1542,13 @@ func TestFinishReasonMapping(t *testing.T) {
 func TestToGeminiRole(t *testing.T) {
 	testCases := []struct {
 		name string
-		role ai.Role
+		role genkit.Role
 		want string
 	}{
-		{"user", ai.RoleUser, "user"},
-		{"model", ai.RoleModel, "model"},
-		{"tool maps to user", ai.RoleTool, "user"},
-		{"unknown defaults to user", ai.Role("something"), "user"},
+		{"user", genkit.RoleUser, "user"},
+		{"model", genkit.RoleModel, "model"},
+		{"tool maps to user", genkit.RoleTool, "user"},
+		{"unknown defaults to user", genkit.Role("something"), "user"},
 	}
 
 	for _, tc := range testCases {
@@ -1464,12 +1563,12 @@ func TestToGeminiRole(t *testing.T) {
 // TestToGeminiContents verifies that messages are converted to Gemini contents,
 // that system messages are dropped, and that tool messages are sent as "user".
 func TestToGeminiContents(t *testing.T) {
-	input := &ai.ModelRequest{
-		Messages: []*ai.Message{
-			{Role: ai.RoleSystem, Content: []*ai.Part{ai.NewTextPart("you are helpful")}},
-			{Role: ai.RoleUser, Content: []*ai.Part{ai.NewTextPart("hello")}},
-			{Role: ai.RoleModel, Content: []*ai.Part{ai.NewToolRequestPart(&ai.ToolRequest{Name: "myTool", Input: map[string]any{"Test": "x"}})}},
-			{Role: ai.RoleTool, Content: []*ai.Part{ai.NewToolResponsePart(&ai.ToolResponse{Name: "myTool", Output: "result"})}},
+	input := &genkit.ModelRequest{
+		Messages: []*genkit.Message{
+			{Role: genkit.RoleSystem, Content: []*genkit.Part{genkit.NewTextPart("you are helpful")}},
+			{Role: genkit.RoleUser, Content: []*genkit.Part{genkit.NewTextPart("hello")}},
+			{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "myTool", Input: map[string]any{"Test": "x"}})}},
+			{Role: genkit.RoleTool, Content: []*genkit.Part{genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "myTool", Output: "result"})}},
 		},
 	}
 
@@ -1502,11 +1601,11 @@ func TestCallerConfigNotMutated(t *testing.T) {
 		caller := &genai.GenerateContentConfig{
 			SpeechConfig: &genai.SpeechConfig{LanguageCode: "en-US"},
 		}
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config:   caller,
-			Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hi"))},
+			Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hi"))},
 		}
-		if _, err := toGeminiRequestFromRaw(req, nil, "googleai/gemini-3.1-flash-tts-preview"); err != nil {
+		if _, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview"); err != nil {
 			t.Fatal(err)
 		}
 		if caller.SpeechConfig.VoiceConfig != nil {
@@ -1519,16 +1618,16 @@ func TestCallerConfigNotMutated(t *testing.T) {
 		tools := make([]*genai.Tool, 1, 4)
 		tools[0] = &genai.Tool{GoogleSearch: &genai.GoogleSearch{}}
 		caller := &genai.GenerateContentConfig{Tools: tools}
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config:   caller,
-			Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hi"))},
-			Tools: []*ai.ToolDefinition{{
+			Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hi"))},
+			Tools: []*genkit.ToolDefinition{{
 				Name:        "myTool",
 				Description: "this is a dummy tool",
 				InputSchema: map[string]any{"type": "object"},
 			}},
 		}
-		if _, err := toGeminiRequestFromRaw(req, nil); err != nil {
+		if _, err := toGeminiRequestFromRaw(req); err != nil {
 			t.Fatal(err)
 		}
 		if len(caller.Tools) != 1 {
@@ -1549,17 +1648,17 @@ func TestCallerConfigNotMutated(t *testing.T) {
 				RetrievalConfig: &genai.RetrievalConfig{LanguageCode: "en-US"},
 			},
 		}
-		req := &ai.ModelRequest{
+		req := &genkit.ModelRequest{
 			Config:     caller,
-			Messages:   []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hi"))},
-			ToolChoice: ai.ToolChoiceRequired,
-			Tools: []*ai.ToolDefinition{{
+			Messages:   []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hi"))},
+			ToolChoice: genkit.ToolChoiceRequired,
+			Tools: []*genkit.ToolDefinition{{
 				Name:        "myTool",
 				Description: "this is a dummy tool",
 				InputSchema: map[string]any{"type": "object"},
 			}},
 		}
-		got, err := toGeminiRequestFromRaw(req, nil)
+		got, err := toGeminiRequestFromRaw(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1588,8 +1687,8 @@ func TestTranslateCandidateBlockedWithoutContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("translateCandidate: %v", err)
 	}
-	if r.FinishReason != ai.FinishReasonBlocked {
-		t.Errorf("FinishReason = %q, want %q", r.FinishReason, ai.FinishReasonBlocked)
+	if r.FinishReason != genkit.FinishReasonBlocked {
+		t.Errorf("FinishReason = %q, want %q", r.FinishReason, genkit.FinishReasonBlocked)
 	}
 	if r.FinishMessage != "blocked for safety" {
 		t.Errorf("FinishMessage = %q, want %q", r.FinishMessage, "blocked for safety")
@@ -1600,8 +1699,8 @@ func TestTranslateCandidateBlockedWithoutContent(t *testing.T) {
 	if len(r.Message.Content) != 0 {
 		t.Errorf("Message.Content = %v, want empty", r.Message.Content)
 	}
-	if r.Message.Role != ai.RoleModel {
-		t.Errorf("Message.Role = %q, want %q", r.Message.Role, ai.RoleModel)
+	if r.Message.Role != genkit.RoleModel {
+		t.Errorf("Message.Role = %q, want %q", r.Message.Role, genkit.RoleModel)
 	}
 }
 
@@ -1622,8 +1721,8 @@ func TestTranslateResponsePromptBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("translateResponse: %v", err)
 	}
-	if r.FinishReason != ai.FinishReasonBlocked {
-		t.Errorf("FinishReason = %q, want %q", r.FinishReason, ai.FinishReasonBlocked)
+	if r.FinishReason != genkit.FinishReasonBlocked {
+		t.Errorf("FinishReason = %q, want %q", r.FinishReason, genkit.FinishReasonBlocked)
 	}
 	if r.FinishMessage == "" {
 		t.Error("FinishMessage is empty, want a block explanation")
@@ -1631,8 +1730,8 @@ func TestTranslateResponsePromptBlocked(t *testing.T) {
 	if r.Message == nil {
 		t.Fatal("Message = nil, want an empty model message")
 	}
-	if _, ok := r.Custom.(map[string]any)["promptFeedback"]; !ok {
-		t.Error("Custom[promptFeedback] missing")
+	if _, ok := r.Raw.(map[string]any)["promptFeedback"]; !ok {
+		t.Error("Raw[promptFeedback] missing")
 	}
 }
 
@@ -1720,16 +1819,16 @@ func sseHandler(lines ...string) http.HandlerFunc {
 	}
 }
 
-func streamInput() *ai.ModelRequest {
-	return &ai.ModelRequest{
-		Messages: []*ai.Message{
-			{Role: ai.RoleUser, Content: []*ai.Part{ai.NewTextPart("hi")}},
+func streamInput() *genkit.ModelRequest {
+	return &genkit.ModelRequest{
+		Messages: []*genkit.Message{
+			{Role: genkit.RoleUser, Content: []*genkit.Part{genkit.NewTextPart("hi")}},
 		},
 	}
 }
 
 // TestTranslateResponseUsage pins how Gemini's usage maps onto the
-// [ai.GenerationUsage] convention. Gemini counts thinking apart from the
+// [genkit.GenerationUsage] convention. Gemini counts thinking apart from the
 // candidates, as the convention does, but it also counts tool results fed
 // back to the model apart from the prompt, which left InputTokens short of
 // the input Gemini bills. Gemini's own total stands, so a bucket the mapping
@@ -1761,7 +1860,7 @@ func TestTranslateResponseUsage(t *testing.T) {
 			if err != nil {
 				t.Fatalf("translateResponse() error = %v", err)
 			}
-			want := ai.GenerationUsage{
+			want := genkit.GenerationUsage{
 				InputTokens:         120,
 				CachedContentTokens: 60,
 				OutputTokens:        5,
@@ -1783,8 +1882,8 @@ func TestGenerateStreamPreservesCandidateMetadata(t *testing.T) {
 	defer srv.Close()
 	client := newTestClient(t, srv.URL)
 
-	var streamed []*ai.Part
-	cb := func(ctx context.Context, c *ai.ModelResponseChunk) error {
+	var streamed []*genkit.Part
+	cb := func(ctx context.Context, c *genkit.ModelResponseChunk) error {
 		streamed = append(streamed, c.Content...)
 		return nil
 	}
@@ -1799,16 +1898,16 @@ func TestGenerateStreamPreservesCandidateMetadata(t *testing.T) {
 	if len(streamed) != 2 {
 		t.Errorf("streamed %d parts, want 2", len(streamed))
 	}
-	if r.FinishReason != ai.FinishReasonStop {
-		t.Errorf("FinishReason = %q, want %q", r.FinishReason, ai.FinishReasonStop)
+	if r.FinishReason != genkit.FinishReasonStop {
+		t.Errorf("FinishReason = %q, want %q", r.FinishReason, genkit.FinishReasonStop)
 	}
 	if r.Usage == nil || r.Usage.TotalTokens != 3 {
 		t.Errorf("Usage = %+v, want total tokens 3", r.Usage)
 	}
 
-	cands, ok := r.Custom.(map[string]any)["candidates"].([]*genai.Candidate)
+	cands, ok := r.Raw.(map[string]any)["candidates"].([]*genai.Candidate)
 	if !ok || len(cands) != 1 {
-		t.Fatalf("Custom[candidates] = %#v, want one candidate", r.Custom)
+		t.Fatalf("Raw[candidates] = %#v, want one candidate", r.Raw)
 	}
 	if cands[0].GroundingMetadata == nil || len(cands[0].GroundingMetadata.WebSearchQueries) != 1 {
 		t.Errorf("GroundingMetadata = %+v, want web search queries preserved across the stream", cands[0].GroundingMetadata)
@@ -1833,14 +1932,14 @@ func TestGenerateStreamMergesTextParts(t *testing.T) {
 	defer srv.Close()
 	client := newTestClient(t, srv.URL)
 
-	cb := func(ctx context.Context, c *ai.ModelResponseChunk) error { return nil }
+	cb := func(ctx context.Context, c *genkit.ModelResponseChunk) error { return nil }
 	r, err := generate(context.Background(), client, "gemini-flash-latest", streamInput(), &genai.GenerateContentConfig{}, cb)
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
 
 	type part struct {
-		Kind      ai.PartKind
+		Kind      genkit.PartKind
 		Text      string
 		Signature string
 	}
@@ -1849,9 +1948,9 @@ func TestGenerateStreamMergesTextParts(t *testing.T) {
 		got = append(got, part{p.Kind, p.Text, string(metadataSignature(p.Metadata))})
 	}
 	want := []part{
-		{ai.PartReasoning, "plan more", ""},
-		{ai.PartText, "In Go, type parameters use [].", ""},
-		{ai.PartText, "", "sig1"},
+		{genkit.PartReasoning, "plan more", ""},
+		{genkit.PartText, "In Go, type parameters use [].", ""},
+		{genkit.PartText, "", "sig1"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Message.Content = %+v, want %+v", got, want)
@@ -1863,7 +1962,7 @@ func TestGenerateStreamEmptyStream(t *testing.T) {
 	defer srv.Close()
 	client := newTestClient(t, srv.URL)
 
-	cb := func(ctx context.Context, c *ai.ModelResponseChunk) error { return nil }
+	cb := func(ctx context.Context, c *genkit.ModelResponseChunk) error { return nil }
 	_, err := generate(context.Background(), client, "gemini-flash-latest", streamInput(), &genai.GenerateContentConfig{}, cb)
 	if err == nil {
 		t.Fatal("generate = nil error, want error for an empty stream")
@@ -1889,7 +1988,7 @@ func TestGenerateStreamCancelled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cb := func(context.Context, *ai.ModelResponseChunk) error {
+	cb := func(context.Context, *genkit.ModelResponseChunk) error {
 		cancel()
 		return nil
 	}
@@ -1907,7 +2006,7 @@ func TestGenerateStreamPromptBlocked(t *testing.T) {
 	client := newTestClient(t, srv.URL)
 
 	var streamed int
-	cb := func(ctx context.Context, c *ai.ModelResponseChunk) error {
+	cb := func(ctx context.Context, c *genkit.ModelResponseChunk) error {
 		streamed++
 		return nil
 	}
@@ -1915,8 +2014,8 @@ func TestGenerateStreamPromptBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
-	if r.FinishReason != ai.FinishReasonBlocked {
-		t.Errorf("FinishReason = %q, want %q", r.FinishReason, ai.FinishReasonBlocked)
+	if r.FinishReason != genkit.FinishReasonBlocked {
+		t.Errorf("FinishReason = %q, want %q", r.FinishReason, genkit.FinishReasonBlocked)
 	}
 	if streamed != 0 {
 		t.Errorf("streamed %d chunks, want 0", streamed)
@@ -1933,43 +2032,17 @@ func TestGenerateStreamBlockedCandidateMidStream(t *testing.T) {
 	defer srv.Close()
 	client := newTestClient(t, srv.URL)
 
-	cb := func(ctx context.Context, c *ai.ModelResponseChunk) error { return nil }
+	cb := func(ctx context.Context, c *genkit.ModelResponseChunk) error { return nil }
 	r, err := generate(context.Background(), client, "gemini-flash-latest", streamInput(), &genai.GenerateContentConfig{}, cb)
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
-	if r.FinishReason != ai.FinishReasonBlocked {
-		t.Errorf("FinishReason = %q, want %q", r.FinishReason, ai.FinishReasonBlocked)
+	if r.FinishReason != genkit.FinishReasonBlocked {
+		t.Errorf("FinishReason = %q, want %q", r.FinishReason, genkit.FinishReasonBlocked)
 	}
 	if got := r.Text(); got != "so far" {
 		t.Errorf("Text() = %q, want %q", got, "so far")
 	}
-}
-
-// cacheServer stands in for the Gemini backend on the calls a cached request
-// makes: scanning for a reusable cache, creating one, and generating. The scan
-// comes back empty, so every test on it takes the create path. It records the
-// generateContent body so a test can assert what actually went on the wire.
-func cacheServer(t *testing.T, cacheName string, gotBody *map[string]any) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.Contains(r.URL.Path, "cachedContents") && r.Method == http.MethodGet:
-			fmt.Fprint(w, `{"cachedContents":[]}`)
-		case strings.Contains(r.URL.Path, "cachedContents"):
-			var req map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Errorf("decode cachedContents body: %v", err)
-			}
-			fmt.Fprintf(w, `{"name":%q,"displayName":%q}`, cacheName, req["displayName"])
-		default:
-			if err := json.NewDecoder(r.Body).Decode(gotBody); err != nil {
-				t.Errorf("decode generateContent body: %v", err)
-			}
-			fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}`)
-		}
-	}))
 }
 
 // contentTexts flattens the text of every content in a decoded
@@ -1989,71 +2062,6 @@ func contentTexts(t *testing.T, body map[string]any) []string {
 	return texts
 }
 
-// TestGenerateDropsCachedPrefix is the regression test for #6137: the prefix
-// folded into the cache resource must not also travel inline, or it is billed
-// twice and the model sees it twice. It drives generate end to end because the
-// bug was in the wiring, not in either helper on its own.
-func TestGenerateDropsCachedPrefix(t *testing.T) {
-	const (
-		prefix   = "a large stable prefix that should only live in the cache"
-		followUp = "what did I just say?"
-		name     = "cachedContents/abc123"
-	)
-	var body map[string]any
-	srv := cacheServer(t, name, &body)
-	defer srv.Close()
-
-	input := &ai.ModelRequest{Messages: []*ai.Message{
-		ai.NewUserTextMessage(prefix).WithCacheTTL(3600),
-		ai.NewUserTextMessage(followUp),
-	}}
-	r, err := generate(context.Background(), newTestClient(t, srv.URL), "gemini-2.5-flash", input, &genai.GenerateContentConfig{}, nil)
-	if err != nil {
-		t.Fatalf("generate: %v", err)
-	}
-
-	if got := contentTexts(t, body); len(got) != 1 || got[0] != followUp {
-		t.Errorf("inline contents = %q, want only %q; the cached prefix was sent again", got, followUp)
-	}
-	if got := body["cachedContent"]; got != name {
-		t.Errorf("cachedContent = %v, want %q", got, name)
-	}
-	// The cache name rides back on the response so the next turn can reuse it.
-	cache, _ := r.Message.Metadata["cache"].(map[string]any)
-	if cache["name"] != name {
-		t.Errorf("response cache metadata = %v, want name %q", r.Message.Metadata["cache"], name)
-	}
-	// The full history stays on the request, so resp.History() can still find
-	// the marker on the next turn.
-	if len(r.Request.Messages) != 2 {
-		t.Errorf("r.Request.Messages = %d, want 2", len(r.Request.Messages))
-	}
-}
-
-// TestGenerateCachedPrefixCoversEveryMessage covers the boundary that leaves
-// nothing to send inline, e.g. one message carrying both a document and the
-// question. Dropping the prefix must not turn a request that worked into an
-// "at least one message is required" rejection.
-func TestGenerateCachedPrefixCoversEveryMessage(t *testing.T) {
-	var body map[string]any
-	srv := cacheServer(t, "cachedContents/only", &body)
-	defer srv.Close()
-
-	input := &ai.ModelRequest{Messages: []*ai.Message{
-		ai.NewUserTextMessage("a large document, and: summarize it").WithCacheTTL(3600),
-	}}
-	if _, err := generate(context.Background(), newTestClient(t, srv.URL), "gemini-2.5-flash", input, &genai.GenerateContentConfig{}, nil); err != nil {
-		t.Fatalf("generate: %v", err)
-	}
-
-	if got := body["cachedContent"]; got != "cachedContents/only" {
-		t.Errorf("cachedContent = %v, want the cache to carry the prefix", got)
-	}
-	if got := contentTexts(t, body); len(got) != 1 || strings.TrimSpace(got[0]) != "" {
-		t.Errorf("inline contents = %q, want a single placeholder turn", got)
-	}
-}
-
 // TestGenerateNoMessages keeps the plain empty-request rejection, which the
 // cache placeholder above must not swallow.
 func TestGenerateNoMessages(t *testing.T) {
@@ -2062,228 +2070,17 @@ func TestGenerateNoMessages(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := generate(context.Background(), newTestClient(t, srv.URL), "gemini-2.5-flash", &ai.ModelRequest{}, &genai.GenerateContentConfig{}, nil)
+	_, err := generate(context.Background(), newTestClient(t, srv.URL), "gemini-2.5-flash", &genkit.ModelRequest{}, &genai.GenerateContentConfig{}, nil)
 	if err == nil {
 		t.Fatal("generate = nil error, want an error for a request with no messages")
 	}
 }
 
-// TestGenerateRemakesUnusableCache covers the two ways a cache name carried
-// over from an earlier turn stops being usable: the resource is gone, or it no
-// longer holds what this request holds. Both build a fresh cache instead of
-// failing, because the name came from Genkit's own response metadata and the
-// caller has no way to act on the failure.
-func TestGenerateRemakesUnusableCache(t *testing.T) {
-	tests := []struct {
-		name   string
-		lookup func(w http.ResponseWriter)
-	}{
-		{
-			name: "resource expired",
-			lookup: func(w http.ResponseWriter) {
-				w.WriteHeader(http.StatusNotFound)
-				fmt.Fprint(w, `{"error":{"code":404,"message":"cache not found","status":"NOT_FOUND"}}`)
-			},
-		},
-		{
-			name: "contents no longer match",
-			lookup: func(w http.ResponseWriter) {
-				fmt.Fprint(w, `{"name":"cachedContents/stale","displayName":"the-hash-of-another-request"}`)
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var created bool
-			var body map[string]any
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				switch {
-				case strings.HasSuffix(r.URL.Path, "cachedContents") && r.Method == http.MethodGet:
-					// The scan for a reusable cache finds nothing.
-					fmt.Fprint(w, `{"cachedContents":[]}`)
-				case strings.Contains(r.URL.Path, "cachedContents") && r.Method == http.MethodGet:
-					tt.lookup(w)
-				case strings.Contains(r.URL.Path, "cachedContents"):
-					created = true
-					fmt.Fprint(w, `{"name":"cachedContents/fresh","displayName":"fresh"}`)
-				default:
-					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-						t.Errorf("decode generateContent body: %v", err)
-					}
-					fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}`)
-				}
-			}))
-			defer srv.Close()
-
-			// The ttl marker and the name from the previous turn ride on
-			// different messages, the way resp.History() replays them.
-			input := &ai.ModelRequest{Messages: []*ai.Message{
-				ai.NewUserTextMessage("a large stable prefix").WithCacheTTL(3600),
-				ai.NewModelTextMessage("an earlier answer").WithCacheName("cachedContents/stale"),
-				ai.NewUserTextMessage("follow up"),
-			}}
-			if _, err := generate(context.Background(), newTestClient(t, srv.URL), "gemini-2.5-flash", input, &genai.GenerateContentConfig{}, nil); err != nil {
-				t.Fatalf("generate: %v", err)
-			}
-
-			if !created {
-				t.Error("no fresh cache was created for an unusable cache name")
-			}
-			if got := body["cachedContent"]; got != "cachedContents/fresh" {
-				t.Errorf("cachedContent = %v, want the fresh cache", got)
-			}
-			if got := contentTexts(t, body); len(got) != 2 {
-				t.Errorf("inline contents = %q, want the two messages after the cache boundary", got)
-			}
-		})
-	}
-}
-
-// TestGenerateReusesCacheWithSameContents covers the caller who rebuilds the
-// same prefix rather than replaying resp.History(). The cache name only ever
-// travels back through the response metadata, so that caller arrives with no
-// name and used to mint, and pay to store, a fresh copy on every single call.
-func TestGenerateReusesCacheWithSameContents(t *testing.T) {
-	var created bool
-	var body map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, "cachedContents") && r.Method == http.MethodGet:
-			// A cache holding this exact prefix already exists. Its display
-			// name is the hash the plugin is about to compute.
-			contents, err := messagesToCache(cachedPrefixRequest().Messages, 0)
-			if err != nil {
-				t.Fatalf("messagesToCache: %v", err)
-			}
-			hash, err := calculateCacheHash(contents, "gemini-2.5-flash")
-			if err != nil {
-				t.Fatalf("calculateCacheHash: %v", err)
-			}
-			fmt.Fprintf(w, `{"cachedContents":[{"name":"cachedContents/other","displayName":"nope"},{"name":"cachedContents/existing","displayName":%q}]}`, hash)
-		case strings.Contains(r.URL.Path, "cachedContents"):
-			created = true
-			fmt.Fprint(w, `{"name":"cachedContents/wasteful","displayName":"x"}`)
-		default:
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("decode generateContent body: %v", err)
-			}
-			fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}`)
-		}
-	}))
-	defer srv.Close()
-
-	if _, err := generate(context.Background(), newTestClient(t, srv.URL), "gemini-2.5-flash", cachedPrefixRequest(), &genai.GenerateContentConfig{}, nil); err != nil {
-		t.Fatalf("generate: %v", err)
-	}
-
-	if created {
-		t.Error("a second cache was created for contents already cached")
-	}
-	if got := body["cachedContent"]; got != "cachedContents/existing" {
-		t.Errorf("cachedContent = %v, want the cache that already held the prefix", got)
-	}
-}
-
-// cachedPrefixRequest is the canonical shape from the README: a large stable
-// message marked for caching, then the question.
-func cachedPrefixRequest() *ai.ModelRequest {
-	return &ai.ModelRequest{Messages: []*ai.Message{
-		ai.NewUserTextMessage("a large stable prefix").WithCacheTTL(3600),
-		ai.NewUserTextMessage("what did I just say?"),
-	}}
-}
-
-// TestGenerateWithCacheNameOnly covers ai.Message.WithCacheName used on its
-// own, which the README offers alongside WithCacheTTL. It used to be a silent
-// no-op: the whole prefix went inline at full price with no cache and no
-// error, which is bug #6137 by another route.
-func TestGenerateWithCacheNameOnly(t *testing.T) {
-	prefix := ai.NewUserTextMessage("a large stable prefix")
-	request := func() *ai.ModelRequest {
-		return &ai.ModelRequest{Messages: []*ai.Message{
-			ai.NewUserTextMessage("a large stable prefix").WithCacheName("cachedContents/known"),
-			ai.NewUserTextMessage("what did I just say?"),
-		}}
-	}
-	contents, err := messagesToCache([]*ai.Message{prefix}, 0)
-	if err != nil {
-		t.Fatalf("messagesToCache: %v", err)
-	}
-	hash, err := calculateCacheHash(contents, "gemini-2.5-flash")
-	if err != nil {
-		t.Fatalf("calculateCacheHash: %v", err)
-	}
-
-	t.Run("named cache holds the prefix", func(t *testing.T) {
-		var body map[string]any
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			switch {
-			case strings.Contains(r.URL.Path, "cachedContents"):
-				fmt.Fprintf(w, `{"name":"cachedContents/known","displayName":%q}`, hash)
-			default:
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Errorf("decode generateContent body: %v", err)
-				}
-				fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}`)
-			}
-		}))
-		defer srv.Close()
-
-		if _, err := generate(context.Background(), newTestClient(t, srv.URL), "gemini-2.5-flash", request(), &genai.GenerateContentConfig{}, nil); err != nil {
-			t.Fatalf("generate: %v", err)
-		}
-		if got := body["cachedContent"]; got != "cachedContents/known" {
-			t.Errorf("cachedContent = %v, want the named cache to be used", got)
-		}
-		if got := contentTexts(t, body); len(got) != 1 || got[0] != "what did I just say?" {
-			t.Errorf("inline contents = %q, want only the question", got)
-		}
-	})
-
-	t.Run("named cache is gone", func(t *testing.T) {
-		// No ttl means there is nothing to build a replacement with, so the
-		// request goes out whole rather than failing or losing the prefix.
-		var body map[string]any
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			switch {
-			case strings.HasSuffix(r.URL.Path, "cachedContents") && r.Method == http.MethodGet:
-				fmt.Fprint(w, `{"cachedContents":[]}`)
-			case strings.Contains(r.URL.Path, "cachedContents") && r.Method == http.MethodGet:
-				w.WriteHeader(http.StatusNotFound)
-				fmt.Fprint(w, `{"error":{"code":404,"message":"cache not found","status":"NOT_FOUND"}}`)
-			case strings.Contains(r.URL.Path, "cachedContents"):
-				t.Error("no cache should be created without a ttl")
-			default:
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Errorf("decode generateContent body: %v", err)
-				}
-				fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}`)
-			}
-		}))
-		defer srv.Close()
-
-		if _, err := generate(context.Background(), newTestClient(t, srv.URL), "gemini-2.5-flash", request(), &genai.GenerateContentConfig{}, nil); err != nil {
-			t.Fatalf("generate: %v", err)
-		}
-		if _, ok := body["cachedContent"]; ok {
-			t.Errorf("cachedContent = %v, want no cache on the request", body["cachedContent"])
-		}
-		if got := contentTexts(t, body); len(got) != 2 {
-			t.Errorf("inline contents = %q, want the whole request", got)
-		}
-	})
-}
-
 func TestToGeminiRequestResponseModalities(t *testing.T) {
-	req := func(config any) *ai.ModelRequest {
-		return &ai.ModelRequest{
+	req := func(config any) *genkit.ModelRequest {
+		return &genkit.ModelRequest{
 			Config:   config,
-			Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("draw a cat"))},
+			Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("draw a cat"))},
 		}
 	}
 	textImage := []string{"TEXT", "IMAGE"}
@@ -2301,7 +2098,7 @@ func TestToGeminiRequestResponseModalities(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gcc, err := toGeminiRequestFromRaw(req(tt.config), nil, tt.model)
+			gcc, err := toGeminiRequestFromRaw(req(tt.config), tt.model)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2321,10 +2118,10 @@ func TestDecisionModelRefused(t *testing.T) {
 	}))
 	defer srv.Close()
 	client := newTestClient(t, srv.URL)
-	req := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(
-		ai.NewTextPart("Is it damaged?"), ai.NewMediaPart("image/png", srv.URL+"/photo.png"))}}
+	req := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(
+		genkit.NewTextPart("Is it damaged?"), genkit.NewMediaPart("image/png", srv.URL+"/photo.png"))}}
 	for _, id := range []string{"gemini-decision-1", "models/gemini-decision-1"} {
-		m := newModel(client, id, GetModelOptions(id, googleAIProvider))
+		m := newModel(client, id, GetModelOptions(id, googleAIProvider), false)
 		_, err := m.Generate(t.Context(), req, nil)
 		if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "googleai-decisions/gemini-decision-1") {
 			t.Errorf("%s: error = %v, want INVALID_ARGUMENT naming googleai-decisions/gemini-decision-1", id, err)
@@ -2338,7 +2135,7 @@ func TestDecisionModelRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := newModel(vertex, "gemini-decision-1", GetModelOptions("gemini-decision-1", vertexAIProvider))
+	m := newModel(vertex, "gemini-decision-1", GetModelOptions("gemini-decision-1", vertexAIProvider), false)
 	if _, err := m.Generate(t.Context(), req, nil); !errors.Is(err, status.ErrInvalidArgument) || strings.Contains(err.Error(), "systemonex") {
 		t.Errorf("vertexai: error = %v, want INVALID_ARGUMENT that names no plugin", err)
 	}

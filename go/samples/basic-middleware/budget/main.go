@@ -46,11 +46,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 )
 
 // HuntRequest is what both flows take. The Dev UI pre-fills its form from
@@ -76,13 +75,16 @@ func main() {
 
 	// Registering the experimental Middleware plugin exposes Budget to the
 	// Dev UI.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}),
 		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	openBox := genkit.DefineTool(g, "openBox", "Opens a numbered box and says what is inside.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Box int `json:"box"`
 		}) (string, error) {
 			if note, ok := boxes[in.Box]; ok {
@@ -95,15 +97,15 @@ func main() {
 
 	genkit.DefineFlow(g, "huntFlow", func(ctx context.Context, in HuntRequest) (string, error) {
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithPrompt(hunt),
-			ai.WithTools(openBox),
-			ai.WithUse(&middlewarex.Budget{Limit: ai.GenerationUsage{TotalTokens: in.MaxTokens}}),
+			genkit.WithPrompt(hunt),
+			genkit.WithTools(openBox),
+			genkit.WithUse(&middlewarex.Budget{Limit: genkit.GenerationUsage{TotalTokens: in.MaxTokens}}),
 		)
 		// The run stops before the turn that would go past the limit, and
 		// still returns its response, whose TotalUsage is what it spent. The
 		// budget also counts subagents, which TotalUsage leaves out; this
 		// flow has none.
-		if errors.Is(err, ai.ErrBudgetExceeded) {
+		if errors.Is(err, genkit.ErrBudgetExceeded) {
 			return fmt.Sprintf("Out of budget after %d tokens.", resp.TotalUsage.TotalTokens), nil
 		}
 		if err != nil {
@@ -113,34 +115,34 @@ func main() {
 	})
 
 	genkit.DefineFlow(g, "huntWithApprovalFlow", func(ctx context.Context, in HuntRequest) (string, error) {
-		budget := &middlewarex.Budget{Limit: ai.GenerationUsage{TotalTokens: in.MaxTokens}, Interrupt: true}
+		budget := &middlewarex.Budget{Limit: genkit.GenerationUsage{TotalTokens: in.MaxTokens}, Interrupt: true}
 
-		resp, err := genkit.Generate(ctx, g, ai.WithPrompt(hunt), ai.WithTools(openBox), ai.WithUse(budget))
+		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt(hunt), genkit.WithTools(openBox), genkit.WithUse(budget))
 		for range in.Approvals {
-			if err != nil || resp.FinishReason != ai.FinishReasonInterrupted {
+			if err != nil || resp.FinishReason != genkit.FinishReasonInterrupted {
 				break
 			}
 			// The budget held the tool calls that would lead to the next
 			// turn. Approving them grants another maxTokens.
-			var approvals []*ai.Part
+			var approvals []*genkit.Part
 			for _, part := range resp.Interrupts() {
 				if call, ok := middlewarex.BudgetInterrupted(part); ok {
-					hold, _ := ai.InterruptAs[middlewarex.BudgetExceeded](call.Part)
+					hold, _ := genkit.InterruptAs[middlewarex.BudgetExceeded](call.Part)
 					log.Printf("%s, approving more", hold.Message)
 					approvals = append(approvals, call.Restart(middlewarex.BudgetDecision{Approved: true}))
 				}
 			}
 			resp, err = genkit.Generate(ctx, g,
-				ai.WithMessages(resp.History()...),
-				ai.WithResume(approvals...),
-				ai.WithTools(openBox),
-				ai.WithUse(budget),
+				genkit.WithMessages(resp.History()...),
+				genkit.WithResume(approvals...),
+				genkit.WithTools(openBox),
+				genkit.WithUse(budget),
 			)
 		}
 		if err != nil {
 			return "", err
 		}
-		if resp.FinishReason == ai.FinishReasonInterrupted {
+		if resp.FinishReason == genkit.FinishReasonInterrupted {
 			return "Paused: out of approvals.", nil
 		}
 		return resp.Text(), nil
@@ -148,7 +150,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	log.Fatal(server.Start(ctx, "127.0.0.1:8080", mux))
+	log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
 }

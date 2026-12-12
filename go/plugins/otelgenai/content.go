@@ -24,13 +24,13 @@ import (
 	otellog "go.opentelemetry.io/otel/log"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
 )
 
 // recordContent attaches spec-shaped message content to the span (SPAN modes)
 // and/or emits a dedicated operation.details event (EVENT modes).
-func (g *Instrumentation) recordContent(ctx context.Context, span oteltrace.Span, request *ai.ModelRequest, response *ai.ModelResponse, failed bool) {
+func (g *Instrumentation) recordContent(ctx context.Context, span oteltrace.Span, request *genkit.ModelRequest, response *genkit.ModelResponse, failed bool) {
 	var input *genai.NormalizedMessages
 	if request != nil {
 		nm := genai.NormalizeMessages(request.Messages)
@@ -89,7 +89,7 @@ func (g *Instrumentation) emitOperationDetails(ctx context.Context, input *genai
 // a model call. Token usage is recorded for a failed call too when it returned
 // a response: those tokens were billed. The duration point of a failed call
 // carries error.type.
-func (g *Instrumentation) recordModelMetrics(ctx context.Context, start time.Time, base []attribute.KeyValue, response *ai.ModelResponse, err error) {
+func (g *Instrumentation) recordModelMetrics(ctx context.Context, start time.Time, base []attribute.KeyValue, response *genkit.ModelResponse, err error) {
 	if response != nil && response.Usage != nil {
 		g.metrics.RecordTokenUsage(ctx, base, response.Usage.InputTokens, response.Usage.OutputTokens)
 	}
@@ -118,7 +118,7 @@ func (g *Instrumentation) maybeCaptureActionIO(span oteltrace.Span, input, outpu
 // (e.g. flow inputs) have no known shape and pass through.
 func redactInlineMedia(v any) any {
 	switch v := v.(type) {
-	case *ai.ModelRequest:
+	case *genkit.ModelRequest:
 		if v == nil {
 			return v
 		}
@@ -127,7 +127,7 @@ func redactInlineMedia(v any) any {
 			cp.Messages = msgs
 			return &cp
 		}
-	case *ai.ModelResponse:
+	case *genkit.ModelResponse:
 		if v == nil {
 			return v
 		}

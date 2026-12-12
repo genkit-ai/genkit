@@ -5,16 +5,22 @@ package googlegenai_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"cloud.google.com/go/auth"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/genai"
 )
 
@@ -23,19 +29,13 @@ import (
 // so the failure is immediate and clear rather than a confusing 404 at
 // request time.
 func TestVertexAIInit_InvalidAPIVersion(t *testing.T) {
-	recovered := mustPanic(t, func() {
-		(&googlegenai.VertexAI{
-			ProjectID:  "test-project",
-			Location:   "us-central1",
-			APIVersion: "v1beta", // invalid: valid values are "v1" and "v1beta1"
-		}).Init(context.Background())
-	})
-	msg, ok := recovered.(string)
-	if !ok {
-		t.Fatalf("expected panic value to be a string, got %T: %v", recovered, recovered)
-	}
+	msg := initErr(t, &googlegenai.VertexAI{
+		ProjectID:  "test-project",
+		Location:   "us-central1",
+		APIVersion: "v1beta", // invalid: valid values are "v1" and "v1beta1"
+	}).Error()
 	if !strings.Contains(msg, "v1beta") {
-		t.Errorf("panic message %q does not mention the invalid value", msg)
+		t.Errorf("error message %q does not mention the invalid value", msg)
 	}
 }
 
@@ -44,34 +44,24 @@ func TestVertexAIInit_InvalidAPIVersion(t *testing.T) {
 // Vertex AI's valid one, so the test also documents that the two backends
 // name their versions differently.
 func TestGoogleAIInit_InvalidAPIVersion(t *testing.T) {
-	recovered := mustPanic(t, func() {
-		(&googlegenai.GoogleAI{
-			APIKey:     "test-api-key",
-			APIVersion: "v1beta1", // invalid: valid values are "v1", "v1beta", and "v1alpha"
-		}).Init(context.Background())
-	})
-	msg, ok := recovered.(string)
-	if !ok {
-		t.Fatalf("expected panic value to be a string, got %T: %v", recovered, recovered)
-	}
+	msg := initErr(t, &googlegenai.GoogleAI{
+		APIKey:     "test-api-key",
+		APIVersion: "v1beta1", // invalid: valid values are "v1", "v1beta", and "v1alpha"
+	}).Error()
 	if !strings.Contains(msg, "v1beta1") {
-		t.Errorf("panic message %q does not mention the invalid value", msg)
+		t.Errorf("error message %q does not mention the invalid value", msg)
 	}
 }
 
-// mustPanic runs f and returns the recovered panic value, failing the test
-// if f does not panic.
-func mustPanic(t *testing.T, f func()) any {
+// initErr runs the Init of p and returns its error, failing the test if Init
+// succeeds.
+func initErr(t *testing.T, p genkit.Plugin) error {
 	t.Helper()
-	var recovered any
-	func() {
-		defer func() { recovered = recover() }()
-		f()
-	}()
-	if recovered == nil {
-		t.Fatal("expected a panic, but there was none")
+	_, err := p.Init(context.Background())
+	if err == nil {
+		t.Fatal("Init() succeeded, want an error")
 	}
-	return recovered
+	return err
 }
 
 func TestGoogleAIInit_HTTPOptions(t *testing.T) {
@@ -240,16 +230,14 @@ func TestVertexAIInit_CustomEndpointFromEnv(t *testing.T) {
 }
 
 func TestVertexAIInit_ExpressModeConflicts(t *testing.T) {
-	msg := mustPanic(t, func() {
-		(&googlegenai.VertexAI{APIKey: "k", ProjectID: "p"}).Init(context.Background())
-	})
+	msg := initErr(t, &googlegenai.VertexAI{APIKey: "k", ProjectID: "p"})
 	if !strings.Contains(fmt.Sprint(msg), "mutually exclusive") {
-		t.Errorf("panic = %v, want a mutual-exclusion explanation", msg)
+		t.Errorf("error = %v, want a mutual-exclusion explanation", msg)
 	}
 }
 
-// TestVertexAIInit_ExpressModeFromEnv covers the case that used to be a hard
-// panic: no project anywhere, but an Express Mode key in the environment.
+// TestVertexAIInit_ExpressModeFromEnv covers the case with no project
+// anywhere, but an Express Mode key in the environment.
 func TestVertexAIInit_ExpressModeFromEnv(t *testing.T) {
 	for _, name := range []string{"VERTEX_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY"} {
 		t.Run(name, func(t *testing.T) {
@@ -300,11 +288,9 @@ func TestVertexAIInit_GeminiAPIKeyIgnored(t *testing.T) {
 	clearVertexEnv(t)
 	t.Setenv("GEMINI_API_KEY", "developer-api-key")
 
-	msg := mustPanic(t, func() {
-		(&googlegenai.VertexAI{}).Init(context.Background())
-	})
+	msg := initErr(t, &googlegenai.VertexAI{})
 	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("panic = %v, want it to ask for a project", msg)
+		t.Errorf("error = %v, want it to ask for a project", msg)
 	}
 }
 
@@ -343,11 +329,9 @@ func TestVertexAIInit_EnvLocationSuppressesEnvAPIKey(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
 	t.Setenv("GOOGLE_API_KEY", "ambient-key")
 
-	msg := mustPanic(t, func() {
-		(&googlegenai.VertexAI{}).Init(context.Background())
-	})
+	msg := initErr(t, &googlegenai.VertexAI{})
 	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("panic = %v, want it to ask for a project", msg)
+		t.Errorf("error = %v, want it to ask for a project", msg)
 	}
 }
 
@@ -385,11 +369,9 @@ func TestVertexAIInit_CredentialsBeatEnvAPIKey(t *testing.T) {
 		}), nil),
 	})
 
-	msg := mustPanic(t, func() {
-		(&googlegenai.VertexAI{Credentials: creds}).Init(context.Background())
-	})
+	msg := initErr(t, &googlegenai.VertexAI{Credentials: creds})
 	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("panic = %v, want it to ask for a project rather than using the ambient key", msg)
+		t.Errorf("error = %v, want it to ask for a project rather than using the ambient key", msg)
 	}
 }
 
@@ -403,5 +385,132 @@ func TestClient_RequiresInit(t *testing.T) {
 	}
 	if _, err := (&googlegenai.VertexAI{}).Client(); err == nil {
 		t.Error("VertexAI.Client before Init = nil error, want error")
+	}
+}
+
+// TestGoogleAI_ConcurrentGenerate sends parallel Generate requests through
+// shared GoogleAI plugin instances to verify thread safety and response
+// isolation across both the Interactions and generateContent wire paths.
+func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
+	t.Parallel()
+	var interactionsHits, genContentHits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// Extract the prompt text from either Interactions input or generateContent contents.
+		var prompt string
+		if input, ok := body["input"].([]any); ok && len(input) > 0 {
+			if turn, ok := input[0].(map[string]any); ok {
+				if content, ok := turn["content"].([]any); ok && len(content) > 0 {
+					if part, ok := content[0].(map[string]any); ok {
+						prompt, _ = part["text"].(string)
+					}
+				}
+			}
+		} else if contents, ok := body["contents"].([]any); ok && len(contents) > 0 {
+			if c, ok := contents[0].(map[string]any); ok {
+				if parts, ok := c["parts"].([]any); ok && len(parts) > 0 {
+					if part, ok := parts[0].(map[string]any); ok {
+						prompt, _ = part["text"].(string)
+					}
+				}
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "interactions") {
+			interactionsHits.Add(1)
+			resp, _ := json.Marshal(map[string]any{
+				"id":     "int-" + prompt,
+				"status": "completed",
+				"steps": []map[string]any{
+					{
+						"type": "model_output",
+						"content": []map[string]any{
+							{"type": "text", "text": "echo:" + prompt},
+						},
+					},
+				},
+				"usage": map[string]any{"total_input_tokens": 1, "total_output_tokens": 1, "total_tokens": 2},
+			})
+			_, _ = w.Write(resp)
+			return
+		}
+		genContentHits.Add(1)
+		resp, _ := json.Marshal(map[string]any{
+			"candidates": []map[string]any{{
+				"content":      map[string]any{"role": "model", "parts": []map[string]any{{"text": "echo:" + prompt}}},
+				"finishReason": "STOP",
+			}},
+		})
+		_, _ = w.Write(resp)
+	}))
+	t.Cleanup(srv.Close)
+
+	gInteractions := genkit.MustInit(t.Context(),
+		genkit.WithPlugins(&googlegenai.GoogleAI{
+			APIKey:     "test-key",
+			BaseURL:    srv.URL,
+			HTTPClient: srv.Client(),
+		}),
+	)
+	t.Cleanup(func() { _ = gInteractions.Close() })
+
+	gGenContent := genkit.MustInit(t.Context(),
+		genkit.WithPlugins(&googlegenai.GoogleAI{
+			APIKey:             "test-key",
+			BaseURL:            srv.URL,
+			HTTPClient:         srv.Client(),
+			UseGenerateContent: true,
+		}),
+	)
+	t.Cleanup(func() { _ = gGenContent.Close() })
+
+	const workers = 16
+	start := make(chan struct{})
+	errCh := make(chan error, workers)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := range workers {
+		go func(id int) {
+			defer wg.Done()
+			<-start
+			g := gInteractions
+			if id%2 == 1 {
+				g = gGenContent
+			}
+			tag := fmt.Sprintf("g-%d", id)
+			resp, err := genkit.Generate(t.Context(), g,
+				genkit.WithModelName("googleai/gemini-flash-latest"),
+				genkit.WithPrompt(tag),
+			)
+			if err != nil {
+				errCh <- fmt.Errorf("worker %d: %w", id, err)
+				return
+			}
+			if got, want := resp.Text(), "echo:"+tag; got != want {
+				errCh <- fmt.Errorf("worker %d: text = %q, want %q", id, got, want)
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Error(err)
+	}
+	if got := interactionsHits.Load(); got != workers/2 {
+		t.Errorf("interactions hits = %d, want %d", got, workers/2)
+	}
+	if got := genContentHits.Load(); got != workers/2 {
+		t.Errorf("generateContent hits = %d, want %d", got, workers/2)
 	}
 }

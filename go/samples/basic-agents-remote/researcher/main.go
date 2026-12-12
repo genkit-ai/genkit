@@ -24,18 +24,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	genkitx "genkit.dev/genkit/v2/exp"
+	"genkit.dev/genkit/v2/exp/localstore"
+	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
 )
 
 func main() {
@@ -48,26 +48,36 @@ func main() {
 		cancel()
 	}()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The session store is what lets a caller run this agent in the
 	// background: a background task is a pending snapshot in this store, which
 	// the caller follows through the getSnapshot, waitForSnapshot, and abort
 	// routes. A deployed service would use a store all its replicas share.
-	genkitx.DefineAgent(g, "researcher",
-		aix.InlinePrompt{
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithSystem("You are a research assistant. You get one question at a time. " +
+	researcher := genkitx.DefineAgent(g, "researcher",
+		genkitx.InlinePrompt{
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithSystem("You are a research assistant. You get one question at a time. " +
 				"Answer it from what you know in at most five sentences, and say when you are unsure."),
 		},
-		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
 	mux := http.NewServeMux()
-	for _, route := range genkitx.AllAgentRoutes(g) {
-		mux.HandleFunc(route.Pattern(), route.Handler())
+	for _, rt := range genkithttpx.AgentRoutes("/agents/researcher", researcher) {
+		mux.Handle(rt.Pattern(), rt.Handler)
 	}
-	if err := server.Start(ctx, "127.0.0.1:8081", mux); err != nil {
+	srv := &http.Server{Addr: "127.0.0.1:8081", Handler: mux}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelShutdown()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }

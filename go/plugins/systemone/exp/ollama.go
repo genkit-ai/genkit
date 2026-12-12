@@ -14,13 +14,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package systemonex
 
 import (
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 // Ollama is a local Ollama server, which serves the decision models it has

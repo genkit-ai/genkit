@@ -22,7 +22,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/plugins/internal"
 	"github.com/openai/openai-go"
 )
 
@@ -31,7 +30,7 @@ import (
 // endpoint, Mistral goes through mistralVertexTransport, which rewrites the
 // URL and must keep the header.
 func TestOpenAIClientOptionsAttributionHeader(t *testing.T) {
-	want := internal.GoogleAPIClientHeader()
+	want := googleAPIClientHeaderValue
 
 	t.Run("Llama", func(t *testing.T) {
 		inner := &captureRoundTripper{}
@@ -45,8 +44,8 @@ func TestOpenAIClientOptionsAttributionHeader(t *testing.T) {
 		if inner.last == nil {
 			t.Fatal("no outbound HTTP request captured")
 		}
-		if got := inner.last.Header.Get(internal.XGoogAPIClientHeader); got != want {
-			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+		if got := inner.last.Header.Get(xGoogAPIClientHeader); got != want {
+			t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
 		}
 	})
 
@@ -68,8 +67,8 @@ func TestOpenAIClientOptionsAttributionHeader(t *testing.T) {
 		if inner.last == nil {
 			t.Fatal("no outbound HTTP request captured")
 		}
-		if got := inner.last.Header.Get(internal.XGoogAPIClientHeader); got != want {
-			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+		if got := inner.last.Header.Get(xGoogAPIClientHeader); got != want {
+			t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
 		}
 		wantSuffix := "/publishers/mistralai/models/mistral-small-2503:rawPredict"
 		if !strings.HasSuffix(inner.last.URL.Path, wantSuffix) {

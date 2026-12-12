@@ -28,32 +28,31 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // defineToolCallingModel defines a model that requests the getWeather tool on
 // its first turn and answers on the second.
-func defineToolCallingModel(g *genkit.Genkit) *ai.ModelAction {
-	return genkit.DefineModelAction(g, "test/weather-bot",
-		&ai.ModelOptions{Supports: &ai.ModelSupports{Tools: true, Multiturn: true}},
-		func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+func defineToolCallingModel(g *genkit.Genkit) *genkit.Model {
+	return genkit.DefineModel(g, "test/weather-bot",
+		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Tools: true, Multiturn: true}},
+		func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			last := req.Messages[len(req.Messages)-1]
-			if last.Role != ai.RoleTool {
-				return &ai.ModelResponse{
-					Message: ai.NewMessage(ai.RoleModel, nil,
-						ai.NewToolRequestPart(&ai.ToolRequest{Name: "getWeather", Input: "SF"})),
-					FinishReason: ai.FinishReasonStop,
+			if last.Role != genkit.RoleTool {
+				return &genkit.ModelResponse{
+					Message: genkit.NewMessage(genkit.RoleModel, nil,
+						genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "getWeather", Input: "SF"})),
+					FinishReason: genkit.FinishReasonStop,
 				}, nil
 			}
-			return &ai.ModelResponse{
-				Message:      ai.NewModelTextMessage("sunny"),
-				FinishReason: ai.FinishReasonStop,
-				Usage:        &ai.GenerationUsage{InputTokens: 10, OutputTokens: 1},
+			return &genkit.ModelResponse{
+				Message:      genkit.NewModelTextMessage("sunny"),
+				FinishReason: genkit.FinishReasonStop,
+				Usage:        &genkit.GenerationUsage{InputTokens: 10, OutputTokens: 1},
 			}, nil
 		})
 }
@@ -64,13 +63,13 @@ func defineToolCallingModel(g *genkit.Genkit) *ai.ModelAction {
 func TestGenkitToolAndModel(t *testing.T) {
 	sr := setup(t, &Options{EmitToolSpans: true})
 	ctx := context.Background()
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 
 	tool := genkit.DefineTool(g, "getWeather", "gets the weather",
-		func(ctx *ai.ToolContext, city string) (string, error) { return "sunny in " + city, nil })
+		func(ctx context.Context, city string) (string, error) { return "sunny in " + city, nil })
 	model := defineToolCallingModel(g)
 
-	if _, err := genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt("weather?"), ai.WithTools(tool)); err != nil {
+	if _, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("weather?"), genkit.WithTools(tool)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,11 +92,13 @@ func TestTelemetryLabels(t *testing.T) {
 
 	for _, md := range []*tracing.SpanMetadata{
 		{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model", TelemetryLabels: labels},
-		{Name: "getWeather", Type: "action", Subtype: string(api.ActionTypeToolV2), TelemetryLabels: labels},
+		{Name: "getWeather", Type: "action", Subtype: string(action.TypeToolV2), TelemetryLabels: labels},
 		{Name: "myFlow", Type: "action", Subtype: "flow", TelemetryLabels: labels},
 	} {
 		_, err := tracing.RunInNewSpan(context.Background(), md, modelRequest(),
-			func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) { return modelResponse(), nil })
+			func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) {
+				return modelResponse(), nil
+			})
 		if err != nil {
 			t.Fatal(err)
 		}

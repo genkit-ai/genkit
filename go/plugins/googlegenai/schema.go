@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/status"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 

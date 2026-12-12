@@ -22,28 +22,28 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 )
 
-// translateImagenCandidates translates the image generation response to [*ai.ModelResponse]
-func translateImagenCandidates(images []*genai.GeneratedImage) *ai.ModelResponse {
-	m := &ai.ModelResponse{}
-	m.FinishReason = ai.FinishReasonStop
+// translateImagenCandidates translates the image generation response to [*genkit.ModelResponse]
+func translateImagenCandidates(images []*genai.GeneratedImage) *genkit.ModelResponse {
+	m := &genkit.ModelResponse{}
+	m.FinishReason = genkit.FinishReasonStop
 
-	msg := &ai.Message{}
-	msg.Role = ai.RoleModel
+	msg := &genkit.Message{}
+	msg.Role = genkit.RoleModel
 
 	for _, img := range images {
-		msg.Content = append(msg.Content, ai.NewMediaPart(img.Image.MIMEType, "data:"+img.Image.MIMEType+";base64,"+base64.StdEncoding.EncodeToString(img.Image.ImageBytes)))
+		msg.Content = append(msg.Content, genkit.NewMediaPart(img.Image.MIMEType, "data:"+img.Image.MIMEType+";base64,"+base64.StdEncoding.EncodeToString(img.Image.ImageBytes)))
 	}
 
 	m.Message = msg
 	return m
 }
 
-// translateImagenResponse translates [*genai.GenerateImagesResponse] to an [*ai.ModelResponse]
-func translateImagenResponse(resp *genai.GenerateImagesResponse) *ai.ModelResponse {
+// translateImagenResponse translates [*genai.GenerateImagesResponse] to an [*genkit.ModelResponse]
+func translateImagenResponse(resp *genai.GenerateImagesResponse) *genkit.ModelResponse {
 	return translateImagenCandidates(resp.GeneratedImages)
 }
 
@@ -53,13 +53,13 @@ func generateImage(
 	ctx context.Context,
 	client *genai.Client,
 	model string,
-	input *ai.ModelRequest,
+	input *genkit.ModelRequest,
 	gic *genai.GenerateImagesConfig,
-	cb func(context.Context, *ai.ModelResponseChunk) error,
-) (*ai.ModelResponse, error) {
+	cb func(context.Context, *genkit.ModelResponseChunk) error,
+) (*genkit.ModelResponse, error) {
 	var userPrompt string
 	for _, m := range input.Messages {
-		if m.Role == ai.RoleUser {
+		if m.Role == genkit.RoleUser {
 			userPrompt += m.Text()
 		}
 	}

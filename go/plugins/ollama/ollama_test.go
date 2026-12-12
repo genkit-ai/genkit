@@ -31,63 +31,62 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
-var _ api.Plugin = (*Ollama)(nil)
-var _ api.DynamicPlugin = (*Ollama)(nil)
+var _ genkit.Plugin = (*Ollama)(nil)
+var _ genkit.DynamicPlugin = (*Ollama)(nil)
 
 func TestConcatMessages(t *testing.T) {
 	tests := []struct {
 		name     string
-		messages []*ai.Message
-		roles    []ai.Role
+		messages []*genkit.Message
+		roles    []genkit.Role
 		want     string
 	}{
 		{
 			name: "Single message with matching role",
-			messages: []*ai.Message{
+			messages: []*genkit.Message{
 				{
-					Role:    ai.RoleUser,
-					Content: []*ai.Part{ai.NewTextPart("Hello, how are you?")},
+					Role:    genkit.RoleUser,
+					Content: []*genkit.Part{genkit.NewTextPart("Hello, how are you?")},
 				},
 			},
-			roles: []ai.Role{ai.RoleUser},
+			roles: []genkit.Role{genkit.RoleUser},
 			want:  "Hello, how are you?",
 		},
 		{
 			name: "Multiple messages with mixed roles",
-			messages: []*ai.Message{
+			messages: []*genkit.Message{
 				{
-					Role:    ai.RoleUser,
-					Content: []*ai.Part{ai.NewTextPart("Tell me a joke.")},
+					Role:    genkit.RoleUser,
+					Content: []*genkit.Part{genkit.NewTextPart("Tell me a joke.")},
 				},
 				{
-					Role:    ai.RoleModel,
-					Content: []*ai.Part{ai.NewTextPart("Why did the scarecrow win an award? Because he was outstanding in his field!")},
+					Role:    genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewTextPart("Why did the scarecrow win an award? Because he was outstanding in his field!")},
 				},
 			},
-			roles: []ai.Role{ai.RoleModel},
+			roles: []genkit.Role{genkit.RoleModel},
 			want:  "Why did the scarecrow win an award? Because he was outstanding in his field!",
 		},
 		{
 			name: "No matching role",
-			messages: []*ai.Message{
+			messages: []*genkit.Message{
 				{
-					Role:    ai.RoleUser,
-					Content: []*ai.Part{ai.NewTextPart("Any suggestions?")},
+					Role:    genkit.RoleUser,
+					Content: []*genkit.Part{genkit.NewTextPart("Any suggestions?")},
 				},
 			},
-			roles: []ai.Role{ai.RoleSystem},
+			roles: []genkit.Role{genkit.RoleSystem},
 			want:  "",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			input := &ai.ModelRequest{Messages: tt.messages}
+			input := &genkit.ModelRequest{Messages: tt.messages}
 			got := concatMessages(input, tt.roles)
 			if got != tt.want {
 				t.Errorf("concatMessages() = %q, want %q", got, tt.want)
@@ -100,14 +99,14 @@ func TestTranslateGenerateChunk(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   string
-		want    *ai.ModelResponseChunk
+		want    *genkit.ModelResponseChunk
 		wantErr bool
 	}{
 		{
 			name:  "Valid JSON response",
 			input: `{"model": "my-model", "created_at": "2024-06-20T12:34:56Z", "response": "This is a test response."}`,
-			want: &ai.ModelResponseChunk{
-				Content: []*ai.Part{ai.NewTextPart("This is a test response.")},
+			want: &genkit.ModelResponseChunk{
+				Content: []*genkit.Part{genkit.NewTextPart("This is a test response.")},
 			},
 			wantErr: false,
 		},
@@ -134,7 +133,7 @@ func TestTranslateGenerateChunk(t *testing.T) {
 }
 
 // Helper function to compare content
-func equalContent(a, b []*ai.Part) bool {
+func equalContent(a, b []*genkit.Part) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -162,7 +161,7 @@ func newTestOllama(serverAddress string) *Ollama {
 	return o
 }
 
-func modelSupportsMetadata(t *testing.T, desc api.ActionDesc) map[string]any {
+func modelSupportsMetadata(t *testing.T, desc action.Desc) map[string]any {
 	t.Helper()
 	modelMetadata, ok := desc.Metadata["model"].(map[string]any)
 	if !ok {
@@ -253,7 +252,10 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			actions := o.ListActions(context.Background())
+			actions, err := o.ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			if len(actions) != 2 {
 				t.Fatalf("ListActions() returned %d actions, want 2", len(actions))
@@ -276,7 +278,10 @@ func TestDynamicPlugin(t *testing.T) {
 
 		t.Run("server unreachable", func(t *testing.T) {
 			o := newTestOllama("http://localhost:0")
-			actions := o.ListActions(context.Background())
+			actions, err := o.ListActions(context.Background())
+			if err == nil {
+				t.Error("ListActions() error = nil, want one when the server is unreachable")
+			}
 			if actions != nil {
 				t.Errorf("ListActions() should return nil when server is unreachable, got %v", actions)
 			}
@@ -294,7 +299,10 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			actions := newTestOllama(server.URL).ListActions(context.Background())
+			actions, err := newTestOllama(server.URL).ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
@@ -319,7 +327,10 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			actions := newTestOllama(server.URL).ListActions(context.Background())
+			actions, err := newTestOllama(server.URL).ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
@@ -353,7 +364,11 @@ func TestDynamicPlugin(t *testing.T) {
 
 			o := newTestOllama(server.URL)
 			for range 3 {
-				if actions := o.ListActions(t.Context()); len(actions) != 1 {
+				actions, err := o.ListActions(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(actions) != 1 {
 					t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 				}
 			}
@@ -380,10 +395,14 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			if actions := o.ListActions(t.Context()); len(actions) != 1 {
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
-			action := o.ResolveAction(api.ActionTypeModel, "dynamic-model")
+			action := o.ResolveAction(action.TypeModel, "dynamic-model")
 			if action == nil {
 				t.Fatal("ResolveAction() returned nil")
 			}
@@ -416,11 +435,15 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			if actions := o.ListActions(t.Context()); len(actions) != 1 {
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
 
-			resolved := o.ResolveAction(api.ActionTypeModel, "moondream")
+			resolved := o.ResolveAction(action.TypeModel, "moondream")
 			if resolved == nil {
 				t.Fatal("ResolveAction() returned nil")
 			}
@@ -429,12 +452,9 @@ func TestDynamicPlugin(t *testing.T) {
 				t.Errorf("resolved supports = %v, want detected tools=false and media=true", resolvedSupports)
 			}
 
-			g := genkit.Init(t.Context())
+			g := genkit.MustInit(t.Context())
 			defined := o.DefineModel(g, ModelDefinition{Name: "moondream", Type: "chat"}, nil)
-			definedAction, ok := defined.(api.Action)
-			if !ok {
-				t.Fatal("defined model does not implement api.Action")
-			}
+			definedAction := defined
 			definedSupports := modelSupportsMetadata(t, definedAction.Desc())
 			if definedSupports["tools"] != false || definedSupports["media"] != true {
 				t.Errorf("defined supports = %v, want detected tools=false and media=true", definedSupports)
@@ -466,7 +486,10 @@ func TestDynamicPlugin(t *testing.T) {
 
 			o := newTestOllama(server.URL)
 			for range 2 {
-				actions := o.ListActions(t.Context())
+				actions, err := o.ListActions(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
 				if len(actions) != 1 {
 					t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 				}
@@ -484,7 +507,10 @@ func TestDynamicPlugin(t *testing.T) {
 			o.capabilitiesCache["recovering-model"] = entry
 			o.capMu.Unlock()
 
-			actions := o.ListActions(t.Context())
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() after recovery returned %d actions, want 1", len(actions))
 			}
@@ -516,8 +542,14 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			result := make(chan []api.ActionDesc, 1)
-			go func() { result <- newTestOllama(server.URL).ListActions(t.Context()) }()
+			result := make(chan []action.Desc, 1)
+			go func() {
+				actions, err := newTestOllama(server.URL).ListActions(t.Context())
+				if err != nil {
+					t.Error(err)
+				}
+				result <- actions
+			}()
 			for range 2 {
 				select {
 				case <-started:
@@ -566,8 +598,14 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			result := make(chan []api.ActionDesc, 1)
-			go func() { result <- newTestOllama(server.URL).ListActions(t.Context()) }()
+			result := make(chan []action.Desc, 1)
+			go func() {
+				actions, err := newTestOllama(server.URL).ListActions(t.Context())
+				if err != nil {
+					t.Error(err)
+				}
+				result <- actions
+			}()
 			for range maxConcurrentCapabilityQueries {
 				select {
 				case <-started:
@@ -606,7 +644,11 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			if actions := newTestOllama(server.URL).ListActions(ctx); actions != nil {
+			actions, err := newTestOllama(server.URL).ListActions(ctx)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("ListActions() error = %v, want context.Canceled", err)
+			}
+			if actions != nil {
 				t.Fatalf("ListActions() returned partial actions after cancellation: %v", actions)
 			}
 		})
@@ -616,7 +658,7 @@ func TestDynamicPlugin(t *testing.T) {
 		o := newTestOllama("http://localhost:11434")
 
 		t.Run("model action type", func(t *testing.T) {
-			action := o.ResolveAction(api.ActionTypeModel, "llama3:latest")
+			action := o.ResolveAction(action.TypeModel, "llama3:latest")
 			if action == nil {
 				t.Fatal("ResolveAction() returned nil for model type")
 			}
@@ -627,7 +669,7 @@ func TestDynamicPlugin(t *testing.T) {
 		})
 
 		t.Run("non-model action type", func(t *testing.T) {
-			action := o.ResolveAction(api.ActionTypeExecutablePrompt, "llama3:latest")
+			action := o.ResolveAction(action.TypeExecutablePrompt, "llama3:latest")
 			if action != nil {
 				t.Error("ResolveAction() should return nil for non-model action type")
 			}
@@ -637,7 +679,7 @@ func TestDynamicPlugin(t *testing.T) {
 			server := httptest.NewServer(http.NotFoundHandler())
 			defer server.Close()
 
-			action := newTestOllama(server.URL).ResolveAction(api.ActionTypeModel, "brand-new-model")
+			action := newTestOllama(server.URL).ResolveAction(action.TypeModel, "brand-new-model")
 			if action == nil {
 				t.Fatal("ResolveAction() returned nil for model type")
 			}
@@ -656,7 +698,7 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := &Ollama{ServerAddress: server.URL}
-			action := o.ResolveAction(api.ActionTypeModel, "new-model")
+			action := o.ResolveAction(action.TypeModel, "new-model")
 			if action == nil {
 				t.Fatal("ResolveAction() returned nil for model type")
 			}
@@ -672,14 +714,11 @@ func TestDynamicPlugin(t *testing.T) {
 
 	t.Run("newModel", func(t *testing.T) {
 		o := newTestOllama("http://localhost:11434")
-		model := o.newModel("test-model", ai.ModelOptions{Supports: &defaultOllamaSupports})
+		model := o.newModel("test-model", genkit.ModelOptions{Supports: &defaultOllamaSupports})
 		if model == nil {
 			t.Fatal("newModel() returned nil")
 		}
-		action, ok := model.(api.Action)
-		if !ok {
-			t.Fatal("newModel() result does not implement api.Action")
-		}
+		action := model
 		desc := action.Desc()
 		if desc.Name != "ollama/test-model" {
 			t.Errorf("newModel() name = %q, want %q", desc.Name, "ollama/test-model")
@@ -756,7 +795,7 @@ func TestTranslateChatResponse(t *testing.T) {
 		name            string
 		input           string
 		thinkingEnabled bool
-		want            *ai.ModelResponse
+		want            *genkit.ModelResponse
 		wantReasoning   string
 		wantErr         bool
 	}{
@@ -764,12 +803,12 @@ func TestTranslateChatResponse(t *testing.T) {
 			name:            "Thinking field present (always honored regardless of thinkingEnabled)",
 			input:           `{"model": "deepseek-r1", "created_at": "2024-06-20T12:34:56Z", "message": {"role": "assistant", "content": "Hello", "thinking": "I should say hello"}}`,
 			thinkingEnabled: false,
-			want: &ai.ModelResponse{
-				Message: &ai.Message{
-					Role: ai.RoleModel,
-					Content: []*ai.Part{
-						ai.NewReasoningPart("I should say hello", nil),
-						ai.NewTextPart("Hello"),
+			want: &genkit.ModelResponse{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewReasoningPart("I should say hello", nil),
+						genkit.NewTextPart("Hello"),
 					},
 				},
 			},
@@ -779,12 +818,12 @@ func TestTranslateChatResponse(t *testing.T) {
 			name:            "Thinking in content tag with thinking enabled",
 			input:           `{"model": "deepseek-r1", "created_at": "2024-06-20T12:34:56Z", "message": {"role": "assistant", "content": "<think>I should say hello</think>Hello"}}`,
 			thinkingEnabled: true,
-			want: &ai.ModelResponse{
-				Message: &ai.Message{
-					Role: ai.RoleModel,
-					Content: []*ai.Part{
-						ai.NewReasoningPart("I should say hello", nil),
-						ai.NewTextPart("Hello"),
+			want: &genkit.ModelResponse{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewReasoningPart("I should say hello", nil),
+						genkit.NewTextPart("Hello"),
 					},
 				},
 			},
@@ -794,11 +833,11 @@ func TestTranslateChatResponse(t *testing.T) {
 			name:            "Think tags in content NOT parsed when thinking disabled",
 			input:           `{"model": "llama3", "created_at": "2024-06-20T12:34:56Z", "message": {"role": "assistant", "content": "<think>Not reasoning</think>Hello"}}`,
 			thinkingEnabled: false,
-			want: &ai.ModelResponse{
-				Message: &ai.Message{
-					Role: ai.RoleModel,
-					Content: []*ai.Part{
-						ai.NewTextPart("<think>Not reasoning</think>Hello"),
+			want: &genkit.ModelResponse{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewTextPart("<think>Not reasoning</think>Hello"),
 					},
 				},
 			},
@@ -808,12 +847,12 @@ func TestTranslateChatResponse(t *testing.T) {
 			name:            "Thinking in thinking tag with thinking enabled",
 			input:           `{"model": "ollama-model", "created_at": "2024-06-20T12:34:56Z", "message": {"role": "assistant", "content": "<thinking>I am thinking</thinking>Hello"}}`,
 			thinkingEnabled: true,
-			want: &ai.ModelResponse{
-				Message: &ai.Message{
-					Role: ai.RoleModel,
-					Content: []*ai.Part{
-						ai.NewReasoningPart("I am thinking", nil),
-						ai.NewTextPart("Hello"),
+			want: &genkit.ModelResponse{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewReasoningPart("I am thinking", nil),
+						genkit.NewTextPart("Hello"),
 					},
 				},
 			},
@@ -823,12 +862,12 @@ func TestTranslateChatResponse(t *testing.T) {
 			name:            "Multiple thinking blocks",
 			input:           `{"model": "ollama-model", "created_at": "2024-06-20T12:34:56Z", "message": {"role": "assistant", "content": "<think>First</think><think>Second</think>Hello"}}`,
 			thinkingEnabled: true,
-			want: &ai.ModelResponse{
-				Message: &ai.Message{
-					Role: ai.RoleModel,
-					Content: []*ai.Part{
-						ai.NewReasoningPart("First\n\nSecond", nil),
-						ai.NewTextPart("Hello"),
+			want: &genkit.ModelResponse{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewReasoningPart("First\n\nSecond", nil),
+						genkit.NewTextPart("Hello"),
 					},
 				},
 			},
@@ -838,11 +877,11 @@ func TestTranslateChatResponse(t *testing.T) {
 			name:            "Only thinking in content",
 			input:           `{"model": "deepseek-r1", "created_at": "2024-06-20T12:34:56Z", "message": {"role": "assistant", "content": "<think>Just thinking</think>"}}`,
 			thinkingEnabled: true,
-			want: &ai.ModelResponse{
-				Message: &ai.Message{
-					Role: ai.RoleModel,
-					Content: []*ai.Part{
-						ai.NewReasoningPart("Just thinking", nil),
+			want: &genkit.ModelResponse{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewReasoningPart("Just thinking", nil),
 					},
 				},
 			},
@@ -852,11 +891,11 @@ func TestTranslateChatResponse(t *testing.T) {
 			name:            "No thinking",
 			input:           `{"model": "llama3", "created_at": "2024-06-20T12:34:56Z", "message": {"role": "assistant", "content": "Hello"}}`,
 			thinkingEnabled: false,
-			want: &ai.ModelResponse{
-				Message: &ai.Message{
-					Role: ai.RoleModel,
-					Content: []*ai.Part{
-						ai.NewTextPart("Hello"),
+			want: &genkit.ModelResponse{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewTextPart("Hello"),
 					},
 				},
 			},
@@ -1058,12 +1097,9 @@ func TestDefineModelNonChatDoesNotSupportTools(t *testing.T) {
 	defer server.Close()
 
 	o := newTestOllama(server.URL)
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	model := o.DefineModel(g, ModelDefinition{Name: "qwen2.5", Type: "generate"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != false {
 		t.Errorf("non-chat model supports tools: %v", supports)
@@ -1078,12 +1114,9 @@ func TestDefineModelPreservesStaticFallback(t *testing.T) {
 	// An unavailable capability response uses the static fallback for explicitly
 	// registered models, not the permissive dynamic fallback.
 	o.cacheModelSupports("qwen2.5", "digest-1", &defaultOllamaSupports, false)
-	g := genkit.Init(t.Context())
+	g := genkit.MustInit(t.Context())
 	model := o.DefineModel(g, ModelDefinition{Name: "qwen2.5", Type: "chat"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != true {
 		t.Errorf("defined model supports = %v, want static tools fallback", supports)
@@ -1110,15 +1143,16 @@ func TestDefineModelReusesDiscoveredCapabilities(t *testing.T) {
 	defer server.Close()
 
 	o := newTestOllama(server.URL)
-	if actions := o.ListActions(t.Context()); len(actions) != 1 {
+	actions, err := o.ListActions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 {
 		t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 	}
-	g := genkit.Init(t.Context())
+	g := genkit.MustInit(t.Context())
 	model := o.DefineModel(g, ModelDefinition{Name: "brand-new-model", Type: "chat"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != true {
 		t.Errorf("defined model supports = %v, want discovered tools capability", supports)
@@ -1176,17 +1210,17 @@ func TestGenerateReportsUsage(t *testing.T) {
 			defer server.Close()
 
 			g := &generator{model: ModelDefinition{Name: "llama3", Type: tc.modelType}, serverAddress: server.URL, timeout: 30}
-			var cb func(context.Context, *ai.ModelResponseChunk) error
+			var cb func(context.Context, *genkit.ModelResponseChunk) error
 			if tc.stream {
-				cb = func(context.Context, *ai.ModelResponseChunk) error { return nil }
+				cb = func(context.Context, *genkit.ModelResponseChunk) error { return nil }
 			}
-			resp, err := g.generate(t.Context(), &ai.ModelRequest{
-				Messages: []*ai.Message{ai.NewUserTextMessage("hello")},
+			resp, err := g.generate(t.Context(), &genkit.ModelRequest{
+				Messages: []*genkit.Message{genkit.NewUserTextMessage("hello")},
 			}, cb)
 			if err != nil {
 				t.Fatalf("generate() error = %v", err)
 			}
-			want := ai.GenerationUsage{InputTokens: 26, CachedContentTokens: 20, OutputTokens: 9, TotalTokens: 35}
+			want := genkit.GenerationUsage{InputTokens: 26, CachedContentTokens: 20, OutputTokens: 9, TotalTokens: 35}
 			if resp.Usage == nil || !reflect.DeepEqual(*resp.Usage, want) {
 				t.Errorf("Usage = %+v, want %+v", resp.Usage, want)
 			}
@@ -1204,7 +1238,7 @@ func TestGenerateReportsUsage(t *testing.T) {
 // the cache, which would report more cached tokens than input tokens.
 func TestUsageInputCoversCache(t *testing.T) {
 	got := ollamaUsage{PromptEvalCachedCount: 20, EvalCount: 9}.toGenkit()
-	want := &ai.GenerationUsage{InputTokens: 20, CachedContentTokens: 20, OutputTokens: 9, TotalTokens: 29}
+	want := &genkit.GenerationUsage{InputTokens: 20, CachedContentTokens: 20, OutputTokens: 9, TotalTokens: 29}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("toGenkit() = %+v, want %+v", got, want)
 	}
@@ -1255,12 +1289,16 @@ func TestHeadersAndHTTPClientReachEveryEndpoint(t *testing.T) {
 			return http.DefaultTransport.RoundTrip(req)
 		})},
 	}
-	g := genkit.Init(t.Context(), genkit.WithPlugins(o))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(o))
 
-	if actions := o.ListActions(t.Context()); len(actions) != 1 {
+	actions, err := o.ListActions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 {
 		t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 	}
-	req := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hello")}}
+	req := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hello")}}
 	for _, typ := range []string{"chat", "generate"} {
 		m := o.DefineModel(g, ModelDefinition{Name: "llama3-" + typ, Type: typ}, nil)
 		if _, err := m.Generate(t.Context(), req, nil); err != nil {
@@ -1268,7 +1306,7 @@ func TestHeadersAndHTTPClientReachEveryEndpoint(t *testing.T) {
 		}
 	}
 	e := o.DefineEmbedder(g, "all-minilm", 1, nil)
-	if _, err := e.Embed(t.Context(), &ai.EmbedRequest{Input: []*ai.Document{ai.DocumentFromText("test", nil)}}); err != nil {
+	if _, err := e.Embed(t.Context(), &genkit.EmbedRequest{Input: []*genkit.Document{genkit.DocumentFromText("test", nil)}}); err != nil {
 		t.Fatalf("Embed() error = %v", err)
 	}
 
@@ -1298,7 +1336,7 @@ func TestGenerateTimeoutWithHTTPClient(t *testing.T) {
 		timeout:       1,
 		client:        &http.Client{},
 	}
-	_, err := g.generate(t.Context(), &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hello")}}, nil)
+	_, err := g.generate(t.Context(), &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hello")}}, nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("generate() error = %v, want context.DeadlineExceeded", err)
 	}
@@ -1339,8 +1377,116 @@ func TestAPIKeyFromEnvironment(t *testing.T) {
 	}
 }
 
+// TestGenerateSendsToolResponseContent pins how tool responses reach the
+// model: one tool message per response, named for its tool, with text
+// content after the output, and the inline images of every response in one
+// user message after the tool messages. Content was once dropped, so a tool
+// that answers in content alone, as MCP tools do, reached the model as
+// "null", and parallel responses were run together in one message.
+func TestGenerateSendsToolResponseContent(t *testing.T) {
+	var body struct {
+		Messages []map[string]any `json:"messages"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decoding request body: %v", err)
+		}
+		fmt.Fprint(w, `{"model":"llava","message":{"role":"assistant","content":"ok"},"done":true}`)
+	}))
+	defer server.Close()
+
+	g := &generator{model: ModelDefinition{Name: "llava", Type: "chat"}, serverAddress: server.URL, timeout: 30, media: true}
+	_, err := g.generate(t.Context(), &genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserTextMessage("weather and map?"),
+		genkit.NewModelMessage(
+			genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "weather", Input: map[string]any{}}),
+			genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "map", Input: map[string]any{}}),
+		),
+		genkit.NewMessage(genkit.RoleTool, nil,
+			genkit.NewToolResponsePart(&genkit.ToolResponse{
+				Name:   "weather",
+				Output: map[string]any{"sky": "sunny"},
+				Content: []*genkit.Part{
+					genkit.NewTextPart("map attached"),
+					genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA"),
+					genkit.NewMediaPart("", "data:application/pdf;base64,JVBERi0="),
+					genkit.NewMediaPart("image/png", "https://example.com/remote.png"),
+				},
+			}),
+			genkit.NewToolResponsePart(&genkit.ToolResponse{
+				Name:    "map",
+				Content: []*genkit.Part{genkit.NewMediaPart("", "data:image/jpeg;base64,BBBB")},
+			}),
+		),
+	}}, nil)
+	if err != nil {
+		t.Fatalf("generate() error = %v", err)
+	}
+
+	want := []map[string]any{
+		{
+			"role":      "tool",
+			"tool_name": "weather",
+			"content":   "{\"sky\":\"sunny\"}\n\nmap attached\n\n[application/pdf content omitted: not supported by the model]\n\n[image/png content omitted: not supported by the model]",
+		},
+		{"role": "tool", "tool_name": "map", "content": "null"},
+		{"role": "user", "content": "Images returned by the tool calls above:", "images": []any{"AAAA", "BBBB"}},
+	}
+	if len(body.Messages) != 5 {
+		t.Fatalf("messages = %v, want user, assistant, and the three above", body.Messages)
+	}
+	if got := body.Messages[2:]; !reflect.DeepEqual(got, want) {
+		t.Errorf("messages[2:] = %v\nwant %v", got, want)
+	}
+
+	// A response with no output and text content sends the text alone.
+	_, err = g.generate(t.Context(), &genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserTextMessage("search"),
+		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "search", Input: map[string]any{}})),
+		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Name: "search", Content: []*genkit.Part{genkit.NewTextPart("first"), genkit.NewTextPart("second")},
+		})),
+	}}, nil)
+	if err != nil {
+		t.Fatalf("generate() error = %v", err)
+	}
+	if got := body.Messages[len(body.Messages)-1]["content"]; got != "first\n\nsecond" {
+		t.Errorf("tool message content = %q, want %q", got, "first\n\nsecond")
+	}
+
+	// A string output is sent as it is, not as JSON.
+	_, err = g.generate(t.Context(), &genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserTextMessage("weather"),
+		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "weather", Input: map[string]any{}})),
+		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "weather", Output: "sunny"})),
+	}}, nil)
+	if err != nil {
+		t.Fatalf("generate() error = %v", err)
+	}
+	if got := body.Messages[len(body.Messages)-1]["content"]; got != "sunny" {
+		t.Errorf("tool message content = %q, want %q", got, "sunny")
+	}
+
+	// A model that does not read images gets a note in place of each one.
+	textOnly := &generator{model: ModelDefinition{Name: "llama3", Type: "chat"}, serverAddress: server.URL, timeout: 30}
+	_, err = textOnly.generate(t.Context(), &genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserTextMessage("map?"),
+		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "map", Input: map[string]any{}})),
+		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Name: "map", Content: []*genkit.Part{genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA")},
+		})),
+	}}, nil)
+	if err != nil {
+		t.Fatalf("generate() error = %v", err)
+	}
+	last := body.Messages[len(body.Messages)-1]
+	if want := "[image/png content omitted: not supported by the model]"; last["role"] != "tool" || last["content"] != want {
+		t.Errorf("last message = %v, want the tool message with content %q", last, want)
+	}
+}
+
 func TestGenerateErrors(t *testing.T) {
-	input := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}
+	input := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}
 
 	t.Run("stops and returns the callback's error", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1353,7 +1499,7 @@ func TestGenerateErrors(t *testing.T) {
 		g := &generator{model: ModelDefinition{Name: "test-model", Type: "chat"}, serverAddress: server.URL}
 		wantErr := errors.New("client went away")
 		calls := 0
-		_, err := g.generate(t.Context(), input, func(context.Context, *ai.ModelResponseChunk) error {
+		_, err := g.generate(t.Context(), input, func(context.Context, *genkit.ModelResponseChunk) error {
 			calls++
 			return wantErr
 		})
@@ -1376,9 +1522,9 @@ func TestGenerateErrors(t *testing.T) {
 
 				g := &generator{model: ModelDefinition{Name: "llama9", Type: modelType}, serverAddress: server.URL}
 				calls := 0
-				var cb func(context.Context, *ai.ModelResponseChunk) error
+				var cb func(context.Context, *genkit.ModelResponseChunk) error
 				if stream {
-					cb = func(context.Context, *ai.ModelResponseChunk) error {
+					cb = func(context.Context, *genkit.ModelResponseChunk) error {
 						calls++
 						return nil
 					}
@@ -1409,7 +1555,7 @@ func TestGenerateErrors(t *testing.T) {
 
 			g := &generator{model: ModelDefinition{Name: "test-model", Type: tc.modelType}, serverAddress: server.URL}
 			calls := 0
-			_, err := g.generate(t.Context(), input, func(context.Context, *ai.ModelResponseChunk) error {
+			_, err := g.generate(t.Context(), input, func(context.Context, *genkit.ModelResponseChunk) error {
 				calls++
 				return nil
 			})
@@ -1450,7 +1596,7 @@ func TestGenerateErrors(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 		g := &generator{model: ModelDefinition{Name: "test-model", Type: "chat"}, serverAddress: server.URL}
-		_, err := g.generate(ctx, input, func(context.Context, *ai.ModelResponseChunk) error { return nil })
+		_, err := g.generate(ctx, input, func(context.Context, *genkit.ModelResponseChunk) error { return nil })
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("generate() error = %v, want %v", err, context.DeadlineExceeded)
 		}

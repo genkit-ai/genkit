@@ -42,11 +42,10 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/otelgenai"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/plugins/otelgenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 func main() {
@@ -63,14 +62,17 @@ func main() {
 		EmitToolSpans:        true,
 	}))
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// One-shot generate: produces a gen_ai chat span (plus its enclosing
 	// generate span) that you can inspect in Jaeger or the Dev UI. The deferred
 	// shutdown flushes it before exit.
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("Tell me a short, clean joke about OpenTelemetry."))
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithPrompt("Tell me a short, clean joke about OpenTelemetry."))
 	if err != nil {
 		log.Fatalf("failed to generate joke: %v", err)
 	}
