@@ -45,6 +45,7 @@ This reference documents the following packages:
 | **[@genkit-ai/firebase](modules/_genkit-ai_firebase.html)**         | Firebase integration (auth, Firestore, Cloud Functions).                 |
 | **[@genkit-ai/google-cloud](modules/_genkit-ai_google-cloud.html)** | Google Cloud monitoring and telemetry.                                   |
 | **[@genkit-ai/ollama](modules/genkitx-ollama.html)**                | Ollama local model plugin.                                               |
+| **[genkitx-upstash](modules/genkitx-upstash.html)**                 | Upstash Redis durable streaming plugin.                                  |
 | **[@genkit-ai/mcp](modules/_genkit-ai_mcp.html)**                   | Model Context Protocol (MCP) plugin.                                     |
 | **[@genkit-ai/anthropic](modules/_genkit-ai_anthropic.html)**       | Anthropic (Claude) model plugin.                                         |
 | **[@genkit-ai/compat-oai](modules/_genkit-ai_compat-oai.html)**     | OpenAI-compatible model plugin.                                          |

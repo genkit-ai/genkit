@@ -54,6 +54,7 @@ bump_version js/genkit genkit
 bump_version js/plugins/firebase @genkit-ai/firebase firebase-v
 bump_version js/plugins/google-cloud @genkit-ai/google-cloud google-cloud-v
 bump_version js/plugins/ollama genkitx-ollama
+bump_version js/plugins/upstash genkitx-upstash
 bump_version js/plugins/vertexai @genkit-ai/vertexai vertexai-v
 bump_version js/plugins/mcp @genkit-ai/mcp mcp-v
 bump_version js/plugins/compat-oai @genkit-ai/compat-oai compat-oai-v
