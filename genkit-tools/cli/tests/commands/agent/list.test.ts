@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentList } from '../../../src/commands/agent/list.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeAction } from '../../fixtures/actions.js';
+import { makeAction, makeAgentAction } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -66,14 +66,11 @@ describe('agent list command', () => {
 
   it('lists only agent actions in a formatted table', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/agent/supportAgent': makeAction({
-        key: '/agent/supportAgent',
-        name: 'supportAgent',
-        description: 'Handles support requests',
-        metadata: {
-          agent: { stateManagement: 'server', abortable: true },
-        },
-      }),
+      '/agent/supportAgent': makeAgentAction(
+        'supportAgent',
+        { stateManagement: 'server', abortable: true },
+        { description: 'Handles support requests' }
+      ),
       '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
     });
 
@@ -92,14 +89,11 @@ describe('agent list command', () => {
 
   it('supports --json with --fields projection', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/agent/supportAgent': makeAction({
-        key: '/agent/supportAgent',
-        name: 'supportAgent',
-        description: 'Handles support requests',
-        metadata: {
-          agent: { stateManagement: 'client', abortable: false },
-        },
-      }),
+      '/agent/supportAgent': makeAgentAction(
+        'supportAgent',
+        { stateManagement: 'client', abortable: false },
+        { description: 'Handles support requests' }
+      ),
     });
 
     await agentList.parseAsync([
@@ -128,18 +122,12 @@ describe('agent list command', () => {
 
   it('outputs full agent summaries and omits absent optional fields when --json is set', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/agent/supportAgent': makeAction({
-        key: '/agent/supportAgent',
-        name: 'supportAgent',
-        description: 'Handles support requests',
-        metadata: {
-          agent: { stateManagement: 'server', abortable: true },
-        },
-      }),
-      '/agent/basicAgent': makeAction({
-        key: '/agent/basicAgent',
-        name: 'basicAgent',
-      }),
+      '/agent/supportAgent': makeAgentAction(
+        'supportAgent',
+        { stateManagement: 'server', abortable: true },
+        { description: 'Handles support requests' }
+      ),
+      '/agent/basicAgent': makeAgentAction('basicAgent'),
     });
 
     await agentList.parseAsync(['node', 'list', '--json']);
@@ -183,8 +171,9 @@ describe('agent list command', () => {
 
   it('forwards -- <command...> to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({});
-    process.argv = ['node', 'genkit', 'agent', 'list', '--', 'npm', 'start'];
-    await agentList.parseAsync(['node', 'list', '--', 'npm', 'start']);
+    const args = ['--', 'npm', 'start'];
+    process.argv = ['node', 'genkit', 'agent', 'list', ...args];
+    await agentList.parseAsync(['node', 'list', ...args]);
     expect(runWithManager).toHaveBeenCalledWith(
       '/mock/project/root',
       expect.any(Function),
