@@ -301,6 +301,24 @@ describe('Vertex AI Lyria', () => {
       );
     });
 
+    it('sends config fields it does not know to lyria-3 models', async () => {
+      mockFetchResponse({ status: 'completed', steps: [] });
+      const model = defineModel(
+        Object.keys(KNOWN_LYRIA_INTERACTIONS_MODELS)[0],
+        defaultRegionalClientOptions
+      );
+      await model.run({
+        messages: [{ role: 'user', content: [{ text: prompt }] }],
+        config: { location: 'global', generation_config: { seed: 1 } },
+      });
+      const [url, options] = fetchStub.lastCall.args;
+      const body = JSON.parse(options.body);
+      assert.deepStrictEqual(body.generation_config, { seed: 1 });
+      // The location picks the endpoint and isn't sent in the body.
+      assert.strictEqual(body.location, undefined);
+      assert.ok(url.includes('/locations/global/'));
+    });
+
     it('should handle location override', async () => {
       mockFetchResponse(mockPrediction);
       const request: GenerateRequest<typeof LyriaConfigSchema> = {
