@@ -29,6 +29,7 @@ import {
   resolveActionKey,
   toActionDetail,
 } from '../../utils/actions.js';
+import { extractAgentMetadata } from '../../utils/agent-metadata.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
 import {
@@ -37,7 +38,6 @@ import {
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
 import { writeStdout } from '../../utils/output.js';
-import { extractAgentMetadata } from './agent-metadata.js';
 
 export const AGENT_VIEW_JSON_FIELDS = [
   'key',

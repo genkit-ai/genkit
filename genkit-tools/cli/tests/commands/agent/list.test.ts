@@ -126,6 +126,43 @@ describe('agent list command', () => {
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
 
+  it('outputs full agent summaries and omits absent optional fields when --json is set', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/agent/supportAgent': makeAction({
+        key: '/agent/supportAgent',
+        name: 'supportAgent',
+        description: 'Handles support requests',
+        metadata: {
+          agent: { stateManagement: 'server', abortable: true },
+        },
+      }),
+      '/agent/basicAgent': makeAction({
+        key: '/agent/basicAgent',
+        name: 'basicAgent',
+      }),
+    });
+
+    await agentList.parseAsync(['node', 'list', '--json']);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        [
+          { key: '/agent/basicAgent', name: 'basicAgent' },
+          {
+            key: '/agent/supportAgent',
+            name: 'supportAgent',
+            description: 'Handles support requests',
+            stateManagement: 'server',
+            abortable: true,
+          },
+        ],
+        undefined,
+        2
+      )
+    );
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
   it('writes an empty-state message to stderr when no agents exist', async () => {
     mockManager.listActions.mockResolvedValue({});
 
@@ -144,7 +181,7 @@ describe('agent list command', () => {
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
 
-  it('forwards -- <command...> and ignores trailing --', async () => {
+  it('forwards -- <command...> to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({});
     process.argv = ['node', 'genkit', 'agent', 'list', '--', 'npm', 'start'];
     await agentList.parseAsync(['node', 'list', '--', 'npm', 'start']);
@@ -153,9 +190,10 @@ describe('agent list command', () => {
       expect.any(Function),
       { runtimeCommand: ['npm', 'start'], auth: undefined }
     );
+  });
 
-    vi.clearAllMocks();
-    agentList.args = [];
+  it('ignores a trailing -- with no runtime command arguments', async () => {
+    mockManager.listActions.mockResolvedValue({});
     process.argv = ['node', 'genkit', 'agent', 'list', '--'];
     await agentList.parseAsync(['node', 'list', '--']);
     expect(runWithManager).toHaveBeenCalledWith(

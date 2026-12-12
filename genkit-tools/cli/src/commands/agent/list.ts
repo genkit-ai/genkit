@@ -23,6 +23,7 @@ import {
   type RuntimeCommandOptions,
 } from '../../utils/action-cli.js';
 import { filterActions, toActionSummary } from '../../utils/actions.js';
+import { extractAgentMetadata } from '../../utils/agent-metadata.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
 import {
@@ -32,7 +33,6 @@ import {
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
-import { extractAgentMetadata } from './agent-metadata.js';
 
 export const AGENT_LIST_JSON_FIELDS = [
   'key',

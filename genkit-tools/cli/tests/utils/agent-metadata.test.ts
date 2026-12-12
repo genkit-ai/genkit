@@ -15,8 +15,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { extractAgentMetadata } from '../../../src/commands/agent/agent-metadata.js';
-import { makeAction } from '../../fixtures/actions.js';
+import { extractAgentMetadata } from '../../src/utils/agent-metadata.js';
+import { makeAction } from '../fixtures/actions.js';
 
 describe('agent-metadata', () => {
   it('extracts stateManagement, abortable, and stateSchema from action.metadata.agent', () => {
