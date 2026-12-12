@@ -201,7 +201,6 @@ func NewBackgroundModel[Config any](
 	fn := chainModelMiddleware(
 		normalizeConfig[Config](name, o.Versions),
 		simulateSystemPrompt(mopts, nil),
-		augmentWithContext(mopts, nil),
 		validateSupport(name, mopts),
 	)(backgroundModelToModelFn(typedStartFn))
 

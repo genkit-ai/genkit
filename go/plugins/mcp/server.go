@@ -560,12 +560,12 @@ func toolHandler(t genkit.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 		if err != nil {
 			return errorResult(fmt.Errorf("invalid arguments: %w", err)), nil
 		}
-		resp, err := t.RunRawMultipart(withRequest(ctx, req.Session, req.Params.GetProgressToken()), input)
+		resp, err := t.RunRaw(withRequest(ctx, req.Session, req.Params.GetProgressToken()), input)
 		if err != nil {
 			if genkit.IsInterruptError(err) {
 				err = errors.New("the tool needs input that MCP clients cannot give it yet")
 			} else if _, isStatus := err.(*status.Error); !isStatus {
-				// Strip RunRawMultipart's tool-name wrapper so the client's
+				// Strip RunRaw's tool-name wrapper so the client's
 				// model reads the tool's own message.
 				if inner := errors.Unwrap(err); inner != nil {
 					err = inner

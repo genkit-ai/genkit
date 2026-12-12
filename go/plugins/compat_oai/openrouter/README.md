@@ -37,7 +37,7 @@ import (
 ctx := context.Background()
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(&openrouter.OpenRouter{}),
-    genkit.WithDefaultModel("openrouter/anthropic/claude-sonnet-4.5"),
+    genkit.WithDefaultModelName("openrouter/anthropic/claude-sonnet-4.5"),
 )
 if err != nil {
     log.Fatal(err)

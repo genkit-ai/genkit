@@ -90,9 +90,8 @@ type MediaPart struct {
 }
 
 // BuildState turns the request into the state and the media: one message
-// as its value, several as {role, content} records, and with documents
-// attached an object of both, so a question can name the context it is
-// about. System messages are instructions, not state, and are left out.
+// as its value, or several as {role, content} records. System messages are
+// instructions, not state, and are left out.
 //
 // Media parts of a kind the model reads become the request's media and
 // contribute nothing to the state; a media part of any other kind is
@@ -122,28 +121,14 @@ func BuildState(req *genkit.ModelRequest, stateJSON bool, reads Reads) (any, Med
 	if len(records) == 0 {
 		return nil, nil, status.Errorf(status.ErrInvalidArgument, "systemone: the request carries no state; a system message is instructions, so pass a prompt or messages too")
 	}
-	docs := make([]any, 0, len(req.Docs))
-	for _, doc := range req.Docs {
-		value, err := b.documentValue(doc)
-		if err != nil {
-			return nil, nil, err
-		}
-		if value != nil {
-			docs = append(docs, value)
-		}
-	}
-	switch {
-	case len(docs) > 0:
-		return map[string]any{"messages": records, "context": docs}, b.media, nil
-	case len(records) == 1:
+	if len(records) == 1 {
 		return records[0]["content"], b.media, nil
-	default:
-		return records, b.media, nil
 	}
+	return records, b.media, nil
 }
 
-// stateBuilder reads the state out of messages and documents, and collects
-// the media it meets on the way.
+// stateBuilder reads the state out of messages, and collects the media it
+// meets on the way.
 type stateBuilder struct {
 	reads Reads
 	media Media
@@ -280,23 +265,6 @@ func mediaURI(part *genkit.Part) (MediaPart, error) {
 		return MediaPart{}, status.Errorf(status.ErrInvalidArgument, "systemone: the media %q has no content type; a media part given by URL needs one, as genkit.NewMediaPart takes", part.Text)
 	}
 	return MediaPart{ContentType: strings.ToLower(part.ContentType), URI: part.Text}, nil
-}
-
-// documentValue is a document's contribution to the context: its content,
-// read as a message's is, or its content with its metadata when it has
-// any, so a passage keeps its title and source for a question to refer
-// to. Text stays text whatever the config says, since a retrieved passage
-// is prose, not a rendered template. A document of media alone with no
-// metadata contributes nothing beside its media.
-func (b *stateBuilder) documentValue(doc *genkit.Document) (any, error) {
-	content, err := b.messageValue(&genkit.Message{Content: doc.Content}, false)
-	if err != nil {
-		return nil, err
-	}
-	if len(doc.Metadata) == 0 {
-		return content, nil
-	}
-	return map[string]any{"content": content, "metadata": doc.Metadata}, nil
 }
 
 // inlineMedia reads a media part given as a data URL: its base64 content

@@ -286,20 +286,22 @@ func TestOpenRouterLive(t *testing.T) {
 		}
 	})
 
-	t.Run("document with data", func(t *testing.T) {
+	t.Run("structured context via data part", func(t *testing.T) {
 		type stock struct {
 			InStock Noul `json:"in_stock" jsonschema_description:"Does the context show the item the user asks about as in stock?"`
 		}
 		out, _, err := genkit.GenerateData[stock](t.Context(), g,
 			genkit.WithModelName(model),
-			genkit.WithPrompt("Is the blue kettle available?"),
-			genkit.WithDocs(&genkit.Document{Content: []*genkit.Part{genkit.NewDataPart(map[string]any{"item": "blue kettle", "stock": 12})}}))
+			genkit.WithPromptParts(genkit.NewDataPart(map[string]any{
+				"question": "Is the blue kettle available?",
+				"context":  map[string]any{"item": "blue kettle", "stock": 12},
+			})))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("in_stock: %v", out.InStock.Probability)
 		if out.InStock.Probability < 0.5 {
-			t.Errorf("in_stock = %v, want over 0.5: the data document did not reach the state", out.InStock.Probability)
+			t.Errorf("in_stock = %v, want over 0.5: the structured data did not reach the state", out.InStock.Probability)
 		}
 	})
 }

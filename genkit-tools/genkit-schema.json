@@ -884,6 +884,9 @@
         "maxTurns": {
           "type": "number"
         },
+        "maxToolConcurrency": {
+          "type": "number"
+        },
         "stepName": {
           "type": "string"
         },

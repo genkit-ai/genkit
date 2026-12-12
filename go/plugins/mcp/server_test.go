@@ -142,7 +142,7 @@ func TestServerTools(t *testing.T) {
 	}
 
 	// An object output is sent as text and structured content.
-	resp, err := byName["notes_add"].RunRawMultipart(ctx, map[string]any{"title": "milk"})
+	resp, err := byName["notes_add"].RunRaw(ctx, map[string]any{"title": "milk"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestServerTools(t *testing.T) {
 	}
 
 	// Content parts follow the output.
-	resp, err = byName["draw"].RunRawMultipart(ctx, map[string]any{})
+	resp, err = byName["draw"].RunRaw(ctx, map[string]any{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestServerToolErrorMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := out.(map[string]any)
+	res := out.Output.(map[string]any)
 	text := res["content"].([]any)[0].(map[string]any)["text"]
 	if res["isError"] != true || text != "bad input" {
 		t.Errorf("result = %v, want an error result with the tool's own message", res)
@@ -628,7 +628,7 @@ func TestServerGatewayPreservesOutputSchemaAndMeta(t *testing.T) {
 	if md["title"] != "Widget" || md["_meta"] == nil {
 		t.Errorf("gateway metadata = %v, want title and _meta", md)
 	}
-	resp, err := tl.RunRawMultipart(ctx, map[string]any{})
+	resp, err := tl.RunRaw(ctx, map[string]any{})
 	if err != nil {
 		t.Fatalf("gateway call failed: %v", err)
 	}

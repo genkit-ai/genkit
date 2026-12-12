@@ -110,7 +110,7 @@ func TestPluginConfigPrecedenceAndAttribution(t *testing.T) {
 		Opts:    []option.RequestOption{option.WithBaseURL(right.URL)},
 	}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin),
-		genkit.WithDefaultModel("openrouter/anthropic/claude-sonnet-4.5"))
+		genkit.WithDefaultModelName("openrouter/anthropic/claude-sonnet-4.5"))
 
 	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)

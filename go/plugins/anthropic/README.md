@@ -42,7 +42,7 @@ ctx := context.Background()
 g, err := genkit.Init(
     ctx,
     genkit.WithPlugins(&anthropic.Anthropic{}),
-    genkit.WithDefaultModel("anthropic/claude-sonnet-5-5"),
+    genkit.WithDefaultModelName("anthropic/claude-sonnet-5-5"),
 )
 if err != nil {
     log.Fatal(err)

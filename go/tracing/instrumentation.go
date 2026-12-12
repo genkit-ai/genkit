@@ -326,7 +326,7 @@ func WithInstrumentation(ctx context.Context, providers ...Instrumentation) cont
 	prev := scopedKey.FromContext(ctx)
 	next := slices.Clip(prev)
 	for _, p := range providers {
-		if p != nil {
+		if !base.IsNil(p) {
 			next = append(next, p)
 		}
 	}

@@ -36,7 +36,7 @@ ctx := context.Background()
 plugin := &xai.XAI{}
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
-    genkit.WithDefaultModel("xai/grok-4.5"),
+    genkit.WithDefaultModelName("xai/grok-4.5"),
 )
 if err != nil {
     log.Fatal(err)

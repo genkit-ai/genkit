@@ -74,7 +74,7 @@ func TestToolResults(t *testing.T) {
 			if tc.tool == "echo" {
 				in["text"] = "hi"
 			}
-			resp, err := clientTool(t, c, tc.tool).RunRawMultipart(ctx, in)
+			resp, err := clientTool(t, c, tc.tool).RunRaw(ctx, in)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +102,7 @@ func TestToolResults(t *testing.T) {
 
 func TestRawResult(t *testing.T) {
 	c := connect(t, WithToolResult(RawResult))
-	resp, err := clientTool(t, c, "fail").RunRawMultipart(context.Background(), map[string]any{})
+	resp, err := clientTool(t, c, "fail").RunRaw(context.Background(), map[string]any{})
 	if err != nil {
 		t.Fatal(err)
 	}

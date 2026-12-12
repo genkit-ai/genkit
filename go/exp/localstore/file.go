@@ -154,6 +154,9 @@ func NewFileSessionStore[State any](dir string, opts ...FileStoreOption) (*FileS
 	}
 	var resolved fileStoreOptions
 	for _, o := range opts {
+		if base.IsNil(o) {
+			continue
+		}
 		if err := o.applyFileStore(&resolved); err != nil {
 			return nil, err
 		}

@@ -99,7 +99,7 @@ func main() {
 	// Closing g stops the MCP server processes started by mcpPlugin.
 	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, mcpPlugin),
-		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
+		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
 	)
 	if err != nil {
 		log.Fatal(err)

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 
 	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/internal/base"
@@ -171,8 +172,8 @@ func (f *Flow[In, Out, Stream]) Run(ctx context.Context, input In) (Out, error) 
 // [FlowStreamValue.Done] is true, [FlowStreamValue.Output] holds the final
 // output and iteration ends. Otherwise [FlowStreamValue.Chunk] holds the next
 // streamed chunk.
-func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(*FlowStreamValue[Out, Stream], error) bool) {
-	return func(yield func(*FlowStreamValue[Out, Stream], error) bool) {
+func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) iter.Seq2[FlowStreamValue[Out, Stream], error] {
+	return func(yield func(FlowStreamValue[Out, Stream], error) bool) {
 		done := false
 		cb := func(ctx context.Context, s Stream) error {
 			if done {
@@ -181,7 +182,7 @@ func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if !yield(&FlowStreamValue[Out, Stream]{Chunk: s}, nil) {
+			if !yield(FlowStreamValue[Out, Stream]{Chunk: s}, nil) {
 				done = true
 				return errStop
 			}
@@ -193,9 +194,9 @@ func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(
 			return
 		}
 		if err != nil {
-			yield(nil, err)
+			yield(FlowStreamValue[Out, Stream]{}, err)
 		} else {
-			yield(&FlowStreamValue[Out, Stream]{Done: true, Output: output}, nil)
+			yield(FlowStreamValue[Out, Stream]{Done: true, Output: output}, nil)
 		}
 	}
 }

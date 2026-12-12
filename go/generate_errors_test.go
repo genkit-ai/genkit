@@ -279,7 +279,7 @@ func TestGenerateDataAbnormalFinish(t *testing.T) {
 						break
 					}
 					if v.Done {
-						final = v
+						final = &v
 					}
 				}
 				if tt.wantErr != nil {
@@ -812,7 +812,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			genkit.WithMaxTurns(1),
 		) {
 			if err != nil {
-				last, streamErr = v, err
+				last, streamErr = &v, err
 			}
 		}
 		if !errors.Is(streamErr, genkit.ErrMaxTurnsExceeded) {
@@ -836,7 +836,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			genkit.WithMaxTurns(1),
 		) {
 			if err != nil {
-				typed, streamErr = v, err
+				typed, streamErr = &v, err
 			}
 		}
 		if !errors.Is(streamErr, genkit.ErrMaxTurnsExceeded) {

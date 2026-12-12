@@ -151,7 +151,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &deepseek.DeepSeek{}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("deepseek/deepseek-v4-pro"))
 
 	if plugin.Name() != "deepseek" {
 		t.Fatalf("Name() = %q, want %q", plugin.Name(), "deepseek")
@@ -297,7 +297,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("deepseek/deepseek-v4-pro"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ context.Context, input struct {

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"genkit.dev/genkit/v2"
 	"genkit.dev/genkit/v2/internal/genkittest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -333,7 +334,7 @@ func TestDataPromptAbnormalFinish(t *testing.T) {
 						break
 					}
 					if v.Done {
-						final = v
+						final = &v
 					}
 				}
 				if tt.wantParseErr {
@@ -467,7 +468,7 @@ func TestDataPromptNoTextOutput(t *testing.T) {
 				break
 			}
 			if v.Done {
-				final = v
+				final = &v
 			}
 		}
 		if err != nil {
@@ -994,4 +995,37 @@ func TestLookupDataPrompt(t *testing.T) {
 			t.Error("expected nil for non-existent prompt")
 		}
 	})
+}
+
+func TestDataPromptExecuteStream_StringEnumSkipsPartialChunks(t *testing.T) {
+	r := genkittest.MustInit(t)
+	m := genkittest.DefineScriptModel(t, r, "test/prompt-enum-stream", genkittest.Turn{
+		Text:   "green",
+		Chunks: []string{"gr", "ee", "n"},
+	})
+
+	dp := genkit.DefineDataPrompt[any, string](r, "enumPrompt",
+		genkit.WithModel(m.Model),
+		genkit.WithPrompt("pick a color"),
+		genkit.WithOutputEnums("red", "green", "blue"),
+	)
+
+	var chunks []string
+	var final string
+	for v, err := range dp.ExecuteStream(t.Context(), nil) {
+		if err != nil {
+			t.Fatalf("ExecuteStream error: %v", err)
+		}
+		if v.Done {
+			final = v.Output
+			continue
+		}
+		chunks = append(chunks, v.Chunk)
+	}
+	if !slices.Equal(chunks, []string{"green"}) {
+		t.Errorf("chunks = %v, want [green]", chunks)
+	}
+	if final != "green" {
+		t.Errorf("final = %q, want green", final)
+	}
 }

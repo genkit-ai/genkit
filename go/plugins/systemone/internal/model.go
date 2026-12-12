@@ -62,9 +62,8 @@ type Config struct {
 // name.
 //
 // The model claims constrained output, so the loop hands it the output
-// schema untouched, and claims the system role and context so the loop
-// does not rewrite either into instruction text that would land in the
-// state.
+// schema untouched, and claims the system role so the loop does not rewrite
+// system messages into instruction text that would land in the state.
 func NewModel(c *Client, name, id string, spec Spec) *genkit.Model {
 	m := &model{client: c, id: id, reads: spec.Reads}
 	return genkit.NewModel(name, &genkit.ModelOptions{
@@ -73,7 +72,6 @@ func NewModel(c *Client, name, id string, spec Spec) *genkit.Model {
 			Media:       spec.Reads.Images || spec.Reads.Audio || spec.Reads.Video || spec.Reads.Documents,
 			Multiturn:   true,
 			SystemRole:  true,
-			Context:     true,
 			Constrained: genkit.ConstrainedSupportAll,
 			Output:      []string{genkit.OutputFormatJSON, genkit.OutputFormatEnum},
 			ContentType: []string{"application/json", "text/enum"},

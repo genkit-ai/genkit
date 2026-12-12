@@ -235,9 +235,9 @@ func TestForwardersRejectNilReceivers(t *testing.T) {
 		name string
 		call func() error
 	}{
-		{"tool RunRawMultipart", func() error {
+		{"tool RunRaw", func() error {
 			var tl *Tool[any, any]
-			_, err := tl.RunRawMultipart(ctx, nil)
+			_, err := tl.RunRaw(ctx, nil)
 			return err
 		}},
 		{"resumable tool RunRaw", func() error {

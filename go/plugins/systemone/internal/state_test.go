@@ -47,20 +47,15 @@ func TestMedia(t *testing.T) {
 			genkit.NewModelMessage(genkit.NewTextPart("Which one?")),
 			genkit.NewUserMessage(genkit.NewMediaPart("", "data:image/jpeg;base64,/9j/4AAQ"), genkit.NewMediaPart("video/mp4", mp4)),
 		},
-		Docs: []*genkit.Document{
-			{Content: []*genkit.Part{genkit.NewMediaPart("image/webp", "data:image/webp;base64,UklGRg==")}},
-			genkit.DocumentFromText("The catalog photo.", nil),
-		},
 	}
 	state, media, err := BuildState(req, false, Reads{Images: true, Audio: true, Video: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// On the native wire, each kind keeps its order, messages first, and
-	// leaves the state.
+	// On the native wire, each kind keeps its order and leaves the state.
 	body := (&Request{Media: media}).Body("m")
 	for field, want := range map[string][]string{
-		"images": {png, "data:image/jpeg;base64,/9j/4AAQ", "data:image/webp;base64,UklGRg=="},
+		"images": {png, "data:image/jpeg;base64,/9j/4AAQ"},
 		"audio":  {wav},
 		"videos": {mp4},
 	} {
@@ -74,18 +69,14 @@ func TestMedia(t *testing.T) {
 		{Kind: MediaAudio, ContentType: "audio/wav", Data: "UklGRg=="},
 		{Kind: MediaImage, ContentType: "image/jpeg", Data: "/9j/4AAQ"},
 		{Kind: MediaVideo, ContentType: "video/mp4", Data: "AAAAIGZ0eXA="},
-		{Kind: MediaImage, ContentType: "image/webp", Data: "UklGRg=="},
 	}
 	if !reflect.DeepEqual(media, wantParts) {
 		t.Errorf("media = %+v, want %+v", media, wantParts)
 	}
-	wantState := map[string]any{
-		"messages": []map[string]any{
-			{"role": "user", "content": "Is this the product?"},
-			{"role": "model", "content": "Which one?"},
-			{"role": "user", "content": ""},
-		},
-		"context": []any{"The catalog photo."},
+	wantState := []map[string]any{
+		{"role": "user", "content": "Is this the product?"},
+		{"role": "model", "content": "Which one?"},
+		{"role": "user", "content": ""},
 	}
 	if !reflect.DeepEqual(state, wantState) {
 		t.Errorf("state = %s, want %s", plugintest.JSONString(state), plugintest.JSONString(wantState))
@@ -134,10 +125,9 @@ func TestMedia(t *testing.T) {
 }
 
 func TestNoStateRefused(t *testing.T) {
-	// Documents are context for a state, not the state itself.
+	// A system message is instructions, not state.
 	_, _, err := BuildState(&genkit.ModelRequest{
 		Messages: []*genkit.Message{genkit.NewSystemTextMessage("Judge the ticket.")},
-		Docs:     []*genkit.Document{genkit.DocumentFromText("The catalog photo.", nil)},
 	}, false, Reads{Images: true})
 	if err == nil || !strings.Contains(err.Error(), "no state") {
 		t.Errorf("error = %v, want a request without messages refused", err)

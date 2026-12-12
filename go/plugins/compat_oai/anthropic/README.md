@@ -47,7 +47,7 @@ ctx := context.Background()
 plugin := &anthropic.Anthropic{}
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
-    genkit.WithDefaultModel("anthropic/claude-haiku-4-5-20251001"),
+    genkit.WithDefaultModelName("anthropic/claude-haiku-4-5-20251001"),
 )
 if err != nil {
     log.Fatal(err)

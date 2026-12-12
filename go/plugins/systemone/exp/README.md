@@ -205,9 +205,6 @@ the messages.
 - Several messages are sent as an array of `{role, content}` records, roles
   included, so a question can refer to what the user said and what the model
   said.
-- With documents attached, the state is `{messages, context}`, each document as
-  its content, read as a message's is, or as `{content, metadata}` when it has
-  metadata.
 
 A prompt template renders text, so a template that renders JSON needs
 `stateJSON: true` in its config to produce an object state.
@@ -217,8 +214,7 @@ Tools are rejected: the model never calls anything.
 ### Media
 
 Media parts become the request's media, by kind: images go in `images`, audio
-in `audio`, and video in `videos`, each in the order its parts appear, messages
-first and documents after. The servers place them before the state, and the
+in `audio`, and video in `videos`, each in the order its parts appear. The servers place them before the state, and the
 text of the same messages stays the state; a message of media alone is a turn
 with empty text. A request may carry media and no text, except to Ollama. Media
 goes out as a base64 data URL, or as raw base64 to Ollama; a part given as a URL

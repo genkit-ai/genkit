@@ -183,13 +183,16 @@ func TestReflectionServer(t *testing.T) {
 }
 
 func TestWithReflectionPort(t *testing.T) {
-	t.Run("rejects being set twice", func(t *testing.T) {
+	t.Run("last value wins when set twice", func(t *testing.T) {
 		opts := &genkitOptions{}
 		if err := WithReflectionPort(3200).apply(opts); err != nil {
 			t.Fatal(err)
 		}
-		if err := WithReflectionPort(3300).apply(opts); err == nil {
-			t.Fatal("expected an error when set twice")
+		if err := WithReflectionPort(3300).apply(opts); err != nil {
+			t.Fatal(err)
+		}
+		if opts.ReflectionPort == nil || *opts.ReflectionPort != 3300 {
+			t.Fatalf("ReflectionPort = %v, want 3300", opts.ReflectionPort)
 		}
 	})
 

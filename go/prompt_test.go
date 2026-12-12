@@ -163,7 +163,6 @@ func definePromptModel(reg *Genkit) *Model {
 
 			textResponse += strings.Join(contentTexts, "; ")
 			textResponse += "; config: " + base.PrettyJSONString(gr.Config)
-			textResponse += "; context: " + base.PrettyJSONString(gr.Docs)
 
 			return &ModelResponse{
 				Request: gr,
@@ -207,7 +206,7 @@ func TestValidPrompt(t *testing.T) {
 			promptText:     "my name is foo",
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -241,7 +240,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello to foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello to foo; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -277,7 +276,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello; you're history; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; you're history; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -319,7 +318,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -361,7 +360,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -396,7 +395,7 @@ func TestValidPrompt(t *testing.T) {
 			tools:          []ToolArg{testTool(reg, "testTool")},
 			input:          HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{},
-			wantTextOutput: "Echo: system: tool: say hello; my name is foo; ; Bar; ; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: tool: say hello; my name is foo; ; Bar; ; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -456,7 +455,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{
 				WithMessages(NewModelTextMessage("I remember you said your name is {{Name}}")),
 			},
-			wantTextOutput: "Echo: system: say hello; I remember you said your name is {{Name}}; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; I remember you said your name is {{Name}}; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -482,7 +481,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 		},
 		{
-			name:       "execute with tools overriding prompt-level tools",
+			name:       "execute with tools appending to prompt-level tools",
 			model:      model,
 			config:     &testGenConfig{Temperature: 11},
 			inputType:  HelloPromptInput{},
@@ -491,9 +490,9 @@ func TestValidPrompt(t *testing.T) {
 			tools:      []ToolArg{testTool(reg, "promptTool")},
 			input:      HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{
-				WithTools(testTool(reg, "executeOverrideTool")),
+				WithTools(testTool(reg, "executeAppendTool")),
 			},
-			wantTextOutput: "Echo: system: tool: say hello; my name is foo; ; Bar; ; config: {\n  \"temperature\": 11\n}; context: null",
+			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 11,
@@ -511,18 +510,25 @@ func TestValidPrompt(t *testing.T) {
 						Role:    RoleUser,
 						Content: []*Part{NewTextPart("my name is foo")},
 					},
-					{
-						Role:    RoleModel,
-						Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "executeOverrideTool", Input: map[string]any{"Test": "Bar"}})},
-					},
-					{
-						Role:    RoleTool,
-						Content: []*Part{NewToolResponsePart(&ToolResponse{Output: "Bar"})},
-					},
 				},
 				Tools: []*ToolDefinition{
 					{
-						Name:        "executeOverrideTool",
+						Name:        "promptTool",
+						Description: "use when need to execute a test",
+						InputSchema: map[string]any{
+							"additionalProperties": bool(false),
+							"properties":           map[string]any{"Test": map[string]any{"type": string("string")}},
+							"required":             []any{string("Test")},
+							"type":                 string("object"),
+						},
+						OutputSchema: map[string]any{"type": string("string")},
+						Metadata: map[string]any{
+							"multipart":    false,
+							"resumeSchema": map[string]any{"type": string("object")},
+						},
+					},
+					{
+						Name:        "executeAppendTool",
 						Description: "use when need to execute a test",
 						InputSchema: map[string]any{
 							"additionalProperties": bool(false),
@@ -647,7 +653,6 @@ func TestOptionsPatternExecute(t *testing.T) {
 				return nil
 			}),
 			WithModel(testModel),
-			WithDocs(&Document{Content: []*Part{NewTextPart("Banana")}}),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -722,7 +727,7 @@ func TestDefaultsOverride(t *testing.T) {
 			execute: []PromptExecuteOption{
 				WithConfig(&testGenConfig{Temperature: 12}),
 			},
-			wantTextOutput: "Echo: my name is foo; config: {\n  \"temperature\": 12\n}; context: null",
+			wantTextOutput: "Echo: my name is foo; config: {\n  \"temperature\": 12\n}",
 			wantGenerated: &ModelRequest{
 				Config: &testGenConfig{
 					Temperature: 12,
@@ -1472,12 +1477,12 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		}
 	})
 
-	t.Run("Tools complete replacement", func(t *testing.T) {
+	t.Run("Tools append and deduplicate", func(t *testing.T) {
 		r := newTestRegistry(t)
 		var captured *ModelRequest
 
 		model := defineFakeModel(t, r, fakeModelConfig{
-			name:    "test/toolsReplaceModel",
+			name:    "test/toolsAppendModel",
 			handler: capturingModelHandler(&captured),
 		})
 
@@ -1486,25 +1491,25 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		toolC := defineFakeTool(t, r, "toolC", "tool C")
 
 		// Define with tools A and B
-		p := DefinePrompt[any](r, "toolsReplacePrompt",
+		p := DefinePrompt[any](r, "toolsAppendPrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithTools(toolA, toolB),
 			WithMaxTurns(1),
 		)
 
-		// Execute with tool C - should REPLACE (not merge) define-time tools
+		// Execute with tool B (duplicate) and tool C - should append and dedupe
 		_, _, err := p.Execute(context.Background(),
 			nil,
-			WithTools(toolC))
+			WithTools(toolB, toolC))
 		assertNoError(t, err)
 
-		// Should only have tool C
-		if len(captured.Tools) != 1 {
-			t.Errorf("len(Tools) = %d, want 1", len(captured.Tools))
+		var got []string
+		for _, td := range captured.Tools {
+			got = append(got, td.Name)
 		}
-		if len(captured.Tools) > 0 && captured.Tools[0].Name != "toolC" {
-			t.Errorf("Tool name = %q, want %q", captured.Tools[0].Name, "toolC")
+		if diff := cmp.Diff([]string{"toolA", "toolB", "toolC"}, got); diff != "" {
+			t.Errorf("Tools mismatch (-want +got):\n%s", diff)
 		}
 	})
 
@@ -1534,33 +1539,6 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 
 		if len(captured.Tools) != 2 {
 			t.Errorf("len(Tools) = %d, want 2", len(captured.Tools))
-		}
-	})
-
-	t.Run("Docs at execute time", func(t *testing.T) {
-		r := newTestRegistry(t)
-		var captured *ModelRequest
-
-		model := defineFakeModel(t, r, fakeModelConfig{
-			name:    "test/docsModel",
-			handler: capturingModelHandler(&captured),
-		})
-
-		// Define without docs
-		p := DefinePrompt[any](r, "docsPrompt",
-			WithModel(model),
-			WithPrompt("test"),
-		)
-
-		// Execute with docs
-		doc := DocumentFromText("context document", nil)
-		_, _, err := p.Execute(context.Background(),
-			nil,
-			WithDocs(doc))
-		assertNoError(t, err)
-
-		if len(captured.Docs) != 1 {
-			t.Errorf("len(Docs) = %d, want 1", len(captured.Docs))
 		}
 	})
 
@@ -2015,6 +1993,31 @@ Analyze the image.
 				t.Errorf("content type = %q, want empty (resolved downstream)", media.ContentType)
 			}
 		})
+	}
+}
+
+func TestLoadPromptFromSourceMaxToolConcurrency(t *testing.T) {
+	reg := &Genkit{reg: newRegistry()}
+	source := `---
+model: test/model
+maxTurns: 4
+maxToolConcurrency: 2
+---
+hello
+`
+	p, err := LoadPromptFromSource(reg, source, "bounded", "")
+	if err != nil {
+		t.Fatalf("LoadPromptFromSource: %v", err)
+	}
+	actionOpts, err := p.Render(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if actionOpts.MaxTurns != 4 {
+		t.Errorf("MaxTurns = %d, want 4", actionOpts.MaxTurns)
+	}
+	if actionOpts.MaxToolConcurrency != 2 {
+		t.Errorf("MaxToolConcurrency = %d, want 2", actionOpts.MaxToolConcurrency)
 	}
 }
 

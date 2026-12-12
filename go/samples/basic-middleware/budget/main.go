@@ -77,7 +77,7 @@ func main() {
 	// Dev UI.
 	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}),
-		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
+		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
 	)
 	if err != nil {
 		log.Fatal(err)

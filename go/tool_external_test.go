@@ -122,9 +122,9 @@ func TestTool_AttachParts(t *testing.T) {
 			return "captured", nil
 		})
 
-	resp, err := shot.RunRawMultipart(context.Background(), struct{}{})
+	resp, err := shot.RunRaw(context.Background(), struct{}{})
 	if err != nil {
-		t.Fatalf("RunRawMultipart: %v", err)
+		t.Fatalf("RunRaw: %v", err)
 	}
 	if resp.Output != "captured" {
 		t.Errorf("output = %v, want %q", resp.Output, "captured")
@@ -147,9 +147,9 @@ func TestTool_AttachMetadata(t *testing.T) {
 			return "ok", nil
 		})
 
-	resp, err := stamp.RunRawMultipart(context.Background(), struct{}{})
+	resp, err := stamp.RunRaw(context.Background(), struct{}{})
 	if err != nil {
-		t.Fatalf("RunRawMultipart: %v", err)
+		t.Fatalf("RunRaw: %v", err)
 	}
 	if resp.Output != "ok" || resp.Metadata["skill"] != "second" || resp.Metadata["kept"] != true {
 		t.Errorf("response = %+v, want output ok and metadata {skill: second, kept: true}", resp)
@@ -197,8 +197,8 @@ func TestTool_SendChunkNoOpWithoutStreaming(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunRaw: %v", err)
 	}
-	if out != "ok" {
-		t.Errorf("output = %v, want %q", out, "ok")
+	if out.Output != "ok" {
+		t.Errorf("output = %v, want %q", out.Output, "ok")
 	}
 }
 
@@ -461,7 +461,7 @@ func TestAttachParts_FromWrapToolHook(t *testing.T) {
 		})
 	attach := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
 		return &genkit.Hooks{
-			WrapTool: func(ctx context.Context, p *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, p *genkit.ToolParams, next genkit.ToolNext) (*genkit.ToolResult, error) {
 				tool.AttachParts(ctx, genkit.NewTextPart("before"))
 				resp, err := next(ctx, p)
 				tool.AttachParts(ctx, genkit.NewTextPart("after"))
@@ -590,7 +590,7 @@ func TestToolCall_DirectRunIsItsOwnCall(t *testing.T) {
 		})
 
 	out := restartThen(t, reg, func(ctx context.Context) (string, error) {
-		resp, err := chart.RunRawMultipart(ctx, struct{}{})
+		resp, err := chart.RunRaw(ctx, struct{}{})
 		if err != nil {
 			return "", err
 		}
@@ -611,7 +611,7 @@ func TestToolCall_RetriedToolStageKeepsTheRestart(t *testing.T) {
 	reg := newToolTestRegistry(t)
 	retry := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
 		return &genkit.Hooks{
-			WrapTool: func(ctx context.Context, p *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, p *genkit.ToolParams, next genkit.ToolNext) (*genkit.ToolResult, error) {
 				if _, err := next(ctx, p); err != nil {
 					return nil, err
 				}
@@ -693,7 +693,7 @@ func restartWithInput(t *testing.T, interrupt *genkit.Part, input any, resume ma
 func gate(log *[]string) genkit.MiddlewareFunc {
 	return func(ctx context.Context) (*genkit.Hooks, error) {
 		return &genkit.Hooks{
-			WrapTool: func(ctx context.Context, p *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
+			WrapTool: func(ctx context.Context, p *genkit.ToolParams, next genkit.ToolNext) (*genkit.ToolResult, error) {
 				if tool.Released(ctx) {
 					*log = append(*log, "released")
 					return next(ctx, p)

@@ -177,30 +177,9 @@ func TestStateShapes(t *testing.T) {
 			t.Errorf("the plumbing reached the questions: %s", got)
 		}
 	})
-	t.Run("documents", func(t *testing.T) {
-		state := decide(t,
-			genkit.WithPrompt("Is the refund policy 30 days?"),
-			genkit.WithDocs(
-				genkit.DocumentFromText("Refunds within 30 days.", map[string]any{"id": "policy-1"}),
-				genkit.DocumentFromText("Shipping takes a week.", nil),
-				&genkit.Document{Content: []*genkit.Part{genkit.NewDataPart(map[string]any{"sku": "A-1", "stock": 3})}},
-			))
-		want := map[string]any{
-			"messages": []any{map[string]any{"role": "user", "content": "Is the refund policy 30 days?"}},
-			"context": []any{
-				map[string]any{"content": "Refunds within 30 days.", "metadata": map[string]any{"id": "policy-1"}},
-				"Shipping takes a week.",
-				map[string]any{"sku": "A-1", "stock": float64(3)},
-			},
-		}
-		if !reflect.DeepEqual(state, want) {
-			t.Errorf("state = %s, want %s", plugintest.JSONString(state), plugintest.JSONString(want))
-		}
-	})
-	t.Run("document with media", func(t *testing.T) {
+	t.Run("media refused when model does not read images", func(t *testing.T) {
 		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithOutputType(triage{}),
-			genkit.WithPrompt("Is this the product?"),
-			genkit.WithDocs(&genkit.Document{Content: []*genkit.Part{genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA")}}))
+			genkit.WithPromptParts(genkit.NewTextPart("Is this the product?"), genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA")))
 		if err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("error = %v, want the media part refused", err)
 		}

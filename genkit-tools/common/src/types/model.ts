@@ -492,6 +492,8 @@ export const GenerateActionOptionsSchema = z.object({
   failOnToolError: z.boolean().optional(),
   /** Maximum number of tool call iterations that can be performed in a single generate call (default 5). */
   maxTurns: z.number().optional(),
+  /** Maximum number of tool calls executed concurrently in a single turn. Zero or omitted means unbounded; 1 runs tools sequentially. */
+  maxToolConcurrency: z.number().optional(),
   /** Custom step name for this generate call to display in trace views. Defaults to "generate". */
   stepName: z.string().optional(),
   /** Middleware to apply to this generation. */

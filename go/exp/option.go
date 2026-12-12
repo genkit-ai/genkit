@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"genkit.dev/genkit/v2/internal/base"
 )
 
 // --- AgentOption ---
@@ -370,6 +372,9 @@ func WithSessionID[State any](id string) InvocationOption[State] {
 func resolveInvocationInit[State any](name string, opts []InvocationOption[State]) (*AgentInit[State], error) {
 	invOpts := &invocationOptions[State]{}
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		if err := opt.applyInvocation(invOpts); err != nil {
 			return nil, fmt.Errorf("Agent %q: %w", name, err)
 		}
@@ -429,6 +434,9 @@ func WithMetadataOnly() SnapshotReadOption {
 // methods that answer a read with one wire request.
 func resolveSnapshotRead(req *GetSnapshotRequest, opts []SnapshotReadOption) *GetSnapshotRequest {
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		opt.applySnapshotRead(req)
 	}
 	return req

@@ -113,7 +113,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("dashscope/qwen-plus"))
 
 	if plugin.Name() != "dashscope" {
 		t.Fatalf("Name() = %q, want %q", plugin.Name(), "dashscope")
@@ -284,7 +284,7 @@ func TestPluginHandlesToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("dashscope/qwen-plus"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ context.Context, input struct {
@@ -494,7 +494,7 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("dashscope/qwen-plus"))
 
 	_, err := genkit.Generate(ctx, g, genkit.WithPrompt("Use a tool."), genkit.WithToolChoice(genkit.ToolChoiceRequired))
 	if err == nil {
@@ -529,7 +529,7 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModelName("dashscope/qwen-plus"))
 
 	model := genkit.LookupModel(g, "dashscope/qwen-plus")
 	desc := model.Desc()

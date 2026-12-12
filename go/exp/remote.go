@@ -36,6 +36,7 @@ import (
 	"genkit.dev/genkit/v2"
 	"genkit.dev/genkit/v2/action"
 	actionx "genkit.dev/genkit/v2/action/exp"
+	"genkit.dev/genkit/v2/internal/base"
 	"genkit.dev/genkit/v2/internal/wire"
 	"genkit.dev/genkit/v2/status"
 )
@@ -140,6 +141,9 @@ func NewRemoteAgent(name, url string, opts ...RemoteAgentOption) *AgentHandle {
 	}
 	var o remoteAgentOptions
 	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
 		opt.applyRemoteAgent(&o)
 	}
 	urls, err := routeURLs(url, o.routes)

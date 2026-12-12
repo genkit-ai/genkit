@@ -415,15 +415,14 @@ func TestResourceErrorsInGeneration(t *testing.T) {
 		t.Errorf("missing ResourceName err = %v, want ErrResourceNotFound", err)
 	}
 
-	// Nil *Resource returns ErrInvalidArgument instead of panicking.
+	// Nil *Resource is skipped rather than panicking or failing.
 	var nilRes *Resource
-	_, err = Generate(context.Background(), r,
+	if _, err = Generate(context.Background(), r,
 		WithModelName("test"),
 		WithPrompt("hello"),
-		WithResources(nilRes),
-	)
-	if !errors.Is(err, status.ErrInvalidArgument) {
-		t.Errorf("nil resource err = %v, want ErrInvalidArgument", err)
+		WithResources(nil, nilRes),
+	); err != nil {
+		t.Errorf("nil resource err = %v, want nil", err)
 	}
 
 	// Malformed PartResource with nil Resource returns ErrInvalidPart.

@@ -522,7 +522,7 @@ func contentText(parts []*genkit.Part) string {
 // runText runs tool with input and returns the text of the content of its
 // response.
 func runText(ctx context.Context, tool genkit.AnyTool, input any) (string, error) {
-	resp, err := tool.RunRawMultipart(ctx, input)
+	resp, err := tool.RunRaw(ctx, input)
 	if err != nil {
 		return "", err
 	}

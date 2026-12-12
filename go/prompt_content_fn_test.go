@@ -586,31 +586,6 @@ func TestEmptyStringFnEmitsNoMessage(t *testing.T) {
 	}
 }
 
-// TestDocsFnSkippedOnExecuteOverride guards the docs-override marker:
-// execute-time WithDocs replaces the prompt's documents, so the prompt's
-// WithDocsFn (typically a retrieval query) must not run for a result that
-// would be discarded.
-func TestDocsFnSkippedOnExecuteOverride(t *testing.T) {
-	calls := 0
-	_, p, get := capturePrompt(t, "docsOverride",
-		WithPrompt("q"),
-		WithDocsFn(func(ctx context.Context, _ any) ([]*Document, error) {
-			calls++
-			return []*Document{DocumentFromText("expensive retrieval", nil)}, nil
-		}),
-	)
-	if _, _, err := p.Execute(context.Background(), nil, WithDocs(DocumentFromText("override", nil))); err != nil {
-		t.Fatal(err)
-	}
-	req := (*get)()
-	if calls != 0 {
-		t.Errorf("DocsFn ran %d times despite execute-time docs override", calls)
-	}
-	if len(req.Docs) != 1 || req.Docs[0].Content[0].Text != "override" {
-		t.Errorf("request docs = %+v, want the override doc", req.Docs)
-	}
-}
-
 // TestConversationMergeSemantics pins how the conversation options combine.
 // Verbatim messages accumulate and the template is a last-win slot, the two
 // standard rules. Combining the two kinds is refused: a template lays out the
@@ -805,77 +780,6 @@ func TestPartsFnMultimodal(t *testing.T) {
 	}
 }
 
-// TestWithDocsFn covers input-dependent document selection at prompt definition
-// time, the hook for retrieval that depends on the input.
-func TestWithDocsFn(t *testing.T) {
-	r := newTestRegistry(t)
-	var captured *ModelRequest
-	m := defineFakeModel(t, r, fakeModelConfig{
-		name: "test/docsFnModel",
-		handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			captured = req
-			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
-		},
-	})
-
-	t.Run("resolved from input", func(t *testing.T) {
-		p := DefinePrompt[any](r, "docsFn",
-			WithModel(m),
-			WithInputType(fnTestInput{}),
-			WithPrompt("question"),
-			WithDocsFn(func(ctx context.Context, in fnTestInput) ([]*Document, error) {
-				return []*Document{DocumentFromText("doc for "+in.Name, nil)}, nil
-			}),
-		)
-		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
-			t.Fatal(err)
-		}
-		if len(captured.Docs) != 1 {
-			t.Fatalf("len(Docs) = %d, want 1", len(captured.Docs))
-		}
-		if got, want := captured.Docs[0].Content[0].Text, "doc for bob"; got != want {
-			t.Errorf("doc text = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("static docs at definition time", func(t *testing.T) {
-		p := DefinePrompt[any](r, "staticDocs",
-			WithModel(m),
-			WithPrompt("question"),
-			WithDocs(DocumentFromText("static doc", nil)),
-		)
-		if _, _, err := p.Execute(context.Background(), nil); err != nil {
-			t.Fatal(err)
-		}
-		if len(captured.Docs) != 1 {
-			t.Fatalf("len(Docs) = %d, want 1", len(captured.Docs))
-		}
-		if got, want := captured.Docs[0].Content[0].Text, "static doc"; got != want {
-			t.Errorf("doc text = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("error propagates", func(t *testing.T) {
-		p := DefinePrompt[any](r, "docsFnErr",
-			WithModel(m),
-			WithPrompt("question"),
-			WithDocsFn(func(ctx context.Context, in fnTestInput) ([]*Document, error) {
-				return nil, errTestDocs
-			}),
-		)
-		_, _, err := p.Execute(context.Background(), nil)
-		if err == nil || !strings.Contains(err.Error(), "resolving docs") {
-			t.Errorf("err = %v, want it to mention resolving docs", err)
-		}
-	})
-}
-
-var errTestDocs = errTest("docs unavailable")
-
-type errTest string
-
-func (e errTest) Error() string { return string(e) }
-
 // TestHistoryFromContext covers the history handoff: a prompt that declares its
 // own messages owns the caller's history rather than having it appended behind
 // the function's back.
@@ -951,38 +855,6 @@ func TestHistoryFromContext(t *testing.T) {
 	})
 }
 
-// TestDocsAccumulateAcrossVariants pins that the three document options add to
-// one set rather than replacing each other, and that the fixed documents come
-// before the computed ones. Resolution used to overwrite the fixed documents
-// with the function's result, so declaring both silently lost the fixed ones.
-func TestDocsAccumulateAcrossVariants(t *testing.T) {
-	r := newTestRegistry(t)
-	m := defineFakeModel(t, r, fakeModelConfig{name: "test/docsAccum"})
-
-	p := DefinePrompt[any](r, "docsAccum",
-		WithModel(m),
-		WithPrompt("hi"),
-		WithTextDocs("fixed one"),
-		WithDocsFn(func(ctx context.Context, _ any) ([]*Document, error) {
-			return []*Document{DocumentFromText("computed", nil)}, nil
-		}),
-		WithTextDocs("fixed two"),
-	)
-
-	opts, err := p.Render(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-	var got []string
-	for _, d := range opts.Docs {
-		got = append(got, d.Content[0].Text)
-	}
-	want := []string{"fixed one", "fixed two", "computed"}
-	if !slices.Equal(got, want) {
-		t.Errorf("docs = %v, want %v", got, want)
-	}
-}
-
 // TestContentFnErrorPropagates makes sure a coercion failure surfaces as an
 // error rather than a panic, which is what the old type assertions produced.
 func TestContentFnErrorPropagates(t *testing.T) {
@@ -1041,9 +913,6 @@ func TestContentFnErrorNamesItsOption(t *testing.T) {
 		opt  PromptOption
 		want string
 	}{
-		{"docs", WithDocsFn(func(ctx context.Context, q query) ([]*Document, error) {
-			return nil, nil
-		}), "WithDocsFn input"},
 		{"system", WithSystemFn(func(ctx context.Context, q query) (string, error) {
 			return "", nil
 		}), "WithSystemFn input"},

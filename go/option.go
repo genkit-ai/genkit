@@ -65,9 +65,6 @@ func appendFn[T any](existing, next func(context.Context, any) ([]T, error)) fun
 // partsFn is a function that generates message content from a prompt's input.
 type partsFn = func(context.Context, any) ([]*Part, error)
 
-// docsFn is a function that generates context documents from a prompt's input.
-type docsFn = func(context.Context, any) ([]*Document, error)
-
 // coerceFn adapts a typed content function to the untyped signature the option
 // structs store. option names the option in the error, since a prompt can fill
 // several slots from functions and only one of them rejected the input.
@@ -91,10 +88,29 @@ func coerceFn[In, Out any](option string, fn func(context.Context, In) (Out, err
 	}
 }
 
+// compactNonNil returns a new slice containing the non-nil elements of xs in
+// order. It skips both untyped nil and typed-nil interfaces.
+func compactNonNil[T any](xs []T) []T {
+	if len(xs) == 0 {
+		return nil
+	}
+	out := make([]T, 0, len(xs))
+	for _, x := range xs {
+		if !base.IsNil(x) {
+			out = append(out, x)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // staticPartsFn adapts fixed parts to a [PartsFn]. It clones per render, so a
 // later append to the message's content cannot reach the parts stored on the
 // prompt.
 func staticPartsFn(parts []*Part) partsFn {
+	parts = compactNonNil(parts)
 	return func(context.Context, any) ([]*Part, error) {
 		return slices.Clone(parts), nil
 	}
@@ -159,7 +175,8 @@ type commonGenOptions struct {
 	Tools              []ToolArg     // References to tools to use.
 	Resources          []ResourceArg // Resources available during generation.
 	ToolChoice         ToolChoice    // Whether tool calls are required, disabled, or optional.
-	MaxTurns           int           // Maximum number of tool call iterations.
+	MaxTurns           *int          // Maximum number of tool call iterations.
+	MaxToolConcurrency *int          // Maximum number of tools executed concurrently per turn (0 = unbounded).
 	ReturnToolRequests *bool         // Whether to return tool requests instead of making the tool calls and continuing the generation.
 	FailOnToolError    *bool         // Whether a tool execution error fails the generation instead of returning to the model.
 	Use                []Middleware  // Middleware to apply to generation (Generate, Model, and Tool hooks).
@@ -189,8 +206,11 @@ func (o *commonGenOptions) applyCommonGen(opts *commonGenOptions) {
 	if o.ToolChoice != "" {
 		opts.ToolChoice = o.ToolChoice
 	}
-	if o.MaxTurns > 0 {
+	if o.MaxTurns != nil {
 		opts.MaxTurns = o.MaxTurns
+	}
+	if o.MaxToolConcurrency != nil {
+		opts.MaxToolConcurrency = o.MaxToolConcurrency
 	}
 	if o.ReturnToolRequests != nil {
 		opts.ReturnToolRequests = o.ReturnToolRequests
@@ -224,9 +244,11 @@ func (o *commonGenOptions) applyPromptExecute(opts *promptExecutionOptions) {
 // only the prompt knows where its examples end and a real conversation begins.
 // Place them with {{history}} in a [WithMessagesTemplate] or
 // [HistoryFromContext] in a [WithMessagesFn].
+// Nil messages are skipped.
 func WithMessages(messages ...*Message) CommonGenOption {
+	messages = compactNonNil(messages)
 	return WithMessagesFn(func(context.Context, any) ([]*Message, error) {
-		return messages, nil
+		return slices.Clone(messages), nil
 	})
 }
 
@@ -274,10 +296,11 @@ func WithMessagesFn[In any](fn func(context.Context, In) ([]*Message, error)) Co
 
 // WithTools adds tools to use for the generate request: tools ([AnyTool]),
 // tool names ([ToolName]), and [Toolset] values, which are expanded into their
-// tools when the request runs. Repeating this option appends; duplicate tool
-// names are rejected when the request runs.
+// tools when the request runs. Repeating this option appends and deduplicates
+// identical tools; distinct tools with the same name are rejected when the
+// request runs. Nil tools are skipped.
 func WithTools(tools ...ToolArg) CommonGenOption {
-	return &commonGenOptions{Tools: tools}
+	return &commonGenOptions{Tools: compactNonNil(tools)}
 }
 
 // WithModel sets either a [Model] or a [ModelRef] that may contain a config.
@@ -286,15 +309,8 @@ func WithTools(tools ...ToolArg) CommonGenOption {
 // model set. A nil model, such as the nil *Model of a lookup that found
 // nothing, sets no model, so it does not replace an earlier one.
 func WithModel(model ModelArg) CommonGenOption {
-	switch m := model.(type) {
-	case *Model:
-		if m == nil {
-			model = nil
-		}
-	case *BackgroundModel:
-		if m == nil {
-			model = nil
-		}
+	if base.IsNil(model) {
+		model = nil
 	}
 	return &commonGenOptions{Model: model}
 }
@@ -315,11 +331,12 @@ func WithModelName(name string) CommonGenOption {
 // generate loop, model calls, and tool executions. Repeating this option
 // appends to the chain.
 //
-// Accepts either a middleware config struct (produced by a plugin) or an
-// inline adapter via [MiddlewareFunc]. The chain applies outer-to-inner, so
-// WithUse(A, B) expands to A { B { ... } }.
+// Accepts a middleware config struct (produced by a plugin), a [Hooks] value
+// for stateless inline hooks, or a [MiddlewareFunc] for per-call inline state.
+// The chain applies outer-to-inner, so WithUse(A, B) expands to A { B { ... } }.
+// Nil middleware values are skipped.
 func WithUse(middleware ...Middleware) CommonGenOption {
-	return &commonGenOptions{Use: middleware}
+	return &commonGenOptions{Use: compactNonNil(middleware)}
 }
 
 // WithStepName sets a custom name for the generation step in traces.
@@ -330,9 +347,25 @@ func WithStepName(name string) GenerateOption {
 // WithMaxTurns sets the maximum number of tool call iterations before erroring.
 // A tool call happens when tools are provided in the request and a model decides to call one or more as a response.
 // Each round trip, including multiple tools in parallel, counts as one turn.
-// Defaults to 50.
+// Defaults to 50 when 0 or unset. Repeating this option takes the last value set.
 func WithMaxTurns(maxTurns int) CommonGenOption {
-	return &commonGenOptions{MaxTurns: maxTurns}
+	return &commonGenOptions{MaxTurns: &maxTurns}
+}
+
+// WithMaxToolConcurrency bounds how many tool calls execute concurrently in a
+// single turn. Pass 1 to run tools sequentially in request order, or 0 for
+// unbounded concurrency (the default). Negative values fail with
+// [status.ErrInvalidArgument]. Repeating this option takes the last value set.
+func WithMaxToolConcurrency(n int) CommonGenOption {
+	return &commonGenOptions{MaxToolConcurrency: &n}
+}
+
+// intVal dereferences p, returning 0 when nil.
+func intVal(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
 }
 
 // WithReturnToolRequests configures whether to return tool requests instead of making the tool calls and continuing the generation.
@@ -355,9 +388,10 @@ func WithToolChoice(toolChoice ToolChoice) CommonGenOption {
 // WithResources makes resources available during generation, ahead of
 // registered resources. Repeating this option appends. Each argument may be a
 // [*Resource], a [ResourceName] referring to a registered resource, or a
-// [ResourceSet] resolved when a resource part is expanded.
+// [ResourceSet] resolved when a resource part is expanded. Nil resources are
+// skipped.
 func WithResources(resources ...ResourceArg) CommonGenOption {
-	return &commonGenOptions{Resources: resources}
+	return &commonGenOptions{Resources: compactNonNil(resources)}
 }
 
 // inputOptions are options for the input of a prompt.
@@ -435,7 +469,6 @@ type promptOptions struct {
 	promptingOptions
 	inputOptions
 	outputOptions
-	documentOptions
 	Description string         // Description of the prompt.
 	Metadata    map[string]any // Arbitrary metadata.
 }
@@ -451,8 +484,6 @@ func (o *promptOptions) applyPrompt(opts *promptOptions) {
 	o.promptingOptions.applyPrompt(opts)
 	o.inputOptions.applyPrompt(opts)
 	o.outputOptions.applyPrompt(opts)
-
-	o.documentOptions.applyPrompt(opts)
 
 	if o.Description != "" {
 		opts.Description = o.Description
@@ -629,7 +660,7 @@ func WithSystemFn[In any](fn func(context.Context, In) (string, error)) Promptin
 // the prompt's input.
 //
 // It shares one slot with [WithSystem], [WithSystemFn], and
-// [WithSystemPartsFn]: the last one set wins.
+// [WithSystemPartsFn]: the last one set wins. Nil parts are skipped.
 func WithSystemParts(parts ...*Part) PromptingOption {
 	return &promptingOptions{SystemFn: staticPartsFn(parts)}
 }
@@ -691,7 +722,7 @@ func WithPromptFn[In any](fn func(context.Context, In) (string, error)) Promptin
 //	)
 //
 // It shares one slot with [WithPrompt], [WithPromptFn], and
-// [WithPromptPartsFn]: the last one set wins.
+// [WithPromptPartsFn]: the last one set wins. Nil parts are skipped.
 func WithPromptParts(parts ...*Part) PromptingOption {
 	return &promptingOptions{PromptFn: staticPartsFn(parts)}
 }
@@ -899,78 +930,11 @@ func withChainedStreaming(callback ModelStreamCallback) ExecutionOption {
 	return &executionOptions{Stream: callback, chainStream: true}
 }
 
-// documentOptions are options for providing context documents to a prompt or generate request or as input to an embedder.
-type documentOptions struct {
-	Documents []*Document // Docs to pass as context or input.
-	DocsFn    docsFn      // Function to generate docs from a prompt's input.
-}
-
-// DocumentOption is an option for providing context or input documents.
-// It applies to [DefinePrompt], [Generate], [Prompt.Execute], and [Embed].
-type DocumentOption interface {
-	PromptOption
-	GenerateOption
-	PromptExecuteOption
-	EmbedderOption
-	applyDocument(*documentOptions)
-}
-
-// applyDocument accumulates documents: the fixed ones append in call order and
-// the [WithDocsFn] functions compose the same way.
-func (o *documentOptions) applyDocument(opts *documentOptions) {
-	opts.Documents = append(opts.Documents, o.Documents...)
-	opts.DocsFn = appendFn(opts.DocsFn, o.DocsFn)
-}
-
-func (o *documentOptions) applyPrompt(opts *promptOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-
-func (o *documentOptions) applyGenerate(opts *generateOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-func (o *documentOptions) applyEmbedder(opts *embedderOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-
-func (o *documentOptions) applyPromptExecute(opts *promptExecutionOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-
-// WithTextDocs adds text as context documents for generation or as input to an
-// embedder. Repeating this option (or mixing it with [WithDocs]) appends.
-func WithTextDocs(text ...string) DocumentOption {
-	docs := make([]*Document, len(text))
-	for i, t := range text {
-		docs[i] = DocumentFromText(t, nil)
-	}
-	return WithDocs(docs...)
-}
-
-// WithDocs adds documents as context for generation or as input to an
-// embedder. Repeating this option (or mixing it with [WithTextDocs]) appends.
-func WithDocs(docs ...*Document) DocumentOption {
-	return &documentOptions{Documents: docs}
-}
-
-// WithDocsFn sets the function that selects the context documents for a prompt,
-// such as by searching a vector store. It applies only to [DefinePrompt], since
-// only a prompt has input to give it.
-//
-// fn receives the prompt's input converted to In.
-//
-// Documents accumulate: repeating this option, or combining it with [WithDocs]
-// or [WithTextDocs], adds to the set rather than replacing it. The fixed
-// documents resolve first, then the computed ones, each in call order.
-func WithDocsFn[In any](fn func(context.Context, In) ([]*Document, error)) PromptOption {
-	return &promptOptions{documentOptions: documentOptions{DocsFn: coerceFn("WithDocsFn", fn)}}
-}
-
 // embedderOptions holds configuration and input for an embedder request.
 type embedderOptions struct {
 	configOptions
-	documentOptions
-	Embedder EmbedderArg // Embedder to use.
+	Embedder  EmbedderArg // Embedder to use.
+	Documents []*Document // Documents to embed.
 }
 
 // EmbedderOption is an option for configuring an embedder request.
@@ -981,11 +945,27 @@ type EmbedderOption interface {
 
 func (o *embedderOptions) applyEmbedder(embedOpts *embedderOptions) {
 	o.applyConfig(&embedOpts.configOptions)
-	o.applyDocument(&embedOpts.documentOptions)
+	embedOpts.Documents = append(embedOpts.Documents, o.Documents...)
 
 	if o.Embedder != nil {
 		embedOpts.Embedder = o.Embedder
 	}
+}
+
+// WithTextDocs adds text as input documents to an embedder. Repeating this
+// option (or mixing it with [WithDocs]) appends.
+func WithTextDocs(text ...string) EmbedderOption {
+	docs := make([]*Document, len(text))
+	for i, t := range text {
+		docs[i] = DocumentFromText(t, nil)
+	}
+	return WithDocs(docs...)
+}
+
+// WithDocs adds documents as input to an embedder. Repeating this option (or
+// mixing it with [WithTextDocs]) appends. Nil documents are skipped.
+func WithDocs(docs ...*Document) EmbedderOption {
+	return &embedderOptions{Documents: compactNonNil(docs)}
 }
 
 // WithEmbedder sets either an [Embedder] or an [EmbedderRef] that may contain
@@ -993,7 +973,7 @@ func (o *embedderOptions) applyEmbedder(embedOpts *embedderOptions) {
 // WithEmbedder. A nil *Embedder, such as one from a lookup that found nothing,
 // sets no embedder and does not replace an earlier one.
 func WithEmbedder(embedder EmbedderArg) EmbedderOption {
-	if e, ok := embedder.(*Embedder); ok && e == nil {
+	if base.IsNil(embedder) {
 		embedder = nil
 	}
 	return &embedderOptions{Embedder: embedder}
@@ -1016,7 +996,6 @@ type generateOptions struct {
 	promptingOptions
 	outputOptions
 	executionOptions
-	documentOptions
 	RespondParts []*Part // Tool responses to return from interrupted tool calls.
 	RestartParts []*Part // Tool requests to restart interrupted tools with.
 	StepName     string  // Custom name for the generation step in traces.
@@ -1036,7 +1015,6 @@ func (o *generateOptions) applyGenerate(genOpts *generateOptions) {
 	o.promptingOptions.applyGenerate(genOpts)
 	o.outputOptions.applyGenerate(genOpts)
 	o.executionOptions.applyGenerate(genOpts)
-	o.documentOptions.applyGenerate(genOpts)
 
 	genOpts.RespondParts = append(genOpts.RespondParts, o.RespondParts...)
 	genOpts.RestartParts = append(genOpts.RestartParts, o.RestartParts...)
@@ -1066,9 +1044,14 @@ func (o *generateOptions) applyGenerate(genOpts *generateOptions) {
 //		genkit.WithTools(transferMoney),
 //		genkit.WithResume(parts...),
 //	)
+//
+// Nil parts are skipped.
 func WithResume(parts ...*Part) GenerateOption {
 	o := &generateOptions{resume: true}
 	for _, p := range parts {
+		if p == nil {
+			continue
+		}
 		switch {
 		case p.IsToolResponse():
 			o.RespondParts = append(o.RespondParts, p)
@@ -1134,7 +1117,6 @@ func WithStrictSchema(strict bool) ToolOption {
 type promptExecutionOptions struct {
 	commonGenOptions
 	executionOptions
-	documentOptions
 }
 
 // PromptExecuteOption is an option for executing a prompt. It applies only to [Prompt.Execute] and [Prompt.ExecuteStream].
@@ -1145,5 +1127,4 @@ type PromptExecuteOption interface {
 func (o *promptExecutionOptions) applyPromptExecute(pgOpts *promptExecutionOptions) {
 	o.commonGenOptions.applyPromptExecute(pgOpts)
 	o.executionOptions.applyPromptExecute(pgOpts)
-	o.documentOptions.applyPromptExecute(pgOpts)
 }

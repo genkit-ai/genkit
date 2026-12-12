@@ -863,16 +863,11 @@ func activate(t *testing.T, h *genkit.Hooks, name string) string {
 	t.Helper()
 	r := newTestRegistry(t)
 	genkit.RegisterAction(r, h.Tools[0].(action.Any))
-	out, err := h.Tools[0].RunRaw(ctx, map[string]any{"skillName": name})
+	res, err := h.Tools[0].RunRaw(ctx, map[string]any{"skillName": name})
 	if err != nil {
 		return err.Error()
 	}
-	resp, ok := out.(*genkit.MultipartToolResponse)
-	if !ok {
-		s, _ := out.(string)
-		return s
-	}
-	s, _ := resp.Output.(string)
+	s, _ := res.Output.(string)
 	return s
 }
 
@@ -1040,8 +1035,8 @@ func TestSkillsResourceReadIsConfinedToSkillDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading a bundled file failed: %v", err)
 	}
-	if s, _ := got.(string); s != "reference body" {
-		t.Errorf("read = %q, want %q", got, "reference body")
+	if s, _ := got.Output.(string); s != "reference body" {
+		t.Errorf("read = %q, want %q", got.Output, "reference body")
 	}
 
 	for _, bad := range []string{
@@ -1082,7 +1077,7 @@ func TestSkillsResourceReadRefusesHiddenPaths(t *testing.T) {
 
 	for _, bad := range []string{".git/config", ".env", "references/.secret", "references/../.env"} {
 		if got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": bad}); err == nil {
-			t.Errorf("reading %q = %q, want it refused", bad, got)
+			t.Errorf("reading %q = %v, want it refused", bad, got.Output)
 		}
 	}
 }
@@ -1166,7 +1161,7 @@ func TestSkillsResourceReadDescribesBinaryFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading a binary file failed: %v", err)
 	}
-	out, _ := got.(string)
+	out, _ := got.Output.(string)
 	if !utf8.ValidString(out) || !strings.Contains(out, "binary file") {
 		t.Errorf("read = %q, want a description of the binary file", out)
 	}
@@ -1636,8 +1631,8 @@ func TestSkillsSkillFSReadIsConfined(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading a bundled file failed: %v", err)
 	}
-	if got != "reference body" {
-		t.Errorf("read = %q, want %q", got, "reference body")
+	if got.Output != "reference body" {
+		t.Errorf("read = %q, want %q", got.Output, "reference body")
 	}
 
 	store := fsStore{skillFS()}

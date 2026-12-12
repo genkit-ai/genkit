@@ -262,20 +262,9 @@ func TestGenerate(t *testing.T) {
 				},
 				NewUserTextMessage("How many bananas are there?"),
 				NewModelTextMessage("There are at least 10 bananas."),
-				{
-					Role: RoleUser,
-					Content: []*Part{
-						NewTextPart("Where can they be found?"),
-						{
-							Text: "\n\nUse the following information " +
-								"to complete your task:\n\n- [0]: Bananas are plentiful in the tropics.\n\n",
-							Metadata: map[string]any{"purpose": "context"},
-						},
-					},
-				},
+				NewUserTextMessage("Where can they be found?"),
 			},
 			Config: &testGenConfig{Temperature: 1},
-			Docs:   []*Document{DocumentFromText("Bananas are plentiful in the tropics.", nil)},
 			Output: &ModelOutputConfig{
 				Format:      OutputFormatJSON,
 				ContentType: "application/json",
@@ -315,7 +304,6 @@ func TestGenerate(t *testing.T) {
 			WithConfig(&testGenConfig{
 				Temperature: 1,
 			}),
-			WithDocs(DocumentFromText("Bananas are plentiful in the tropics.", nil)),
 			WithOutputType(struct {
 				Subject  string `json:"subject"`
 				Location string `json:"location"`
