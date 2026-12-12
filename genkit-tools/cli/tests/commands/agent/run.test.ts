@@ -38,6 +38,7 @@ vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
 vi.mock('../../../src/utils/manager-utils.js');
 
 describe('agent run command', () => {
+  let mockManager: { runAction: ReturnType<typeof vi.fn> };
   let origArgv: string[];
 
   beforeEach(() => {
@@ -45,7 +46,6 @@ describe('agent run command', () => {
     origArgv = process.argv;
     process.argv = ['node', 'genkit', 'agent', 'run'];
     process.exitCode = undefined;
-    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
     agentRun
       .exitOverride()
       .configureOutput({ writeOut: () => {}, writeErr: () => {} });
@@ -59,6 +59,14 @@ describe('agent run command', () => {
     agentRun.setOptionValue('json', undefined);
     agentRun.setOptionValue('fields', undefined);
     agentRun.setOptionValue('experimentalAuth', undefined);
+
+    mockManager = { runAction: vi.fn() };
+    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
+    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
+      await action(mockManager as unknown as BaseRuntimeManager);
+    });
+    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -68,17 +76,12 @@ describe('agent run command', () => {
   });
 
   it('builds an AgentInput user message from --prompt and passes session init', async () => {
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-    const runAction = vi.fn().mockResolvedValue({
+    mockManager.runAction.mockResolvedValue({
       result: {
         sessionId: 'sess_1',
         result: { message: { role: 'model', content: [{ text: 'Done' }] } },
       },
       telemetry: { traceId: 'trace-agent-1' },
-    });
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action({ runAction } as unknown as BaseRuntimeManager);
     });
 
     await agentRun.parseAsync([
@@ -96,7 +99,7 @@ describe('agent run command', () => {
       'result,traceId',
     ]);
 
-    expect(runAction).toHaveBeenCalledWith(
+    expect(mockManager.runAction).toHaveBeenCalledWith(
       {
         key: '/agent/supportAgent',
         input: {
@@ -133,14 +136,9 @@ describe('agent run command', () => {
   });
 
   it('accepts raw JSON AgentInput payloads without --prompt', async () => {
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-    const runAction = vi.fn().mockResolvedValue({
+    mockManager.runAction.mockResolvedValue({
       result: { finishReason: 'stop' },
       telemetry: { traceId: 'trace-agent-2' },
-    });
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action({ runAction } as unknown as BaseRuntimeManager);
     });
 
     await agentRun.parseAsync([
@@ -150,7 +148,7 @@ describe('agent run command', () => {
       '{"message":{"role":"user","content":[{"text":"Hi"}]}}',
     ]);
 
-    expect(runAction).toHaveBeenCalledWith(
+    expect(mockManager.runAction).toHaveBeenCalledWith(
       {
         key: '/agent/supportAgent',
         input: { message: { role: 'user', content: [{ text: 'Hi' }] } },
@@ -179,18 +177,13 @@ describe('agent run command', () => {
   });
 
   it('allows --prompt with -- <command...> without treating runtime command as [data]', async () => {
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-    const runAction = vi.fn().mockResolvedValue({ result: { ok: true } });
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action({ runAction } as unknown as BaseRuntimeManager);
-    });
+    mockManager.runAction.mockResolvedValue({ result: { ok: true } });
     const args = ['supportAgent', '--prompt', 'Hello', '--', 'npm', 'start'];
     process.argv = ['node', 'genkit', 'agent', 'run', ...args];
 
     await agentRun.parseAsync(['node', 'run', ...args]);
 
-    expect(runAction).toHaveBeenCalledWith(
+    expect(mockManager.runAction).toHaveBeenCalledWith(
       {
         key: '/agent/supportAgent',
         input: { message: { role: 'user', content: [{ text: 'Hello' }] } },
