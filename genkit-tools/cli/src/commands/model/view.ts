@@ -28,15 +28,15 @@ import { findActionByKey, toActionDetail } from '../../utils/actions.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
 import {
+  extractModelMetadata,
+  formatModelCapabilities,
+} from '../../utils/model-metadata.js';
+import {
   addJsonOutputOption,
   writeJsonOutput,
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
 import { writeStdout } from '../../utils/output.js';
-import {
-  extractModelMetadata,
-  formatModelCapabilities,
-} from './model-metadata.js';
 
 export const MODEL_VIEW_JSON_FIELDS = [
   'key',
@@ -167,7 +167,7 @@ export const modelView = addRuntimeCommandOptions(
       },
       {
         runtimeCommand,
-        waitForActionKeys: [candidateKeys[0]],
+        waitForAnyActionKey: candidateKeys,
         auth: options.experimentalAuth,
       }
     );

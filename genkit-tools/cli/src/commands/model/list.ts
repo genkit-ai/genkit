@@ -22,13 +22,13 @@ import {
   parseRuntimeCommandArgs,
   type RuntimeCommandOptions,
 } from '../../utils/action-cli.js';
-import {
-  filterActions,
-  parseActionKey,
-  toActionSummary,
-} from '../../utils/actions.js';
+import { filterActions, toActionSummary } from '../../utils/actions.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
+import {
+  extractModelMetadata,
+  formatModelCapabilities,
+} from '../../utils/model-metadata.js';
 import {
   addJsonOutputOption,
   formatTable,
@@ -36,10 +36,6 @@ import {
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
-import {
-  extractModelMetadata,
-  formatModelCapabilities,
-} from './model-metadata.js';
 
 export const MODEL_LIST_JSON_FIELDS = [
   'key',
@@ -78,12 +74,8 @@ export const modelList = addRuntimeCommandOptions(
       projectRoot,
       async (manager: BaseRuntimeManager) => {
         const actionsMap = await manager.listActions();
-        const models = filterActions(actionsMap)
-          .filter((action) => {
-            const type = parseActionKey(action.key).type;
-            return type === 'model' || type === 'background-model';
-          })
-          .map((action) => {
+        const models = filterActions(actionsMap, { type: 'model' }).map(
+          (action) => {
             const summary = toActionSummary(action);
             const meta = extractModelMetadata(action);
             return {
@@ -95,7 +87,8 @@ export const modelList = addRuntimeCommandOptions(
               ...(meta.supports ? { supports: meta.supports } : {}),
               ...(meta.versions ? { versions: meta.versions } : {}),
             };
-          });
+          }
+        );
 
         if (models.length === 0) {
           if (options.json) {

@@ -141,6 +141,53 @@ describe('model list command', () => {
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
 
+  it('outputs full model summaries and omits absent optional fields when --json is set', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': makeAction({
+        key: '/model/googleai/gemini-4-hydrogen',
+        name: 'googleai/gemini-4-hydrogen',
+        metadata: {
+          model: {
+            label: 'Gemini 4 Hydrogen',
+            stage: 'stable',
+            supports: { multiturn: true },
+            versions: ['gemini-4-hydrogen-001'],
+          },
+        },
+      }),
+      '/background-model/googleai/veo-2.0': makeAction({
+        key: '/background-model/googleai/veo-2.0',
+        name: 'googleai/veo-2.0',
+      }),
+    });
+
+    await modelList.parseAsync(['node', 'list', '--json']);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        [
+          {
+            key: '/background-model/googleai/veo-2.0',
+            type: 'background-model',
+            name: 'googleai/veo-2.0',
+          },
+          {
+            key: '/model/googleai/gemini-4-hydrogen',
+            type: 'model',
+            name: 'googleai/gemini-4-hydrogen',
+            label: 'Gemini 4 Hydrogen',
+            stage: 'stable',
+            supports: { multiturn: true },
+            versions: ['gemini-4-hydrogen-001'],
+          },
+        ],
+        undefined,
+        2
+      )
+    );
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
   it('writes an empty-state message to stderr when no models exist', async () => {
     mockManager.listActions.mockResolvedValue({});
 
@@ -159,7 +206,7 @@ describe('model list command', () => {
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
 
-  it('forwards -- <command...> and ignores trailing --', async () => {
+  it('forwards -- <command...> to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({});
     process.argv = [
       'node',
@@ -184,9 +231,10 @@ describe('model list command', () => {
       expect.any(Function),
       { runtimeCommand: ['npm', 'start'], auth: undefined }
     );
+  });
 
-    vi.clearAllMocks();
-    modelList.args = [];
+  it('ignores a trailing -- with no runtime command arguments', async () => {
+    mockManager.listActions.mockResolvedValue({});
     process.argv = ['node', 'genkit', 'model', 'list', '--'];
     await modelList.parseAsync(['node', 'list', '--']);
     expect(runWithManager).toHaveBeenCalledWith(

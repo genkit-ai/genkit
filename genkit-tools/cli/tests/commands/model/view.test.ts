@@ -102,6 +102,26 @@ describe('model view command', () => {
     expect(rendered).not.toContain('Metadata:');
   });
 
+  it('preserves non-model metadata keys under Metadata while omitting duplicated model block', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': makeAction({
+        key: '/model/googleai/gemini-4-hydrogen',
+        name: 'googleai/gemini-4-hydrogen',
+        metadata: {
+          model: { label: 'Gemini 4 Hydrogen' },
+          custom: 'value',
+        },
+      }),
+    });
+
+    await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
+
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
+    expect(rendered).toContain('Metadata:');
+    expect(rendered).toContain('"custom": "value"');
+    expect(rendered).not.toContain('"model":');
+  });
+
   it('supports --json with --fields projection', async () => {
     mockManager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeAction({
@@ -150,7 +170,7 @@ describe('model view command', () => {
     expect(output.writeStdout).not.toHaveBeenCalled();
   });
 
-  it('resolves background models by short name or explicit /background-model/ key', async () => {
+  it('resolves background models by short name', async () => {
     mockManager.listActions.mockResolvedValue({
       '/background-model/googleai/veo-2.0': makeAction({
         key: '/background-model/googleai/veo-2.0',
@@ -183,11 +203,22 @@ describe('model view command', () => {
         2
       )
     );
+  });
 
-    vi.clearAllMocks();
-    modelView.args = [];
-    modelView.setOptionValue('json', undefined);
-    modelView.setOptionValue('fields', undefined);
+  it('resolves background models by explicit /background-model/ key', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/background-model/googleai/veo-2.0': makeAction({
+        key: '/background-model/googleai/veo-2.0',
+        name: 'googleai/veo-2.0',
+        metadata: {
+          model: {
+            label: 'Veo 2.0',
+            supports: { longRunning: true, media: true },
+          },
+        },
+      }),
+    });
+
     await modelView.parseAsync([
       'node',
       'view',
@@ -199,7 +230,7 @@ describe('model view command', () => {
     expect(rendered).toContain('Veo 2.0');
   });
 
-  it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
+  it('forwards -- <command...> with waitForAnyActionKey to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeAction({
         key: '/model/googleai/gemini-4-hydrogen',
@@ -231,7 +262,10 @@ describe('model view command', () => {
       expect.any(Function),
       {
         runtimeCommand: ['uv', 'run', 'main.py'],
-        waitForActionKeys: ['/model/googleai/gemini-4-hydrogen'],
+        waitForAnyActionKey: [
+          '/model/googleai/gemini-4-hydrogen',
+          '/background-model/googleai/gemini-4-hydrogen',
+        ],
         auth: undefined,
       }
     );
