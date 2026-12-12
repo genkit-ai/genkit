@@ -1443,6 +1443,20 @@ func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 		opts.MaxTurns = &mt
 	}
 
+	if raw, ok := metadata.Raw["maxToolConcurrency"]; ok {
+		switch v := raw.(type) {
+		case uint64:
+			mc := int(v)
+			opts.MaxToolConcurrency = &mc
+		case int64:
+			mc := int(v)
+			opts.MaxToolConcurrency = &mc
+		case int:
+			mc := v
+			opts.MaxToolConcurrency = &mc
+		}
+	}
+
 	if returnToolRequests, ok := metadata.Raw["returnToolRequests"].(bool); ok {
 		opts.ReturnToolRequests = &returnToolRequests
 	}

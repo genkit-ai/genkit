@@ -1996,6 +1996,31 @@ Analyze the image.
 	}
 }
 
+func TestLoadPromptFromSourceMaxToolConcurrency(t *testing.T) {
+	reg := &Genkit{reg: newRegistry()}
+	source := `---
+model: test/model
+maxTurns: 4
+maxToolConcurrency: 2
+---
+hello
+`
+	p, err := LoadPromptFromSource(reg, source, "bounded", "")
+	if err != nil {
+		t.Fatalf("LoadPromptFromSource: %v", err)
+	}
+	actionOpts, err := p.Render(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if actionOpts.MaxTurns != 4 {
+		t.Errorf("MaxTurns = %d, want 4", actionOpts.MaxTurns)
+	}
+	if actionOpts.MaxToolConcurrency != 2 {
+		t.Errorf("MaxToolConcurrency = %d, want 2", actionOpts.MaxToolConcurrency)
+	}
+}
+
 // TestDefineDataPromptPanics tests panic conditions in DefineDataPrompt.
 func TestDefineDataPromptPanics(t *testing.T) {
 	t.Run("empty name panics", func(t *testing.T) {

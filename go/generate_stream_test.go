@@ -1535,4 +1535,46 @@ func TestToolConcurrencyAndSiblingCancellation(t *testing.T) {
 			t.Error("second resumed tool ran after context cancellation")
 		}
 	})
+
+	t.Run("mid-round cancellation attributes error to the first unlaunched tool", func(t *testing.T) {
+		r := genkittest.MustInit(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		var secondRan atomic.Bool
+		firstTool := genkit.DefineTool(r, "firstTool", "succeeds and cancels ctx", func(context.Context, struct{}) (string, error) {
+			cancel()
+			return "ok", nil
+		})
+		secondTool := genkit.DefineTool(r, "secondTool", "should not run", func(context.Context, struct{}) (string, error) {
+			secondRan.Store(true)
+			return "ok", nil
+		})
+
+		sm := genkittest.DefineScriptModel(t, r, "test/mid-round-cancel",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "firstTool", Ref: "1", Input: map[string]any{}}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "secondTool", Ref: "2", Input: map[string]any{}}),
+				},
+			}},
+		)
+
+		_, err := genkit.Generate(ctx, r,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(firstTool, secondTool),
+			genkit.WithMaxToolConcurrency(1),
+			genkit.WithPrompt("go"),
+		)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Generate err = %v, want context.Canceled", err)
+		}
+		if !strings.Contains(err.Error(), "secondTool") {
+			t.Errorf("Generate err = %v, want attribution to unlaunched secondTool", err)
+		}
+		if secondRan.Load() {
+			t.Error("secondTool ran after context cancellation")
+		}
+	})
 }

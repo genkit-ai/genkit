@@ -2270,7 +2270,7 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 	}
 
 	if toolErr == nil && launched < len(toolRequests) && ctx.Err() != nil {
-		toolErr = toolFailureError(ctx, toolRequests[0].ToolRequest.Name, ctx.Err())
+		toolErr = toolFailureError(ctx, toolRequests[launched].ToolRequest.Name, ctx.Err())
 	}
 
 	if toolErr != nil {

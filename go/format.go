@@ -524,8 +524,8 @@ type arrayHandler struct{ baseHandler }
 // ParseMessage parses the final message and returns the parsed array.
 func (a *arrayHandler) ParseMessage(m *Message) (any, error) {
 	extracted := base.ExtractJSONFromMarkdown(m.Text())
-	arrayStart := strings.Index(extracted, "[")
-	if arrayStart == -1 {
+	arrayStart := strings.IndexAny(extracted, "{[")
+	if arrayStart == -1 || extracted[arrayStart] != '[' {
 		return nil, status.Errorf(status.ErrInvalidOutput, "no JSON array found in message")
 	}
 

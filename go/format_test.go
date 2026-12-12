@@ -773,6 +773,7 @@ func TestArrayFormatter(t *testing.T) {
 			{"non-json prose", "no array here"},
 			{"truncated array", `[{"id": 1`},
 			{"object instead of array", `{"id": 1}`},
+			{"object containing nested array", `{"items": [{"id": 1}]}`},
 			{"empty array violates minItems", `[]`},
 			{"missing required field", `[{}]`},
 			{"wrong field type", `[{"id": "not-an-int"}]`},
