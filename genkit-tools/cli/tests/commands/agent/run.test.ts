@@ -185,29 +185,10 @@ describe('agent run command', () => {
     vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
       await action({ runAction } as unknown as BaseRuntimeManager);
     });
-    process.argv = [
-      'node',
-      'genkit',
-      'agent',
-      'run',
-      'supportAgent',
-      '--prompt',
-      'Hello',
-      '--',
-      'npm',
-      'start',
-    ];
+    const args = ['supportAgent', '--prompt', 'Hello', '--', 'npm', 'start'];
+    process.argv = ['node', 'genkit', 'agent', 'run', ...args];
 
-    await agentRun.parseAsync([
-      'node',
-      'run',
-      'supportAgent',
-      '--prompt',
-      'Hello',
-      '--',
-      'npm',
-      'start',
-    ]);
+    await agentRun.parseAsync(['node', 'run', ...args]);
 
     expect(runAction).toHaveBeenCalledWith(
       {
@@ -229,11 +210,7 @@ describe('agent run command', () => {
   });
 
   it('rejects specifying both [data] and --prompt before -- <command...>', async () => {
-    process.argv = [
-      'node',
-      'genkit',
-      'agent',
-      'run',
+    const args = [
       'supportAgent',
       '{"a":1}',
       '--prompt',
@@ -242,18 +219,9 @@ describe('agent run command', () => {
       'npm',
       'start',
     ];
+    process.argv = ['node', 'genkit', 'agent', 'run', ...args];
 
-    await agentRun.parseAsync([
-      'node',
-      'run',
-      'supportAgent',
-      '{"a":1}',
-      '--prompt',
-      'Hello',
-      '--',
-      'npm',
-      'start',
-    ]);
+    await agentRun.parseAsync(['node', 'run', ...args]);
 
     expect(logger.error).toHaveBeenCalledWith(
       'Cannot specify both [data] and --prompt <text>.'

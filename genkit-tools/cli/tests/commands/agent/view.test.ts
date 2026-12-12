@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentView } from '../../../src/commands/agent/view.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeAction } from '../../fixtures/actions.js';
+import { makeAgentAction } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -71,21 +71,18 @@ describe('agent view command', () => {
 
   it('displays agent metadata and state schema without duplicating metadata.agent', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/agent/supportAgent': makeAction({
-        key: '/agent/supportAgent',
-        name: 'supportAgent',
-        description: 'Handles support requests',
-        metadata: {
-          agent: {
-            stateManagement: 'server',
-            abortable: true,
-            stateSchema: {
-              type: 'object',
-              properties: { ticketId: { type: 'string' } },
-            },
+      '/agent/supportAgent': makeAgentAction(
+        'supportAgent',
+        {
+          stateManagement: 'server',
+          abortable: true,
+          stateSchema: {
+            type: 'object',
+            properties: { ticketId: { type: 'string' } },
           },
         },
-      }),
+        { description: 'Handles support requests' }
+      ),
     });
 
     await agentView.parseAsync(['node', 'view', 'supportAgent']);
@@ -103,14 +100,11 @@ describe('agent view command', () => {
 
   it('preserves non-agent metadata keys under Metadata while omitting duplicated agent block', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/agent/supportAgent': makeAction({
-        key: '/agent/supportAgent',
-        name: 'supportAgent',
-        metadata: {
-          agent: { stateManagement: 'server' },
-          custom: 'value',
-        },
-      }),
+      '/agent/supportAgent': makeAgentAction(
+        'supportAgent',
+        { stateManagement: 'server' },
+        { metadata: { custom: 'value' } }
+      ),
     });
 
     await agentView.parseAsync(['node', 'view', 'supportAgent']);
@@ -123,16 +117,10 @@ describe('agent view command', () => {
 
   it('supports --json with --fields projection', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/agent/supportAgent': makeAction({
-        key: '/agent/supportAgent',
-        name: 'supportAgent',
-        metadata: {
-          agent: {
-            stateManagement: 'server',
-            abortable: false,
-            stateSchema: { type: 'object' },
-          },
-        },
+      '/agent/supportAgent': makeAgentAction('supportAgent', {
+        stateManagement: 'server',
+        abortable: false,
+        stateSchema: { type: 'object' },
       }),
     });
 
@@ -172,29 +160,11 @@ describe('agent view command', () => {
 
   it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/agent/supportAgent': makeAction({
-        key: '/agent/supportAgent',
-        name: 'supportAgent',
-      }),
+      '/agent/supportAgent': makeAgentAction('supportAgent'),
     });
-    process.argv = [
-      'node',
-      'genkit',
-      'agent',
-      'view',
-      'supportAgent',
-      '--',
-      'npm',
-      'start',
-    ];
-    await agentView.parseAsync([
-      'node',
-      'view',
-      'supportAgent',
-      '--',
-      'npm',
-      'start',
-    ]);
+    const args = ['supportAgent', '--', 'npm', 'start'];
+    process.argv = ['node', 'genkit', 'agent', 'view', ...args];
+    await agentView.parseAsync(['node', 'view', ...args]);
     expect(runWithManager).toHaveBeenCalledWith(
       '/mock/project/root',
       expect.any(Function),

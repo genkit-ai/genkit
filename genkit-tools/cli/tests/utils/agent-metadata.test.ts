@@ -16,22 +16,16 @@
 
 import { describe, expect, it } from 'vitest';
 import { extractAgentMetadata } from '../../src/utils/agent-metadata.js';
-import { makeAction } from '../fixtures/actions.js';
+import { makeAction, makeAgentAction } from '../fixtures/actions.js';
 
 describe('agent-metadata', () => {
   it('extracts stateManagement, abortable, and stateSchema from action.metadata.agent', () => {
-    const action = makeAction({
-      key: '/agent/supportAgent',
-      name: 'supportAgent',
-      metadata: {
-        agent: {
-          stateManagement: 'server',
-          abortable: true,
-          stateSchema: {
-            type: 'object',
-            properties: { customerId: { type: 'string' } },
-          },
-        },
+    const action = makeAgentAction('supportAgent', {
+      stateManagement: 'server',
+      abortable: true,
+      stateSchema: {
+        type: 'object',
+        properties: { customerId: { type: 'string' } },
       },
     });
 
@@ -52,24 +46,19 @@ describe('agent-metadata', () => {
   it('omits invalid field values and empty stateSchema while preserving client/false values', () => {
     expect(
       extractAgentMetadata(
-        makeAction({
-          metadata: {
-            agent: {
-              stateManagement: 'invalid',
-              abortable: 'yes',
-              stateSchema: {},
-            },
-          },
+        makeAgentAction('supportAgent', {
+          stateManagement: 'invalid',
+          abortable: 'yes',
+          stateSchema: {},
         })
       )
     ).toEqual({});
 
     expect(
       extractAgentMetadata(
-        makeAction({
-          metadata: {
-            agent: { stateManagement: 'client', abortable: false },
-          },
+        makeAgentAction('supportAgent', {
+          stateManagement: 'client',
+          abortable: false,
         })
       )
     ).toEqual({ stateManagement: 'client', abortable: false });
