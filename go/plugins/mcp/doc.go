@@ -34,7 +34,7 @@
 //	}
 //	defer fs.Close()
 //
-//	text, err := genkit.GenerateText(ctx, g, genkit.WithPrompt("What is in notes.txt?"), genkit.WithTools(fs))
+//	text, err := g.GenerateText(ctx, genkit.WithPrompt("What is in notes.txt?"), genkit.WithTools(fs))
 //
 // [Stdio] (with [StdioTransport.WithEnv], [StdioTransport.WithDir], and
 // [StdioTransport.WithStderr]) and [Command] start a server as a local

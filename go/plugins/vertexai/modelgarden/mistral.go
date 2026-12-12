@@ -121,7 +121,7 @@ func (m *Mistral) Init(ctx context.Context) ([]action.Any, error) {
 // same registered model.
 func MistralModel(g *genkit.Genkit, id string) *genkit.Model {
 	id = strings.TrimPrefix(id, mistralPublisher+"/")
-	return genkit.LookupModel(g, action.NewName(provider, id))
+	return g.LookupModel(action.NewName(provider, id))
 }
 
 // DefineModel adds a Mistral model to the registry. The optional

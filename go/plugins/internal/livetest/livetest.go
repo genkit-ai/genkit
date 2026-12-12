@@ -437,7 +437,7 @@ func needConstrainedWithTools(r *runner) string {
 // into the typed struct.
 func supportsOf(t *testing.T, g *genkit.Genkit, m genkit.ModelArg) genkit.ModelSupports {
 	t.Helper()
-	model := genkit.LookupModel(g, m.Name())
+	model := g.LookupModel(m.Name())
 	if model == nil {
 		t.Fatalf("livetest: model %q does not resolve", m.Name())
 	}

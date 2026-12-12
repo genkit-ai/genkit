@@ -43,7 +43,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain reinforcement learning."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain reinforcement learning."))
 ```
 
 `SiteURL` and `AppName` are optional. They name the application on
@@ -107,7 +107,7 @@ normalizes across vendors, plus the gateway controls that are the reason to
 route through it. `openrouter.ModelRef` carries the config with the model ID:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(openrouter.ModelRef("openai/gpt-5", &openrouter.ChatConfig{
         Provider: &openrouter.ProviderRouting{
             Sort:           openrouter.ProviderSortPrice,

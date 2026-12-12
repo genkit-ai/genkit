@@ -47,7 +47,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 Qwen's `reasoning_content` output is returned as Genkit reasoning parts and
@@ -78,7 +78,7 @@ compatible mode accepts plus the DashScope-specific controls (`seed`,
 carries the config with the model ID:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(dashscope.ModelRef("qwen-plus", &dashscope.ChatConfig{
         EnableThinking: openai.Ptr(true),
         ThinkingBudget: openai.Ptr(2048),

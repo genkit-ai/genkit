@@ -154,7 +154,7 @@ var (
 // defineCommanderAgent registers the incident tools, two investigator
 // sub-agents, and the commander that runs them in the background.
 func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
-	queryLogs := genkit.DefineTool(g, "query_logs",
+	queryLogs := g.DefineTool("query_logs",
 		"Scans the last 30 minutes of warnings and errors for one service. The scan is slow.",
 		func(ctx context.Context, in struct {
 			Service string `json:"service" jsonschema_description:"The service to scan e.g. checkout-api"`
@@ -169,7 +169,7 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			return logs, nil
 		})
 
-	recentDeploys := genkit.DefineTool(g, "recent_deploys",
+	recentDeploys := g.DefineTool("recent_deploys",
 		"Lists what shipped to one service in the last 24 hours, newest first.",
 		func(ctx context.Context, in struct {
 			Service string `json:"service" jsonschema_description:"The service to list deploys for e.g. checkout-api"`
@@ -184,13 +184,13 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			return deploys, nil
 		})
 
-	readStatusBoard := genkit.DefineTool(g, "read_status_board",
+	readStatusBoard := g.DefineTool("read_status_board",
 		"Reads the incident channel: the updates posted so far, plus whatever other responders have said since. Cheap and safe to call while waiting on an investigation.",
 		func(ctx context.Context, in struct{}) (string, error) {
 			return renderStatusBoard(), nil
 		})
 
-	postStatus := genkit.DefineTool(g, "post_status",
+	postStatus := g.DefineTool("post_status",
 		"Posts an update to the incident channel. Use it to keep responders informed while the investigation runs.",
 		func(ctx context.Context, in struct {
 			Message string `json:"message" jsonschema_description:"The update to post, one or two sentences"`

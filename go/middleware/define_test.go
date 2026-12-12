@@ -38,16 +38,16 @@ func withAnyConfig(fn untypedModelFunc) genkit.ModelFunc[any] {
 
 func registerTestModel(r *genkit.Genkit, name string, opts *genkit.ModelOptions, fn untypedModelFunc) *genkit.Model {
 	m := genkit.NewModel(name, opts, withAnyConfig(fn))
-	genkit.RegisterAction(r, m)
+	r.RegisterActions(m)
 	return m
 }
 
 func registerTestTool[In, Out any](r *genkit.Genkit, name, description string, fn genkit.ToolFunc[In, Out], opts ...genkit.ToolOption) *genkit.Tool[In, Out] {
 	t := genkit.NewTool(name, description, fn, opts...)
-	genkit.RegisterAction(r, t)
+	r.RegisterActions(t)
 	return t
 }
 
-func registerTestMiddleware[M genkit.Middleware](r *genkit.Genkit, description string, prototype M) *genkit.MiddlewareDesc {
-	return genkit.DefineMiddleware(r, description, prototype)
+func registerTestMiddleware[M genkit.Middleware](r *genkit.Genkit, description string, prototype M) {
+	r.RegisterMiddlewares(genkit.NewMiddlewareDesc(prototype, genkit.WithDescription(description)))
 }

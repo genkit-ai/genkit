@@ -27,8 +27,8 @@ import (
 
 // BackgroundModel is a model that runs long operations in the background,
 // backed by registry actions. Create one with [NewBackgroundModel], or
-// [DefineBackgroundModel] in an application, and find a registered one with
-// [LookupBackgroundModel]. Return it from a plugin's Init for the framework
+// [Genkit.DefineBackgroundModel] in an application, and find a registered one with
+// [Genkit.LookupBackgroundModel]. Return it from a plugin's Init for the framework
 // to register.
 //
 // It implements [action.Any], which lets a plugin resolver return the whole
@@ -117,27 +117,31 @@ type CheckModelOpFunc = func(ctx context.Context, op *ModelOperation) (*ModelOpe
 type CancelModelOpFunc = func(ctx context.Context, op *ModelOperation) (*ModelOperation, error)
 
 // BackgroundModelOptions configures a background model created with
-// [NewBackgroundModel]. It extends [ModelOptions] with the operation
-// lifecycle hooks a background model needs; the required start and check
-// functions are constructor arguments.
+// [NewBackgroundModel] or [Genkit.DefineBackgroundModel].
 type BackgroundModelOptions struct {
-	ModelOptions
-
+	// ConfigSchema is the JSON schema for the model's config. Inferred from the
+	// constructor's Config type parameter when nil.
+	ConfigSchema map[string]any
+	// Label is a user-friendly name for the model. Defaults to its name.
+	Label string
+	// Stage indicates the maturity stage of the model.
+	Stage ModelStage
+	// Supports describes what the model can do. A nil value claims nothing.
+	Supports *ModelSupports
+	// Versions lists the model versions a request may pin through its config.
+	Versions []string
 	// Cancel cancels a running operation. Optional: nil means the model does
 	// not support canceling operations.
 	Cancel CancelModelOpFunc
-
 	// Metadata is arbitrary key-value data attached to the action descriptor.
-	// It is merged over [ModelOptions.Metadata]; this field wins on key
-	// conflicts.
 	Metadata map[string]any
 }
 
 // LookupBackgroundModel looks up a registered [BackgroundModel] by name.
 // It returns nil if the background model was not found.
-func LookupBackgroundModel(g *Genkit, name string) *BackgroundModel {
+func (g *Genkit) LookupBackgroundModel(name string) *BackgroundModel {
 	key := action.KeyFromName(action.TypeBackgroundModel, name)
-	act := LookupBackgroundAction[*ModelRequest, *ModelResponse](g, key)
+	act := lookupBackgroundAction[*ModelRequest, *ModelResponse](g, key)
 	if act == nil {
 		return nil
 	}
@@ -146,8 +150,8 @@ func LookupBackgroundModel(g *Genkit, name string) *BackgroundModel {
 
 // NewBackgroundModel creates an unregistered [BackgroundModel]:
 // return it from a plugin's Init for the framework to register, or register it
-// with [RegisterAction]. Applications should define background models with
-// [DefineBackgroundModel].
+// with [Genkit.RegisterActions]. Applications should define background models with
+// [Genkit.DefineBackgroundModel].
 //
 // Config is the model's typed configuration; it is usually inferred from
 // startFn's signature. See [NewModel] for how the request's config
@@ -178,11 +182,17 @@ func NewBackgroundModel[Config any](
 	}
 	o.Supports = cloneModelSupports(o.Supports)
 
-	configSchema, inputSchema := modelConfigSchemas[Config](o.ConfigSchema, o.Versions)
+	mopts := &ModelOptions{
+		ConfigSchema: o.ConfigSchema,
+		Label:        o.Label,
+		Stage:        o.Stage,
+		Supports:     o.Supports,
+		Versions:     o.Versions,
+		Metadata:     o.Metadata,
+	}
 
-	// The top-level Metadata wins over the embedded ModelOptions.Metadata on
-	// key conflicts.
-	metadata := modelActionMetadata(action.TypeBackgroundModel, &o.ModelOptions, configSchema, o.ModelOptions.Metadata, o.Metadata)
+	configSchema, inputSchema := modelConfigSchemas[Config](o.ConfigSchema, o.Versions)
+	metadata := modelActionMetadata(action.TypeBackgroundModel, mopts, configSchema, o.Metadata)
 
 	typedStartFn := func(ctx context.Context, req *ModelRequest) (*ModelOperation, error) {
 		// req.Config was normalized to the exact Config type by
@@ -193,8 +203,6 @@ func NewBackgroundModel[Config any](
 		}
 		return startFn(ctx, req, cfg)
 	}
-
-	mopts := &o.ModelOptions
 
 	// normalizeConfig runs outermost so that the built-in wrappers and the
 	// start function all see the typed, converted config on the request.
@@ -235,13 +243,13 @@ func NewBackgroundModel[Config any](
 
 // GenerateOperation starts a long-running background model generation using
 // [GenerateOption] arguments and returns a [ModelOperation]. Poll the returned
-// operation with [CheckModelOperation] until Done is true.
+// operation with [Genkit.CheckOperation] until Done is true.
 //
-// GenerateOperation accepts the same options as [Generate].
+// GenerateOperation accepts the same options as [Genkit.Generate].
 //
 // Example:
 //
-//	op, err := genkit.GenerateOperation(ctx, g,
+//	op, err := g.GenerateOperation(ctx,
 //		genkit.WithModelName("vertexai/veo-3.1-generate-001"),
 //		genkit.WithPrompt("A banana riding a bicycle."),
 //	)
@@ -250,7 +258,7 @@ func NewBackgroundModel[Config any](
 //	}
 //	for !op.Done {
 //		time.Sleep(5 * time.Second)
-//		op, err = genkit.CheckModelOperation(ctx, g, op)
+//		op, err = g.CheckOperation(ctx, op)
 //		if err != nil {
 //			log.Fatal(err)
 //		}
@@ -259,18 +267,13 @@ func NewBackgroundModel[Config any](
 //		log.Fatal(op.Error)
 //	}
 //	fmt.Println(op.Output.Media())
-func GenerateOperation(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelOperation, error) {
-	resp, err := Generate(ctx, g, opts...)
+func (g *Genkit) GenerateOperation(ctx context.Context, opts ...GenerateOption) (*ModelOperation, error) {
+	resp, err := g.Generate(ctx, opts...)
 	if err != nil {
 		return nil, err
 	}
 
 	return modelOpFromResponse(resp)
-}
-
-// CheckModelOperation checks the status of a background model operation by looking up the model and calling its Check method.
-func CheckModelOperation(ctx context.Context, g *Genkit, op *ModelOperation) (*ModelOperation, error) {
-	return CheckOperation[*ModelRequest](ctx, g, op)
 }
 
 // backgroundModelToModelFn wraps a background model start function into a [modelFunc] for middleware compatibility.

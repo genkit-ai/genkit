@@ -39,7 +39,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Write a haiku about Go."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Write a haiku about Go."))
 ```
 
 Client options such as a different base URL or an organization ride the
@@ -122,7 +122,7 @@ carries a config with the model ID:
 ```go
 import "github.com/openai/openai-go"
 
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(oai.ModelRef("gpt-5.4", &openai.ChatCompletionNewParams{
         Temperature:         openai.Float(0.2),
         MaxCompletionTokens: openai.Int(1024),
@@ -151,7 +151,7 @@ what the plugin knows the way `Models` does. Embedders take a typed
 `oai.TextEmbeddingConfig`:
 
 ```go
-res, err := genkit.Embed(ctx, g,
+res, err := g.Embed(ctx,
     genkit.WithEmbedder(oai.NewEmbedderRef("text-embedding-3-small", &oai.TextEmbeddingConfig{
         Dimensions: 256,
     })),

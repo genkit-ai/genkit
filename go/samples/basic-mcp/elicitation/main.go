@@ -119,13 +119,13 @@ func main() {
 	}
 	defer restaurant.Close()
 
-	genkit.DefineFlow(g, "bookTableFlow", func(ctx context.Context, in BookRequest) (*BookResponse, error) {
+	g.DefineFlow("bookTableFlow", func(ctx context.Context, in BookRequest) (*BookResponse, error) {
 		opts := []genkit.GenerateOption{
 			genkit.WithSystem("You book restaurants for people. Check the menu, then book: the booking tool asks the user to confirm, so do not ask them yourself."),
 			genkit.WithTools(restaurant),
 		}
 
-		resp, err := genkit.Generate(ctx, g, append(opts, genkit.WithPrompt(in.Request))...)
+		resp, err := g.Generate(ctx, append(opts, genkit.WithPrompt(in.Request))...)
 		if err != nil {
 			return nil, fmt.Errorf("could not start booking: %w", err)
 		}
@@ -150,7 +150,7 @@ func main() {
 				}
 			}
 
-			resp, err = genkit.Generate(ctx, g, append(opts,
+			resp, err = g.Generate(ctx, append(opts,
 				genkit.WithMessages(resp.History()...),
 				genkit.WithResume(restarts...),
 			)...)
@@ -167,7 +167,7 @@ func main() {
 	})
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	hs := &http.Server{Addr: "127.0.0.1:8080", Handler: mux}
@@ -184,7 +184,7 @@ func main() {
 // shutdown function. The menu is a Genkit flow; book uses Server.SDK directly
 // so it can send an MCP elicitation mid-call.
 func serveRestaurant(g *genkit.Genkit) (string, func()) {
-	menu := genkit.DefineFlow(g, "menu", func(ctx context.Context, _ struct{}) ([]string, error) {
+	menu := g.DefineFlow("menu", func(ctx context.Context, _ struct{}) ([]string, error) {
 		return []string{"mushroom risotto (vegetarian)", "grilled salmon", "lentil soup (vegan)"}, nil
 	})
 

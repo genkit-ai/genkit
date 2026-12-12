@@ -38,8 +38,7 @@ func defineCustomAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	return genkitx.DefineCustomAgent(g, name,
 		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
 			if err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
-				for chunk, err := range genkit.GenerateStream(ctx, g,
-					genkit.WithModel(model),
+				for chunk, err := range g.GenerateStream(ctx, genkit.WithModel(model),
 					genkit.WithSystem("You are a senior software engineer. Answer in as few words as possible. Use fenced code blocks for any code."),
 					genkit.WithMessages(sess.Messages()...),
 				) {

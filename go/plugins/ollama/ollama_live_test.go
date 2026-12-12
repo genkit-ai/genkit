@@ -121,8 +121,7 @@ func TestPluginLive(t *testing.T) {
 		resolved := m
 		assertLiveCapabilities(t, resolved.Desc(), capabilities, detected)
 
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(m),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(m),
 			genkit.WithPrompt("Say hello in one sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)

@@ -60,7 +60,7 @@ func TestPluginLive(t *testing.T) {
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   genkit.LookupEmbedder(g, "openai/text-embedding-3-small"),
+		Embedder:   g.LookupEmbedder("openai/text-embedding-3-small"),
 		Dimensions: 1536,
 		Normalized: true,
 	})
@@ -68,13 +68,12 @@ func TestPluginLive(t *testing.T) {
 	// The SDK's own request type carries the sampling fields, which reasoning
 	// models accept only at effort none. gpt-5.6-luna rejects stop sequences.
 	t.Run("sdk config", func(t *testing.T) {
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(openai.ModelRef("gpt-5.6-luna", &openaiGo.ChatCompletionNewParams{
-				ReasoningEffort:     shared.ReasoningEffort("none"),
-				Temperature:         openaiGo.Float(0.2),
-				MaxCompletionTokens: openaiGo.Int(50),
-				TopP:                openaiGo.Float(0.5),
-			})),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(openai.ModelRef("gpt-5.6-luna", &openaiGo.ChatCompletionNewParams{
+			ReasoningEffort:     shared.ReasoningEffort("none"),
+			Temperature:         openaiGo.Float(0.2),
+			MaxCompletionTokens: openaiGo.Int(50),
+			TopP:                openaiGo.Float(0.5),
+		})),
 			genkit.WithPrompt("Write a short sentence about artificial intelligence."),
 		)
 		if err != nil {

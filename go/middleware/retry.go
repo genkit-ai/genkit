@@ -66,7 +66,7 @@ var sleepFunc = func(ctx context.Context, d time.Duration) error {
 //
 // Usage:
 //
-//	resp, err := genkit.Generate(ctx, r,
+//	resp, err := r.Generate(ctx,
 //	    genkit.WithModel(m),
 //	    genkit.WithPrompt("hello"),
 //	    genkit.WithUse(&middleware.Retry{MaxRetries: 3}),

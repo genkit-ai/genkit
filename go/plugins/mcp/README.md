@@ -33,7 +33,7 @@ if err != nil {
 }
 defer fs.Close()
 
-text, err := genkit.GenerateText(ctx, g,
+text, err := g.GenerateText(ctx,
 	genkit.WithPrompt("What is in notes.txt?"),
 	genkit.WithTools(fs),
 )
@@ -72,7 +72,7 @@ into `tool.Hints` under `tool.HintsMetadataKey` only for a server you trust:
 ```go
 fs, err := mcp.Connect(ctx, "fs", transport, mcp.WithTrustedHints())
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
 	genkit.WithPrompt("Tidy up the notes folder."),
 	genkit.WithTools(fs),
 	genkit.WithUse(&middleware.ToolApproval{AllowReadOnly: true}), // read-only tools run; others wait for approval
@@ -114,14 +114,14 @@ resumes with the answer, from any process:
 
 ```go
 srv, _ := mcp.Connect(ctx, "shop", mcp.HTTP(url), mcp.WithElicitationInterrupts())
-resp, _ := genkit.Generate(ctx, g, genkit.WithPrompt("Order more coffee."), genkit.WithTools(srv))
+resp, _ := g.Generate(ctx, genkit.WithPrompt("Order more coffee."), genkit.WithTools(srv))
 
 for _, p := range resp.Interrupts() {
 	if el, ok := mcp.ElicitationFrom(p); ok {
 		restarts = append(restarts, el.Accept(askUser(el.Requests)))
 	}
 }
-resp, _ = genkit.Generate(ctx, g,
+resp, _ = g.Generate(ctx,
 	genkit.WithMessages(resp.History()...),
 	genkit.WithTools(srv),
 	genkit.WithResume(restarts...),

@@ -58,7 +58,7 @@ func TestObserverSeesEveryModelCall(t *testing.T) {
 	af := DefineCustomAgent(reg, "observed",
 		func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
 			return nil, sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
-				_, err := genkit.Generate(ctx, reg, genkit.WithModelName("test/outer"), genkit.WithTools(ask), genkit.WithPrompt("go"))
+				_, err := reg.Generate(ctx, genkit.WithModelName("test/outer"), genkit.WithTools(ask), genkit.WithPrompt("go"))
 				return nil, err
 			})
 		})
@@ -166,7 +166,7 @@ func TestObserverAddedInTheFirstIteration(t *testing.T) {
 		})
 	var calls atomic.Int32
 	mw := &observing{done: func(context.Context, *ModelCall) { calls.Add(1) }}
-	if _, err := genkit.Generate(t.Context(), reg, genkit.WithModelName("test/looping"), genkit.WithTools(noop), genkit.WithPrompt("go"), genkit.WithUse(mw)); err != nil {
+	if _, err := reg.Generate(t.Context(), genkit.WithModelName("test/looping"), genkit.WithTools(noop), genkit.WithPrompt("go"), genkit.WithUse(mw)); err != nil {
 		t.Fatal(err)
 	}
 	if n := calls.Load(); n != 2 {

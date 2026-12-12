@@ -466,7 +466,7 @@ func TestRequestMeta(t *testing.T) {
 // turn and, once the tool answered, replies with the tool's output.
 func scriptedModel(t *testing.T, g *genkit.Genkit, toolName string, input map[string]any) {
 	t.Helper()
-	genkit.DefineModel(g, "test/scripted", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Tools: true, Multiturn: true}},
+	g.DefineModel("test/scripted", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Tools: true, Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			last := req.Messages[len(req.Messages)-1]
 			if last.Role == genkit.RoleTool {
@@ -498,7 +498,7 @@ func TestGenerateWithClient(t *testing.T) {
 	scriptedModel(t, g, "fx_echo", map[string]any{"text": "hi"})
 	c := connect(t)
 
-	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("say hi"), genkit.WithTools(c))
+	got, err := g.GenerateText(ctx, genkit.WithModelName("test/scripted"), genkit.WithPrompt("say hi"), genkit.WithTools(c))
 	if err != nil {
 		t.Fatal(err)
 	}

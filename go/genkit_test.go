@@ -32,7 +32,7 @@ import (
 func TestStreamFlow(t *testing.T) {
 	g := MustInit(context.Background())
 
-	f := DefineStreamingFlow(g, "count", count)
+	f := g.DefineStreamingFlow("count", count)
 	iter := f.Stream(context.Background(), 2)
 	want := 0
 	iter(func(val FlowStreamValue[int, int], err error) bool {
@@ -82,20 +82,25 @@ func TestDefineFormats(t *testing.T) {
 	ctx := context.Background()
 	g := MustInit(ctx)
 
-	echo := DefineModel(g, "test/echo", &ModelOptions{
+	echo := g.DefineModel("test/echo", &ModelOptions{
 		Supports: &ModelSupports{Multiturn: true},
 	}, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Request: req, Message: NewModelTextMessage("a,b,c")}, nil
 	})
 
-	DefineFormats(g, csvTestFormatter{})
+	g.RegisterFormatters(csvTestFormatter{})
 
-	if !IsDefinedFormat(g, "csv") {
-		t.Fatal("IsDefinedFormat() = false, want true")
+	if got := g.LookupFormatter("csv"); got == nil || got.Name() != "csv" {
+		t.Fatalf("LookupFormatter(%q) = %v, want csv formatter", "csv", got)
+	}
+	if got := g.LookupFormatter("/format/csv"); got == nil || got.Name() != "csv" {
+		t.Fatalf("LookupFormatter(%q) = %v, want csv formatter", "/format/csv", got)
+	}
+	if got := g.LookupFormatter("nonexistent"); got != nil {
+		t.Fatalf("LookupFormatter(%q) = %v, want nil", "nonexistent", got)
 	}
 
-	res, err := Generate(ctx, g,
-		WithModel(echo),
+	res, err := g.Generate(ctx, WithModel(echo),
 		WithPrompt("list some letters"),
 		WithOutputFormat("csv"),
 	)
@@ -109,13 +114,13 @@ func TestDefineFormats(t *testing.T) {
 		t.Errorf("output content type = %q, want %q", res.Request.Output.ContentType, "text/csv")
 	}
 
-	t.Run("DefineFormats panics on a built-in name", func(t *testing.T) {
+	t.Run("RegisterFormatters panics on a built-in name", func(t *testing.T) {
 		defer func() {
 			if recover() == nil {
-				t.Error("DefineFormats() should panic when the name collides with a built-in")
+				t.Error("RegisterFormatters() should panic when the name collides with a built-in")
 			}
 		}()
-		DefineFormats(g, jsonNameFormatter{})
+		g.RegisterFormatters(jsonNameFormatter{})
 	})
 }
 
@@ -139,7 +144,7 @@ func TestDefineSchemaWithType(t *testing.T) {
 		Age  int    `json:"age,omitempty"`
 	}
 
-	DefineSchemasFor(g, UserInfo{})
+	g.RegisterSchemasFor(UserInfo{})
 
 	schema := g.reg.lookupSchema("UserInfo")
 	if schema == nil {
@@ -193,7 +198,7 @@ func TestDefineSchemaWithType_Error(t *testing.T) {
 		Foo func() `json:"foo"`
 	}
 
-	DefineSchemasFor(g, Invalid{})
+	g.RegisterSchemasFor(Invalid{})
 }
 
 func TestDefineSchemasFor(t *testing.T) {
@@ -207,7 +212,7 @@ func TestDefineSchemasFor(t *testing.T) {
 			ID string `json:"id"`
 		}
 
-		DefineSchemasFor(g, User{}, &Order{})
+		g.RegisterSchemasFor(User{}, &Order{})
 
 		for _, name := range []string{"User", "Order"} {
 			if g.reg.lookupSchema(name) == nil {
@@ -225,7 +230,7 @@ func TestDefineSchemasFor(t *testing.T) {
 			}
 		}()
 
-		DefineSchemasFor(g, map[string]any{"type": "object"})
+		g.RegisterSchemasFor(map[string]any{"type": "object"})
 	})
 
 	t.Run("panics on unnamed type", func(t *testing.T) {
@@ -237,7 +242,7 @@ func TestDefineSchemasFor(t *testing.T) {
 			}
 		}()
 
-		DefineSchemasFor(g, struct{ Name string }{})
+		g.RegisterSchemasFor(struct{ Name string }{})
 	})
 
 	t.Run("panics on nil value", func(t *testing.T) {
@@ -249,7 +254,7 @@ func TestDefineSchemasFor(t *testing.T) {
 			}
 		}()
 
-		DefineSchemasFor(g, nil)
+		g.RegisterSchemasFor(nil)
 	})
 }
 
@@ -263,8 +268,8 @@ func TestDefineSchemaFor(t *testing.T) {
 		Name string `json:"name"`
 	}
 
-	DefineSchemaFor[Legacy](g)
-	DefineSchemaFor[*LegacyPtr](g)
+	g.RegisterSchemaFor[Legacy]()
+	g.RegisterSchemaFor[*LegacyPtr]()
 
 	for _, name := range []string{"Legacy", "LegacyPtr"} {
 		if g.reg.lookupSchema(name) == nil {
@@ -272,18 +277,18 @@ func TestDefineSchemaFor(t *testing.T) {
 		}
 	}
 
-	t.Run("guard panic names DefineSchemaFor", func(t *testing.T) {
+	t.Run("guard panic names RegisterSchemaFor", func(t *testing.T) {
 		defer func() {
 			r := recover()
 			if r == nil {
 				t.Fatal("expected panic for map type")
 			}
-			if msg, ok := r.(string); !ok || !strings.HasPrefix(msg, "genkit.DefineSchemaFor:") {
-				t.Errorf("panic = %v, want it to name genkit.DefineSchemaFor", r)
+			if msg, ok := r.(string); !ok || !strings.HasPrefix(msg, "Genkit.RegisterSchemaFor:") {
+				t.Errorf("panic = %v, want it to name Genkit.RegisterSchemaFor", r)
 			}
 		}()
 
-		DefineSchemaFor[map[string]any](g)
+		g.RegisterSchemaFor[map[string]any]()
 	})
 }
 
@@ -292,6 +297,7 @@ func TestWithPromptFS(t *testing.T) {
 		name       string
 		fsys       fstest.MapFS
 		promptDir  string
+		namespace  string
 		promptName string
 	}{
 		{
@@ -326,6 +332,19 @@ input:
 			promptDir:  "", // empty means use default
 			promptName: "test",
 		},
+		{
+			name: "with nested directory and namespace",
+			fsys: fstest.MapFS{
+				"prompts/main/sales/sales-prompt.prompt": &fstest.MapFile{
+					Data: []byte(`---
+model: googleai/gemini-flash-latest
+---
+Hello sales`),
+				},
+			},
+			namespace:  "acme",
+			promptName: "acme/main/sales/sales-prompt",
+		},
 	}
 
 	for _, tt := range tests {
@@ -336,15 +355,41 @@ input:
 			if tt.promptDir != "" {
 				opts = append(opts, WithPromptDir(tt.promptDir))
 			}
+			if tt.namespace != "" {
+				opts = append(opts, WithPromptNamespace(tt.namespace))
+			}
 
 			g := MustInit(ctx, opts...)
 
-			prompt := LookupPrompt(g, tt.promptName)
+			prompt := g.LookupPrompt(tt.promptName)
 			if prompt == nil {
 				t.Fatalf("Expected prompt %q to be loaded", tt.promptName)
 			}
 		})
 	}
+
+	t.Run("PromptFSOption and PromptNamespaceOption are distinct interfaces", func(t *testing.T) {
+		if _, ok := any(WithPromptFS(fstest.MapFS{})).(PromptNamespaceOption); ok {
+			t.Error("WithPromptFS must not satisfy PromptNamespaceOption")
+		}
+		if _, ok := any(WithPromptNamespace("ns")).(PromptFSOption); ok {
+			t.Error("WithPromptNamespace must not satisfy PromptFSOption")
+		}
+	})
+
+	t.Run("nil filesystem returns error in Init", func(t *testing.T) {
+		if _, err := Init(context.Background(), WithPromptFS(nil)); err == nil {
+			t.Fatal("Init(WithPromptFS(nil)) = nil error, want error")
+		}
+	})
+
+	t.Run("nil InitOption is skipped", func(t *testing.T) {
+		g, err := Init(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("Init(nil) error = %v", err)
+		}
+		_ = g.Close()
+	})
 }
 
 // pluginWithTool returns one of each primitive that a plugin is expected to be
@@ -374,12 +419,12 @@ func TestListTools(t *testing.T) {
 	echo := func(ctx context.Context, in string) (string, error) { return in, nil }
 	// Defined out of order, and with a flow sharing a tool's name, to check
 	// that each tool is listed once and sorted.
-	DefineTool(g, "zeta", "zeta tool", echo)
-	DefineTool(g, "alpha", "alpha tool", echo)
-	DefineFlow(g, "alpha", func(ctx context.Context, in string) (string, error) { return in, nil })
+	g.DefineTool("zeta", "zeta tool", echo)
+	g.DefineTool("alpha", "alpha tool", echo)
+	g.DefineFlow("alpha", func(ctx context.Context, in string) (string, error) { return in, nil })
 
 	var got []string
-	for _, tool := range ListTools(g) {
+	for _, tool := range g.ListTools() {
 		got = append(got, tool.Name())
 	}
 	if want := []string{"alpha", "zeta"}; !slices.Equal(got, want) {
@@ -391,12 +436,12 @@ func TestListPrompts(t *testing.T) {
 	g := MustInit(context.Background(), WithPromptFS(fstest.MapFS{
 		"prompts/loaded.prompt": {Data: []byte("hi")},
 	}))
-	DefinePrompt[any](g, "zeta", WithPrompt("z"))
-	DefinePrompt[any](g, "alpha", WithPrompt("a"))
-	DefineFlow(g, "beta", func(ctx context.Context, in string) (string, error) { return in, nil })
+	g.DefinePrompt[any]("zeta", WithPrompt("z"))
+	g.DefinePrompt[any]("alpha", WithPrompt("a"))
+	g.DefineFlow("beta", func(ctx context.Context, in string) (string, error) { return in, nil })
 
 	var got []string
-	for _, p := range ListPrompts(g) {
+	for _, p := range g.ListPrompts() {
 		got = append(got, p.Name())
 	}
 	if want := []string{"alpha", "loaded", "zeta"}; !slices.Equal(got, want) {
@@ -407,11 +452,11 @@ func TestListPrompts(t *testing.T) {
 func TestPluginCanReturnTools(t *testing.T) {
 	g := MustInit(context.Background(), WithPlugins(&pluginWithTool{}))
 
-	if m := LookupModel(g, "toolplugin/model"); m == nil {
+	if m := g.LookupModel("toolplugin/model"); m == nil {
 		t.Error("LookupModel() = nil, want the model the plugin returned")
 	}
 
-	tool := LookupTool(g, "toolplugin/tool")
+	tool := g.LookupTool("toolplugin/tool")
 	if tool == nil {
 		t.Fatal("LookupTool() = nil, want the tool the plugin returned")
 	}
@@ -433,13 +478,23 @@ func (authedFlow) RunJSON(context.Context, json.RawMessage, func(context.Context
 	return action.RunResult{}, errors.New("unauthorized")
 }
 
-func TestRegisterAction(t *testing.T) {
+func TestRegisterActions(t *testing.T) {
+	t.Run("registers multiple actions in one call", func(t *testing.T) {
+		g := MustInit(context.Background())
+		f1 := NewFlow("first", func(_ context.Context, s string) (string, error) { return s, nil })
+		f2 := NewFlow("second", func(_ context.Context, s string) (string, error) { return s, nil })
+		g.RegisterActions(f1, f2)
+		if g.LookupAction("/flow/first") == nil || g.LookupAction("/flow/second") == nil {
+			t.Fatal("expected both flows to be registered")
+		}
+	})
+
 	t.Run("a prompt registers its action in another instance", func(t *testing.T) {
 		g1 := MustInit(context.Background())
-		p := DefinePrompt[any](g1, "greet", WithPrompt("hello"))
+		p := g1.DefinePrompt[any]("greet", WithPrompt("hello"))
 		g2 := MustInit(context.Background())
-		RegisterAction(g2, p)
-		if LookupPrompt(g2, "greet") == nil {
+		g2.RegisterActions(p)
+		if g2.LookupPrompt("greet") == nil {
 			t.Error("LookupPrompt() = nil, want the registered prompt")
 		}
 	})
@@ -452,11 +507,11 @@ func TestRegisterAction(t *testing.T) {
 			if !strings.Contains(msg, "embeds a Genkit primitive") {
 				t.Errorf("recover() = %q, want a panic naming the embedded primitive", msg)
 			}
-			if a := LookupAction(g, "/flow/authed"); a != nil {
+			if a := g.LookupAction("/flow/authed"); a != nil {
 				t.Errorf("LookupAction() = %T, want nothing registered", a)
 			}
 		}()
-		RegisterAction(g, w)
+		g.RegisterActions(w)
 	})
 }
 
@@ -472,7 +527,7 @@ func TestWithPluginsAccumulates(t *testing.T) {
 		t.Fatalf("Init() error = %v", err)
 	}
 	for _, name := range []string{"a", "b"} {
-		if LookupPlugin(g, name) == nil {
+		if g.LookupPlugin(name) == nil {
 			t.Errorf("LookupPlugin(%q) = nil, want the plugin", name)
 		}
 	}
@@ -586,33 +641,33 @@ func TestGenkitResources(t *testing.T) {
 	g := MustInit(context.Background())
 	defer g.Close()
 
-	DefineResource(g, "z-doc", "docs://z",
+	g.DefineResource("z-doc", "docs://z",
 		func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
 			return &ResourceOutput{Content: []*Part{NewTextPart("z")}}, nil
 		},
 		WithDescription("Z doc"),
 	)
-	DefineResourceTemplate(g, "a-page", "docs://pages/{id}",
+	g.DefineResourceTemplate("a-page", "docs://pages/{id}",
 		func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
 			return &ResourceOutput{Content: []*Part{NewTextPart("page " + in.Variables["id"])}}, nil
 		},
 		WithDescription("A page"),
 	)
 
-	if r := LookupResource(g, "z-doc"); r == nil || r.URI() != "docs://z" || r.Description() != "Z doc" {
+	if r := g.LookupResource("z-doc"); r == nil || r.URI() != "docs://z" || r.Description() != "Z doc" {
 		t.Fatalf("LookupResource(z-doc) = %v, want docs://z with description", r)
 	}
-	if r := LookupResource(g, "missing"); r != nil {
+	if r := g.LookupResource("missing"); r != nil {
 		t.Errorf("LookupResource(missing) = %v, want nil", r)
 	}
-	if r := FindMatchingResource(g, "docs://pages/42"); r == nil || r.Name() != "a-page" {
-		t.Fatalf("FindMatchingResource(pages/42) = %v, want a-page", r)
+	if r := g.MatchResource("docs://pages/42"); r == nil || r.Name() != "a-page" {
+		t.Fatalf("MatchResource(pages/42) = %v, want a-page", r)
 	}
-	if r := FindMatchingResource(g, "docs://none"); r != nil {
-		t.Errorf("FindMatchingResource(none) = %v, want nil", r)
+	if r := g.MatchResource("docs://none"); r != nil {
+		t.Errorf("MatchResource(none) = %v, want nil", r)
 	}
 
-	list := ListResources(g)
+	list := g.ListResources()
 	var names []string
 	for _, r := range list {
 		names = append(names, r.Name())
@@ -635,17 +690,17 @@ func TestWithDefaultModelAndDefaultUse(t *testing.T) {
 			WithDefaultModel(NewModelRef("test/defaultRef", &cfg{Temp: 0.3})),
 			WithDefaultModel((*Model)(nil)), // nil does not erase default
 		)
-		DefineModel(g, "test/defaultRef", nil, func(ctx context.Context, req *ModelRequest, _ *cfg, _ ModelStreamCallback) (*ModelResponse, error) {
+		g.DefineModel("test/defaultRef", nil, func(ctx context.Context, req *ModelRequest, _ *cfg, _ ModelStreamCallback) (*ModelResponse, error) {
 			captured = append(captured, req)
 			return &ModelResponse{Message: NewModelTextMessage("default")}, nil
 		})
-		DefineModel(g, "test/other", nil, func(ctx context.Context, req *ModelRequest, _ *cfg, _ ModelStreamCallback) (*ModelResponse, error) {
+		g.DefineModel("test/other", nil, func(ctx context.Context, req *ModelRequest, _ *cfg, _ ModelStreamCallback) (*ModelResponse, error) {
 			captured = append(captured, req)
 			return &ModelResponse{Message: NewModelTextMessage("other")}, nil
 		})
 
 		// Uses default model and its ModelRef config.
-		resp, err := Generate(ctx, g, WithPrompt("a"))
+		resp, err := g.Generate(ctx, WithPrompt("a"))
 		if err != nil {
 			t.Fatalf("Generate(default): %v", err)
 		}
@@ -657,7 +712,7 @@ func TestWithDefaultModelAndDefaultUse(t *testing.T) {
 		}
 
 		// Explicit WithConfig overrides default ModelRef config.
-		if _, err := Generate(ctx, g, WithPrompt("b"), WithConfig(&cfg{Temp: 0.9})); err != nil {
+		if _, err := g.Generate(ctx, WithPrompt("b"), WithConfig(&cfg{Temp: 0.9})); err != nil {
 			t.Fatalf("Generate(override cfg): %v", err)
 		}
 		if got, ok := captured[1].Config.(*cfg); !ok || got == nil || got.Temp != 0.9 {
@@ -665,7 +720,7 @@ func TestWithDefaultModelAndDefaultUse(t *testing.T) {
 		}
 
 		// Explicit WithModelName does not inherit default ModelRef config.
-		if _, err := Generate(ctx, g, WithModelName("test/other"), WithPrompt("c")); err != nil {
+		if _, err := g.Generate(ctx, WithModelName("test/other"), WithPrompt("c")); err != nil {
 			t.Fatalf("Generate(other model): %v", err)
 		}
 		if got, ok := captured[2].Config.(*cfg); ok && got != nil {
@@ -678,7 +733,7 @@ func TestWithDefaultModelAndDefaultUse(t *testing.T) {
 			return &ModelResponse{Message: NewModelTextMessage("from-unreg")}, nil
 		})
 		g := MustInit(ctx, WithDefaultModel(unreg))
-		resp, err := Generate(ctx, g, WithPrompt("hi"))
+		resp, err := g.Generate(ctx, WithPrompt("hi"))
 		if err != nil {
 			t.Fatalf("Generate: %v", err)
 		}
@@ -703,12 +758,12 @@ func TestWithDefaultModelAndDefaultUse(t *testing.T) {
 			WithDefaultUse(record("init1")),
 			WithDefaultUse(record("init2")),
 		)
-		DefineModel(g, "test/m", nil, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+		g.DefineModel("test/m", nil, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
 			order = append(order, "model")
 			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
 		})
 
-		p := DefinePrompt[any](g, "p", WithPrompt("hi"), WithUse(record("prompt")))
+		p := g.DefinePrompt[any]("p", WithPrompt("hi"), WithUse(record("prompt")))
 		if _, _, err := p.Execute(ctx, nil, WithUse(record("call"))); err != nil {
 			t.Fatalf("Execute: %v", err)
 		}

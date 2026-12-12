@@ -709,10 +709,9 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, NewChatModel[testChatConfig](o, "extra-model", genkit.ModelOptions{}))
+	g.RegisterActions(NewChatModel[testChatConfig](o, "extra-model", genkit.ModelOptions{}))
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("testprovider/extra-model"),
+	_, err := g.Generate(ctx, genkit.WithModelName("testprovider/extra-model"),
 		genkit.WithPrompt("hi"),
 		genkit.WithConfig(map[string]any{
 			"maxOutputTokens": 5,
@@ -746,8 +745,7 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	}
 	mu.Unlock()
 
-	_, err = genkit.Generate(ctx, g,
-		genkit.WithModelName("testprovider/extra-model"),
+	_, err = g.Generate(ctx, genkit.WithModelName("testprovider/extra-model"),
 		genkit.WithPrompt("hi"),
 		genkit.WithConfig(map[string]any{"extra": map[string]any{"messages": "mine now"}}),
 	)

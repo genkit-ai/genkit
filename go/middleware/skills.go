@@ -144,7 +144,7 @@ const skillAlreadyLoadedStub = "Skill %q is already loaded in this conversation;
 //
 // Usage:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithModel(m),
 //	    genkit.WithPrompt("use the python skill to compute ..."),
 //	    genkit.WithUse(&middleware.Skills{SkillPaths: []string{"skills"}}),
@@ -260,7 +260,7 @@ func (s Skills) Name() string { return provider + "/skills" }
 
 // New scans the configured skill paths and returns the [genkit.Hooks] that inject
 // the skills catalog and expose the skill tools. Scanning happens once per
-// [genkit.Generate] call, so WrapGenerate and the tools agree on one skill set and
+// [genkit.Genkit.Generate] call, so WrapGenerate and the tools agree on one skill set and
 // an edited SKILL.md takes effect on the next call.
 //
 // A skill tool with nothing to load is not registered, as the specification

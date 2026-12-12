@@ -140,7 +140,7 @@ func TestChildRegistryKeepsDynamicMarker(t *testing.T) {
 	a := action.New(action.TypeCustom, "detached", &action.Options{Metadata: map[string]any{"dynamic": true}},
 		func(ctx context.Context, s string) (string, error) { return s, nil })
 
-	RegisterAction(child, a)
+	child.RegisterActions(a)
 	if v, ok := a.Desc().Metadata["dynamic"]; !ok || v != true {
 		t.Errorf("child registration stripped the dynamic marker: %v", a.Desc().Metadata)
 	}
@@ -277,7 +277,7 @@ func TestForwardersRejectNilReceivers(t *testing.T) {
 
 func TestPromptRunJSONForwardsToAction(t *testing.T) {
 	r := &Genkit{reg: newRegistry()}
-	p := DefinePrompt[any](r, "test/prompt", WithPrompt("hi"))
+	p := r.DefinePrompt[any]("test/prompt", WithPrompt("hi"))
 
 	res, err := p.RunJSON(context.Background(), json.RawMessage(`{}`), nil)
 	if err != nil {

@@ -91,7 +91,7 @@ func mount(mux *http.ServeMux, routes []genkithttpx.Route) {
 
 func TestAgentRoutes(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithExperimental())
-	genkit.DefineModel(g, "test/echo", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
+	g.DefineModel("test/echo", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return &genkit.ModelResponse{
 				Message:      genkit.NewModelTextMessage("ok"),
@@ -238,7 +238,7 @@ func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 		inner: localstore.NewInMemorySessionStore[any](),
 	}
 
-	genkit.DefineModel(g, "test/echo", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
+	g.DefineModel("test/echo", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			modelCalls.Add(1)
 			last := req.Messages[len(req.Messages)-1]
@@ -462,7 +462,7 @@ func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 
 func TestAgentRoutes_Panics(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithExperimental())
-	genkit.DefineModel(g, "test/echo", &genkit.ModelOptions{},
+	g.DefineModel("test/echo", &genkit.ModelOptions{},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok"), FinishReason: genkit.FinishReasonStop}, nil
 		})

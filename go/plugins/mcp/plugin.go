@@ -47,7 +47,7 @@ const provider = "mcp"
 //	g := genkit.MustInit(ctx, genkit.WithPlugins(mcpPlugin))
 //	defer g.Close() // stops the servers
 //
-//	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("..."), genkit.WithTools(genkit.ToolName("mcp/fs_read_text_file")))
+//	resp, err := g.Generate(ctx, genkit.WithPrompt("..."), genkit.WithTools(genkit.ToolName("mcp/fs_read_text_file")))
 //
 // MCP is also an [genkit.Toolset] and an [genkit.ResourceSet]: pass the plugin itself
 // to [genkit.WithTools] or [genkit.WithResources] to offer models all tools or
@@ -468,7 +468,7 @@ func (m *MCP) ResolveAction(atype action.Type, id string) action.Any {
 // LookupClient returns the client of the server named name that the [MCP]
 // plugin of g connected to, or nil if there is none.
 func LookupClient(g *genkit.Genkit, name string) *Client {
-	m, ok := genkit.LookupPlugin(g, provider).(*MCP)
+	m, ok := g.LookupPlugin(provider).(*MCP)
 	if !ok {
 		return nil
 	}

@@ -82,8 +82,7 @@ func TestSystemOne_ConcurrentGenerateData(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			<-start
-			out, _, err := genkit.GenerateData[decision](t.Context(), g,
-				genkit.WithModelName("typesafe/jev-1.13.0"),
+			out, _, err := g.GenerateData[decision](t.Context(), genkit.WithModelName("typesafe/jev-1.13.0"),
 				genkit.WithPrompt(fmt.Sprintf("ticket-%d", id)),
 			)
 			if err != nil {

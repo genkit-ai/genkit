@@ -86,10 +86,9 @@ func main() {
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.
-	genkit.DefineStreamingFlow(g, "jokesFlow",
+	g.DefineStreamingFlow("jokesFlow",
 		func(ctx context.Context, input JokeRequest, sendChunk genkit.ModelStreamCallback) (string, error) {
-			resp, err := genkit.Generate(ctx, g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(ctx, genkit.WithModel(model),
 				genkit.WithPrompt("Share a joke about %s.", input.Topic),
 				genkit.WithStreaming(sendChunk),
 			)
@@ -101,10 +100,9 @@ func main() {
 		},
 	)
 
-	genkit.DefineFlow(g, "embedFlow",
+	g.DefineFlow("embedFlow",
 		func(ctx context.Context, input EmbedRequest) ([]float32, error) {
-			res, err := genkit.Embed(ctx, g,
-				genkit.WithEmbedder(embedder),
+			res, err := g.Embed(ctx, genkit.WithEmbedder(embedder),
 				genkit.WithTextDocs(input.Text),
 			)
 			if err != nil {
@@ -117,7 +115,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {

@@ -41,14 +41,13 @@ func main() {
 	defer g.Close()
 
 	// Define a flow that uses Mistral Small to list three interesting facts.
-	genkit.DefineFlow(g, "mistralFlow", func(ctx context.Context, input string) (string, error) {
+	g.DefineFlow("mistralFlow", func(ctx context.Context, input string) (string, error) {
 		m := modelgarden.MistralModel(g, "mistralai/mistral-small-2503")
 		if m == nil {
 			return "", errors.New("mistralFlow: failed to find model")
 		}
 
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModel(m),
+		resp, err := g.Generate(ctx, genkit.WithModel(m),
 			genkit.WithPrompt("List three interesting facts about %s", input))
 		if err != nil {
 			return "", err
@@ -57,14 +56,13 @@ func main() {
 	})
 
 	// Define a flow that uses Codestral 2 to write a small code snippet.
-	genkit.DefineFlow(g, "codestralFlow", func(ctx context.Context, input string) (string, error) {
+	g.DefineFlow("codestralFlow", func(ctx context.Context, input string) (string, error) {
 		m := modelgarden.MistralModel(g, "mistralai/codestral-2")
 		if m == nil {
 			return "", errors.New("codestralFlow: failed to find model")
 		}
 
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModel(m),
+		resp, err := g.Generate(ctx, genkit.WithModel(m),
 			genkit.WithPrompt("Write a small Go function that does the following: %s", input))
 		if err != nil {
 			return "", err

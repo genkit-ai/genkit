@@ -55,7 +55,7 @@ func TestRetrySucceedsOnFirstAttempt(t *testing.T) {
 	retry := &Retry{}
 	registerTestMiddleware(r, "retry", retry)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestRetryRecoversAfterTransientError(t *testing.T) {
 	retry := &Retry{}
 	registerTestMiddleware(r, "retry", retry)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestRetryExhaustsMaxRetries(t *testing.T) {
 	retry := &Retry{MaxRetries: 2}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	_, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -125,7 +125,7 @@ func TestRetryDoesNotRetryNonMatchingStatus(t *testing.T) {
 	retry := &Retry{}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	_, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -148,7 +148,7 @@ func TestRetryRetriesUnclassifiedErrors(t *testing.T) {
 	retry := &Retry{}
 	registerTestMiddleware(r, "retry", retry)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestRetryRetriesUnclassifiedErrorWithNarrowedStatuses(t *testing.T) {
 	retry := &Retry{Statuses: []status.Name{status.Unavailable}}
 	registerTestMiddleware(r, "retry", retry)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestRetryCustomStatuses(t *testing.T) {
 	}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	_, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -231,7 +231,7 @@ func TestRetryBackoffDelays(t *testing.T) {
 	}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, _ = genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	_, _ = r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 
 	if len(delays) != 3 {
 		t.Fatalf("got %d delays, want 3", len(delays))
@@ -265,7 +265,7 @@ func TestRetryMaxDelayClamp(t *testing.T) {
 	}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, _ = genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	_, _ = r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 
 	if len(delays) != 3 {
 		t.Fatalf("got %d delays, want 3", len(delays))
@@ -300,7 +300,7 @@ func TestRetryStopsWhenContextCanceledDuringBackoff(t *testing.T) {
 	retry := &Retry{MaxRetries: 5}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, err := genkit.Generate(reqCtx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	_, err := r.Generate(reqCtx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

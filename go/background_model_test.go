@@ -42,7 +42,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 
 	t.Run("config schema is advertised on the start action", func(t *testing.T) {
 		m := NewBackgroundModel("test/bgmodel", &BackgroundModelOptions{
-			ModelOptions: ModelOptions{ConfigSchema: configSchema},
+			ConfigSchema: configSchema,
 		}, startFn, checkFn)
 
 		var action action.Any = m
@@ -90,7 +90,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 
 	t.Run("label doubles as the description", func(t *testing.T) {
 		m := NewBackgroundModel("test/bgmodel", &BackgroundModelOptions{
-			ModelOptions: ModelOptions{Label: "Test Background Model"},
+			Label: "Test Background Model",
 		}, startFn, checkFn)
 
 		r := &Genkit{reg: newRegistry()}
@@ -121,8 +121,8 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 
 	t.Run("explicit label outranks the metadata description", func(t *testing.T) {
 		m := NewBackgroundModel("test/bgmodel", &BackgroundModelOptions{
-			ModelOptions: ModelOptions{Label: "Test Background Model"},
-			Metadata:     map[string]any{"description": "generates videos"},
+			Label:    "Test Background Model",
+			Metadata: map[string]any{"description": "generates videos"},
 		}, startFn, checkFn)
 
 		if got := m.Desc().Description; got != "Test Background Model" {
@@ -158,7 +158,7 @@ func TestGenerateOperationKeepsErrorStatus(t *testing.T) {
 		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) { return op, nil },
 	))
 
-	op, err := GenerateOperation(context.Background(), r, WithModelName("test/failing"), WithPrompt("go"))
+	op, err := r.GenerateOperation(context.Background(), WithModelName("test/failing"), WithPrompt("go"))
 	if err != nil {
 		t.Fatalf("GenerateOperation() error = %v", err)
 	}

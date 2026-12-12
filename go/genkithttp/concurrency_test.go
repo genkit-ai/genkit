@@ -49,7 +49,7 @@ func TestHandlerConcurrentUnaryStreamingAndCancel(t *testing.T) {
 		canceled[fmt.Sprintf("req-%d", id)] = make(chan error, 1)
 	}
 
-	flow := genkit.DefineStreamingFlow(g, "concurrentHTTP",
+	flow := g.DefineStreamingFlow("concurrentHTTP",
 		func(ctx context.Context, in string, cb genkit.StreamCallback[string]) (string, error) {
 			if cb != nil {
 				for _, part := range []string{"p1:" + in, "p2:" + in} {

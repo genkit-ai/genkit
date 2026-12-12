@@ -30,7 +30,7 @@
 //     reads a typed value instead of asking whether it was resumed and then
 //     pulling metadata out by key.
 //   - tool.Interrupt pauses with a typed value the flow reads back with
-//     genkit.InterruptAs.
+//     part.InterruptAs.
 //   - The tool's Interrupted claims the paused call, with its input decoded,
 //     and Restart on that call carries a typed Approval back. Nothing on that
 //     path can fail, so there is no error to handle.
@@ -156,7 +156,7 @@ func main() {
 
 	// A resumable tool declares what it is resumed with, so the answer
 	// arrives as a third parameter rather than as metadata to look up.
-	transferMoney := genkit.DefineResumableTool(g, "transferMoney",
+	transferMoney := g.DefineResumableTool("transferMoney",
 		"Transfers money to another account.",
 		func(ctx context.Context, input TransferInput, approval *Approval) (*TransferResult, error) {
 			if input.Amount > accountBalance {
@@ -183,7 +183,7 @@ func main() {
 			return &TransferResult{Status: "completed", Balance: accountBalance}, nil
 		})
 
-	genkit.DefineStreamingFlow(g, "transferFlow",
+	g.DefineStreamingFlow("transferFlow",
 		func(ctx context.Context, input TransferRequest, sendChunk genkit.StreamCallback[string]) (*Transfer, error) {
 			// Forwarding the model's text is all the streaming this flow does,
 			// so WithStreaming carries it and Generate still returns the
@@ -199,8 +199,7 @@ func main() {
 			// Turn one. It ends early if the tool interrupts, so the response
 			// holds a paused tool call rather than a finished answer. Both
 			// turns stream, so the pause shows up as a gap in the output.
-			resp, err := genkit.Generate(ctx, g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(ctx, genkit.WithModel(model),
 				genkit.WithSystem("You are a payment assistant. Use transferMoney to move money, and tell the user what happened."),
 				genkit.WithPrompt(input.Request),
 				genkit.WithTools(transferMoney),
@@ -227,7 +226,7 @@ func main() {
 				}
 				// The input says what the model asked for; the interrupt data
 				// adds what only the tool knew when it paused.
-				meta, _ := genkit.InterruptAs[TransferInterrupt](interrupt)
+				meta, _ := interrupt.InterruptAs[TransferInterrupt]()
 				logger.Info(ctx, "transfer needs approval",
 					"amount", call.Input.Amount, "toAccount", call.Input.ToAccount,
 					"reason", meta.Reason, "balance", meta.Balance, "approve", input.Approve)
@@ -237,8 +236,7 @@ func main() {
 
 			// Turn two: the same conversation, plus the answers. History
 			// carries the paused call, so the model picks up where it left off.
-			resp, err = genkit.Generate(ctx, g,
-				genkit.WithModel(model),
+			resp, err = g.Generate(ctx, genkit.WithModel(model),
 				genkit.WithMessages(resp.History()...),
 				genkit.WithTools(transferMoney),
 				genkit.WithResume(parts...),
@@ -252,7 +250,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {

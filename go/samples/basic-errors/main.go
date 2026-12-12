@@ -134,7 +134,7 @@ func main() {
 	// Note what this flow does NOT do: it never inspects err.Error() text, and
 	// it wraps with fmt.Errorf rather than a new status, so the classification
 	// chosen at the source survives to the HTTP boundary.
-	genkit.DefineStreamingFlow(g, "cookbookFlow",
+	g.DefineStreamingFlow("cookbookFlow",
 		func(ctx context.Context, input CookbookRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			dish := input.Dish
 			if strings.TrimSpace(dish) == "" {
@@ -159,8 +159,7 @@ func main() {
 			// Forwarding every chunk is all this flow does, so WithStreaming
 			// says it in one option. improviseFlow below needs to act on a
 			// failure mid-stream, which is what GenerateStream is for.
-			text, err := genkit.GenerateText(ctx, g,
-				genkit.WithModel(model),
+			text, err := g.GenerateText(ctx, genkit.WithModel(model),
 				genkit.WithPrompt("Rewrite this recipe as three cheerful numbered steps: %s", recipe),
 				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
@@ -174,7 +173,7 @@ func main() {
 
 	// improviseFlow branches on sentinels with errors.Is and recovers instead
 	// of letting failures propagate.
-	genkit.DefineStreamingFlow(g, "improviseFlow",
+	g.DefineStreamingFlow("improviseFlow",
 		func(ctx context.Context, input ImproviseRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			if strings.TrimSpace(input.Dish) == "" {
 				return "", status.PublicErrorf(status.ErrInvalidArgument, "dish must not be empty")
@@ -193,7 +192,7 @@ func main() {
 			}
 
 			started := false
-			for val, err := range genkit.GenerateStream(ctx, g, genkit.WithModel(model), genkit.WithPrompt(prompt)) {
+			for val, err := range g.GenerateStream(ctx, genkit.WithModel(model), genkit.WithPrompt(prompt)) {
 				switch {
 				case errors.Is(err, status.ErrUnavailable), errors.Is(err, status.ErrResourceExhausted):
 					// Transient trouble: degrade instead of surfacing a 5xx.
@@ -221,12 +220,12 @@ func main() {
 	// The error below is unclassified, so it reports INTERNAL and the client
 	// gets a generic 500. The full text lands in the server log only, and
 	// GENKIT_ENV=dev shows it unredacted during development.
-	genkit.DefineFlow(g, "leakyFlow", func(ctx context.Context, _ any) (string, error) {
+	g.DefineFlow("leakyFlow", func(ctx context.Context, _ any) (string, error) {
 		return "", errors.New("connecting to db at 10.0.0.3 as admin: password rejected")
 	})
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {

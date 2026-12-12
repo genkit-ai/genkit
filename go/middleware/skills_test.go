@@ -106,7 +106,7 @@ func runSkills(t *testing.T, s *Skills, name string, opts ...genkit.GenerateOpti
 	registerTestMiddleware(r, "skills", s)
 
 	opts = append([]genkit.GenerateOption{genkit.WithModel(m), genkit.WithUse(s)}, opts...)
-	if _, err := genkit.Generate(ctx, r, opts...); err != nil {
+	if _, err := r.Generate(ctx, opts...); err != nil {
 		t.Fatal(err)
 	}
 	return *captured
@@ -120,7 +120,7 @@ func callSkillTool(t *testing.T, s *Skills, name, toolName string, input map[str
 	m := toolCallingModel(t, r, "test/"+name, toolName, input)
 	registerTestMiddleware(r, "skills", s)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
 	if err != nil {
 		t.Fatalf("Generate returned an error, want a recoverable tool result: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestSkillsActivationWrapsContentAndStampsMetadata(t *testing.T) {
 	m := toolCallingModel(t, r, "test/wrap", SkillToolName, map[string]any{"skillName": "python"})
 	registerTestMiddleware(r, "skills", s)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestSkillsToolReadFailureIsRecoverable(t *testing.T) {
 		}, nil
 	})
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
 	if err != nil {
 		t.Fatalf("Generate failed on skill read error, want soft error: %v", err)
 	}
@@ -368,7 +368,7 @@ func TestSkillsPromptInjectionIsIdempotent(t *testing.T) {
 	registerTestMiddleware(r, "skills", s)
 
 	// First call produces a system message with a single <skills> block.
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(s))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(s))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,8 +379,7 @@ func TestSkillsPromptInjectionIsIdempotent(t *testing.T) {
 	// Second call replays the prior history (which already contains the
 	// injected system message). The middleware must refresh the existing
 	// part in place rather than duplicating it.
-	if _, err := genkit.Generate(ctx, r,
-		genkit.WithModel(m),
+	if _, err := r.Generate(ctx, genkit.WithModel(m),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithUse(s),
 	); err != nil {
@@ -804,7 +803,7 @@ func TestSkillsRepeatActivationThroughToolLoop(t *testing.T) {
 		}, nil
 	})
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -862,7 +861,7 @@ func seed(t *testing.T, h *genkit.Hooks, msgs ...*genkit.Message) {
 func activate(t *testing.T, h *genkit.Hooks, name string) string {
 	t.Helper()
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, h.Tools[0].(action.Any))
+	r.RegisterActions(h.Tools[0].(action.Any))
 	res, err := h.Tools[0].RunRaw(ctx, map[string]any{"skillName": name})
 	if err != nil {
 		return err.Error()
@@ -907,11 +906,11 @@ func TestSkillsPreloadIsIdempotent(t *testing.T) {
 	s := &Skills{SkillPaths: []string{setupSkillsDir(t)}, Preload: []string{"python"}}
 	registerTestMiddleware(r, "skills", s)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(s))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(s))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithMessages(resp.History()...), genkit.WithUse(s)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithMessages(resp.History()...), genkit.WithUse(s)); err != nil {
 		t.Fatal(err)
 	}
 	if n := strings.Count(systemText(*captured), "Python prompt content"); n != 1 {
@@ -1029,7 +1028,7 @@ func TestSkillsResourceReadIsConfinedToSkillDirectory(t *testing.T) {
 		t.Fatalf("read_skill_file was not registered; tools=%v", toolNames(h))
 	}
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, read.(action.Any))
+	r.RegisterActions(read.(action.Any))
 
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "references/api.md"})
 	if err != nil {
@@ -1073,7 +1072,7 @@ func TestSkillsResourceReadRefusesHiddenPaths(t *testing.T) {
 	h := mustHooks(t, &Skills{SkillPaths: []string{skillsDir}, AllowResourceAccess: true})
 	read := findTool(h, SkillResourceToolName)
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, read.(action.Any))
+	r.RegisterActions(read.(action.Any))
 
 	for _, bad := range []string{".git/config", ".env", "references/.secret", "references/../.env"} {
 		if got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": bad}); err == nil {
@@ -1155,7 +1154,7 @@ func TestSkillsResourceReadDescribesBinaryFiles(t *testing.T) {
 
 	h := mustHooks(t, &Skills{SkillPaths: []string{skillsDir}, AllowResourceAccess: true})
 	read := findTool(h, SkillResourceToolName)
-	genkit.RegisterAction(newTestRegistry(t), read.(action.Any))
+	newTestRegistry(t).RegisterActions(read.(action.Any))
 
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "assets/logo.png"})
 	if err != nil {
@@ -1254,7 +1253,7 @@ func TestSkillsConcurrentActivationInOneTurnLoadsOnce(t *testing.T) {
 			}, nil
 		})
 
-		resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
+		resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1299,8 +1298,7 @@ func TestSkillsTwoMiddlewaresKeepSeparateCatalogs(t *testing.T) {
 		r := newTestRegistry(t)
 		m, captured := captureModel(t, r, "test/two")
 
-		resp, err := genkit.Generate(ctx, r,
-			genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(order[0], order[1]))
+		resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(order[0], order[1]))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1317,9 +1315,7 @@ func TestSkillsTwoMiddlewaresKeepSeparateCatalogs(t *testing.T) {
 
 		// A second turn over the replayed history must refresh both parts in
 		// place rather than adding a third.
-		if _, err := genkit.Generate(ctx, r,
-			genkit.WithModel(m), genkit.WithMessages(resp.History()...), genkit.WithUse(order[0], order[1]),
-		); err != nil {
+		if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithMessages(resp.History()...), genkit.WithUse(order[0], order[1])); err != nil {
 			t.Fatal(err)
 		}
 		if n := strings.Count(systemText(*captured), "<skills>"); n != 2 {
@@ -1626,7 +1622,7 @@ func TestSkillsSkillFSReadIsConfined(t *testing.T) {
 	if read == nil {
 		t.Fatalf("read_skill_file was not registered; tools=%v", toolNames(h))
 	}
-	genkit.RegisterAction(newTestRegistry(t), read.(action.Any))
+	newTestRegistry(t).RegisterActions(read.(action.Any))
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "references/api.md"})
 	if err != nil {
 		t.Fatalf("reading a bundled file failed: %v", err)

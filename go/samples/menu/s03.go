@@ -57,7 +57,7 @@ func (ch *chatHistoryStore) Retrieve(sessionID string) chatHistory {
 }
 
 func setup03(g *genkit.Genkit, m *genkit.Model) error {
-	chatPreamblePrompt := genkit.DefinePrompt[any](g, "s03_chatPreamble",
+	chatPreamblePrompt := g.DefinePrompt[any]("s03_chatPreamble",
 		// The turns are a template, so the menu listing is rendered from the
 		// input. Values passed to WithMessages would be used verbatim.
 		genkit.WithMessagesTemplate(`{{role "user"}}Hi. What's on the menu today?
@@ -97,7 +97,7 @@ Do you have any questions about the menu?`),
 		sessions: make(map[string]chatHistory),
 	}
 
-	genkit.DefineFlow(g, "s03_multiTurnChat",
+	g.DefineFlow("s03_multiTurnChat",
 		func(ctx context.Context, input *chatSessionInput) (*chatSessionOutput, error) {
 			history := storedHistory.Retrieve(input.SessionID)
 			msg := &genkit.Message{
@@ -107,7 +107,7 @@ Do you have any questions about the menu?`),
 				Role: genkit.RoleUser,
 			}
 			messages := append(slices.Clip(history), msg)
-			resp, err := genkit.Generate(ctx, g, genkit.WithModel(m), genkit.WithMessages(messages...))
+			resp, err := g.Generate(ctx, genkit.WithModel(m), genkit.WithMessages(messages...))
 			if err != nil {
 				return nil, err
 			}

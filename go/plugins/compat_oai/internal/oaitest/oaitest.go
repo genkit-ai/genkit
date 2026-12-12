@@ -202,7 +202,7 @@ func RunContract(t *testing.T, c Contract) {
 			)
 			t.Cleanup(func() { _ = g.Close() })
 
-			if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
+			if _, err := g.Generate(ctx, genkit.WithPrompt("hi")); err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}
 			mu.Lock()
@@ -235,7 +235,7 @@ func RunContract(t *testing.T, c Contract) {
 			}
 			g := genkit.MustInit(t.Context(), genkit.WithPlugins(c.NewPlugin("test-key", "http://127.0.0.1:0"+c.BasePath)))
 			t.Cleanup(func() { _ = g.Close() })
-			m := genkit.LookupModel(g, fullName)
+			m := g.LookupModel(fullName)
 			if m == nil {
 				t.Fatalf("%s not registered by Init", fullName)
 			}
@@ -326,8 +326,7 @@ func RunContract(t *testing.T, c Contract) {
 				}
 			}
 
-			resp, err := genkit.Generate(ctx, g,
-				genkit.WithModelName(wantName),
+			resp, err := g.Generate(ctx, genkit.WithModelName(wantName),
 				genkit.WithPrompt("hi"),
 			)
 			if err != nil {
@@ -360,7 +359,7 @@ func RunContract(t *testing.T, c Contract) {
 					if stream {
 						opts = append(opts, genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error { return nil }))
 					}
-					_, err := genkit.Generate(t.Context(), g, opts...)
+					_, err := g.Generate(t.Context(), opts...)
 					_ = g.Close()
 					server.Close()
 					if got := status.Of(err); got != want {
@@ -441,7 +440,7 @@ func RunContract(t *testing.T, c Contract) {
 					tag := fmt.Sprintf("w-%d", id)
 					want := "echo:" + tag
 					if id%2 == 0 {
-						resp, err := genkit.Generate(ctx, g, genkit.WithPrompt(tag))
+						resp, err := g.Generate(ctx, genkit.WithPrompt(tag))
 						if err != nil {
 							errCh <- fmt.Errorf("worker %d unary: %w", id, err)
 							return
@@ -452,8 +451,7 @@ func RunContract(t *testing.T, c Contract) {
 						return
 					}
 					var sb strings.Builder
-					resp, err := genkit.Generate(ctx, g,
-						genkit.WithPrompt(tag),
+					resp, err := g.Generate(ctx, genkit.WithPrompt(tag),
 						genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 							sb.WriteString(chunk.Text())
 							return nil

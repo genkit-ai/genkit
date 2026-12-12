@@ -127,7 +127,7 @@ func checkOpName(name string) string  { return name + "/check" }
 func cancelOpName(name string) string { return name + "/cancel" }
 
 // NewBackground creates a new background action without registering it.
-// Register it with genkit.RegisterAction or return it from a plugin's Init.
+// Register it with (*genkit.Genkit).RegisterActions or return it from a plugin's Init.
 func NewBackground[In, Out any](
 	atype Type,
 	name string,

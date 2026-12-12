@@ -41,7 +41,7 @@ func defineStepModel(t *testing.T, g *genkit.Genkit, steps int, calls *atomic.In
 	if usage == nil {
 		usage = &genkit.GenerationUsage{InputTokens: 10}
 	}
-	step := genkit.DefineTool(g, "step", "takes a step",
+	step := g.DefineTool("step", "takes a step",
 		func(ctx context.Context, in struct {
 			V string `json:"v"`
 		}) (string, error) {
@@ -73,8 +73,7 @@ func TestBudgetStopsTheRunBeforeTheTurnPastItsLimit(t *testing.T) {
 	var calls atomic.Int32
 	m, step := defineStepModel(t, g, 100, &calls, nil)
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(m),
+	resp, err := g.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(step),
 		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 25}}),
@@ -107,8 +106,7 @@ func TestBudgetCountsCallsAHookMakes(t *testing.T) {
 		}}, nil
 	})
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModel(m),
+	_, err := g.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(step),
 		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 20}}, twice),
@@ -127,8 +125,7 @@ func TestBudgetCapsCustomUsage(t *testing.T) {
 	var calls atomic.Int32
 	m, step := defineStepModel(t, g, 100, &calls, &genkit.GenerationUsage{Custom: map[string]float64{"cost": 0.5}})
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModel(m),
+	_, err := g.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(step),
 		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{Custom: map[string]float64{"cost": 1}}}),
@@ -163,7 +160,7 @@ func TestBudgetRunScopeCountsSubagents(t *testing.T) {
 			return resp, nil
 		})),
 	})
-	ask := genkit.DefineTool(g, "ask", "asks the child agent",
+	ask := g.DefineTool("ask", "asks the child agent",
 		func(ctx context.Context, in struct {
 			V string `json:"v"`
 		}) (string, error) {
@@ -181,8 +178,7 @@ func TestBudgetRunScopeCountsSubagents(t *testing.T) {
 		return resp, nil
 	})
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModel(parent),
+	_, err := g.Generate(ctx, genkit.WithModel(parent),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(ask),
 		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 15}}),
@@ -268,8 +264,7 @@ func TestBudgetInterruptPausesTheRun(t *testing.T) {
 	m, step := defineStepModel(t, g, 2, &calls, nil)
 	budget := &Budget{Limit: genkit.GenerationUsage{InputTokens: 15}, Interrupt: true}
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(m),
+	resp, err := g.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(step),
 		genkit.WithUse(budget),
@@ -285,14 +280,13 @@ func TestBudgetInterruptPausesTheRun(t *testing.T) {
 	if !ok {
 		t.Fatalf("BudgetInterrupted(%+v) = false, want the budget's hold", interrupts[0])
 	}
-	data, _ := genkit.InterruptAs[BudgetExceeded](call.Part)
+	data, _ := call.Part.InterruptAs[BudgetExceeded]()
 	if data.Spent["inputTokens"] != 20 || data.Limit["inputTokens"] != 15 {
 		t.Errorf("hold = %v spent of %v, want 20 of 15", data.Spent, data.Limit)
 	}
 
 	resume := func(decision BudgetDecision) (*genkit.ModelResponse, error) {
-		return genkit.Generate(ctx, g,
-			genkit.WithModel(m),
+		return g.Generate(ctx, genkit.WithModel(m),
 			genkit.WithMessages(resp.History()...),
 			genkit.WithTools(step),
 			genkit.WithResume(call.Restart(decision)),
@@ -314,8 +308,7 @@ func TestBudgetInterruptPausesTheRun(t *testing.T) {
 	// A response stands in for the held call's output and refuses the hold,
 	// saying so.
 	before = calls.Load()
-	_, err = genkit.Generate(ctx, g,
-		genkit.WithModel(m),
+	_, err = g.Generate(ctx, genkit.WithModel(m),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(step),
 		genkit.WithResume(call.Respond("stepped")),
@@ -344,9 +337,9 @@ func TestBudgetInterruptCannotPauseSpendInATool(t *testing.T) {
 		resp.Usage = &genkit.GenerationUsage{InputTokens: 100}
 		return resp, nil
 	})
-	check := genkit.DefineTool(g, "check", "asks another model",
+	check := g.DefineTool("check", "asks another model",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			resp, err := genkit.Generate(ctx, g, genkit.WithModel(inner), genkit.WithPrompt("check"))
+			resp, err := g.Generate(ctx, genkit.WithModel(inner), genkit.WithPrompt("check"))
 			if err != nil {
 				return "", err
 			}
@@ -358,8 +351,7 @@ func TestBudgetInterruptCannotPauseSpendInATool(t *testing.T) {
 		return resp, nil
 	})
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(outer),
+	resp, err := g.Generate(ctx, genkit.WithModel(outer),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(check),
 		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 50}, Interrupt: true}),
@@ -382,7 +374,7 @@ func TestBudgetCountsARunAcrossResumes(t *testing.T) {
 	use := genkit.WithUse(&middleware.ToolApproval{}, &Budget{Limit: genkit.GenerationUsage{InputTokens: 10}, Interrupt: true})
 	approve := middleware.ToolCallDecision{Approved: true}
 	generate := func(opts ...genkit.GenerateOption) (*genkit.ModelResponse, error) {
-		return genkit.Generate(ctx, g, append([]genkit.GenerateOption{genkit.WithModel(m), genkit.WithTools(step), use}, opts...)...)
+		return g.Generate(ctx, append([]genkit.GenerateOption{genkit.WithModel(m), genkit.WithTools(step), use}, opts...)...)
 	}
 	// The conversation crosses the wire between calls, as a client's would.
 	overWire := func(msgs []*genkit.Message) []*genkit.Message {

@@ -36,8 +36,7 @@ func TestOllama(t *testing.T) {
 	const png = "iVBORw0KGgo="
 
 	t.Run("images as raw base64", func(t *testing.T) {
-		if _, _, err := genkit.GenerateData[triage](t.Context(), g,
-			genkit.WithModelName("ollama-decisions/clef"),
+		if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("ollama-decisions/clef"),
 			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Is the parcel damaged?"), genkit.NewMediaPart("image/png", "data:image/png;base64,"+png)))); err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +61,7 @@ func TestOllama(t *testing.T) {
 			{"empty prompt", genkit.WithPrompt(""), "requires text"},
 		} {
 			calls := fake.Calls()
-			_, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("ollama-decisions/clef"), tt.opt)
+			_, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("ollama-decisions/clef"), tt.opt)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("%s: error = %v, want it refused with %q", tt.name, err, tt.want)
 			}

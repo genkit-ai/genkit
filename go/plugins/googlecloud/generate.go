@@ -96,7 +96,7 @@ func (g *GenerateTelemetry) Tick(span sdktrace.ReadOnlySpan, logInputOutput bool
 	inputStr := extractStringAttribute(attributes, "genkit:input")
 	outputStr := extractStringAttribute(attributes, "genkit:output")
 
-	var input genkit.GenerateActionOptions
+	var input genkit.GenerateActionRequest
 	var output genkit.ModelResponse
 
 	if inputStr != "" {
@@ -179,7 +179,7 @@ func (g *GenerateTelemetry) recordGenerateActionMetrics(modelName, featureName, 
 }
 
 // recordGenerateActionConfigLogs logs configuration information
-func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, input *genkit.GenerateActionOptions, projectID, sessionID, threadName string) {
+func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, input *genkit.GenerateActionRequest, projectID, sessionID, threadName string) {
 	ctx := trace.ContextWithSpanContext(context.Background(), span.SpanContext())
 	path := truncatePath(toDisplayPath(qualifiedPath))
 	sharedMetadata := createCommonLogAttributes(span, projectID)
@@ -223,7 +223,7 @@ func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnl
 }
 
 // recordGenerateActionInputLogs logs input information
-func (g *GenerateTelemetry) recordGenerateActionInputLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, input *genkit.GenerateActionOptions, projectID, sessionID, threadName string) {
+func (g *GenerateTelemetry) recordGenerateActionInputLogs(span sdktrace.ReadOnlySpan, model, featureName, qualifiedPath string, input *genkit.GenerateActionRequest, projectID, sessionID, threadName string) {
 	if input.Messages == nil {
 		return
 	}

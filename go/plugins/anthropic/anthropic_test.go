@@ -453,11 +453,11 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	if genkit.LookupAction(g, action.KeyFromName(action.TypeModel, "anthropic/"+name)) != nil {
+	if g.LookupAction(action.KeyFromName(action.TypeModel, "anthropic/"+name)) != nil {
 		t.Fatalf("model %q registered before anything resolved it", name)
 	}
 
-	m := genkit.LookupModel(g, "anthropic/"+name)
+	m := g.LookupModel("anthropic/" + name)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}

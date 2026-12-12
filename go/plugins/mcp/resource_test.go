@@ -223,12 +223,11 @@ func TestPluginAsResourceSet(t *testing.T) {
 	defer g.Close()
 
 	var sent string
-	genkit.DefineModel(g, "test/echo", nil, func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+	g.DefineModel("test/echo", nil, func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		sent = req.Messages[0].Text()
 		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 	})
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("test/echo"),
+	_, err := g.Generate(ctx, genkit.WithModelName("test/echo"),
 		genkit.WithPromptParts(genkit.NewTextPart("Doc: "), genkit.NewResourcePart("docs://readme")),
 		genkit.WithResources(plugin),
 	)

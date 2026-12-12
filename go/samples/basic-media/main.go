@@ -152,7 +152,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -163,7 +163,7 @@ func main() {
 // DefineDescribe reads a picture: the file and the question travel as two parts
 // of one user message, and the answer is text.
 func DefineDescribe(g *genkit.Genkit, client *genai.Client) {
-	genkit.DefineStreamingFlow(g, "describeFlow",
+	g.DefineStreamingFlow("describeFlow",
 		func(ctx context.Context, input DescribeRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			file, err := uploadImage(ctx, client)
 			if err != nil {
@@ -171,8 +171,7 @@ func DefineDescribe(g *genkit.Genkit, client *genai.Client) {
 			}
 			defer deleteImage(ctx, client, file.Name)
 
-			text, err := genkit.GenerateText(ctx, g,
-				genkit.WithModel(model),
+			text, err := g.GenerateText(ctx, genkit.WithModel(model),
 				// A media part holding a Files API URI stands in for the bytes.
 				// A data: URI here would work the same way and skip the upload,
 				// at the cost of resending the image every time.
@@ -195,7 +194,7 @@ func DefineDescribe(g *genkit.Genkit, client *genai.Client) {
 // DefineEdit redraws a picture: the same request shape as describing one,
 // pointed at a model allowed to answer with one.
 func DefineEdit(g *genkit.Genkit, client *genai.Client) {
-	genkit.DefineFlow(g, "editFlow",
+	g.DefineFlow("editFlow",
 		func(ctx context.Context, input EditRequest) (*Image, error) {
 			file, err := uploadImage(ctx, client)
 			if err != nil {
@@ -203,8 +202,7 @@ func DefineEdit(g *genkit.Genkit, client *genai.Client) {
 			}
 			defer deleteImage(ctx, client, file.Name)
 
-			resp, err := genkit.Generate(ctx, g,
-				genkit.WithModel(editModel),
+			resp, err := g.Generate(ctx, genkit.WithModel(editModel),
 				genkit.WithPromptParts(
 					genkit.NewTextPart(input.Instruction),
 					genkit.NewMediaPart(imageType, file.URI),
@@ -221,9 +219,9 @@ func DefineEdit(g *genkit.Genkit, client *genai.Client) {
 // DefineGenerate draws from a description alone, so it is the one flow with no
 // Files API round trip.
 func DefineGenerate(g *genkit.Genkit) {
-	genkit.DefineFlow(g, "generateFlow",
+	g.DefineFlow("generateFlow",
 		func(ctx context.Context, input DrawRequest) (*Image, error) {
-			resp, err := genkit.Generate(ctx, g, genkit.WithModel(imageModel), genkit.WithPrompt("Draw %s.", input.Description))
+			resp, err := g.Generate(ctx, genkit.WithModel(imageModel), genkit.WithPrompt("Draw %s.", input.Description))
 			if err != nil {
 				return nil, fmt.Errorf("could not draw the picture: %w", err)
 			}

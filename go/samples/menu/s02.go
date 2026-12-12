@@ -38,9 +38,9 @@ func menu(ctx context.Context, _ any) ([]*menuItem, error) {
 }
 
 func setup02(g *genkit.Genkit, m *genkit.Model) error {
-	menuTool := genkit.DefineTool(g, "todaysMenu", "Use this tool to retrieve all the items on today's menu", menu)
+	menuTool := g.DefineTool("todaysMenu", "Use this tool to retrieve all the items on today's menu", menu)
 
-	dataMenuPrompt := genkit.DefinePrompt[*menuQuestionInput](g, "s02_dataMenu",
+	dataMenuPrompt := g.DefinePrompt[*menuQuestionInput]("s02_dataMenu",
 		genkit.WithPrompt(`
 You are acting as a helpful AI assistant named Walt that can answer
 questions about the food available on the menu at Walt's Burgers.
@@ -56,7 +56,7 @@ Question:
 		genkit.WithTools(menuTool),
 	)
 
-	genkit.DefineFlow(g, "s02_menuQuestion",
+	g.DefineFlow("s02_menuQuestion",
 		func(ctx context.Context, input *menuQuestionInput) (*answerOutput, error) {
 			answer, _, err := dataMenuPrompt.Execute(ctx, input)
 			if err != nil {

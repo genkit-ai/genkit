@@ -36,14 +36,14 @@ func TestFakeEmbedder(t *testing.T) {
 		},
 		ConfigSchema: nil,
 	}
-	emb := genkit.DefineEmbedder(g, "fake/embed", emdOpts, embed.Embed)
+	emb := g.DefineEmbedder("fake/embed", emdOpts, embed.Embed)
 	d := genkit.DocumentFromText("fakeembedder test", nil)
 
 	vals := []float32{1, 2}
 	embed.Register(d, vals)
 
 	ctx := context.Background()
-	res, err := genkit.Embed(ctx, g, genkit.WithEmbedder(emb), genkit.WithDocs(d))
+	res, err := g.Embed(ctx, genkit.WithEmbedder(emb), genkit.WithDocs(d))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestFakeEmbedder(t *testing.T) {
 		t.Errorf("lookup returned %v, want %v", got, vals)
 	}
 
-	if _, err = genkit.Embed(ctx, g, genkit.WithEmbedder(emb), genkit.WithTextDocs("missing document")); err == nil {
+	if _, err = g.Embed(ctx, genkit.WithEmbedder(emb), genkit.WithTextDocs("missing document")); err == nil {
 		t.Error("embedding unknown document succeeded unexpectedly")
 	}
 }

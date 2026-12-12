@@ -564,13 +564,13 @@ func TestDefineRemoteAgent(t *testing.T) {
 			}
 			r := newTestRegistry(t)
 			DefineRemoteAgent(r, "a", "https://h/agents/a", opts...)
-			run := genkit.LookupAction(r, key(action.TypeAgent))
+			run := r.LookupAction(key(action.TypeAgent))
 			if run == nil || run.Desc().Metadata[wire.RemoteAgentMetadataKey] != true {
 				t.Fatalf("agent action = %v, want one marked remote", run)
 			}
 			var got []action.Type
 			for _, atype := range []action.Type{action.TypeAgentSnapshot, action.TypeAgentWait, action.TypeAgentAbort} {
-				if genkit.LookupAction(r, key(atype)) != nil {
+				if r.LookupAction(key(atype)) != nil {
 					got = append(got, atype)
 				}
 			}

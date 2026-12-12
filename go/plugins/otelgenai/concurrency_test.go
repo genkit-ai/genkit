@@ -31,11 +31,11 @@ func TestInstrumentation_ConcurrentGenerate(t *testing.T) {
 	g := genkit.MustInit(ctx)
 	t.Cleanup(func() { _ = g.Close() })
 
-	echoTool := genkit.DefineTool(g, "echo", "echoes input",
+	echoTool := g.DefineTool("echo", "echoes input",
 		func(ctx context.Context, s string) (string, error) {
 			return "tool:" + s, nil
 		})
-	model := genkit.DefineModel(g, "test/concurrent-bot",
+	model := g.DefineModel("test/concurrent-bot",
 		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Tools: true, Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			last := req.Messages[len(req.Messages)-1]
@@ -67,8 +67,7 @@ func TestInstrumentation_ConcurrentGenerate(t *testing.T) {
 			defer wg.Done()
 			<-start
 			tag := fmt.Sprintf("w-%d", id)
-			resp, err := genkit.Generate(ctx, g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(ctx, genkit.WithModel(model),
 				genkit.WithPrompt(tag),
 				genkit.WithTools(echoTool),
 			)

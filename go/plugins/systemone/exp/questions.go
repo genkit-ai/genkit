@@ -46,7 +46,7 @@
 //		log.Fatal(err)
 //	}
 //
-//	out, resp, err := genkit.GenerateData[Triage](ctx, g,
+//	out, resp, err := g.GenerateData[Triage](ctx,
 //		genkit.WithModelName("typesafe/jev-1.13.0"),
 //		genkit.WithPrompt(ticket))
 //	if out.Department.Confidence < 0.6 {
@@ -423,7 +423,7 @@ func withInstructions(s *jsonschema.Schema, instructions any) *jsonschema.Schema
 //	for _, tool := range tools {
 //		options = append(options, systemonex.ChoiceOption{Name: tool.Name, Criteria: tool.Description})
 //	}
-//	answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
+//	answers, _, err := g.GenerateData[map[string]systemonex.Answer](ctx,
 //		genkit.WithModelName("typesafe/jev-1.13.0"),
 //		genkit.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
 //			"tool": systemonex.ChoiceQuestion{Instructions: "Which tool serves the request?", Options: options},

@@ -108,7 +108,7 @@ func main() {
 
 	// askLibraryFlow gives the model every tool and resource on mcpPlugin.
 	// Resource parts are expanded against the MCP server before generation.
-	genkit.DefineFlow(g, "askLibraryFlow", func(ctx context.Context, in AskRequest) (string, error) {
+	g.DefineFlow("askLibraryFlow", func(ctx context.Context, in AskRequest) (string, error) {
 		parts := []*genkit.Part{
 			genkit.NewTextPart(in.Question),
 			genkit.NewTextPart("\nLibrary hours:\n"),
@@ -120,8 +120,7 @@ func main() {
 				genkit.NewResourcePart("library://books/"+in.BookID),
 			)
 		}
-		return genkit.GenerateText(ctx, g,
-			genkit.WithSystem("You are a helpful librarian. Use the library tools and attached resources to answer concisely."),
+		return g.GenerateText(ctx, genkit.WithSystem("You are a helpful librarian. Use the library tools and attached resources to answer concisely."),
 			genkit.WithPromptParts(parts...),
 			genkit.WithTools(mcpPlugin),
 			genkit.WithResources(mcpPlugin),
@@ -131,12 +130,12 @@ func main() {
 	// recommendFlow renders a prompt hosted on the MCP server and gives the
 	// model only the read-only search tool by its registered name.
 	library := mcp.LookupClient(g, "library")
-	recommendPrompt := genkit.DefinePrompt[map[string]any](g, "recommend",
+	recommendPrompt := g.DefinePrompt[map[string]any]("recommend",
 		genkit.WithMessagesFn(library.PromptMessages("recommendReading")),
 		genkit.WithTools(genkit.ToolName("mcp/library_searchBooks")),
 	)
 
-	genkit.DefineFlow(g, "recommendFlow", func(ctx context.Context, in RecommendRequest) (string, error) {
+	g.DefineFlow("recommendFlow", func(ctx context.Context, in RecommendRequest) (string, error) {
 		args := map[string]any{"topic": in.Topic}
 		if in.Level != "" {
 			args["level"] = in.Level
@@ -149,7 +148,7 @@ func main() {
 	})
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	hs := &http.Server{Addr: "127.0.0.1:8080", Handler: mux}
