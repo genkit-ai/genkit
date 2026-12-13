@@ -65,6 +65,27 @@ describe('arrayFormat', () => {
         },
       ],
     },
+    {
+      desc: 'streams primitive items across chunks after preamble',
+      chunks: [
+        {
+          text: '```json\n',
+          want: [],
+        },
+        {
+          text: '["red", "gr',
+          want: ['red'],
+        },
+        {
+          text: 'een", 1',
+          want: ['green'],
+        },
+        {
+          text: '2, true]\n```',
+          want: [12, true],
+        },
+      ],
+    },
   ];
 
   for (const st of streamingTests) {

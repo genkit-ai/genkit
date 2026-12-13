@@ -86,6 +86,7 @@ describe('extract', () => {
           { chunk: '[1, 2', want: [1] },
           { chunk: '3, true,', want: [23, true] },
           { chunk: ' null, -4.5e1]', want: [null, -45] },
+          { chunk: '\n```\n[99]', want: [] },
         ],
       },
       {
@@ -101,6 +102,10 @@ describe('extract', () => {
           { chunk: '```json\n', want: [] },
           { chunk: '["a", "b"]', want: ['a', 'b'] },
         ],
+      },
+      {
+        name: 'skips unparseable items and continues',
+        steps: [{ chunk: '[invalid, "ok", 1]', want: ['ok', 1] }],
       },
       {
         name: 'handles whitespace',
