@@ -185,6 +185,31 @@ describe('toAnthropicRequest', () => {
       },
     },
     {
+      should: 'should omit system when system messages contain only empty text',
+      input: {
+        messages: [
+          {
+            role: 'system',
+            content: [{ text: '' }],
+          },
+          {
+            role: 'user',
+            content: [{ text: 'hi' }],
+          },
+        ],
+      },
+      expectedOutput: {
+        max_tokens: 4096,
+        model: MODEL_ID,
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'hi' }],
+          },
+        ],
+      },
+    },
+    {
       should: 'should transform thinking and output_config parameters',
       input: {
         messages: [

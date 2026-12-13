@@ -227,20 +227,20 @@ export function toAnthropicRequest(
   model: string,
   input: GenerateRequest<typeof AnthropicConfigSchema>
 ): MessageCreateParamsBase {
-  const system: TextBlockParam[] = [];
+  let system: string | undefined = undefined;
   const messages: MessageParam[] = [];
   for (const msg of input.messages) {
     if (msg.role === 'system') {
-      for (const part of msg.content) {
-        if (part.text === undefined) {
-          throw new Error(
-            'Only text context is supported for system messages.'
-          );
-        }
-        if (part.text) {
-          system.push({ type: 'text', text: part.text });
-        }
-      }
+      system = msg.content
+        .map((c) => {
+          if (!c.text) {
+            throw new Error(
+              'Only text context is supported for system messages.'
+            );
+          }
+          return c.text;
+        })
+        .join();
     }
     // If the last message is a tool response, we need to add a user message.
     // https://docs.anthropic.com/en/docs/build-with-claude/tool-use#handling-tool-use-and-tool-result-content-blocks
@@ -262,7 +262,7 @@ export function toAnthropicRequest(
     // https://docs.anthropic.com/claude/docs/models-overview#model-comparison
     max_tokens: input.config?.maxOutputTokens ?? 4096,
   } as MessageCreateParamsBase;
-  if (system.length) {
+  if (system) {
     request['system'] = system;
   }
   if (input.tools) {
