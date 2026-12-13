@@ -364,6 +364,15 @@ describe('mockModel', () => {
     // ...and injects it into the prompt instead.
     assert.match(model.lastRequestText!, /conform to the following schema/i);
   });
+
+  it('forwards info.stage into registered model metadata', () => {
+    const model = mockModel(ai, {
+      info: { stage: 'deprecated' },
+      respond: () => 'ok',
+    });
+
+    assert.strictEqual(model.__action.metadata?.model?.stage, 'deprecated');
+  });
 });
 
 describe('echoModel', () => {

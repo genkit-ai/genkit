@@ -15,14 +15,15 @@
  */
 
 import * as assert from 'assert';
-import { beforeEach, describe, it } from 'node:test';
+import { beforeEach, describe, it, mock } from 'node:test';
 import { GenkitAI } from '../../../src/ai/genkit-ai.js';
 import { GenerateResponseData } from '../../../src/ai/model-types.js';
-import { defineBackgroundModel } from '../../../src/ai/model.js';
+import { defineBackgroundModel, resolveModel } from '../../../src/ai/model.js';
 import {
   BackgroundActionRunOptions,
   Operation,
 } from '../../../src/core/index.js';
+import { logger } from '../../../src/core/logging.js';
 import { initNodeFeatures } from '../../../src/core/node.js';
 import { Registry } from '../../../src/core/registry.js';
 import { configureInstrumentation } from '../../../src/core/tracing.js';
@@ -136,6 +137,38 @@ describe('background model', () => {
     assert.ok(
       startOptionsReceived?.trace?.traceId,
       'start should receive trace info'
+    );
+  });
+
+  it('keeps stage in metadata and warns when deprecated', async () => {
+    defineBackgroundModel(registry, {
+      name: 'old-background-model',
+      stage: 'deprecated',
+      start: async () => ({ id: 'op' }),
+      check: async (op) => op,
+    });
+    const warn = mock.method(logger, 'warn', () => {});
+    let resolved;
+    try {
+      resolved = await resolveModel(registry, 'old-background-model', {
+        background: true,
+        warnDeprecated: true,
+      });
+    } finally {
+      warn.mock.restore();
+    }
+
+    assert.strictEqual(
+      resolved.modelAction.__action.metadata?.model?.stage,
+      'deprecated'
+    );
+    assert.deepStrictEqual(
+      warn.mock.calls.map((c) => c.arguments),
+      [
+        [
+          "Model 'old-background-model' is deprecated and may be removed in a future release.",
+        ],
+      ]
     );
   });
 });

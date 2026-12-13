@@ -138,6 +138,8 @@ export type DefineModelOptions<
   configSchema?: CustomOptionsSchema;
   /** Descriptive name for this model e.g. 'Google AI - Gemini Pro'. */
   label?: string;
+  /** At which stage of development this model is (e.g. `'featured'`, `'stable'`, `'deprecated'`). */
+  stage?: ModelInfo['stage'];
 };
 
 /**
@@ -203,6 +205,7 @@ function modelActionOptions<
           : undefined,
         versions: options.versions,
         supports: options.supports,
+        stage: options.stage,
       },
     },
   };
@@ -285,6 +288,7 @@ export function backgroundModel<
           : undefined,
         versions: options.versions,
         supports: options.supports,
+        stage: options.stage,
       },
     },
     async start(request, opts) {
