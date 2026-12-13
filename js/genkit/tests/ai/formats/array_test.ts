@@ -65,6 +65,27 @@ describe('arrayFormat', () => {
         },
       ],
     },
+    {
+      desc: 'streams primitive items across chunks after preamble',
+      chunks: [
+        {
+          text: '```json\n',
+          want: [],
+        },
+        {
+          text: '["red", "gr',
+          want: ['red'],
+        },
+        {
+          text: 'een", 1',
+          want: ['green'],
+        },
+        {
+          text: '2, true]\n```',
+          want: [12, true],
+        },
+      ],
+    },
   ];
 
   for (const st of streamingTests) {
@@ -109,6 +130,22 @@ describe('arrayFormat', () => {
         content: [{ text: '[]' }],
       },
       want: [],
+    },
+    {
+      desc: 'parses array of strings',
+      message: {
+        role: 'model',
+        content: [{ text: '["red", "green", "blue"]' }],
+      },
+      want: ['red', 'green', 'blue'],
+    },
+    {
+      desc: 'parses array of numbers',
+      message: {
+        role: 'model',
+        content: [{ text: '[1, 2.5, -3]' }],
+      },
+      want: [1, 2.5, -3],
     },
     {
       desc: 'parses array with preamble and code fence',
