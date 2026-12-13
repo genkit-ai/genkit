@@ -28,10 +28,14 @@ pushd "${JS_DIR}"
 pnpm update -L -r
 popd
 
-pushd "${GO_DIR}"
-go get -u ./...
-go mod tidy
-popd
+# Each Go module updates on its own: go get -u ./... reaches only the module
+# in the current directory.
+for mod in $(cd "${GO_DIR}" && go work edit -json | jq -r '.Use[].DiskPath'); do
+  pushd "${GO_DIR}/${mod}"
+  GOWORK=off go get -u ./...
+  GOWORK=off go mod tidy
+  popd
+done
 
 pushd "${PYTHON_DIR}"
 uv lock --upgrade

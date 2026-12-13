@@ -19,10 +19,10 @@ package modelgarden_test
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/internal/oailive"
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 )
 
 func TestLlamaLive(t *testing.T) {
@@ -31,7 +31,7 @@ func TestLlamaLive(t *testing.T) {
 
 	oailive.Run(t, g, oailive.Suite{
 		Suite: livetest.Suite{
-			Model: ai.NewModelRef("vertexai/meta/llama-4-maverick-17b-128e-instruct-maas", nil),
+			Model: genkit.NewModelRef("vertexai/meta/llama-4-maverick-17b-128e-instruct-maas", nil),
 		},
 	})
 }

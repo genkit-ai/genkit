@@ -6,8 +6,8 @@ package googlegenai
 import (
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"google.golang.org/genai"
 )
 
@@ -70,19 +70,19 @@ func isDecisionModel(name string) bool {
 }
 
 // ActionType returns the appropriate API action type for this model type.
-func (mt ModelType) ActionType() api.ActionType {
+func (mt ModelType) ActionType() action.Type {
 	switch mt {
 	case ModelTypeVeo:
-		return api.ActionTypeBackgroundModel
+		return action.TypeBackgroundModel
 	case ModelTypeEmbedder:
-		return api.ActionTypeEmbedder
+		return action.TypeEmbedder
 	default:
-		return api.ActionTypeModel
+		return action.TypeModel
 	}
 }
 
 // DefaultSupports returns the default ModelSupports for this model type.
-func (mt ModelType) DefaultSupports() *ai.ModelSupports {
+func (mt ModelType) DefaultSupports() *genkit.ModelSupports {
 	switch mt {
 	case ModelTypeGemini:
 		return &Multimodal

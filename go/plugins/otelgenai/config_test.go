@@ -22,8 +22,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
 )
 
 // geminiLikeConfig mimics googlegenai's GenerateContentConfig: pointer fields
@@ -87,9 +87,12 @@ func TestRequestConfigAttributes(t *testing.T) {
 			},
 		},
 		{
-			name:   "common config omits unset fields",
-			config: &ai.GenerationCommonConfig{TopP: 0.5},
-			want:   map[string]any{genai.AttrRequestTopP: 0.5},
+			name: "struct config omits unset fields",
+			config: &struct {
+				Temperature float64 `json:"temperature,omitempty"`
+				TopP        float64 `json:"topP,omitempty"`
+			}{TopP: 0.5},
+			want: map[string]any{genai.AttrRequestTopP: 0.5},
 		},
 		{
 			// 2^53+1 is not representable as a float64.
@@ -108,7 +111,7 @@ func TestRequestConfigAttributes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := map[string]any{}
-			for _, kv := range requestConfigAttributes(&ai.ModelRequest{Config: tt.config}) {
+			for _, kv := range requestConfigAttributes(&genkit.ModelRequest{Config: tt.config}) {
 				got[string(kv.Key)] = attrValue(kv.Value)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {

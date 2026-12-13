@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package systemonex
 
 import (
 	"encoding/json"
@@ -22,8 +22,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/internal/systemone"
+	systemone "genkit.dev/genkit/plugins/systemone/internal"
+	"genkit.dev/genkit/v2/status"
 )
 
 // WorkersAI is Cloudflare Workers AI for one account. It serves

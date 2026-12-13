@@ -21,8 +21,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/firebase/genkit/go/ai"
 )
 
 func TestOllamaChatRequest_MarshalJSON(t *testing.T) {
@@ -151,21 +149,6 @@ func TestOllamaChatRequest_ApplyOptions(t *testing.T) {
 			},
 			want: &ollamaChatRequest{
 				Think: ThinkEffort("medium"),
-			},
-		},
-		{
-			name: "GenerationCommonConfig pointer",
-			cfg: &ai.GenerationCommonConfig{
-				Temperature: 0.7,
-				TopK:        1,
-				TopP:        2.0,
-			},
-			want: &ollamaChatRequest{
-				Options: map[string]any{
-					"temperature": 0.7,
-					"top_k":       1,
-					"top_p":       2.0,
-				},
 			},
 		},
 		{

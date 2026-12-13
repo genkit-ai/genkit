@@ -23,7 +23,6 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	anthropicoption "github.com/anthropics/anthropic-sdk-go/option"
-	"github.com/firebase/genkit/go/plugins/internal"
 )
 
 func TestAnthropicClientOptionsAttributionHeader(t *testing.T) {
@@ -43,7 +42,7 @@ func TestAnthropicClientOptionsAttributionHeader(t *testing.T) {
 	if inner.last == nil {
 		t.Fatal("no outbound HTTP request captured")
 	}
-	if got, want := inner.last.Header.Get(internal.XGoogAPIClientHeader), internal.GoogleAPIClientHeader(); got != want {
-		t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+	if got, want := inner.last.Header.Get(xGoogAPIClientHeader), googleAPIClientHeaderValue; got != want {
+		t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
 	}
 }

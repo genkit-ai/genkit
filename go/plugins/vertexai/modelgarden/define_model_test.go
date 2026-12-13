@@ -20,15 +20,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 )
 
 // TestDefineModelBeforeInit verifies that calling DefineModel on a
 // modelgarden plugin before Init returns an error rather than panicking on a
 // nil/uninitialized client.
 func TestDefineModelBeforeInit(t *testing.T) {
-	opts := &ai.ModelOptions{Label: "test"}
+	opts := &genkit.ModelOptions{Label: "test"}
 
 	t.Run("Anthropic", func(t *testing.T) {
 		a := &modelgarden.Anthropic{}

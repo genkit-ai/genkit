@@ -13,14 +13,14 @@
 // limitations under the License.
 
 // This sample demonstrates how a prompt turns your own data into a request. It
-// fills all four content slots (system, conversation, user, and context
-// documents) from one typed input, with the template form of each alongside.
+// fills all three content slots (system, conversation, and user) from one typed
+// input, with the template form of each alongside.
 //
 // The rule: template text is yours, so it is compiled; anything a function
 // returns is content you already produced, so it is sent verbatim. Use a
 // template when the wording is fixed and only values vary, and a function when
-// the content depends on the data, such as branching on a field, trimming a
-// conversation, attaching an image, or choosing documents.
+// the content depends on the data, such as branching on a field, grounding in
+// retrieved text, trimming a conversation, or attaching an image.
 //
 // Run it:
 //
@@ -53,11 +53,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 	"google.golang.org/genai"
 )
 
@@ -84,7 +82,7 @@ type Turn struct {
 
 // SupportTicket is what the flows receive. The conversation is separate from
 // the input schema: it is passed to Execute, and the prompt reaches it at
-// {{history}} in a template or through [ai.HistoryFromContext] in a function.
+// {{history}} in a template or through [genkit.HistoryFromContext] in a function.
 type SupportTicket struct {
 	Request SupportRequest `json:"request"`
 	History []Turn         `json:"history,omitempty" jsonschema_description:"The conversation so far oldest first"`
@@ -126,38 +124,43 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	DefineSupportAnswer(g)
 	DefineTriage(g)
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+	for _, a := range g.ListFlows() {
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
 
-// DefineSupportAnswer demonstrates all four content functions working from one
-// input: system text chosen by branching, a trimmed conversation, multi-part
-// user content, and documents selected from a field.
+// DefineSupportAnswer demonstrates all three content functions working from one
+// input: system text chosen by branching and grounded in reference material, a
+// trimmed conversation, and multi-part user content.
 func DefineSupportAnswer(g *genkit.Genkit) {
-	supportPrompt := genkit.DefinePrompt(
-		g, "support",
-		ai.WithModel(model),
+	// The type parameter is the input type, so every content function and
+	// every Execute call works with a SupportRequest.
+	supportPrompt := g.DefinePrompt[SupportRequest](
+		"support",
+		genkit.WithModel(model),
 
-		// WithInputType fixes the type every content function receives, whatever
-		// the caller passed. The values here are the defaults.
-		ai.WithInputType(SupportRequest{Area: "api", Tier: "free"}),
+		// WithInputType supplies the defaults for a run with no input.
+		genkit.WithInputType(SupportRequest{Area: "api", Tier: "free"}),
 
-		// A function fits because the instruction branches on the data rather
-		// than filling in blanks. Its result is verbatim, so nothing is escaped.
-		ai.WithSystemFn(func(ctx context.Context, in SupportRequest) (string, error) {
+		// A function fits because the instruction branches on the data and
+		// includes retrieved reference material rather than filling in blanks.
+		// Its result is verbatim, so nothing is escaped.
+		genkit.WithSystemFn(func(ctx context.Context, in SupportRequest) (string, error) {
 			var b strings.Builder
-			b.WriteString("You are a support agent. Answer from the reference material you were given, and say so plainly when it does not cover the question.")
+			b.WriteString("You are a support agent. Answer from the reference material below, and say so plainly when it does not cover the question.")
 			switch in.Tier {
 			case "enterprise":
 				b.WriteString(" This is an enterprise customer: be thorough, and offer to escalate to an engineer.")
@@ -166,71 +169,66 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 			default:
 				b.WriteString(" Keep the answer to a few sentences and point at the docs where you can.")
 			}
+			if refs := knowledgeBase[in.Area]; len(refs) > 0 {
+				b.WriteString("\n\nReference material:\n")
+				for _, text := range refs {
+					fmt.Fprintf(&b, "- %s\n", text)
+				}
+			}
 			return b.String(), nil
 		}),
 
 		// A prompt that declares the conversation slot owns it: the messages
 		// passed to Execute arrive here through HistoryFromContext, to trim,
 		// summarize, or reorder before they are sent.
-		ai.WithMessagesFn(func(ctx context.Context, in SupportRequest) ([]*ai.Message, error) {
-			history := ai.HistoryFromContext(ctx)
+		genkit.WithMessagesFn(func(ctx context.Context, in SupportRequest) ([]*genkit.Message, error) {
+			history := genkit.HistoryFromContext(ctx)
 			if len(history) <= maxHistoryMessages {
 				return history, nil
 			}
 			// Drop forward to a user turn, so what is kept starts with a whole
 			// exchange rather than an orphaned model reply.
 			dropped := len(history) - maxHistoryMessages
-			for dropped < len(history) && history[dropped].Role != ai.RoleUser {
+			for dropped < len(history) && history[dropped].Role != genkit.RoleUser {
 				dropped++
 			}
-			note := ai.NewUserTextMessage(fmt.Sprintf("(%d earlier messages in this ticket were omitted for brevity.)", dropped))
-			return append([]*ai.Message{note}, history[dropped:]...), nil
+			note := genkit.NewUserTextMessage(fmt.Sprintf("(%d earlier messages in this ticket were omitted for brevity.)", dropped))
+			return append([]*genkit.Message{note}, history[dropped:]...), nil
 		}),
 
 		// Returning parts is how a function reaches non-text content; a string
 		// function can only produce text.
-		ai.WithPromptPartsFn(func(ctx context.Context, in SupportRequest) ([]*ai.Part, error) {
+		genkit.WithPromptPartsFn(func(ctx context.Context, in SupportRequest) ([]*genkit.Part, error) {
 			// Verbatim, so a customer asking about {{#if}} is quoted.
-			parts := []*ai.Part{ai.NewTextPart(in.Question)}
+			parts := []*genkit.Part{genkit.NewTextPart(in.Question)}
 			if in.Screenshot != "" {
 				parts = append(parts,
-					ai.NewTextPart("The customer attached this screenshot:"),
-					ai.NewMediaPart(in.ScreenshotType, in.Screenshot))
+					genkit.NewTextPart("The customer attached this screenshot:"),
+					genkit.NewMediaPart(in.ScreenshotType, in.Screenshot))
 			}
 			return parts, nil
 		}),
-
-		// Retrieval driven by the input. A real app would query a retriever
-		// here; what comes back becomes the request's context documents.
-		ai.WithDocsFn(func(ctx context.Context, in SupportRequest) ([]*ai.Document, error) {
-			var docs []*ai.Document
-			for _, text := range knowledgeBase[in.Area] {
-				docs = append(docs, ai.DocumentFromText(text, map[string]any{"area": in.Area}))
-			}
-			return docs, nil
-		}),
 	)
 
-	genkit.DefineStreamingFlow(g, "supportFlow",
-		func(ctx context.Context, ticket SupportTicket, sendChunk core.StreamCallback[string]) (string, error) {
-			resp, err := supportPrompt.Execute(ctx,
-				ai.WithInput(ticket.Request),
+	g.DefineStreamingFlow("supportFlow",
+		func(ctx context.Context, ticket SupportTicket, sendChunk genkit.StreamCallback[string]) (string, error) {
+			answer, _, err := supportPrompt.Execute(ctx, ticket.Request,
 
 				// Passed per execution rather than baked into the prompt.
 				// WithMessagesFn above decides what to do with it.
-				ai.WithMessages(toMessages(ticket.History)...),
+				genkit.WithMessages(toMessages(ticket.History)...),
 
 				// Forwarding every chunk is all this flow does, so WithStreaming
 				// says it in one option. ExecuteStream is for a flow that has to
 				// act on the chunks.
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
 				}),
 			)
 			if err != nil {
 				return "", fmt.Errorf("could not answer the ticket: %w", err)
 			}
-			return resp.Text(), nil
+			return answer, nil
 		},
 	)
 }
@@ -239,30 +237,30 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 // only values vary, so one multi-turn template carries a worked example and
 // marks where the real conversation goes.
 func DefineTriage(g *genkit.Genkit) {
-	triagePrompt := genkit.DefineDataPrompt[SupportRequest, Triage](
-		g, "triage",
-		ai.WithModel(model),
+	triagePrompt := g.DefineDataPrompt[SupportRequest, Triage](
+		"triage",
+		genkit.WithModel(model),
 
 		// System and user text are compiled against the input, so they can
 		// reference its fields.
-		ai.WithSystem("You are a support triage assistant. Classify the {{area}} question from this {{tier}} customer."),
+		genkit.WithSystem("You are a support triage assistant. Classify the {{area}} question from this {{tier}} customer."),
 
 		// Each {{role}} block starts a new message, so one string carries a
 		// worked example ahead of the real conversation. {{history}} is where
 		// the messages passed to Execute land.
-		ai.WithMessagesTemplate(`{{role "user"}}My deploys started failing with a 401 right after I rotated keys.
+		genkit.WithMessagesTemplate(`{{role "user"}}My deploys started failing with a 401 right after I rotated keys.
 {{role "model"}}{"category": "bug", "urgency": "high", "summary": "Deploys fail with a 401 after a key rotation."}
 {{history}}`),
 
 		// An interpolated value is substituted, not compiled, so a question
 		// containing {{#if}} is safe here too.
-		ai.WithPrompt("{{question}}"),
+		genkit.WithPrompt("{{question}}"),
 	)
 
-	genkit.DefineFlow(g, "triageFlow",
+	g.DefineFlow("triageFlow",
 		func(ctx context.Context, ticket SupportTicket) (Triage, error) {
 			triage, _, err := triagePrompt.Execute(ctx, ticket.Request,
-				ai.WithMessages(toMessages(ticket.History)...))
+				genkit.WithMessages(toMessages(ticket.History)...))
 			if err != nil {
 				return Triage{}, fmt.Errorf("could not triage the ticket: %w", err)
 			}
@@ -273,10 +271,10 @@ func DefineTriage(g *genkit.Genkit) {
 
 // toMessages adapts the app's own turns to Genkit messages. Message text is
 // verbatim, so a customer who typed {{#if}} is quoted.
-func toMessages(turns []Turn) []*ai.Message {
-	messages := make([]*ai.Message, 0, len(turns))
+func toMessages(turns []Turn) []*genkit.Message {
+	messages := make([]*genkit.Message, 0, len(turns))
 	for _, t := range turns {
-		messages = append(messages, ai.NewTextMessage(ai.Role(t.Role), t.Text))
+		messages = append(messages, genkit.NewTextMessage(genkit.Role(t.Role), t.Text))
 	}
 	return messages
 }

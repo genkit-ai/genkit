@@ -100,6 +100,9 @@ func InferJSONSchema(x any) *jsonschema.Schema {
 	inProgress := make(map[reflect.Type]bool)
 	var mapper func(reflect.Type) *jsonschema.Schema
 	mapper = func(t reflect.Type) *jsonschema.Schema {
+		if s := providedSchema(t); s != nil {
+			return s
+		}
 		// []any reflects to `{ type: "array", items: true }` which is not valid JSON schema.
 		if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Interface {
 			return &jsonschema.Schema{
@@ -362,6 +365,47 @@ func SchemaMapFor[T any]() map[string]any {
 		return nil
 	}
 	return SchemaAsMap(InferJSONSchema(v))
+}
+
+// SchemaProvider is implemented by a type that describes its own JSON schema.
+// [InferJSONSchema] uses the schema it returns in place of reflecting over the
+// type. core/schema documents the contract.
+type SchemaProvider interface {
+	JSONSchema() map[string]any
+}
+
+var schemaProviderType = reflect.TypeFor[SchemaProvider]()
+
+// providedSchema returns the schema t provides through [SchemaProvider], from
+// its value or its pointer method set, or nil if it provides none.
+func providedSchema(t reflect.Type) *jsonschema.Schema {
+	var v reflect.Value
+	switch {
+	case t.Kind() == reflect.Interface:
+		return nil
+	case t.Implements(schemaProviderType):
+		v = reflect.Zero(t)
+		if t.Kind() == reflect.Pointer {
+			v = reflect.New(t.Elem())
+		}
+	case t.Kind() != reflect.Pointer && reflect.PointerTo(t).Implements(schemaProviderType):
+		v = reflect.New(t)
+	default:
+		return nil
+	}
+	m := v.Interface().(SchemaProvider).JSONSchema()
+	if m == nil {
+		return nil
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		panic(fmt.Sprintf("schema of %v does not encode as JSON: %v", t, err))
+	}
+	s := &jsonschema.Schema{}
+	if err := json.Unmarshal(b, s); err != nil {
+		panic(fmt.Sprintf("schema of %v is not a JSON schema: %v", t, err))
+	}
+	return s
 }
 
 // SchemaAsMap converts json schema struct to a map (JSON representation). The

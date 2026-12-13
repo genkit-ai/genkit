@@ -16,37 +16,21 @@
 
 package base
 
-// ToolFailError marks a tool error as a result for the model rather than a
-// failure of the tool loop. Created by ai/tool (Fail), read by
-// ai/generate.go, which answers the tool request with the error message.
+// ToolFailScope identifies a single tool invocation so a [ToolFailError]
+// raised inside a nested Generate loop does not leak into an enclosing loop.
+// The non-zero field guarantees distinct allocations compare unequal.
+type ToolFailScope struct {
+	_ byte
+}
+
+// ToolFailError marks a tool error as a hard failure of the tool loop rather
+// than a soft error returned to the model. Created by tool.Fail, read by
+// generate.go, which fails the generation loop with ErrToolFailed.
 type ToolFailError struct {
-	Err error
+	Err   error
+	Scope *ToolFailScope
 }
 
 func (e *ToolFailError) Error() string { return e.Err.Error() }
 
 func (e *ToolFailError) Unwrap() error { return e.Err }
-
-// SoftToolErrors is the policy of one SoftToolErrors middleware
-// (plugins/middleware): which tools return their own errors, and which
-// unknown tool names return a not-found error, to the model. It links to the
-// policy of the middleware outside it.
-type SoftToolErrors struct {
-	Covers func(toolName string) bool
-	Outer  *SoftToolErrors
-}
-
-// Allows reports whether p or a policy outside it covers the named tool. A nil
-// policy covers nothing.
-func (p *SoftToolErrors) Allows(toolName string) bool {
-	for ; p != nil; p = p.Outer {
-		if p.Covers(toolName) {
-			return true
-		}
-	}
-	return false
-}
-
-// SoftToolErrorsKey is the context key for the call's [SoftToolErrors]. Set by
-// the SoftToolErrors middleware (plugins/middleware), read by ai/generate.go.
-var SoftToolErrorsKey = NewContextKey[*SoftToolErrors]()

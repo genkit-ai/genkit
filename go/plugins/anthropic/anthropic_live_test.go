@@ -19,12 +19,11 @@ package anthropic_test
 import (
 	"testing"
 
+	anthropicPlugin "genkit.dev/genkit/plugins/anthropic"
+	"genkit.dev/genkit/plugins/internal/anthropiclive"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	anthropicPlugin "github.com/firebase/genkit/go/plugins/anthropic"
-	"github.com/firebase/genkit/go/plugins/internal/anthropic/anthropiclive"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
 )
 
 func TestPluginLive(t *testing.T) {
@@ -51,11 +50,10 @@ func TestPluginLive(t *testing.T) {
 	// only in a field the SDK does not model, which the plugin reads to keep
 	// the two disjoint.
 	t.Run("usage with thinking", func(t *testing.T) {
-		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModel(reasoningModel),
-			ai.WithPrompt("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball. How much is the ball?"))
+		resp, err := g.Generate(t.Context(), genkit.WithModel(reasoningModel),
+			genkit.WithPrompt("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball. How much is the ball?"))
 		if err != nil {
-			t.Fatalf("Generate() error = %v", err)
+			t.Fatalf("generate() error = %v", err)
 		}
 		u := resp.Usage
 		if u == nil || u.InputTokens == 0 || u.OutputTokens == 0 || u.ThoughtsTokens == 0 {

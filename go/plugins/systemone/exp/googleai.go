@@ -14,14 +14,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package systemonex
 
 import (
 	"context"
 	"net/http"
 
-	genkitinternal "github.com/firebase/genkit/go/internal"
-	"github.com/firebase/genkit/go/plugins/internal/systemone"
+	systemone "genkit.dev/genkit/plugins/systemone/internal"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/genai"
 )
 
@@ -39,7 +39,7 @@ import (
 // instructions go to the model as their JSON text, since the API takes
 // text only for both, and a choice's options go in key order rather than
 // the order declared. An input the API refuses as unsafe is a response
-// with [ai.FinishReasonBlocked], not an error, and the response names no
+// with [genkit.FinishReasonBlocked], not an error, and the response names no
 // model version, so [ResponseInfo] reports the model the request named.
 //
 // The SDK builds the whole request and retries it, so Config.Extra is
@@ -60,7 +60,7 @@ func GoogleAI() *SystemOne {
 			label:      "Google AI",
 			apiKeyEnvs: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"},
 			transport:  newGemini,
-			headers:    http.Header{"X-Goog-Api-Client": {"genkit-go/" + genkitinternal.Version}},
+			headers:    http.Header{"X-Goog-Api-Client": {"genkit-go/" + genkit.Version()}},
 		},
 	}
 }

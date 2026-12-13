@@ -65,7 +65,7 @@ type MyPlugin struct {
     // Models overrides what the plugin knows about a model, keyed by model ID,
     // bare or provider-prefixed. Fields left at their zero value keep what the
     // plugin resolves.
-    Models map[string]ai.ModelOptions
+    Models map[string]genkit.ModelOptions
 
     openAICompatible compat_oai.OpenAICompatible
     // define other plugin-specific fields
@@ -73,17 +73,17 @@ type MyPlugin struct {
 
 // Capability sets shared by the entries below.
 var (
-    textOnly = ai.ModelSupports{
+    textOnly = genkit.ModelSupports{
         Multiturn: true, Tools: true, SystemRole: true,
         Media: false, ToolChoice: true,
         Output: []string{"text", "json"},
-        Constrained: ai.ConstrainedSupportAll,
+        Constrained: genkit.ConstrainedSupportAll,
     }
-    multimodal = ai.ModelSupports{
+    multimodal = genkit.ModelSupports{
         Multiturn: true, Tools: true, SystemRole: true,
         Media: true, ToolChoice: true,
         Output: []string{"text", "json"},
-        Constrained: ai.ConstrainedSupportAll,
+        Constrained: genkit.ConstrainedSupportAll,
     }
 )
 
@@ -92,23 +92,23 @@ var (
 // [dynamicModelOptions], so an ID absent here still works.
 //
 // Catalog: https://myprovider.example/docs/models
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
     "my-model":       {Label: "My Model", Supports: &textOnly},
     "my-model-vision": {Label: "My Model Vision", Supports: &multimodal},
 }
 
 // dynamicModelOptions is advertised for models that resolve dynamically rather
 // than appearing in supportedModels.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
     Supports: &multimodal,
     Versions: []string{},
-    Stage:    ai.ModelStageStable,
+    Stage:    genkit.ModelStageStable,
 }
 
 // modelOptions is the one source of model capabilities, shared by Init,
 // ListActions and ResolveAction, which is what makes a caller's Models entry
 // authoritative no matter which path describes the model first.
-func (p *MyPlugin) modelOptions(id string) ai.ModelOptions {
+func (p *MyPlugin) modelOptions(id string) genkit.ModelOptions {
     return compat_oai.ModelOptionsFor("myprovider", id, supportedModels, dynamicModelOptions, p.Models)
 }
 
@@ -116,10 +116,13 @@ func (p *MyPlugin) Name() string {
     return "myprovider"
 }
 
-func (p *MyPlugin) Init(ctx context.Context) []api.Action {
+func (p *MyPlugin) Init(ctx context.Context) ([]action.Any, error) {
     // initialize the plugin with the common compatible package
     p.openAICompatible.Provider = p.Name()
-    actions := p.openAICompatible.Init(ctx)
+    actions, err := p.openAICompatible.Init(ctx)
+    if err != nil {
+        return nil, err
+    }
 
     // Define plugin-specific models
     for model := range supportedModels {
@@ -128,7 +131,7 @@ func (p *MyPlugin) Init(ctx context.Context) []api.Action {
 
     // Define embedders, if applicable
 
-    return actions
+    return actions, nil
 }
 ```
 
@@ -174,8 +177,8 @@ Fields Genkit owns are not part of a model's config. `messages`, `tools`,
 `tool_choice`, `response_format`, and the deprecated
 `functions`/`function_call` pair are built from the Genkit request, so the
 SDK-typed models hide them from the advertised schema and reject a config
-that sets one, naming the Genkit option to use instead (`ai.WithTools()`,
-`ai.WithOutputType()`, and so on); `n` is rejected the same way because the
+that sets one, naming the Genkit option to use instead (`genkit.WithTools()`,
+`genkit.WithOutputType()`, and so on); `n` is rejected the same way because the
 response carries the first candidate only. A curated config type simply omits
 them. The rest of the SDK schema carries descriptions from OpenAI's API
 reference, so the Dev UI's config sidebar documents each field.
@@ -197,7 +200,7 @@ format, since OpenAI accepts only an object at the schema root and rejects the
 rest with a 400. List `"array"` and `"enum"` only where the provider takes
 those roots, as xAI, Kimi, and Anthropic's compatible endpoint do.
 
-The `json` format sends whatever schema it is given, and `ai.WithOutputType`
+The `json` format sends whatever schema it is given, and `genkit.WithOutputType`
 of a slice gives it an array root. OpenAI accepts only an object at the root,
 so the `openai` plugin sends a schema whose root is not `type: "object"` (an
 array or `anyOf`) wrapped as the single property `value` of an object, and
@@ -234,6 +237,14 @@ Anthropic's compatible endpoint does with files and audio:
 p.openAICompatible.MediaTypes = []string{"image/*", "application/pdf"}
 ```
 
+A tool message carries only text, so a tool response's content is split. Its
+text parts follow the output in the tool message. Images, inline PDFs, and
+inline WAV or MP3 audio go in one user message after the tool messages, which
+stay together right after the assistant message that made the calls. Media
+the model cannot read, by its `Supports.Media` or the provider's
+`MediaTypes`, and media of any other kind become a text note in the tool
+message instead of failing the request.
+
 A provider whose request schema is closed to fields it does not declare, as
 Mistral's is, rejects two things the base plugin otherwise sends. Every
 streaming request asks for usage through `stream_options`; set
@@ -256,7 +267,7 @@ Model IDs are string literals rather than exported constants. An exported
 `ModelMyModel` outlives the model it names: the ID churns every few months,
 but the constant cannot be removed without a breaking change. The map key is
 already the single source of truth that `modelOptions` looks up, and a model on
-its way out is marked with `Stage: ai.ModelStageDeprecated`, which is data
+its way out is marked with `Stage: genkit.ModelStageDeprecated`, which is data
 rather than API surface.
 
 Plugins declare their generation fields rather than inheriting them because

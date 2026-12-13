@@ -21,8 +21,7 @@ import (
 	"encoding/base64"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/genai"
 )
 
@@ -30,24 +29,23 @@ type imageURLInput struct {
 	ImageURL string `json:"imageUrl"`
 }
 
-func setup05(g *genkit.Genkit, model ai.Model) error {
+func setup05(g *genkit.Genkit, model *genkit.Model) error {
 	text := `Extract _all_ of the text, in order, from the following image of a restaurant menu.
 
 {{media url=imageUrl}}`
-	readMenuPrompt := genkit.DefinePrompt(
-		g, "s05_readMenu",
-		ai.WithPrompt(text),
-		ai.WithModel(model),
-		ai.WithInputType(imageURLInput{}),
-		ai.WithOutputFormat(ai.OutputFormatText),
-		ai.WithConfig(&genai.GenerateContentConfig{
+	readMenuPrompt := g.DefinePrompt[imageURLInput](
+		"s05_readMenu",
+		genkit.WithPrompt(text),
+		genkit.WithModel(model),
+		genkit.WithOutputFormat(genkit.OutputFormatText),
+		genkit.WithConfig(&genai.GenerateContentConfig{
 			Temperature: genai.Ptr[float32](0.1),
 		}),
 	)
 
-	textMenuPrompt := genkit.DefinePrompt(
-		g, "s05_textMenu",
-		ai.WithPrompt(`
+	textMenuPrompt := g.DefinePrompt[*textMenuQuestionInput](
+		"s05_textMenu",
+		genkit.WithPrompt(`
 You are acting as Walt, a helpful AI assistant here at the restaurant.
 You can answer questions about the food on the menu or any other questions
 customers have about food in general.
@@ -58,10 +56,9 @@ Here is the text of today's menu to help you answer the customer's question:
 Answer this customer's question:
 {{question}}?
 `),
-		ai.WithModel(model),
-		ai.WithInputType(textMenuQuestionInput{}),
-		ai.WithOutputFormat(ai.OutputFormatText),
-		ai.WithConfig(&genai.GenerateContentConfig{
+		genkit.WithModel(model),
+		genkit.WithOutputFormat(genkit.OutputFormatText),
+		genkit.WithConfig(&genai.GenerateContentConfig{
 			Temperature: genai.Ptr[float32](0.3),
 		}),
 	)
@@ -70,7 +67,7 @@ Answer this customer's question:
 	// and extracts all of the text from the photo of the menu.
 	// Note that this example uses a hard-coded image file, as image input
 	// is not currently available in the Development UI runners.
-	readMenuFlow := genkit.DefineFlow(g, "s05_readMenuFlow",
+	readMenuFlow := g.DefineFlow("s05_readMenuFlow",
 		func(ctx context.Context, _ struct{}) (string, error) {
 			image, err := os.ReadFile("testdata/menu.jpeg")
 			if err != nil {
@@ -80,36 +77,30 @@ Answer this customer's question:
 			base64.StdEncoding.Encode(data, image)
 			imageDataURL := "data:image/jpeg;base64," + string(data)
 
-			presp, err := readMenuPrompt.Execute(ctx,
-				ai.WithInput(&imageURLInput{
-					ImageURL: imageDataURL,
-				}))
+			menuText, _, err := readMenuPrompt.Execute(ctx, imageURLInput{
+				ImageURL: imageDataURL,
+			})
 			if err != nil {
 				return "", err
 			}
-
-			ret := presp.Message.Content[0].Text
-			return ret, nil
+			return menuText, nil
 		},
 	)
 
 	// Define a flow that generates a response to the question.
 	// Just returns the LLM's text response to the question.
-	textMenuQuestionFlow := genkit.DefineFlow(g, "s05_textMenuQuestion",
+	textMenuQuestionFlow := g.DefineFlow("s05_textMenuQuestion",
 		func(ctx context.Context, input *textMenuQuestionInput) (*answerOutput, error) {
-			presp, err := textMenuPrompt.Execute(ctx, ai.WithInput(input))
+			answer, _, err := textMenuPrompt.Execute(ctx, input)
 			if err != nil {
 				return nil, err
 			}
-			ret := &answerOutput{
-				Answer: presp.Message.Content[0].Text,
-			}
-			return ret, nil
+			return &answerOutput{Answer: answer}, nil
 		},
 	)
 
 	// Define a third composite flow that chains the first two flows.
-	genkit.DefineFlow(g, "s05_visionMenuQuestion",
+	g.DefineFlow("s05_visionMenuQuestion",
 		func(ctx context.Context, input *menuQuestionInput) (*answerOutput, error) {
 			menuText, err := readMenuFlow.Run(ctx, struct{}{})
 			if err != nil {

@@ -25,9 +25,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 func TestEmbedValidRequest(t *testing.T) {
@@ -39,9 +38,9 @@ func TestEmbedValidRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	req := &ai.EmbedRequest{
-		Input: []*ai.Document{
-			ai.DocumentFromText("test", nil),
+	req := &genkit.EmbedRequest{
+		Input: []*genkit.Document{
+			genkit.DocumentFromText("test", nil),
 		},
 		Options: &EmbedOptions{Model: "all-minilm"},
 	}
@@ -57,9 +56,9 @@ func TestEmbedValidRequest(t *testing.T) {
 }
 
 func TestEmbedInvalidServerAddress(t *testing.T) {
-	req := &ai.EmbedRequest{
-		Input: []*ai.Document{
-			ai.DocumentFromText("test", nil),
+	req := &genkit.EmbedRequest{
+		Input: []*genkit.Document{
+			genkit.DocumentFromText("test", nil),
 		},
 		Options: &EmbedOptions{Model: "all-minilm"},
 	}
@@ -120,34 +119,22 @@ func TestDefineEmbedderRegistersDistinctModelsOnSameServer(t *testing.T) {
 		t.Fatalf("expected lookup for %q to succeed", secondModel)
 	}
 
-	firstDefinedAction, ok := firstDefined.(api.Action)
-	if !ok {
-		t.Fatalf("expected %q embedder to implement api.Action", firstModel)
-	}
-	secondDefinedAction, ok := secondDefined.(api.Action)
-	if !ok {
-		t.Fatalf("expected %q embedder to implement api.Action", secondModel)
-	}
+	firstDefinedAction := firstDefined
+	secondDefinedAction := secondDefined
 
-	firstLookupAction, ok := firstLookup.(api.Action)
-	if !ok {
-		t.Fatalf("expected lookup for %q to implement api.Action", firstModel)
-	}
-	secondLookupAction, ok := secondLookup.(api.Action)
-	if !ok {
-		t.Fatalf("expected lookup for %q to implement api.Action", secondModel)
-	}
+	firstLookupAction := firstLookup
+	secondLookupAction := secondLookup
 
-	if got, want := firstDefinedAction.Desc().Name, api.NewName(provider, firstModel); got != want {
+	if got, want := firstDefinedAction.Desc().Name, action.NewName(provider, firstModel); got != want {
 		t.Fatalf("first Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := secondDefinedAction.Desc().Name, api.NewName(provider, secondModel); got != want {
+	if got, want := secondDefinedAction.Desc().Name, action.NewName(provider, secondModel); got != want {
 		t.Fatalf("second Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := firstLookupAction.Desc().Name, api.NewName(provider, firstModel); got != want {
+	if got, want := firstLookupAction.Desc().Name, action.NewName(provider, firstModel); got != want {
 		t.Fatalf("lookup first Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := secondLookupAction.Desc().Name, api.NewName(provider, secondModel); got != want {
+	if got, want := secondLookupAction.Desc().Name, action.NewName(provider, secondModel); got != want {
 		t.Fatalf("lookup second Desc().Name = %q, want %q", got, want)
 	}
 	if firstDefinedAction.Desc().Name == secondDefinedAction.Desc().Name {
@@ -168,13 +155,8 @@ func TestDefineEmbedderSetsDefaultMetadata(t *testing.T) {
 	g, o := newTestGenkit(t, server.URL)
 	embedder := o.DefineEmbedder(g, model, 768, nil)
 
-	action, ok := embedder.(api.Action)
-	if !ok {
-		t.Fatal("expected embedder to implement api.Action")
-	}
-
-	desc := action.Desc()
-	if got, want := desc.Name, api.NewName(provider, model); got != want {
+	desc := embedder.Desc()
+	if got, want := desc.Name, action.NewName(provider, model); got != want {
 		t.Fatalf("Desc().Name = %q, want %q", got, want)
 	}
 
@@ -212,16 +194,16 @@ func TestDefineEmbedderPreservesProvidedMetadata(t *testing.T) {
 	defer server.Close()
 
 	g, o := newTestGenkit(t, server.URL)
-	embedder := o.DefineEmbedder(g, "nomic-embed-text", 768, &ai.EmbedderOptions{
+	embedder := o.DefineEmbedder(g, "nomic-embed-text", 768, &genkit.EmbedderOptions{
 		Label: "Custom Label",
-		Supports: &ai.EmbedderSupports{
+		Supports: &genkit.EmbedderSupports{
 			Input:        []string{"text", "image"},
 			Multilingual: true,
 		},
 		ConfigSchema: map[string]any{"type": "object"},
 	})
 
-	action := embedder.(api.Action)
+	action := embedder
 	desc := action.Desc()
 
 	info := desc.Metadata["info"].(map[string]any)
@@ -330,9 +312,9 @@ func TestDefineEmbedderRequestOptionsHandling(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			beforeCalls := len(seenModels)
-			resp, err := embedder.Embed(context.Background(), &ai.EmbedRequest{
-				Input: []*ai.Document{
-					ai.DocumentFromText("test", nil),
+			resp, err := embedder.Embed(context.Background(), &genkit.EmbedRequest{
+				Input: []*genkit.Document{
+					genkit.DocumentFromText("test", nil),
 				},
 				Options: tt.options,
 			})
@@ -399,6 +381,6 @@ func newTestGenkit(t *testing.T, serverAddress string) (*genkit.Genkit, *Ollama)
 	t.Helper()
 
 	o := &Ollama{ServerAddress: serverAddress}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 	return g, o
 }

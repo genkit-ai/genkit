@@ -4,18 +4,18 @@
 package googlegenai
 
 import (
-	"github.com/firebase/genkit/go/plugins/internal"
+	"genkit.dev/genkit/v2/schema"
 	"google.golang.org/genai"
 )
 
 // The presentation layered onto each reflected genai config schema before it
 // reaches the dev UI: the SDK structs carry no schema descriptions, and a few
 // of their fields are owned by a Genkit option and rejected when supplied
-// directly. See [internal.SchemaOverrides] for the path notation; a stale entry is
+// directly. See [schema.Overrides] for the path notation; a stale entry is
 // a no-op, which TestConfigOverridePathsResolve catches.
 
 // gccOverrides controls dev UI presentation of [genai.GenerateContentConfig].
-var gccOverrides = internal.SchemaOverrides{
+var gccOverrides = schema.Overrides{
 	Descriptions: map[string]string{
 		// Top-level fields.
 		"temperature":                "Controls the degree of randomness in token selection. Lower values produce more deterministic responses; higher values produce more diverse or creative ones.",
@@ -36,7 +36,7 @@ var gccOverrides = internal.SchemaOverrides{
 		"speechConfig":               "Voice and language settings used when the response includes an audio modality.",
 		"safetySettings":             "Per-category thresholds controlling how aggressively the model blocks responses that may be harmful.",
 		"toolConfig":                 "Shared configuration for the model's tool use — function calling mode, allowed function names, and retrieval settings.",
-		"tools":                      "Built-in API tools made available to the model (GoogleSearch, Retrieval, CodeExecution, URLContext, FileSearch). Custom function tools must be registered via ai.WithTools() so they are wired into the Genkit runtime.",
+		"tools":                      "Built-in API tools made available to the model (GoogleSearch, Retrieval, CodeExecution, URLContext, FileSearch). Custom function tools must be registered via genkit.WithTools() so they are wired into the Genkit runtime.",
 		"labels":                     "User-defined key/value metadata used to break down billed charges.",
 		"modelArmorConfig":           "Prompt and response sanitization via Google's Model Armor service. Mutually exclusive with safetySettings.",
 		"modelSelectionConfig":       "Hints for model auto-selection, such as feature priority. Used when the request targets a model family rather than a specific model.",
@@ -97,19 +97,44 @@ var gccOverrides = internal.SchemaOverrides{
 	},
 	Hidden: []string{
 		// Managed by Genkit primitives; the plugin rejects these when set.
-		"systemInstruction",            // ai.WithSystem
-		"cachedContent",                // (*ai.Message).WithCacheTTL / WithCacheName
-		"responseSchema",               // ai.WithOutputType / ai.WithOutputSchema
-		"responseMimeType",             // ai.WithOutputFormat / ai.WithOutputType / ai.WithOutputSchema / ai.WithOutputSchemaName
-		"responseJsonSchema",           // ai.WithOutputType / ai.WithOutputSchema
-		"tools[].functionDeclarations", // ai.WithTools (built-in API tools on Tool stay visible)
+		"systemInstruction",            // genkit.WithSystem
+		"cachedContent",                // unsupported; Gemini caches implicitly
+		"responseSchema",               // genkit.WithOutputType / genkit.WithOutputSchema
+		"responseMimeType",             // genkit.WithOutputFormat / genkit.WithOutputType / genkit.WithOutputSchema / genkit.WithOutputSchemaName
+		"responseJsonSchema",           // genkit.WithOutputType / genkit.WithOutputSchema
+		"tools[].functionDeclarations", // genkit.WithTools (built-in API tools on Tool stay visible)
 		// Pinned to 1 by the plugin; the API only supports a single candidate.
 		"candidateCount",
 	},
 }
 
+// interactionsOverrides hides, for models served through the Interactions
+// API, the [genai.GenerateContentConfig] fields that API cannot express. The
+// plugin rejects them by name when they are set; see
+// [unsupportedInteractionsField].
+var interactionsOverrides = schema.Overrides{
+	Hidden: []string{
+		"topK",
+		"presencePenalty",
+		"frequencyPenalty",
+		"responseLogprobs",
+		"logprobs",
+		"routingConfig",
+		"modelSelectionConfig",
+		"mediaResolution",
+		"audioTimestamp",
+		"enableEnhancedCivicAnswers",
+		"modelArmorConfig",
+		"generationOutputConfig",
+		"audioTranscriptionConfig",
+		"continuationToken",
+		"automaticContinuation",
+		"thinkingConfig.thinkingBudget",
+	},
+}
+
 // gicOverrides controls dev UI presentation of [genai.GenerateImagesConfig].
-var gicOverrides = internal.SchemaOverrides{
+var gicOverrides = schema.Overrides{
 	Descriptions: map[string]string{
 		"numberOfImages":           "Number of images to generate. Defaults to 4 when unset.",
 		"aspectRatio":              "Aspect ratio of the generated images. Supported values: 1:1, 3:4, 4:3, 9:16, 16:9.",
@@ -141,7 +166,7 @@ var gicOverrides = internal.SchemaOverrides{
 }
 
 // gvcOverrides controls dev UI presentation of [genai.GenerateVideosConfig].
-var gvcOverrides = internal.SchemaOverrides{
+var gvcOverrides = schema.Overrides{
 	Descriptions: map[string]string{
 		"numberOfVideos":     "Number of videos to generate per request.",
 		"fps":                "Frames per second for the generated video.",
@@ -170,7 +195,7 @@ var gvcOverrides = internal.SchemaOverrides{
 
 // overridesFor returns the overrides matching a config struct value, or a zero
 // (no-op) value for unknown types.
-func overridesFor(config any) internal.SchemaOverrides {
+func overridesFor(config any) schema.Overrides {
 	switch config.(type) {
 	case genai.GenerateContentConfig, *genai.GenerateContentConfig:
 		return gccOverrides
@@ -179,5 +204,5 @@ func overridesFor(config any) internal.SchemaOverrides {
 	case genai.GenerateVideosConfig, *genai.GenerateVideosConfig:
 		return gvcOverrides
 	}
-	return internal.SchemaOverrides{}
+	return schema.Overrides{}
 }

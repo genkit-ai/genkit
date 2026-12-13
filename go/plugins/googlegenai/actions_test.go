@@ -55,8 +55,12 @@ func TestListActionsVeoByBackend(t *testing.T) {
 				t.Fatalf("genai.NewClient: %v", err)
 			}
 
+			descs, err := listActions(t.Context(), client, catalog{provider: tc.provider})
+			if err != nil {
+				t.Fatalf("listActions: %v", err)
+			}
 			var names []string
-			for _, d := range listActions(t.Context(), client, catalog{provider: tc.provider}) {
+			for _, d := range descs {
 				names = append(names, d.Name)
 			}
 			if !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, "gemini-flash-latest") }) {

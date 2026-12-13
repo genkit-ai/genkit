@@ -19,17 +19,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -233,29 +233,29 @@ func (c EmbedConfig) RequestExtra() map[string]any {
 // enum schema roots are constrained as well: Mistral holds a reply to either
 // on the wire, which xAI and Kimi do too and OpenAI does not.
 var (
-	multimodal = ai.ModelSupports{
+	multimodal = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		SystemRole:  true,
 		Media:       true,
 		ToolChoice:  true,
 		Output:      []string{"text", "json", "array", "enum"},
-		Constrained: ai.ConstrainedSupportNoTools,
+		Constrained: genkit.ConstrainedSupportNoTools,
 	}
-	textOnly = ai.ModelSupports{
+	textOnly = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		SystemRole:  true,
 		Media:       false,
 		ToolChoice:  true,
 		Output:      []string{"text", "json", "array", "enum"},
-		Constrained: ai.ConstrainedSupportNoTools,
+		Constrained: genkit.ConstrainedSupportNoTools,
 	}
 	// listedSupports is the base for a model outside supportedModels: text in
 	// and out, with no constrained output. A model the models endpoint
 	// describes adds tools and images from its capabilities; one it lists
 	// without capabilities, or doesn't list, keeps this as is.
-	listedSupports = ai.ModelSupports{
+	listedSupports = genkit.ModelSupports{
 		Multiturn:  true,
 		SystemRole: true,
 		Output:     []string{"text"},
@@ -282,7 +282,7 @@ var mediaTypes = []string{"image/*"}
 // undeclared list leaves version pinning unconstrained.
 //
 // Catalog: https://docs.mistral.ai/getting-started/models
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	// Mistral Large 4, also served as mistral-large-4-0 and as
 	// mistral-large-latest. It always reasons.
 	"mistral-large-4":      {Label: "Mistral Large 4", Supports: &multimodal},
@@ -297,7 +297,7 @@ var supportedModels = map[string]ai.ModelOptions{
 
 	// Mistral Medium 3.5, which this alias names, is deprecated and retires
 	// on 2027-04-30.
-	"mistral-medium-latest": {Label: "Mistral Medium 3.5", Supports: &multimodal, Stage: ai.ModelStageDeprecated},
+	"mistral-medium-latest": {Label: "Mistral Medium 3.5", Supports: &multimodal, Stage: genkit.ModelStageDeprecated},
 
 	// Magistral, Pixtral and Devstral are deliberately absent: Mistral has
 	// deprecated or retired them, and their aliases are served by the models
@@ -307,24 +307,24 @@ var supportedModels = map[string]ai.ModelOptions{
 // dynamicModelOptions is advertised for Mistral models that resolve
 // dynamically rather than appearing in supportedModels; Supports is filled in
 // per model, see [Mistral.dynamicSupports].
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // supportedEmbedders curates Mistral's embedders.
-var supportedEmbedders = map[string]ai.EmbedderOptions{
+var supportedEmbedders = map[string]genkit.EmbedderOptions{
 	"mistral-embed": {
 		Label:      "Mistral Embed",
 		Dimensions: 1024,
-		Supports:   &ai.EmbedderSupports{Input: []string{"text"}},
+		Supports:   &genkit.EmbedderSupports{Input: []string{"text"}},
 	},
 	// Codestral Embed defaults to 1536 dimensions and takes up to 3072
 	// through EmbedConfig.Dimensions.
 	"codestral-embed": {
 		Label:      "Codestral Embed",
 		Dimensions: 1536,
-		Supports:   &ai.EmbedderSupports{Input: []string{"text"}},
+		Supports:   &genkit.EmbedderSupports{Input: []string{"text"}},
 	},
 }
 
@@ -345,8 +345,8 @@ type Mistral struct {
 	// extend what the plugin resolves, most often for a model released after
 	// this version of the plugin.
 	//
-	//	&mistral.Mistral{Models: map[string]ai.ModelOptions{
-	//		"mistral-small-latest": {Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	//	&mistral.Mistral{Models: map[string]genkit.ModelOptions{
+	//		"mistral-small-latest": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -355,13 +355,13 @@ type Mistral struct {
 	// ones [Mistral.ListActions] advertises and [Mistral.ResolveAction]
 	// builds, which is the way to describe a curated model differently: Init
 	// has already registered those and nothing can re-register them.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 	// Embedders overrides what the plugin knows about a curated Mistral
 	// embedder, keyed by embedder ID, bare or provider-prefixed, with the
 	// same overlay rules as [Mistral.Models]. Unlike models, embedders do not
 	// resolve on demand: Init registers the curated ones only, so an entry
 	// for any other ID has no effect.
-	Embedders map[string]ai.EmbedderOptions
+	Embedders map[string]genkit.EmbedderOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 
@@ -369,7 +369,7 @@ type Mistral struct {
 	// listed holds the capabilities of each chat model outside
 	// supportedModels from the last successful listing by ListActions, nil
 	// before one.
-	listed map[string]ai.ModelSupports
+	listed map[string]genkit.ModelSupports
 }
 
 // Name implements genkit.Plugin.
@@ -378,7 +378,7 @@ func (m *Mistral) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (m *Mistral) Init(ctx context.Context) []api.Action {
+func (m *Mistral) Init(ctx context.Context) ([]action.Any, error) {
 	baseURL := os.Getenv("MISTRAL_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -389,7 +389,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("MISTRAL_API_KEY")
 	}
 	if apiKey == "" {
-		panic("mistral plugin initialization failed: apiKey is required")
+		return nil, errors.New("mistral plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -409,7 +409,10 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	m.openAICompatible.SendReasoningAsThinkingChunks = true
 	m.openAICompatible.ClassifyError = classifyError
 	m.openAICompatible.Opts = opts
-	actions := m.openAICompatible.Init(ctx)
+	actions, err := m.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, m.newModel(model, m.modelOptions(model)))
@@ -417,7 +420,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	for id := range supportedEmbedders {
 		actions = append(actions, m.newEmbedder(id, m.embedderOptions(id)))
 	}
-	return actions
+	return actions, nil
 }
 
 // classifyError reads a Mistral error. Mistral answers an unknown or retired
@@ -451,12 +454,12 @@ func classifyError(err *openai.Error) status.Name {
 }
 
 // newModel creates a Mistral model without registering it.
-func (m *Mistral) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (m *Mistral) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	return compat_oai.NewChatModel[ChatConfig](&m.openAICompatible, id, opts)
 }
 
 // newEmbedder creates a Mistral embedder without registering it.
-func (m *Mistral) newEmbedder(id string, opts ai.EmbedderOptions) *ai.EmbedderAction {
+func (m *Mistral) newEmbedder(id string, opts genkit.EmbedderOptions) *genkit.Embedder {
 	return compat_oai.NewEmbedderWithConfig[EmbedConfig](&m.openAICompatible, id, opts)
 }
 
@@ -467,7 +470,7 @@ func (m *Mistral) newEmbedder(id string, opts ai.EmbedderOptions) *ai.EmbedderAc
 // Every path that describes a model goes through this one, which is what
 // makes a caller's entry authoritative whether Init, ListActions or
 // ResolveAction gets there first.
-func (m *Mistral) modelOptions(id string) ai.ModelOptions {
+func (m *Mistral) modelOptions(id string) genkit.ModelOptions {
 	dynamic := dynamicModelOptions
 	if _, ok := supportedModels[id]; !ok {
 		dynamic.Supports = m.dynamicSupports(id)
@@ -480,7 +483,7 @@ func (m *Mistral) modelOptions(id string) ai.ModelOptions {
 // It makes no network call: ResolveAction reaches it while the registry holds
 // the lock every plugin's resolution shares, so a stalled models endpoint
 // would stall them all.
-func (m *Mistral) dynamicSupports(id string) *ai.ModelSupports {
+func (m *Mistral) dynamicSupports(id string) *genkit.ModelSupports {
 	m.listMu.Lock()
 	listed := m.listed
 	m.listMu.Unlock()
@@ -497,9 +500,9 @@ func (m *Mistral) dynamicSupports(id string) *ai.ModelSupports {
 
 // embedderOptions is [Mistral.modelOptions] for embedders. An unknown ID has
 // no curated entry and takes the caller's alone.
-func (m *Mistral) embedderOptions(id string) ai.EmbedderOptions {
+func (m *Mistral) embedderOptions(id string) genkit.EmbedderOptions {
 	opts := supportedEmbedders[id]
-	if override, ok := internal.LookupOverride(m.Embedders, provider, id); ok {
+	if override, ok := lookupOverride(m.Embedders, provider, id); ok {
 		return opts.Overlay(override)
 	}
 	return opts
@@ -509,36 +512,36 @@ func (m *Mistral) embedderOptions(id string) ai.EmbedderOptions {
 // the config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(mistral.ModelRef("mistral-small-latest", &mistral.ChatConfig{
+//	genkit.WithModel(mistral.ModelRef("mistral-small-latest", &mistral.ChatConfig{
 //		ReasoningEffort: mistral.ReasoningEffortHigh,
 //	}))
 //
 // id is the model ID, with or without the provider prefix.
-func ModelRef(id string, config *ChatConfig) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
+func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // EmbedderRef names a Mistral embedder and carries the config to embed with.
 // A nil config leaves the request's config unset.
 //
-//	ai.WithEmbedder(mistral.EmbedderRef("codestral-embed", &mistral.EmbedConfig{
+//	genkit.WithEmbedder(mistral.EmbedderRef("codestral-embed", &mistral.EmbedConfig{
 //		Dimensions: 256,
 //	}))
 //
 // id is the embedder ID, with or without the provider prefix.
-func EmbedderRef(id string, config *EmbedConfig) ai.EmbedderRef {
-	return ai.NewEmbedderRef(compat_oai.ActionName(provider, id), config)
+func EmbedderRef(id string, config *EmbedConfig) genkit.EmbedderRef {
+	return genkit.NewEmbedderRef(compat_oai.ActionName(provider, id), config)
 }
 
 // ListActions lists the chat models the configured Mistral endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (m *Mistral) ListActions(ctx context.Context) []api.ActionDesc {
+func (m *Mistral) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &m.openAICompatible, m.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the Mistral endpoint,
 // described by the plugin's config schema and capabilities.
-func (m *Mistral) ResolveAction(atype api.ActionType, id string) api.Action {
+func (m *Mistral) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&m.openAICompatible, atype, id, m.modelOptions)
 }
 
@@ -552,7 +555,7 @@ func (m *Mistral) ResolveAction(atype api.ActionType, id string) api.Action {
 // embedding or OCR model.
 func (m *Mistral) listChatModels(ctx context.Context, client *openai.Client) ([]string, error) {
 	var ids []string
-	listed := map[string]ai.ModelSupports{}
+	listed := map[string]genkit.ModelSupports{}
 	iter := client.Models.ListAutoPaging(ctx)
 	for iter.Next() {
 		model := iter.Current()

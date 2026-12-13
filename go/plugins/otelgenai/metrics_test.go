@@ -26,10 +26,10 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // setupMetrics configures the instrumentation with a meter backed by a manual
@@ -82,12 +82,12 @@ func points[N int64 | float64](t *testing.T, agg metricdata.Aggregation) []point
 	return out
 }
 
-func runModelWith(t *testing.T, resp *ai.ModelResponse, err error) {
+func runModelWith(t *testing.T, resp *genkit.ModelResponse, err error) {
 	t.Helper()
 	_, _ = tracing.RunInNewSpan(context.Background(),
 		&tracing.SpanMetadata{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model"},
 		modelRequest(),
-		func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) { return resp, err })
+		func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) { return resp, err })
 }
 
 var baseMetricAttrs = map[string]string{
@@ -129,9 +129,9 @@ func TestModelMetrics(t *testing.T) {
 // error.type, and tokens from a partial response are still counted.
 func TestModelMetricsError(t *testing.T) {
 	reader := setupMetrics(t)
-	partial := &ai.ModelResponse{
-		Message: ai.NewModelTextMessage("not json"),
-		Usage:   &ai.GenerationUsage{InputTokens: 2000, OutputTokens: 100},
+	partial := &genkit.ModelResponse{
+		Message: genkit.NewModelTextMessage("not json"),
+		Usage:   &genkit.GenerationUsage{InputTokens: 2000, OutputTokens: 100},
 	}
 	runModelWith(t, partial, status.Errorf(status.ErrInvalidOutput, "invalid output"))
 	runModelWith(t, nil, status.Errorf(status.ErrResourceExhausted, "quota"))

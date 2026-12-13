@@ -15,20 +15,19 @@
 package compat_oai
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
-	pluginjsonschema "github.com/firebase/genkit/go/plugins/internal/jsonschema"
-	"github.com/firebase/genkit/go/plugins/internal/uri"
+	"genkit.dev/genkit/v2/schema"
+
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/packages/param"
 	"github.com/openai/openai-go/shared"
@@ -49,9 +48,12 @@ type ModelGenerator struct {
 	// constrained is the model's constrained output claim. A model that
 	// claims it only without tools gets no JSON mode on a request with
 	// tools, as it gets no schema.
-	constrained ai.ConstrainedSupport
+	constrained genkit.ConstrainedSupport
 	// mediaTypes is [OpenAICompatible.MediaTypes].
 	mediaTypes []string
+	// media reports whether the model reads media, which decides whether
+	// media a tool returns is sent to it or described in a note.
+	media bool
 	// omitStreamOptions is [OpenAICompatible.OmitStreamOptions].
 	omitStreamOptions bool
 	// reasoningSource is the provider name when the provider reads reasoning
@@ -84,6 +86,7 @@ func NewModelGenerator(client *openai.Client, modelName string) *ModelGenerator 
 		request: &openai.ChatCompletionNewParams{
 			Model: (modelName),
 		},
+		media: true,
 	}
 }
 
@@ -105,6 +108,14 @@ func (g *ModelGenerator) withObjectSchemaRoot(objectOnly bool) *ModelGenerator {
 // [OpenAICompatible.MediaTypes]. It must come before [ModelGenerator.WithMessages].
 func (g *ModelGenerator) withMediaTypes(types []string) *ModelGenerator {
 	g.mediaTypes = types
+	return g
+}
+
+// withMedia sets whether the model reads media; see [genkit.ModelSupports.Media].
+// A model that does not gets a note in place of each media part a tool
+// returns. It must come before [ModelGenerator.WithMessages].
+func (g *ModelGenerator) withMedia(media bool) *ModelGenerator {
+	g.media = media
 	return g
 }
 
@@ -131,7 +142,7 @@ func (g *ModelGenerator) withReasoningAsThinkingChunks(source string) *ModelGene
 const reasoningSourceKey = "reasoningSource"
 
 // tagReasoning marks every reasoning part of resp as source's.
-func tagReasoning(resp *ai.ModelResponse, source string) {
+func tagReasoning(resp *genkit.ModelResponse, source string) {
 	if resp == nil || resp.Message == nil {
 		return
 	}
@@ -147,7 +158,7 @@ func tagReasoning(resp *ai.ModelResponse, source string) {
 }
 
 // WithMessages adds messages to the request
-func (g *ModelGenerator) WithMessages(messages []*ai.Message) *ModelGenerator {
+func (g *ModelGenerator) WithMessages(messages []*genkit.Message) *ModelGenerator {
 	// Return early if we already have an error
 	if g.err != nil {
 		return g
@@ -158,19 +169,39 @@ func (g *ModelGenerator) WithMessages(messages []*ai.Message) *ModelGenerator {
 	}
 
 	oaiMessages := make([]openai.ChatCompletionMessageParamUnion, 0, len(messages))
+	// toolMedia is the media of the tool responses since the last message
+	// that was not a tool message. It goes into one user message after the
+	// run of tool messages: tool messages carry only text, and the messages
+	// answering parallel calls must follow the assistant message that made
+	// them with nothing in between.
+	var toolMedia []openai.ChatCompletionContentPartUnionParam
+	flushToolMedia := func() {
+		if len(toolMedia) == 0 {
+			return
+		}
+		oaiMessages = append(oaiMessages, openai.ChatCompletionMessageParamUnion{
+			OfUser: &openai.ChatCompletionUserMessageParam{
+				Content: openai.ChatCompletionUserMessageParamContentUnion{OfArrayOfContentParts: toolMedia},
+			},
+		})
+		toolMedia = nil
+	}
 	for _, msg := range messages {
 		if msg == nil {
 			continue
 		}
+		if msg.Role != genkit.RoleTool {
+			flushToolMedia()
+		}
 		content := concatenateTextContent(msg.Content)
 		switch msg.Role {
-		case ai.RoleSystem:
+		case genkit.RoleSystem:
 			oaiMessages = append(oaiMessages, openai.SystemMessage(content))
-		case ai.RoleModel:
+		case genkit.RoleModel:
 			am := openai.ChatCompletionAssistantMessageParam{}
 			am.Content.OfString = param.NewOpt(content)
 			switch {
-			case !slices.ContainsFunc(msg.Content, (*ai.Part).IsReasoning):
+			case !slices.ContainsFunc(msg.Content, (*genkit.Part).IsReasoning):
 			case g.reasoningSource != "":
 				// The content array replaces the string content: the SDK
 				// marshals an extra field over the struct field it collides
@@ -206,7 +237,7 @@ func (g *ModelGenerator) WithMessages(messages []*ai.Message) *ModelGenerator {
 			oaiMessages = append(oaiMessages, openai.ChatCompletionMessageParamUnion{
 				OfAssistant: &am,
 			})
-		case ai.RoleTool:
+		case genkit.RoleTool:
 			for _, p := range msg.Content {
 				if p == nil || !p.IsToolResponse() {
 					continue
@@ -217,15 +248,18 @@ func (g *ModelGenerator) WithMessages(messages []*ai.Message) *ModelGenerator {
 					toolCallID = p.ToolResponse.Name
 				}
 
-				toolOutput, err := anyToJSONString(p.ToolResponse.Output)
+				text, media, err := g.toolResponseContent(p.ToolResponse)
 				if err != nil {
 					g.err = err
 					return g
 				}
-				tm := openai.ToolMessage(toolOutput, toolCallID)
-				oaiMessages = append(oaiMessages, tm)
+				if len(media) > 0 {
+					toolMedia = append(toolMedia, openai.TextContentPart(fmt.Sprintf("Media returned by tool %q:", p.ToolResponse.Name)))
+					toolMedia = append(toolMedia, media...)
+				}
+				oaiMessages = append(oaiMessages, openai.ToolMessage(text, toolCallID))
 			}
-		case ai.RoleUser:
+		case genkit.RoleUser:
 			parts := []openai.ChatCompletionContentPartUnionParam{}
 			for _, p := range msg.Content {
 				if p == nil {
@@ -257,15 +291,100 @@ func (g *ModelGenerator) WithMessages(messages []*ai.Message) *ModelGenerator {
 		}
 
 	}
+	flushToolMedia()
 	g.messages = oaiMessages
 	return g
+}
+
+// toolResponseContent converts a tool response to the text of its tool
+// message and the media to send after it in a user message. A tool message
+// carries only text, so the output is followed by the text of each content
+// part, and media that cannot be sent is described in a note. A response
+// whose output is nil but whose content says something sends no output,
+// rather than a "null" ahead of what the tool returned.
+func (g *ModelGenerator) toolResponseContent(resp *genkit.ToolResponse) (string, []openai.ChatCompletionContentPartUnionParam, error) {
+	var text []string
+	var media []openai.ChatCompletionContentPartUnionParam
+	for _, p := range resp.Content {
+		if p == nil {
+			continue
+		}
+		s, part, err := g.toolContentPart(p)
+		if err != nil {
+			return "", nil, err
+		}
+		if part != nil {
+			media = append(media, *part)
+		} else {
+			text = append(text, s)
+		}
+	}
+	if len(media) > 0 {
+		text = append(text, fmt.Sprintf("[%d media part(s) follow in the next message]", len(media)))
+	}
+	if resp.Output != nil || len(text) == 0 {
+		output, err := toolOutputText(resp.Output)
+		if err != nil {
+			return "", nil, err
+		}
+		text = slices.Insert(text, 0, output)
+	}
+	return strings.Join(text, "\n\n"), media, nil
+}
+
+// toolContentPart converts one content part of a tool response to either
+// text for the tool message or a content part for the user message after it.
+// Images, inline PDFs, and inline WAV and MP3 audio are sent as media when the
+// model reads media of their type; inline text media is sent as its text. Any
+// other media is described in a note, since a tool, not the caller, chose to
+// return it, and failing the request over it would leave the model with no
+// result at all.
+func (g *ModelGenerator) toolContentPart(p *genkit.Part) (string, *openai.ChatCompletionContentPartUnionParam, error) {
+	switch {
+	case p.IsText():
+		return p.Text, nil, nil
+	case p.IsResource() && p.Resource != nil:
+		return "Resource: " + p.Resource.URI, nil, nil
+	case p.IsData():
+		return p.DataString(), nil, nil
+	case !p.IsMedia():
+		b, err := json.Marshal(p)
+		if err != nil {
+			return "", nil, status.Errorf(status.ErrInvalidArgument, "tool response content: %w", err)
+		}
+		return string(b), nil, nil
+	}
+	contentType := mediaContentType(p)
+	inline := strings.HasPrefix(p.Text, "data:")
+	note := fmt.Sprintf("[%s content omitted: not supported by the model]", cmp.Or(contentType, "media"))
+	if strings.HasPrefix(contentType, "text/") && inline {
+		if _, data, err := p.InlineData(); err == nil {
+			return string(data), nil, nil
+		}
+		return note, nil, nil
+	}
+	if !g.media || (contentType != "" && !mediaTypeAccepted(g.mediaTypes, contentType)) {
+		return note, nil, nil
+	}
+	switch {
+	case contentType == "" || strings.HasPrefix(contentType, "image/"):
+	case inline && contentType == "application/pdf":
+	case inline && strings.HasPrefix(contentType, "audio/") && slices.Contains([]string{"wav", "mp3"}, audioFormat(contentType)):
+	default:
+		return note, nil, nil
+	}
+	part, err := g.mediaContentPart(p)
+	if err != nil {
+		return note, nil, nil
+	}
+	return "", &part, nil
 }
 
 // mediaContentPart converts a user message's media part to the content part
 // its type calls for: image_url for images and for media of no known type,
 // input_audio for audio, and file for every other type. Audio and files are
 // sent inline, so they must come as data URIs: the plugin does not fetch URLs.
-func (g *ModelGenerator) mediaContentPart(p *ai.Part) (openai.ChatCompletionContentPartUnionParam, error) {
+func (g *ModelGenerator) mediaContentPart(p *genkit.Part) (openai.ChatCompletionContentPartUnionParam, error) {
 	var none openai.ChatCompletionContentPartUnionParam
 	contentType := mediaContentType(p)
 	if contentType != "" && !mediaTypeAccepted(g.mediaTypes, contentType) {
@@ -283,7 +402,7 @@ func (g *ModelGenerator) mediaContentPart(p *ai.Part) (openai.ChatCompletionCont
 		return none, status.Errorf(status.ErrInvalidArgument,
 			"%s media must be a data URI: chat completions take audio and files inline, and the plugin does not fetch URLs", contentType)
 	}
-	_, data, err := uri.Data(p)
+	_, data, err := p.InlineData()
 	if err != nil {
 		return none, status.Errorf(status.ErrInvalidArgument, "%s media: %w", contentType, err)
 	}
@@ -302,7 +421,7 @@ func (g *ModelGenerator) mediaContentPart(p *ai.Part) (openai.ChatCompletionCont
 
 // mediaContentType returns the part's media type, lowercased and without
 // parameters: the declared content type, or else the one its data URI names.
-func mediaContentType(p *ai.Part) string {
+func mediaContentType(p *genkit.Part) string {
 	contentType := p.ContentType
 	if contentType == "" {
 		if rest, ok := strings.CutPrefix(p.Text, "data:"); ok {
@@ -374,102 +493,6 @@ func fileName(contentType string) string {
 	return "file"
 }
 
-// chatCompletionParamFields is the set of wire names the SDK's request params
-// model, used by the deprecated [ModelGenerator.WithConfig] to tell a
-// provider-specific key apart from one the SDK already carries.
-var chatCompletionParamFields = func() map[string]struct{} {
-	paramsType := reflect.TypeOf(openai.ChatCompletionNewParams{})
-	fields := make(map[string]struct{}, paramsType.NumField())
-	for i := range paramsType.NumField() {
-		name, _, _ := strings.Cut(paramsType.Field(i).Tag.Get("json"), ",")
-		if name != "" && name != "-" {
-			fields[name] = struct{}{}
-		}
-	}
-	return fields
-}()
-
-// WithConfig adds configuration parameters from the model request
-// see https://platform.openai.com/docs/api-reference/responses/create
-// for more details on openai's request fields
-//
-// Deprecated: use [ModelGenerator.WithParams], which takes the SDK request
-// params directly. A plugin with a config type of its own converts it once, in
-// its ApplyToChatCompletion, instead of leaving every request to a runtime
-// type switch that silently drops the keys it does not recognize.
-func (g *ModelGenerator) WithConfig(config any) *ModelGenerator {
-	// Return early if we already have an error
-	if g.err != nil {
-		return g
-	}
-
-	if config == nil {
-		return g
-	}
-
-	var openaiConfig openai.ChatCompletionNewParams
-	switch cfg := config.(type) {
-	case openai.ChatCompletionNewParams:
-		openaiConfig = cfg
-	case *openai.ChatCompletionNewParams:
-		if cfg == nil {
-			return g
-		}
-		openaiConfig = *cfg
-	case map[string]any:
-		normalizedConfig := make(map[string]any, len(cfg))
-		maps.Copy(normalizedConfig, cfg)
-		for source, target := range map[string]string{
-			"frequencyPenalty": "frequency_penalty",
-			"logProbs":         "logprobs",
-			"presencePenalty":  "presence_penalty",
-			"stopSequences":    "stop",
-			"topLogProbs":      "top_logprobs",
-			"topP":             "top_p",
-		} {
-			if value, ok := normalizedConfig[source]; ok {
-				normalizedConfig[target] = value
-				delete(normalizedConfig, source)
-			}
-		}
-		// These Genkit common fields are handled outside the provider request
-		// or are not supported by the chat-completions adapter.
-		for _, key := range []string{
-			"apiKey", "maxOutputTokens", "topK", "version", "visualDetailLevel",
-		} {
-			delete(normalizedConfig, key)
-		}
-
-		var err error
-		openaiConfig, err = base.MapToStruct[openai.ChatCompletionNewParams](normalizedConfig)
-		if err != nil {
-			g.err = status.Errorf(status.ErrInvalidArgument, "failed to convert config to openai.ChatCompletionNewParams: %w", err)
-			return g
-		}
-		// Match the JS compat-oai adapter's config passthrough behavior. The
-		// OpenAI SDK silently ignores provider-specific fields while
-		// unmarshaling, so retain them as JSON extras. Fields managed by Genkit
-		// are excluded to prevent config from overriding request construction.
-		extraFields := make(map[string]any, len(normalizedConfig))
-		for key, value := range normalizedConfig {
-			if _, standard := chatCompletionParamFields[key]; standard {
-				continue
-			}
-			extraFields[key] = value
-		}
-		openaiConfig.SetExtraFields(extraFields)
-	default:
-		g.err = status.Errorf(status.ErrInvalidArgument, "unexpected config type: %T", config)
-		return g
-	}
-
-	// keep the original model in the updated config structure
-	openaiConfig.Model = g.request.Model
-	clearManagedFields(&openaiConfig)
-	g.request = &openaiConfig
-	return g
-}
-
 // WithParams uses params as the base the request is built on, carrying the
 // request's config onto the wire. A model the params carry wins over the
 // generator's: that is how a config pins the exact version the request is
@@ -538,13 +561,13 @@ func (g *ModelGenerator) WithOutputFormats(formats []string) *ModelGenerator {
 
 // WithToolChoice adds Genkit's tool choice setting to the OpenAI-compatible
 // request.
-func (g *ModelGenerator) WithToolChoice(toolChoice ai.ToolChoice) *ModelGenerator {
+func (g *ModelGenerator) WithToolChoice(toolChoice genkit.ToolChoice) *ModelGenerator {
 	if g.err != nil || toolChoice == "" {
 		return g
 	}
 
 	switch toolChoice {
-	case ai.ToolChoiceAuto, ai.ToolChoiceNone, ai.ToolChoiceRequired:
+	case genkit.ToolChoiceAuto, genkit.ToolChoiceNone, genkit.ToolChoiceRequired:
 		g.request.ToolChoice.OfAuto = param.NewOpt(string(toolChoice))
 	default:
 		g.err = status.Errorf(status.ErrInvalidArgument, "unsupported tool choice: %q", toolChoice)
@@ -554,7 +577,7 @@ func (g *ModelGenerator) WithToolChoice(toolChoice ai.ToolChoice) *ModelGenerato
 }
 
 // WithTools adds tools to the request
-func (g *ModelGenerator) WithTools(tools []*ai.ToolDefinition) *ModelGenerator {
+func (g *ModelGenerator) WithTools(tools []*genkit.ToolDefinition) *ModelGenerator {
 	if g.err != nil {
 		return g
 	}
@@ -579,7 +602,7 @@ func (g *ModelGenerator) WithTools(tools []*ai.ToolDefinition) *ModelGenerator {
 		}
 		var params openai.FunctionParameters
 		if strict {
-			params = openai.FunctionParameters(pluginjsonschema.EnforceStrict(tool.InputSchema))
+			params = openai.FunctionParameters(schema.Strict(tool.InputSchema))
 		} else {
 			params = openai.FunctionParameters(tool.InputSchema)
 		}
@@ -606,7 +629,7 @@ func (g *ModelGenerator) WithTools(tools []*ai.ToolDefinition) *ModelGenerator {
 }
 
 // Generate executes the generation request
-func (g *ModelGenerator) Generate(ctx context.Context, req *ai.ModelRequest, handleChunk func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
+func (g *ModelGenerator) Generate(ctx context.Context, req *genkit.ModelRequest, handleChunk func(context.Context, *genkit.ModelResponseChunk) error) (*genkit.ModelResponse, error) {
 	// Check for any errors that occurred during building
 	if g.err != nil {
 		return nil, g.err
@@ -625,7 +648,7 @@ func (g *ModelGenerator) Generate(ctx context.Context, req *ai.ModelRequest, han
 		g.applyResponseFormat(req.Output)
 	}
 
-	var resp *ai.ModelResponse
+	var resp *genkit.ModelResponse
 	var err error
 	if handleChunk != nil {
 		resp, err = g.generateStream(ctx, req, handleChunk)
@@ -646,7 +669,7 @@ func (g *ModelGenerator) Generate(ctx context.Context, req *ai.ModelRequest, han
 // instead, as does a request with tools to a model that constrains output
 // only without them. A constrained array or enum request sends its schema
 // only to a model that declares the format.
-func (g *ModelGenerator) applyResponseFormat(output *ai.ModelOutputConfig) {
+func (g *ModelGenerator) applyResponseFormat(output *genkit.ModelOutputConfig) {
 	format := getResponseFormat(output)
 	if format.OfJSONObject != nil && len(g.outputFormats) > 0 && !slices.Contains(g.outputFormats, "json") {
 		format = openai.ChatCompletionNewParamsResponseFormatUnion{}
@@ -655,16 +678,16 @@ func (g *ModelGenerator) applyResponseFormat(output *ai.ModelOutputConfig) {
 	// without tools when the request has tools, since such a model answers
 	// in JSON at once and never calls them. JSON mode does the same, so it
 	// goes too, and the injected format instructions carry the format.
-	if format.OfJSONObject != nil && len(g.tools) > 0 && g.constrained == ai.ConstrainedSupportNoTools {
+	if format.OfJSONObject != nil && len(g.tools) > 0 && g.constrained == genkit.ConstrainedSupportNoTools {
 		format = openai.ChatCompletionNewParamsResponseFormatUnion{}
 	}
 	if output != nil && output.Constrained && output.Schema != nil && slices.Contains(g.outputFormats, output.Format) {
 		switch output.Format {
-		case ai.OutputFormatArray, ai.OutputFormatEnum:
+		case genkit.OutputFormatArray, genkit.OutputFormatEnum:
 			format = jsonSchemaFormat(output.Schema)
 		}
 	}
-	if g.objectSchemaRoot && format.OfJSONSchema != nil && output.Format == ai.OutputFormatJSON && !hasObjectRoot(output.Schema) {
+	if g.objectSchemaRoot && format.OfJSONSchema != nil && output.Format == genkit.OutputFormatJSON && !hasObjectRoot(output.Schema) {
 		format = jsonSchemaFormat(wrapSchemaRoot(output.Schema))
 		g.unwrapRoot = true
 	}
@@ -674,8 +697,8 @@ func (g *ModelGenerator) applyResponseFormat(output *ai.ModelOutputConfig) {
 // unwrapMessage replaces a wrapped reply's text with the wrapped value. Text
 // that accompanies tool calls is a preamble, not the output, and is left
 // alone. cutOff is as for [unwrapText].
-func unwrapMessage(m *ai.Message, cutOff bool) {
-	if m == nil || slices.ContainsFunc(m.Content, (*ai.Part).IsToolRequest) {
+func unwrapMessage(m *genkit.Message, cutOff bool) {
+	if m == nil || slices.ContainsFunc(m.Content, (*genkit.Part).IsToolRequest) {
 		return
 	}
 	for _, p := range m.Content {
@@ -699,7 +722,7 @@ func jsonSchemaFormat(schema map[string]any) openai.ChatCompletionNewParamsRespo
 }
 
 // getResponseFormat determines the appropriate response format based on the output configuration
-func getResponseFormat(output *ai.ModelOutputConfig) openai.ChatCompletionNewParamsResponseFormatUnion {
+func getResponseFormat(output *genkit.ModelOutputConfig) openai.ChatCompletionNewParamsResponseFormatUnion {
 	var format openai.ChatCompletionNewParamsResponseFormatUnion
 
 	if output == nil {
@@ -707,7 +730,7 @@ func getResponseFormat(output *ai.ModelOutputConfig) openai.ChatCompletionNewPar
 	}
 
 	switch output.Format {
-	case ai.OutputFormatJSON:
+	case genkit.OutputFormatJSON:
 		if output.Schema != nil {
 			format = jsonSchemaFormat(output.Schema)
 		} else {
@@ -722,10 +745,10 @@ func getResponseFormat(output *ai.ModelOutputConfig) openai.ChatCompletionNewPar
 	return format
 }
 
-// concatenateTextContent joins a message's text parts, matching [ai.Message.Text].
+// concatenateTextContent joins a message's text parts, matching [genkit.Message.Text].
 // A data part is skipped rather than concatenated: it carries a blob, so writing
 // it here would put base64 in the outbound message content.
-func concatenateTextContent(parts []*ai.Part) string {
+func concatenateTextContent(parts []*genkit.Part) string {
 	var content strings.Builder
 	for _, part := range parts {
 		if part == nil {
@@ -746,7 +769,7 @@ func concatenateTextContent(parts []*ai.Part) string {
 // carries. A part with neither text nor a signature is left out, as is one
 // without source's tag, such as another model's or one from history saved
 // before parts were tagged.
-func thinkingBlocks(parts []*ai.Part, source string) []thinkingBlock {
+func thinkingBlocks(parts []*genkit.Part, source string) []thinkingBlock {
 	var blocks []thinkingBlock
 	for _, part := range parts {
 		if part == nil || !part.IsReasoning() {
@@ -764,7 +787,7 @@ func thinkingBlocks(parts []*ai.Part, source string) []thinkingBlock {
 }
 
 // metadataSignature extracts a reasoning signature from part metadata: the
-// []byte [ai.NewReasoningPart] stores, or the base64 string it becomes after
+// []byte [genkit.NewReasoningPart] stores, or the base64 string it becomes after
 // a JSON round trip, such as persisted session history.
 func metadataSignature(metadata map[string]any) []byte {
 	switch sig := metadata["signature"].(type) {
@@ -780,7 +803,7 @@ func metadataSignature(metadata map[string]any) []byte {
 	return nil
 }
 
-func concatenateReasoningContent(parts []*ai.Part) string {
+func concatenateReasoningContent(parts []*genkit.Part) string {
 	var reasoning strings.Builder
 	for _, part := range parts {
 		if part == nil {
@@ -794,7 +817,7 @@ func concatenateReasoningContent(parts []*ai.Part) string {
 }
 
 // generateStream generates a streaming model response
-func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelRequest, handleChunk func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
+func (g *ModelGenerator) generateStream(ctx context.Context, req *genkit.ModelRequest, handleChunk func(context.Context, *genkit.ModelResponseChunk) error) (*genkit.ModelResponse, error) {
 	// A streamed request carries no token usage at all unless it asks for it,
 	// so it is requested here rather than left to each plugin: a response
 	// without usage would otherwise report zero tokens for every stream.
@@ -880,7 +903,7 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 		}
 
 		// Create chunk for callback
-		modelChunk := &ai.ModelResponseChunk{}
+		modelChunk := &genkit.ModelResponseChunk{}
 
 		// Some OpenAI-compatible reasoning models return reasoning in a
 		// non-standard field: reasoning_content for Kimi and DeepSeek,
@@ -899,7 +922,7 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 		reasoningSeen = reasoningSeen || ok
 		if reasoningDelta != "" || len(deltaSignature) > 0 {
 			reasoning.WriteString(reasoningDelta)
-			modelChunk.Content = append(modelChunk.Content, ai.NewReasoningPart(reasoningDelta, deltaSignature))
+			modelChunk.Content = append(modelChunk.Content, genkit.NewReasoningPart(reasoningDelta, deltaSignature))
 		}
 
 		// Text beside a tool call is a preamble, not the output, so once a
@@ -907,7 +930,7 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 		// it does in the final message.
 		if unwrapper != nil && len(chunk.Choices[0].Delta.ToolCalls) > 0 {
 			if rest := unwrapper.passThrough(); rest != "" {
-				modelChunk.Content = append(modelChunk.Content, ai.NewTextPart(rest))
+				modelChunk.Content = append(modelChunk.Content, genkit.NewTextPart(rest))
 			}
 			unwrapper = nil
 		}
@@ -917,7 +940,7 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 				text = unwrapper.push(text)
 			}
 			if text != "" {
-				modelChunk.Content = append(modelChunk.Content, ai.NewTextPart(text))
+				modelChunk.Content = append(modelChunk.Content, genkit.NewTextPart(text))
 			}
 		}
 
@@ -925,7 +948,7 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 		for _, toolCall := range chunk.Choices[0].Delta.ToolCalls {
 			// Send the incremental tool call part in the chunk
 			if toolCall.Function.Name != "" || toolCall.Function.Arguments != "" {
-				modelChunk.Content = append(modelChunk.Content, ai.NewToolRequestPart(&ai.ToolRequest{
+				modelChunk.Content = append(modelChunk.Content, genkit.NewToolRequestPart(&genkit.ToolRequest{
 					Name:  toolCall.Function.Name,
 					Input: toolCall.Function.Arguments,
 					Ref:   toolCall.ID,
@@ -954,7 +977,7 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 	if unwrapper != nil {
 		cutOff := len(acc.Choices) > 0 && acc.Choices[0].FinishReason == "length"
 		if rest := unwrapper.flush(cutOff); rest != "" {
-			if err := handleChunk(ctx, &ai.ModelResponseChunk{Content: []*ai.Part{ai.NewTextPart(rest)}}); err != nil {
+			if err := handleChunk(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(rest)}}); err != nil {
 				return nil, fmt.Errorf("callback error: %w", err)
 			}
 		}
@@ -964,28 +987,28 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 		acc.Usage = usage
 	}
 
-	// Convert accumulated ChatCompletion to ai.ModelResponse.
+	// Convert accumulated ChatCompletion to genkit.ModelResponse.
 	resp, err := convertChatCompletionToModelResponse(&acc.ChatCompletion, g.separateReasoning)
 	if err != nil {
 		return nil, err
 	}
 	if g.unwrapRoot {
-		unwrapMessage(resp.Message, resp.FinishReason == ai.FinishReasonLength)
+		unwrapMessage(resp.Message, resp.FinishReason == genkit.FinishReasonLength)
 	}
-	if reasoningSeen && !slices.ContainsFunc(resp.Message.Content, (*ai.Part).IsReasoning) {
+	if reasoningSeen && !slices.ContainsFunc(resp.Message.Content, (*genkit.Part).IsReasoning) {
 		if openThinking.Len() > 0 {
 			thinking = append(thinking, thinkingBlock{text: openThinking.String()})
 		}
-		var parts []*ai.Part
+		var parts []*genkit.Part
 		for _, b := range thinking {
 			var sig []byte
 			if b.signature != "" {
 				sig = []byte(b.signature)
 			}
-			parts = append(parts, ai.NewReasoningPart(b.text, sig))
+			parts = append(parts, genkit.NewReasoningPart(b.text, sig))
 		}
 		if len(parts) == 0 {
-			parts = []*ai.Part{ai.NewReasoningPart(reasoning.String(), nil)}
+			parts = []*genkit.Part{genkit.NewReasoningPart(reasoning.String(), nil)}
 		}
 		resp.Message.Content = append(parts, resp.Message.Content...)
 	}
@@ -993,22 +1016,21 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 	// it is restored here; a refusal, which the accumulator does keep, wins as
 	// the more specific reason.
 	if message, _ := failure["message"].(string); message != "" &&
-		resp.FinishMessage == "" && resp.FinishReason != ai.FinishReasonStop {
+		resp.FinishMessage == "" && resp.FinishReason != genkit.FinishReasonStop {
 		resp.FinishMessage = message
 	}
 	if citations != nil || failure != nil {
-		custom, ok := resp.Custom.(map[string]any)
+		raw, ok := resp.Raw.(map[string]any)
 		if !ok {
-			custom = map[string]any{}
+			raw = map[string]any{}
 		}
 		if citations != nil {
-			custom["citations"] = citations
+			raw["citations"] = citations
 		}
 		if failure != nil {
-			custom["error"] = failure
+			raw["error"] = failure
 		}
-		resp.Custom = custom
-		resp.Raw = custom
+		resp.Raw = raw
 	}
 	resp.Request = req
 	return resp, nil
@@ -1271,20 +1293,20 @@ func extractErrorObject(raw string) map[string]any {
 }
 
 // convertChatCompletionToModelResponse converts openai.ChatCompletion to
-// ai.ModelResponse. separateReasoning is
+// genkit.ModelResponse. separateReasoning is
 // [OpenAICompatible.SeparateReasoningTokens].
-func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, separateReasoning bool) (*ai.ModelResponse, error) {
+func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, separateReasoning bool) (*genkit.ModelResponse, error) {
 	if len(completion.Choices) == 0 {
 		return nil, status.Errorf(status.ErrInvalidOutput, "no choices in completion")
 	}
 
 	choice := completion.Choices[0]
 
-	resp := &ai.ModelResponse{
+	resp := &genkit.ModelResponse{
 		Usage: convertUsage(completion.Usage, separateReasoning),
-		Message: &ai.Message{
-			Role:    ai.RoleModel,
-			Content: make([]*ai.Part, 0),
+		Message: &genkit.Message{
+			Role:    genkit.RoleModel,
+			Content: make([]*genkit.Part, 0),
 		},
 	}
 
@@ -1294,15 +1316,15 @@ func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, sep
 	// generation cut off by the model's context length.
 	switch choice.FinishReason {
 	case "stop", "tool_calls", "end_turn":
-		resp.FinishReason = ai.FinishReasonStop
+		resp.FinishReason = genkit.FinishReasonStop
 	case "length", "model_context_window_exceeded", "model_length":
-		resp.FinishReason = ai.FinishReasonLength
+		resp.FinishReason = genkit.FinishReasonLength
 	case "content_filter", "sensitive":
-		resp.FinishReason = ai.FinishReasonBlocked
+		resp.FinishReason = genkit.FinishReasonBlocked
 	case "error", "function_call", "network_error", "insufficient_system_resource":
-		resp.FinishReason = ai.FinishReasonOther
+		resp.FinishReason = genkit.FinishReasonOther
 	default:
-		resp.FinishReason = ai.FinishReasonUnknown
+		resp.FinishReason = genkit.FinishReasonUnknown
 	}
 
 	// A provider that fails part-way through a generation is answered by a
@@ -1313,14 +1335,14 @@ func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, sep
 	// is otherwise well-formed. A choice that finished cleanly keeps an empty
 	// FinishMessage even when an error-shaped extra rides beside it.
 	failure := extractErrorObject(choice.JSON.ExtraFields["error"].Raw())
-	if message, _ := failure["message"].(string); message != "" && resp.FinishReason != ai.FinishReasonStop {
+	if message, _ := failure["message"].(string); message != "" && resp.FinishReason != genkit.FinishReasonStop {
 		resp.FinishMessage = message
 	}
 
 	// Set finish message if there's a refusal
 	if choice.Message.Refusal != "" {
 		resp.FinishMessage = choice.Message.Refusal
-		resp.FinishReason = ai.FinishReasonBlocked
+		resp.FinishReason = genkit.FinishReasonBlocked
 	}
 
 	// Keep parity with the JS compat-oai plugin by surfacing the non-standard
@@ -1348,15 +1370,15 @@ func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, sep
 			if b.signature != "" {
 				signature = []byte(b.signature)
 			}
-			resp.Message.Content = append(resp.Message.Content, ai.NewReasoningPart(b.text, signature))
+			resp.Message.Content = append(resp.Message.Content, genkit.NewReasoningPart(b.text, signature))
 		}
 	} else if reasoningSeen {
-		resp.Message.Content = append(resp.Message.Content, ai.NewReasoningPart(reasoning, nil))
+		resp.Message.Content = append(resp.Message.Content, genkit.NewReasoningPart(reasoning, nil))
 	}
 
 	// Add text content
 	if text != "" {
-		resp.Message.Content = append(resp.Message.Content, ai.NewTextPart(text))
+		resp.Message.Content = append(resp.Message.Content, genkit.NewTextPart(text))
 	}
 
 	// Add tool calls
@@ -1365,7 +1387,7 @@ func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, sep
 		if err != nil {
 			return nil, fmt.Errorf("could not parse tool args: %w", err)
 		}
-		resp.Message.Content = append(resp.Message.Content, ai.NewToolRequestPart(&ai.ToolRequest{
+		resp.Message.Content = append(resp.Message.Content, genkit.NewToolRequestPart(&genkit.ToolRequest{
 			Ref:   toolCall.ID,
 			Name:  toolCall.Function.Name,
 			Input: args,
@@ -1389,26 +1411,22 @@ func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, sep
 	}
 	// The error object rides whole beside the finish message it fed: the code
 	// and the typed error_type saying which class of failure it was have no
-	// [ai.ModelResponse] field but belong to the response's metadata.
+	// [genkit.ModelResponse] field but belong to the response's metadata.
 	if failure != nil {
 		custom["error"] = failure
 	}
-	// Raw carries the same metadata as Custom, which is deprecated in favor of
-	// it: new fields are documented against Raw, and the readers of the older
-	// one keep working.
 	if len(custom) > 0 {
-		resp.Custom = custom
 		resp.Raw = custom
 	}
 
 	return resp, nil
 }
 
-// convertUsage maps a chat completion's usage onto [ai.GenerationUsage]'s
+// convertUsage maps a chat completion's usage onto [genkit.GenerationUsage]'s
 // convention: output excludes the reasoning reported beside it, and the total
 // is the provider's, or input + output + thoughts when it reports none.
 // separateReasoning is [OpenAICompatible.SeparateReasoningTokens].
-func convertUsage(u openai.CompletionUsage, separateReasoning bool) *ai.GenerationUsage {
+func convertUsage(u openai.CompletionUsage, separateReasoning bool) *genkit.GenerationUsage {
 	// OpenAI and most providers count reasoning inside completion_tokens. xAI
 	// counts it beside them, which its plugin declares. For a provider that
 	// declares nothing, a total_tokens that adds the reasoning on top tells
@@ -1434,7 +1452,7 @@ func convertUsage(u openai.CompletionUsage, separateReasoning bool) *ai.Generati
 		cached = extractTokenCount(u.JSON.ExtraFields["prompt_cache_hit_tokens"].Raw())
 	}
 
-	usage := &ai.GenerationUsage{
+	usage := &genkit.GenerationUsage{
 		InputTokens:         int(u.PromptTokens),
 		OutputTokens:        completion,
 		ThoughtsTokens:      reasoning,
@@ -1468,11 +1486,11 @@ func convertUsage(u openai.CompletionUsage, separateReasoning bool) *ai.Generati
 	return usage
 }
 
-// addCustomTokens records a token count Genkit has no [ai.GenerationUsage]
+// addCustomTokens records a token count Genkit has no [genkit.GenerationUsage]
 // field of its own for, allocating the map on first use. A count of zero is
 // dropped: every caller reads it from a usage field that is absent, and
 // reporting a zero would not tell that apart from a genuine zero.
-func addCustomTokens(usage *ai.GenerationUsage, name string, count int) {
+func addCustomTokens(usage *genkit.GenerationUsage, name string, count int) {
 	if count <= 0 {
 		return
 	}
@@ -1483,7 +1501,7 @@ func addCustomTokens(usage *ai.GenerationUsage, name string, count int) {
 }
 
 // generateComplete generates a complete model response
-func (g *ModelGenerator) generateComplete(ctx context.Context, req *ai.ModelRequest) (*ai.ModelResponse, error) {
+func (g *ModelGenerator) generateComplete(ctx context.Context, req *genkit.ModelRequest) (*genkit.ModelResponse, error) {
 	completion, err := g.client.Chat.Completions.New(ctx, *g.request)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create completion: %w", classifyAPIError(err, g.classify))
@@ -1494,7 +1512,7 @@ func (g *ModelGenerator) generateComplete(ctx context.Context, req *ai.ModelRequ
 		return nil, err
 	}
 	if g.unwrapRoot {
-		unwrapMessage(resp.Message, resp.FinishReason == ai.FinishReasonLength)
+		unwrapMessage(resp.Message, resp.FinishReason == genkit.FinishReasonLength)
 	}
 
 	// Set the original request
@@ -1503,7 +1521,7 @@ func (g *ModelGenerator) generateComplete(ctx context.Context, req *ai.ModelRequ
 	return resp, nil
 }
 
-func convertToolCalls(content []*ai.Part) ([]openai.ChatCompletionMessageToolCallParam, error) {
+func convertToolCalls(content []*genkit.Part) ([]openai.ChatCompletionMessageToolCallParam, error) {
 	var toolCalls []openai.ChatCompletionMessageToolCallParam
 	for _, p := range content {
 		if p == nil || !p.IsToolRequest() {
@@ -1518,7 +1536,7 @@ func convertToolCalls(content []*ai.Part) ([]openai.ChatCompletionMessageToolCal
 	return toolCalls, nil
 }
 
-func convertToolCall(part *ai.Part) (*openai.ChatCompletionMessageToolCallParam, error) {
+func convertToolCall(part *genkit.Part) (*openai.ChatCompletionMessageToolCallParam, error) {
 	toolCallID := part.ToolRequest.Ref
 	if toolCallID == "" {
 		toolCallID = part.ToolRequest.Name
@@ -1548,6 +1566,15 @@ func jsonStringToMap(jsonString string) (map[string]any, error) {
 		return nil, status.Errorf(status.ErrInvalidOutput, "unmarshal failed to parse json string %s: %w", jsonString, err)
 	}
 	return result, nil
+}
+
+// toolOutputText returns the text of a tool's output for its tool message: a
+// string as it is, as in the JS plugin, and any other value as JSON.
+func toolOutputText(output any) (string, error) {
+	if s, ok := output.(string); ok {
+		return s, nil
+	}
+	return anyToJSONString(output)
 }
 
 func anyToJSONString(data any) (string, error) {

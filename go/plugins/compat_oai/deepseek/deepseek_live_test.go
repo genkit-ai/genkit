@@ -17,9 +17,9 @@ package deepseek_test
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/plugins/compat_oai/deepseek"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
+	"genkit.dev/genkit/plugins/compat_oai/deepseek"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/internal/oailive"
 )
 
 func TestPluginLive(t *testing.T) {

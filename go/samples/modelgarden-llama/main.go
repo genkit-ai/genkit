@@ -17,31 +17,38 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 )
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	// Llama MaaS is served from us-central1. Override Location if your project
 	// has Llama enabled in a different region.
-	g := genkit.Init(ctx, genkit.WithPlugins(
+	g, err := genkit.Init(ctx, genkit.WithPlugins(
 		&modelgarden.Llama{Location: "us-central1"},
 	))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer g.Close()
 
 	// Define a flow that uses Llama 3.3 70B to describe a topic.
-	genkit.DefineFlow(g, "llamaFlow", func(ctx context.Context, input string) (string, error) {
+	g.DefineFlow("llamaFlow", func(ctx context.Context, input string) (string, error) {
 		m := modelgarden.LlamaModel(g, "meta/llama-3.3-70b-instruct-maas")
 		if m == nil {
 			return "", errors.New("llamaFlow: failed to find model")
 		}
 
-		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("In one short sentence, describe %s", input))
+		resp, err := g.Generate(ctx, genkit.WithModel(m),
+			genkit.WithPrompt("In one short sentence, describe %s", input))
 		if err != nil {
 			return "", err
 		}

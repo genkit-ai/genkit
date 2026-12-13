@@ -4,15 +4,15 @@
 package anthropic
 
 import (
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/firebase/genkit/go/ai"
 )
 
 // ModelRef names a Claude model and carries the config to generate with, so
 // the config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(anthropic.ModelRef("claude-opus-4-5", &sdk.MessageNewParams{
+//	genkit.WithModel(anthropic.ModelRef("claude-opus-4-5", &sdk.MessageNewParams{
 //		MaxTokens: 1024,
 //	}))
 //
@@ -22,6 +22,6 @@ import (
 //
 // This package and the Anthropic SDK are both named anthropic, so one of them
 // needs an import alias; the example above aliases the SDK to sdk.
-func ModelRef(id string, config *anthropic.MessageNewParams) ai.ModelRef {
-	return ai.NewModelRef(modelName(id), config)
+func ModelRef(id string, config *anthropic.MessageNewParams) genkit.ModelRef {
+	return genkit.NewModelRef(modelName(id), config)
 }

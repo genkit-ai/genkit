@@ -14,23 +14,23 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package a2uix
 
-import "github.com/firebase/genkit/go/ai"
+import "genkit.dev/genkit/v2"
 
 // newPart builds the canonical "a2ui part": a Genkit data part whose Data is the
 // A2UI spec's {"messages": [...]} payload wrapper around the array of A2UI
 // envelopes, tagged with A2UIMimeType. The spec puts the list directly in data,
 // but a data part's data must be an object on every runtime (Dart expects a
 // map), so the list sits under the spec's own wrapper key.
-func newPart(envelopes []Envelope) *ai.Part {
+func newPart(envelopes []Envelope) *genkit.Part {
 	// Store as []any so it round-trips through JSON identically to a decoded
 	// payload (encoding/json decodes arrays into []any).
 	arr := make([]any, len(envelopes))
 	for i, e := range envelopes {
 		arr[i] = e
 	}
-	p := ai.NewDataPart(map[string]any{"messages": arr})
+	p := genkit.NewDataPart(map[string]any{"messages": arr})
 	p.Metadata = map[string]any{"mimeType": A2UIMimeType}
 	return p
 }
@@ -38,7 +38,7 @@ func newPart(envelopes []Envelope) *ai.Part {
 // IsPart reports whether p is an a2ui data part (mime application/a2ui+json
 // carrying a "messages" array, or "envelopes" for a part written before the
 // rename).
-func IsPart(p *ai.Part) bool {
+func IsPart(p *genkit.Part) bool {
 	if p == nil || !p.IsData() || p.Metadata == nil {
 		return false
 	}
@@ -52,7 +52,7 @@ func IsPart(p *ai.Part) bool {
 // messagesOf returns the message list in an a2ui part's data: "messages", or
 // "envelopes" for a part written before the rename, still read so persisted
 // sessions replay.
-func messagesOf(p *ai.Part) ([]any, bool) {
+func messagesOf(p *genkit.Part) ([]any, bool) {
 	data, ok := p.Data.(map[string]any)
 	if !ok {
 		return nil, false
@@ -87,7 +87,7 @@ func messagesOf(p *ai.Part) ([]any, bool) {
 // EnvelopesFromParts extracts all A2UI envelopes carried by the given parts.
 // Pass a message's, chunk's, or response's content. Returns nil for content
 // that carries no a2ui parts (e.g. plain prose).
-func EnvelopesFromParts(parts []*ai.Part) []Envelope {
+func EnvelopesFromParts(parts []*genkit.Part) []Envelope {
 	var out []Envelope
 	for _, p := range parts {
 		if !IsPart(p) {

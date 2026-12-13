@@ -17,14 +17,15 @@ package deepseek
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -148,7 +149,7 @@ func (c ChatConfig) ApplyToChatCompletion(params *openai.ChatCompletionNewParams
 // DeepSeek's response_format takes json_object only, not json_schema, so a
 // schema reaches the model as prompt instructions. See
 // https://api-docs.deepseek.com/guides/json_mode.
-var textOnly = ai.ModelSupports{
+var textOnly = genkit.ModelSupports{
 	Multiturn:  true,
 	Tools:      true,
 	SystemRole: true,
@@ -165,17 +166,17 @@ var textOnly = ai.ModelSupports{
 // unconstrained.
 //
 // Catalog: https://api-docs.deepseek.com/quick_start/pricing
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	"deepseek-v4-flash": {Label: "DeepSeek V4 Flash", Supports: &textOnly},
 	"deepseek-v4-pro":   {Label: "DeepSeek V4 Pro", Supports: &textOnly},
 }
 
 // dynamicModelOptions is advertised for DeepSeek models that resolve
 // dynamically rather than appearing in supportedModels.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Supports: &textOnly,
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // DeepSeek configures the DeepSeek plugin.
@@ -195,8 +196,8 @@ type DeepSeek struct {
 	// plugin resolves, most often for a model released after this version of
 	// the plugin.
 	//
-	//	&deepseek.DeepSeek{Models: map[string]ai.ModelOptions{
-	//		"deepseek-v4-pro": {Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	//	&deepseek.DeepSeek{Models: map[string]genkit.ModelOptions{
+	//		"deepseek-v4-pro": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -205,7 +206,7 @@ type DeepSeek struct {
 	// ones [DeepSeek.ListActions] advertises and [DeepSeek.ResolveAction] builds,
 	// which is the way to describe a curated model differently: Init has
 	// already registered those and nothing can re-register them.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 }
@@ -216,7 +217,7 @@ func (d *DeepSeek) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (d *DeepSeek) Init(ctx context.Context) []api.Action {
+func (d *DeepSeek) Init(ctx context.Context) ([]action.Any, error) {
 	baseURL := os.Getenv("DEEPSEEK_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -227,7 +228,7 @@ func (d *DeepSeek) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("DEEPSEEK_API_KEY")
 	}
 	if apiKey == "" {
-		panic("deepseek plugin initialization failed: apiKey is required")
+		return nil, errors.New("deepseek plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -239,16 +240,19 @@ func (d *DeepSeek) Init(ctx context.Context) []api.Action {
 	d.openAICompatible.Provider = provider
 	d.openAICompatible.ClassifyError = classifyError
 	d.openAICompatible.Opts = opts
-	actions := d.openAICompatible.Init(ctx)
+	actions, err := d.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, d.newModel(model, d.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a DeepSeek model without registering it.
-func (d *DeepSeek) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (d *DeepSeek) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	return compat_oai.NewChatModel[ChatConfig](&d.openAICompatible, id, opts)
 }
 
@@ -259,7 +263,7 @@ func (d *DeepSeek) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
 // Every path that describes a model goes through this one, which is what
 // makes a caller's entry authoritative whether Init, ListActions or
 // ResolveAction gets there first.
-func (d *DeepSeek) modelOptions(id string) ai.ModelOptions {
+func (d *DeepSeek) modelOptions(id string) genkit.ModelOptions {
 	return compat_oai.ModelOptionsFor(provider, id, supportedModels, dynamicModelOptions, d.Models)
 }
 
@@ -267,24 +271,24 @@ func (d *DeepSeek) modelOptions(id string) ai.ModelOptions {
 // the config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(deepseek.ModelRef("deepseek-v4-pro", &deepseek.ChatConfig{
+//	genkit.WithModel(deepseek.ModelRef("deepseek-v4-pro", &deepseek.ChatConfig{
 //		Thinking: &deepseek.ThinkingConfig{Type: "disabled"},
 //	}))
 //
 // id is the model ID, with or without the provider prefix.
-func ModelRef(id string, config *ChatConfig) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
+func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // ListActions lists the models the configured DeepSeek endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (d *DeepSeek) ListActions(ctx context.Context) []api.ActionDesc {
+func (d *DeepSeek) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &d.openAICompatible, d.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the DeepSeek endpoint,
 // described by the plugin's config schema and capabilities.
-func (d *DeepSeek) ResolveAction(atype api.ActionType, id string) api.Action {
+func (d *DeepSeek) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&d.openAICompatible, atype, id, d.modelOptions)
 }
 

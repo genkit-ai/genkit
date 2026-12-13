@@ -21,30 +21,32 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"runtime/debug"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
+	"genkit.dev/genkit/v2/status"
 )
 
-// asModelRequest returns the input as an *ai.ModelRequest when it is one.
-func asModelRequest(input any) *ai.ModelRequest {
-	if req, ok := input.(*ai.ModelRequest); ok {
+// asModelRequest returns the input as an *genkit.ModelRequest when it is one.
+func asModelRequest(input any) *genkit.ModelRequest {
+	if req, ok := input.(*genkit.ModelRequest); ok {
 		return req
 	}
 	return nil
 }
 
-// asModelResponse returns the action output as an *ai.ModelResponse when it is
+// asModelResponse returns the action output as an *genkit.ModelResponse when it is
 // one.
-func asModelResponse(output any) *ai.ModelResponse {
-	if resp, ok := output.(*ai.ModelResponse); ok {
+func asModelResponse(output any) *genkit.ModelResponse {
+	if resp, ok := output.(*genkit.ModelResponse); ok {
 		return resp
 	}
 	return nil
@@ -52,9 +54,9 @@ func asModelResponse(output any) *ai.ModelResponse {
 
 // configMap returns a request config as its JSON object form, or nil.
 //
-// Configs are Genkit's GenerationCommonConfig or a provider SDK's native type
-// (googlegenai GenerateContentConfig, anthropic MessageNewParams, ...), which
-// this package cannot depend on. The JSON form is the one shape they all
+// Configs are provider SDK native types (googlegenai GenerateContentConfig,
+// anthropic MessageNewParams, ...) or map[string]any, which this package
+// cannot depend on. The JSON form is the one shape they all
 // share, and decoding into a map (rather than a typed struct) keeps key
 // presence, so an explicit 0 is distinguishable from unset, and one field of
 // an unexpected type cannot fail the whole decode. Numbers decode as
@@ -195,7 +197,7 @@ func (g *Instrumentation) maybeWarnNotRecording(ctx context.Context, ownIDs bool
 // nil values, including typed nils (a failed action's zero output), which
 // would otherwise encode as "null".
 func setJSONAttribute(span oteltrace.Span, key string, value any) {
-	if base.IsNil(value) {
+	if isNil(value) {
 		return
 	}
 	span.SetAttributes(attribute.String(key, jsonString(value)))
@@ -208,4 +210,45 @@ func jsonString(value any) string {
 		return fmt.Sprintf("Unable to encode: %v", err)
 	}
 	return string(b)
+}
+
+// isNil reports whether v is nil or a nil pointer, interface, map, slice,
+// channel, or function.
+func isNil(v any) bool {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Chan, reflect.Func:
+		return rv.IsNil()
+	}
+	return false
+}
+
+// version is the version of this plugin's module that the program was built
+// with, without the "v" prefix. The instrumentation scope is this plugin, so
+// spans, logs, and metrics carry its version, not the Genkit core version. It
+// is "dev" when the plugin is built from source.
+var version = moduleVersion("genkit.dev/genkit/plugins/otelgenai")
+
+// moduleVersion returns the version of the module at path in the running
+// binary's build info, or "dev" when it has none.
+func moduleVersion(path string) string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "dev"
+	}
+	for _, dep := range info.Deps {
+		if dep.Path != path {
+			continue
+		}
+		if dep.Replace != nil {
+			dep = dep.Replace
+		}
+		if v, ok := strings.CutPrefix(dep.Version, "v"); ok {
+			return v
+		}
+		return "dev"
+	}
+	return "dev"
 }

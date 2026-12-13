@@ -29,18 +29,20 @@ compatible endpoint.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/mistral"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/compat_oai/mistral"
 )
 
 ctx := context.Background()
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&mistral.Mistral{}),
-    genkit.WithDefaultModel("mistral/mistral-small-latest"),
+    genkit.WithDefaultModelName("mistral/mistral-small-latest"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 ## Models
@@ -90,12 +92,12 @@ Models take a typed `mistral.ChatConfig`, carried with the model ID by
 `mistral.ModelRef`:
 
 ```go
-response, err := genkit.Generate(ctx, g,
-    ai.WithModel(mistral.ModelRef("mistral-large-4", &mistral.ChatConfig{
+response, err := g.Generate(ctx,
+    genkit.WithModel(mistral.ModelRef("mistral-large-4", &mistral.ChatConfig{
         ReasoningEffort: mistral.ReasoningEffortHigh,
         MaxOutputTokens: 1024,
     })),
-    ai.WithPrompt("How many r's are in strawberry?"),
+    genkit.WithPrompt("How many r's are in strawberry?"),
 )
 ```
 
@@ -146,11 +148,11 @@ to 3072) are registered; other embedders do not resolve on demand. They take a
 as Mistral's `output_dimension`, for models that let you choose it:
 
 ```go
-res, err := genkit.Embed(ctx, g,
-    ai.WithEmbedder(mistral.EmbedderRef("codestral-embed", &mistral.EmbedConfig{
+res, err := g.Embed(ctx,
+    genkit.WithEmbedder(mistral.EmbedderRef("codestral-embed", &mistral.EmbedConfig{
         Dimensions: 256,
     })),
-    ai.WithTextDocs("func main() {}"),
+    genkit.WithTextDocs("func main() {}"),
 )
 ```
 

@@ -59,12 +59,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -121,31 +119,34 @@ func main() {
 	// The Vertex AI plugin reads the project and location from
 	// GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION, and authenticates with
 	// Application Default Credentials.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	DefineAnimate(g)
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+	for _, a := range g.ListFlows() {
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
 
 // DefineAnimate turns the picture into a video. Video generation runs far longer
 // than a request should wait, so the model is a background one: GenerateOperation
-// starts the work and returns a handle, and CheckModelOperation asks whether it
+// starts the work and returns a handle, and CheckOperation asks whether it
 // has finished.
 //
 // Polling in a streaming flow is what makes the wait visible: each check sends a
 // chunk, so a caller watching the stream sees progress instead of a stalled
 // request.
 func DefineAnimate(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "animateFlow",
-		func(ctx context.Context, input AnimateRequest, sendChunk core.StreamCallback[Progress]) (*Video, error) {
+	g.DefineStreamingFlow("animateFlow",
+		func(ctx context.Context, input AnimateRequest, sendChunk genkit.StreamCallback[Progress]) (*Video, error) {
 			// Veo reads the first frame from the bytes it is given, so the
 			// picture is inlined as a data: URI.
 			image, err := readImage(ctx)
@@ -153,11 +154,10 @@ func DefineAnimate(g *genkit.Genkit) {
 				return nil, err
 			}
 
-			op, err := genkit.GenerateOperation(ctx, g,
-				ai.WithModel(videoModel),
-				ai.WithPromptParts(
-					ai.NewTextPart(input.Motion),
-					ai.NewMediaPart(imageType, image),
+			op, err := g.GenerateOperation(ctx, genkit.WithModel(videoModel),
+				genkit.WithPromptParts(
+					genkit.NewTextPart(input.Motion),
+					genkit.NewMediaPart(imageType, image),
 				),
 			)
 			if err != nil {
@@ -189,8 +189,8 @@ func DefineAnimate(g *genkit.Genkit) {
 // awaitVideo polls until the operation finishes, streaming a chunk on every
 // check. The wait is one span with the checks nested inside it, so a trace shows
 // how long the model took and how many times it was asked.
-func awaitVideo(ctx context.Context, g *genkit.Genkit, op *ai.ModelOperation, sendChunk core.StreamCallback[Progress]) (*ai.ModelOperation, error) {
-	return genkit.RunWithContext(ctx, "await-video", func(ctx context.Context) (*ai.ModelOperation, error) {
+func awaitVideo(ctx context.Context, g *genkit.Genkit, op *genkit.ModelOperation, sendChunk genkit.StreamCallback[Progress]) (*genkit.ModelOperation, error) {
+	return genkit.Run(ctx, "await-video", func(ctx context.Context) (*genkit.ModelOperation, error) {
 		start := time.Now()
 		for !op.Done {
 			select {
@@ -199,7 +199,7 @@ func awaitVideo(ctx context.Context, g *genkit.Genkit, op *ai.ModelOperation, se
 			case <-time.After(pollInterval):
 			}
 			var err error
-			if op, err = genkit.CheckModelOperation(ctx, g, op); err != nil {
+			if op, err = g.CheckOperation(ctx, op); err != nil {
 				return nil, fmt.Errorf("could not check the video: %w", err)
 			}
 			sendChunk(ctx, Progress{
@@ -213,7 +213,7 @@ func awaitVideo(ctx context.Context, g *genkit.Genkit, op *ai.ModelOperation, se
 
 // readImage reads the sample picture and inlines it as a data: URI.
 func readImage(ctx context.Context) (string, error) {
-	return genkit.RunWithContext(ctx, "read-image", func(context.Context) (string, error) {
+	return genkit.Run(ctx, "read-image", func(context.Context) (string, error) {
 		data, err := os.ReadFile(imagePath)
 		if err != nil {
 			return "", status.Errorf(status.ErrInternal, "could not read %s: %w", imagePath, err)

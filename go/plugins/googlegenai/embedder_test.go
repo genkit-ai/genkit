@@ -12,8 +12,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -70,11 +70,11 @@ func TestEmbedderBatchesLargeInputs(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	embedder := newEmbedder(newTestClient(t, srv.URL), "text-embedding-004", &ai.EmbedderOptions{})
+	embedder := newEmbedder(newTestClient(t, srv.URL), "text-embedding-004", &genkit.EmbedderOptions{})
 
-	req := &ai.EmbedRequest{}
+	req := &genkit.EmbedRequest{}
 	for i := 0; i < docCount; i++ {
-		req.Input = append(req.Input, ai.DocumentFromText(fmt.Sprintf("doc %d", i), nil))
+		req.Input = append(req.Input, genkit.DocumentFromText(fmt.Sprintf("doc %d", i), nil))
 	}
 
 	resp, err := embedder.Embed(context.Background(), req)
@@ -106,18 +106,18 @@ func TestEmbedderWrapsAPIErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	embedder := newEmbedder(newTestClient(t, srv.URL), "text-embedding-004", &ai.EmbedderOptions{})
-	_, err := embedder.Embed(context.Background(), &ai.EmbedRequest{
-		Input: []*ai.Document{ai.DocumentFromText("doc", nil)},
+	embedder := newEmbedder(newTestClient(t, srv.URL), "text-embedding-004", &genkit.EmbedderOptions{})
+	_, err := embedder.Embed(context.Background(), &genkit.EmbedRequest{
+		Input: []*genkit.Document{genkit.DocumentFromText("doc", nil)},
 	})
 	if err == nil {
 		t.Fatal("Embed = nil error, want quota error")
 	}
-	var ge *core.GenkitError
+	var ge *status.Error
 	if !errors.As(err, &ge) {
 		t.Fatalf("error %v (%T) is not status-classified", err, err)
 	}
-	if ge.Status != core.RESOURCE_EXHAUSTED {
+	if ge.Status != status.ResourceExhausted {
 		t.Errorf("status = %q, want RESOURCE_EXHAUSTED", ge.Status)
 	}
 }

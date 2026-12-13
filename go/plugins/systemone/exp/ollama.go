@@ -14,13 +14,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package systemonex
 
 import (
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/status"
+	"genkit.dev/genkit/v2/status"
 )
 
 // Ollama is a local Ollama server, which serves the decision models it has
@@ -68,8 +68,7 @@ func ollamaRoute(model string, body map[string]any) (string, any, error) {
 }
 
 // hasText reports whether a state carries any text: a nonempty string, a
-// turn or document with text, or any other value, such as the object of a
-// data part.
+// turn with text, or any other value, such as the object of a data part.
 func hasText(state any) bool {
 	switch v := state.(type) {
 	case nil:
@@ -79,10 +78,6 @@ func hasText(state any) bool {
 	case []map[string]any:
 		return slices.ContainsFunc(v, func(turn map[string]any) bool { return hasText(turn["content"]) })
 	case map[string]any:
-		if turns, ok := v["messages"].([]map[string]any); ok {
-			docs, _ := v["context"].([]any)
-			return hasText(turns) || slices.ContainsFunc(docs, hasText)
-		}
 		return len(v) > 0
 	}
 	return true

@@ -14,19 +14,20 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package a2uix
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"reflect"
 
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
+	"genkit.dev/genkit/v2"
 )
 
 // LoadCatalog registers an A2UI catalog in the Genkit registry under the key
-// `/a2ui-catalog/<id>` (using the catalog's own ID), so the [ai.Middleware] can
+// `/a2ui-catalog/<id>` (using the catalog's own ID), so the [genkit.Middleware] can
 // resolve it by id via [Surfaces.CatalogID], and tooling such as the Dev UI can
 // enumerate catalogs (GET /api/values?type=a2ui-catalog). This mirrors the JS
 // and Dart plugins, keeping the catalog representation identical across
@@ -43,7 +44,7 @@ import (
 //
 //	a2uix.LoadCatalog(g, myCatalog)
 //	// ... then reference it by id:
-//	ai.WithUse(&a2uix.Surfaces{CatalogID: myCatalog.ID})
+//	genkit.WithUse(&a2uix.Surfaces{CatalogID: myCatalog.ID})
 func LoadCatalog(g *genkit.Genkit, catalog *Catalog) error {
 	if catalog == nil {
 		return fmt.Errorf("a2ui: LoadCatalog: catalog is nil")
@@ -59,13 +60,13 @@ func LoadCatalog(g *genkit.Genkit, catalog *Catalog) error {
 	// RegisterValue (which panics on a duplicate key): concurrent LoadCatalog
 	// calls for the same id all resolve to the same stored catalog, and the
 	// losers simply observe that an entry already existed.
-	if !genkit.DefineValueIfAbsent(g, key, catalog) {
+	if !g.RegisterValueIfAbsent(key, catalog) {
 		// Compare by content, not pointer identity: BasicCatalog() and a
 		// re-read LoadCatalogFile each allocate a fresh *Catalog, so a pointer
 		// check would warn on genuinely idempotent re-registration and stay
 		// silent for none of the cases the warning exists for. DeepEqual warns
 		// only when the incoming catalog actually differs from the stored one.
-		if existing, ok := genkit.LookupValue(g, key).(*Catalog); ok && !reflect.DeepEqual(existing, catalog) {
+		if existing, ok := g.LookupValue(key).(*Catalog); ok && !reflect.DeepEqual(existing, catalog) {
 			slog.Warn("a2ui: LoadCatalog: a different catalog is already registered under this id; keeping the existing one",
 				"id", catalog.ID)
 		}
@@ -96,11 +97,14 @@ func RegisterBasicCatalog(g *genkit.Genkit) error {
 }
 
 // readCatalogFile reads and parses a catalog from a JSON file (without
-// registering it). base.ReadJSONFile handles the read-plus-decode; only the
-// a2ui-specific error wrapping and the components check live here.
+// registering it).
 func readCatalogFile(path string) (*Catalog, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("a2ui: failed to read catalog file %q: %w", path, err)
+	}
 	var catalog Catalog
-	if err := base.ReadJSONFile(path, &catalog); err != nil {
+	if err := json.Unmarshal(b, &catalog); err != nil {
 		return nil, fmt.Errorf("a2ui: failed to read catalog file %q: %w", path, err)
 	}
 	if catalog.Components == nil {
@@ -123,7 +127,7 @@ func resolveCatalog(g *genkit.Genkit, catalog *Catalog, catalogID string) (*Cata
 		id = DefaultCatalogID
 	}
 	if g != nil {
-		if v := genkit.LookupValue(g, catalogRegistryKey(id)); v != nil {
+		if v := g.LookupValue(catalogRegistryKey(id)); v != nil {
 			if c, ok := v.(*Catalog); ok {
 				return c, nil
 			}

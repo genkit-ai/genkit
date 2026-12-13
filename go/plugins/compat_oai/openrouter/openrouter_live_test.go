@@ -19,12 +19,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/openrouter"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
+	"genkit.dev/genkit/plugins/compat_oai/openrouter"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/internal/oailive"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 )
 
@@ -73,9 +72,8 @@ func TestPluginLive(t *testing.T) {
 	// deprecated and does nothing, so the only check that the accounting
 	// still arrives is against the real API.
 	t.Run("cost reported", func(t *testing.T) {
-		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModel(openrouter.ModelRef(chatModel, nil)),
-			ai.WithPrompt("Name one primary color. Answer with the word alone."),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(openrouter.ModelRef(chatModel, nil)),
+			genkit.WithPrompt("Name one primary color. Answer with the word alone."),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -94,15 +92,15 @@ func TestPluginLive(t *testing.T) {
 			Provider: &openrouter.ProviderRouting{Only: []string{"not-a-provider"}},
 		})
 		for _, streaming := range []bool{false, true} {
-			opts := []ai.GenerateOption{
-				ai.WithModel(model),
-				ai.WithPrompt("Name one primary color. Answer with the word alone."),
+			opts := []genkit.GenerateOption{
+				genkit.WithModel(model),
+				genkit.WithPrompt("Name one primary color. Answer with the word alone."),
 			}
 			if streaming {
-				opts = append(opts, ai.WithStreaming(
-					func(context.Context, *ai.ModelResponseChunk) error { return nil }))
+				opts = append(opts, genkit.WithStreaming(
+					func(context.Context, *genkit.ModelResponseChunk) error { return nil }))
 			}
-			resp, err := genkit.Generate(t.Context(), g, opts...)
+			resp, err := g.Generate(t.Context(), opts...)
 			if err == nil {
 				t.Fatalf("Generate(streaming %v) error = nil, want the request refused (response %+v)", streaming, resp)
 			}
@@ -145,9 +143,8 @@ func TestPluginLive(t *testing.T) {
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
-				resp, err := genkit.Generate(t.Context(), g,
-					ai.WithModel(openrouter.ModelRef(chatModel, config)),
-					ai.WithPrompt("Name one primary color. Answer with the word alone."),
+				resp, err := g.Generate(t.Context(), genkit.WithModel(openrouter.ModelRef(chatModel, config)),
+					genkit.WithPrompt("Name one primary color. Answer with the word alone."),
 				)
 				if err != nil {
 					t.Fatalf("Generate() error = %v", err)

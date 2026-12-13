@@ -982,7 +982,11 @@ class GenerateActionOptions(GenkitModel):
     output: GenerateActionOutputConfig | None = None
     resume: Resume | None = None
     return_tool_requests: bool | None = None
+    # Mirrors the shared schema.
+    fail_on_tool_error: bool | None = None
     max_turns: float | None = None
+    # Mirrors the shared schema.
+    max_tool_concurrency: float | None = None
     step_name: str | None = None
     use: list[MiddlewareRef] | None = None
 

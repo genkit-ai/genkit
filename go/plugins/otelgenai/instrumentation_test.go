@@ -30,11 +30,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
+	"genkit.dev/genkit/v2/tracing"
 )
 
 // setup installs an in-memory OTel span recorder and configures the GenAI
@@ -82,21 +82,21 @@ func spanNames(sr *tracetest.SpanRecorder) []string {
 	return names
 }
 
-func modelRequest() *ai.ModelRequest {
-	return &ai.ModelRequest{
-		Messages: []*ai.Message{
-			ai.NewSystemTextMessage("be nice"),
-			ai.NewUserTextMessage("hello"),
+func modelRequest() *genkit.ModelRequest {
+	return &genkit.ModelRequest{
+		Messages: []*genkit.Message{
+			genkit.NewSystemTextMessage("be nice"),
+			genkit.NewUserTextMessage("hello"),
 		},
-		Config: &ai.GenerationCommonConfig{Temperature: 0.5, MaxOutputTokens: 100},
+		Config: map[string]any{"temperature": 0.5, "maxOutputTokens": 100},
 	}
 }
 
-func modelResponse() *ai.ModelResponse {
-	return &ai.ModelResponse{
-		Message:      ai.NewModelTextMessage("hi there"),
-		FinishReason: ai.FinishReasonStop,
-		Usage:        &ai.GenerationUsage{InputTokens: 3, OutputTokens: 7},
+func modelResponse() *genkit.ModelResponse {
+	return &genkit.ModelResponse{
+		Message:      genkit.NewModelTextMessage("hi there"),
+		FinishReason: genkit.FinishReasonStop,
+		Usage:        &genkit.GenerationUsage{InputTokens: 3, OutputTokens: 7},
 	}
 }
 
@@ -106,7 +106,7 @@ func TestModelSpan(t *testing.T) {
 	_, err := tracing.RunInNewSpan(context.Background(),
 		&tracing.SpanMetadata{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model"},
 		modelRequest(),
-		func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) {
+		func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) {
 			return modelResponse(), nil
 		})
 	if err != nil {
@@ -147,15 +147,15 @@ func TestModelSpan(t *testing.T) {
 func TestModelSpanToolCallsFinishReason(t *testing.T) {
 	sr := setup(t, &Options{})
 
-	resp := &ai.ModelResponse{
-		Message: ai.NewMessage(ai.RoleModel, nil,
-			ai.NewToolRequestPart(&ai.ToolRequest{Name: "getWeather"})),
-		FinishReason: ai.FinishReasonStop,
+	resp := &genkit.ModelResponse{
+		Message: genkit.NewMessage(genkit.RoleModel, nil,
+			genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "getWeather"})),
+		FinishReason: genkit.FinishReasonStop,
 	}
 	_, err := tracing.RunInNewSpan(context.Background(),
 		&tracing.SpanMetadata{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model"},
 		modelRequest(),
-		func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) {
+		func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) {
 			return resp, nil
 		})
 	if err != nil {
@@ -261,14 +261,14 @@ func TestCaptureActionIORedactsInlineMedia(t *testing.T) {
 	sr := setup(t, &Options{CaptureActionIO: true})
 	payload := strings.Repeat("QUJD", 1000) // 4000 base64 chars, 3000 bytes
 	img := "data:image/png;base64," + payload
-	req := &ai.ModelRequest{Messages: []*ai.Message{
-		ai.NewUserMessage(ai.NewTextPart("describe"), ai.NewMediaPart("image/png", img)),
+	req := &genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserMessage(genkit.NewTextPart("describe"), genkit.NewMediaPart("image/png", img)),
 	}}
-	resp := &ai.ModelResponse{Message: ai.NewModelMessage(ai.NewMediaPart("image/png", img))}
+	resp := &genkit.ModelResponse{Message: genkit.NewModelMessage(genkit.NewMediaPart("image/png", img))}
 	_, err := tracing.RunInNewSpan(context.Background(),
 		&tracing.SpanMetadata{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model"},
 		req,
-		func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) { return resp, nil })
+		func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) { return resp, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestModelSpanError(t *testing.T) {
 	_, err := tracing.RunInNewSpan(context.Background(),
 		&tracing.SpanMetadata{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model"},
 		modelRequest(),
-		func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) {
+		func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) {
 			return nil, wantErr
 		})
 	if !errors.Is(err, wantErr) {
@@ -343,15 +343,15 @@ func TestErrorTypeIsStatusName(t *testing.T) {
 func TestModelSpanPartialResponse(t *testing.T) {
 	sr := setup(t, &Options{ContentCapturingMode: SpanOnly, CaptureActionIO: true})
 
-	resp := &ai.ModelResponse{
-		Message:      ai.NewModelTextMessage("not json"),
-		FinishReason: ai.FinishReasonOther,
-		Usage:        &ai.GenerationUsage{InputTokens: 2000, OutputTokens: 100},
+	resp := &genkit.ModelResponse{
+		Message:      genkit.NewModelTextMessage("not json"),
+		FinishReason: genkit.FinishReasonOther,
+		Usage:        &genkit.GenerationUsage{InputTokens: 2000, OutputTokens: 100},
 	}
 	_, err := tracing.RunInNewSpan(context.Background(),
 		&tracing.SpanMetadata{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model"},
 		modelRequest(),
-		func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) {
+		func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) {
 			return resp, status.Errorf(status.ErrInvalidOutput, "invalid output")
 		})
 	if err == nil {
@@ -397,7 +397,7 @@ func TestGenericSpanErrorOmitsNilOutput(t *testing.T) {
 	_, _ = tracing.RunInNewSpan(context.Background(),
 		&tracing.SpanMetadata{Name: "myFlow", Type: "action", Subtype: "flow"},
 		"in",
-		func(ctx context.Context, _ string) (*ai.ModelResponse, error) { return nil, errors.New("boom") })
+		func(ctx context.Context, _ string) (*genkit.ModelResponse, error) { return nil, errors.New("boom") })
 	if _, ok := attrMap(findSpan(t, sr, "myFlow"))[genai.AttrGenkitOutput]; ok {
 		t.Error("genkit.output should be absent for a nil output")
 	}
@@ -406,7 +406,7 @@ func TestGenericSpanErrorOmitsNilOutput(t *testing.T) {
 func runTool(t *testing.T, name string) {
 	t.Helper()
 	_, err := tracing.RunInNewSpan(context.Background(),
-		&tracing.SpanMetadata{Name: name, Type: "action", Subtype: string(api.ActionTypeToolV2)},
+		&tracing.SpanMetadata{Name: name, Type: "action", Subtype: string(action.TypeToolV2)},
 		"in",
 		func(ctx context.Context, _ string) (string, error) { return "out", nil })
 	if err != nil {
@@ -419,7 +419,7 @@ func runModel(t *testing.T) {
 	_, err := tracing.RunInNewSpan(context.Background(),
 		&tracing.SpanMetadata{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model"},
 		modelRequest(),
-		func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) {
+		func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) {
 			return modelResponse(), nil
 		})
 	if err != nil {
@@ -436,7 +436,7 @@ func TestChildSpansNestUnderParent(t *testing.T) {
 		&tracing.SpanMetadata{Name: "myFlow", Type: "action", Subtype: "flow"}, "in",
 		func(ctx context.Context, _ string) (string, error) {
 			return tracing.RunInNewSpan(ctx,
-				&tracing.SpanMetadata{Name: "lookup", Type: "action", Subtype: string(api.ActionTypeToolV2)}, "in",
+				&tracing.SpanMetadata{Name: "lookup", Type: "action", Subtype: string(action.TypeToolV2)}, "in",
 				func(ctx context.Context, _ string) (string, error) { return "out", nil })
 		})
 	if err != nil {
@@ -461,7 +461,7 @@ func TestModelSpanPanicRecordsError(t *testing.T) {
 		_, _ = tracing.RunInNewSpan(context.Background(),
 			&tracing.SpanMetadata{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model"},
 			modelRequest(),
-			func(ctx context.Context, _ *ai.ModelRequest) (*ai.ModelResponse, error) { panic("kaboom") })
+			func(ctx context.Context, _ *genkit.ModelRequest) (*genkit.ModelResponse, error) { panic("kaboom") })
 	}()
 
 	span := findSpan(t, sr, "chat gemini-flash-latest")

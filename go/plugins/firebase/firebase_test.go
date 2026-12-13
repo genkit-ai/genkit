@@ -21,7 +21,7 @@ import (
 	"testing"
 
 	firebasev4 "firebase.google.com/go/v4"
-	"github.com/firebase/genkit/go/internal"
+	"genkit.dev/genkit/v2"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -30,11 +30,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-/*
-  - Pre-requisites to run this test:
-
-Same as that in retriever_test.go
-*/
 func TestInit(t *testing.T) {
 	t.Parallel()
 
@@ -113,7 +108,7 @@ func TestDefaultAppOptionsSetUserAgent(t *testing.T) {
 	}
 	md := <-mdc
 	// gRPC appends its own token, e.g. "genkit-go/1.2.3 grpc-go/1.73.0".
-	want := "genkit-go/" + internal.Version + " "
+	want := "genkit-go/" + genkit.Version() + " "
 	if ua := md.Get("user-agent"); len(ua) != 1 || !strings.HasPrefix(ua[0], want) {
 		t.Errorf("user-agent = %q, want prefix %q", ua, want)
 	}

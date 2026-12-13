@@ -29,19 +29,21 @@ compatible endpoint, such as DeepSeek's beta endpoint.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/deepseek"
+    "genkit.dev/genkit/v2"
+    "genkit.dev/genkit/plugins/compat_oai/deepseek"
 )
 
 ctx := context.Background()
 plugin := &deepseek.DeepSeek{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
-    genkit.WithDefaultModel("deepseek/deepseek-v4-flash"),
+    genkit.WithDefaultModelName("deepseek/deepseek-v4-flash"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 DeepSeek's `reasoning_content` output is returned as Genkit reasoning parts and
@@ -65,11 +67,11 @@ accepts plus its thinking controls, `thinking` for the mode and
 default, so turning it off is the common case:
 
 ```go
-response, err := genkit.Generate(ctx, g,
-    ai.WithModel(deepseek.ModelRef("deepseek-v4-flash", &deepseek.ChatConfig{
+response, err := g.Generate(ctx,
+    genkit.WithModel(deepseek.ModelRef("deepseek-v4-flash", &deepseek.ChatConfig{
         Thinking: &deepseek.ThinkingConfig{Type: deepseek.ThinkingTypeDisabled},
     })),
-    ai.WithPrompt("Answer concisely."),
+    genkit.WithPrompt("Answer concisely."),
 )
 ```
 
@@ -91,11 +93,11 @@ to partition that cache per end user, so users neither read nor evict each
 other's cached prefixes:
 
 ```go
-response, err := genkit.Generate(ctx, g,
-    ai.WithModel(deepseek.ModelRef("deepseek-v4-flash", &deepseek.ChatConfig{
+response, err := g.Generate(ctx,
+    genkit.WithModel(deepseek.ModelRef("deepseek-v4-flash", &deepseek.ChatConfig{
         UserID: "tenant-42",
     })),
-    ai.WithPrompt("Answer concisely."),
+    genkit.WithPrompt("Answer concisely."),
 )
 ```
 

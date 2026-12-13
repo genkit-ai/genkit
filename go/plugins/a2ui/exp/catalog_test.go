@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package a2uix
 
 import (
 	"context"
@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/genkit"
+	"genkit.dev/genkit/v2"
 )
 
 func TestRenderCatalogInstructionsBasic(t *testing.T) {
@@ -71,7 +71,7 @@ func TestRenderCatalogInstructionsCustomNoInputs(t *testing.T) {
 }
 
 func TestLoadCatalogFile(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	dir := t.TempDir()
 	path := filepath.Join(dir, "catalog.json")
 	content := `{"id":"https://x/c.json","components":[{"name":"Text","description":"d","props":"p"}]}`
@@ -92,7 +92,7 @@ func TestLoadCatalogFile(t *testing.T) {
 
 	// It must be registered under the a2ui-catalog value type so tooling can
 	// enumerate it (GET /api/values?type=a2ui-catalog).
-	v := genkit.LookupValue(g, catalogRegistryKey("https://x/c.json"))
+	v := g.LookupValue(catalogRegistryKey("https://x/c.json"))
 	if v == nil {
 		t.Fatal("catalog was not registered in the registry")
 	}
@@ -102,7 +102,7 @@ func TestLoadCatalogFile(t *testing.T) {
 }
 
 func TestLoadCatalogFileErrors(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	if _, err := LoadCatalogFile(g, filepath.Join(t.TempDir(), "missing.json")); err == nil {
 		t.Error("expected error for missing file")
 	}
@@ -118,7 +118,7 @@ func TestLoadCatalogFileErrors(t *testing.T) {
 }
 
 func TestLoadCatalogIdempotent(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	c := &Catalog{ID: "https://x/dup.json", Components: []CatalogComponent{{Name: "Text", Description: "d", Props: "p"}}}
 	if err := LoadCatalog(g, c); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestLoadCatalogIdempotent(t *testing.T) {
 }
 
 func TestListValuesSurfacesCatalog(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	if err := RegisterBasicCatalog(g); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestListValuesSurfacesCatalog(t *testing.T) {
 	// by the a2ui-catalog prefix.
 	prefix := "/" + CatalogValueType + "/"
 	found := map[string]bool{}
-	for key := range genkit.ListValues(g) {
+	for key := range g.ListValues() {
 		if strings.HasPrefix(key, prefix) {
 			found[strings.TrimPrefix(key, prefix)] = true
 		}
@@ -157,7 +157,7 @@ func TestListValuesSurfacesCatalog(t *testing.T) {
 }
 
 func TestResolveCatalog(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	custom := &Catalog{ID: "https://x/res.json", Components: []CatalogComponent{{Name: "Banner", Description: "b", Props: "p"}}}
 	if err := LoadCatalog(g, custom); err != nil {
 		t.Fatal(err)

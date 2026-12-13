@@ -124,6 +124,48 @@ func TestExtractItems(t *testing.T) {
 			wantItems:  []any{map[string]any{"name": "John"}},
 			wantCursor: 27,
 		},
+		{
+			name:       "string array",
+			input:      `["alpha", "beta\"x", "gamma"]`,
+			cursor:     0,
+			wantItems:  []any{"alpha", `beta"x`, "gamma"},
+			wantCursor: 28,
+		},
+		{
+			name:       "partial string array holds incomplete string",
+			input:      `["alpha", "be`,
+			cursor:     0,
+			wantItems:  []any{"alpha"},
+			wantCursor: 8,
+		},
+		{
+			name:       "number, boolean, and null array",
+			input:      `[1, -2.5, true, false, null]`,
+			cursor:     0,
+			wantItems:  []any{float64(1), float64(-2.5), true, false, nil},
+			wantCursor: 27,
+		},
+		{
+			name:       "partial number held until delimiter",
+			input:      `[1, 2`,
+			cursor:     0,
+			wantItems:  []any{float64(1)},
+			wantCursor: 2,
+		},
+		{
+			name:       "nested array",
+			input:      `[[1, 2], [3, [4]]]`,
+			cursor:     0,
+			wantItems:  []any{[]any{float64(1), float64(2)}, []any{float64(3), []any{float64(4)}}},
+			wantCursor: 17,
+		},
+		{
+			name:       "prose without array keeps cursor at zero",
+			input:      `Here is the list: `,
+			cursor:     0,
+			wantItems:  []any{},
+			wantCursor: 0,
+		},
 	}
 
 	for _, tt := range tests {

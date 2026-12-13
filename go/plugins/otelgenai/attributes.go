@@ -20,14 +20,13 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/plugins/otelgenai/internal/genai"
+	"genkit.dev/genkit/v2"
 )
 
 // Config keys per gen_ai.request.* attribute, in lookup order. Configs arrive
-// as Genkit's GenerationCommonConfig or as a provider SDK's native type, so
-// both the camelCase Genkit/Gemini names and the snake_case wire names of the
-// Anthropic and OpenAI SDKs are recognized.
+// as provider SDK native types or maps, so both camelCase (Gemini) and
+// snake_case (Anthropic, OpenAI) wire names are recognized.
 var (
 	keysTemperature      = []string{"temperature"}
 	keysTopP             = []string{"topP", "top_p"}
@@ -43,7 +42,7 @@ var (
 // requestConfigAttributes maps a model request's config to gen_ai.request.*
 // attributes. A param is recorded whenever the config carries it, including
 // an explicit 0 (e.g. temperature 0 for deterministic sampling).
-func requestConfigAttributes(request *ai.ModelRequest) []attribute.KeyValue {
+func requestConfigAttributes(request *genkit.ModelRequest) []attribute.KeyValue {
 	var attrs []attribute.KeyValue
 	cfg := configMap(request.Config)
 	addFloat := func(attr string, keys []string) {
@@ -84,7 +83,7 @@ func requestConfigAttributes(request *ai.ModelRequest) []attribute.KeyValue {
 }
 
 // addResponseAttributes records finish reasons and token usage on the span.
-func addResponseAttributes(span oteltrace.Span, response *ai.ModelResponse, failed bool) {
+func addResponseAttributes(span oteltrace.Span, response *genkit.ModelResponse, failed bool) {
 	if reasons := resolveFinishReasons(response, failed); len(reasons) > 0 {
 		span.SetAttributes(attribute.StringSlice(genai.AttrResponseFinishReasons, reasons))
 	}
@@ -110,7 +109,7 @@ func addResponseAttributes(span oteltrace.Span, response *ai.ModelResponse, fail
 // resolveFinishReasons maps the response finish reason to the GenAI vocabulary.
 // A turn ending in tool calls reports tool_calls, following the OpenAI GenAI
 // profile: it is the more informative signal for consumers.
-func resolveFinishReasons(response *ai.ModelResponse, failed bool) []string {
+func resolveFinishReasons(response *genkit.ModelResponse, failed bool) []string {
 	if response == nil {
 		return []string{genai.MapFinishReason("", failed)}
 	}

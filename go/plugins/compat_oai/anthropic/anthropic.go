@@ -24,10 +24,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -123,7 +122,7 @@ func (c ChatConfig) ApplyToChatCompletion(params *openai.ChatCompletionNewParams
 // https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk
 // and https://platform.claude.com/docs/en/build-with-claude/structured-outputs.
 var (
-	multimodal = ai.ModelSupports{
+	multimodal = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		ToolChoice: true,
@@ -131,14 +130,14 @@ var (
 		Media:      true,
 		Output:     []string{"text"},
 	}
-	multimodalConstrained = ai.ModelSupports{
+	multimodalConstrained = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		ToolChoice:  true,
 		SystemRole:  true,
 		Media:       true,
 		Output:      []string{"text", "array", "enum"},
-		Constrained: ai.ConstrainedSupportAll,
+		Constrained: genkit.ConstrainedSupportAll,
 	}
 )
 
@@ -149,12 +148,12 @@ var mediaTypes = []string{"image/*"}
 
 // claudeModel builds a curated entry with the structured-output capability set
 // and a stable stage. versions lists the IDs the version config field accepts.
-func claudeModel(label string, versions ...string) ai.ModelOptions {
-	return ai.ModelOptions{
+func claudeModel(label string, versions ...string) genkit.ModelOptions {
+	return genkit.ModelOptions{
 		Label:    label,
 		Supports: &multimodalConstrained,
 		Versions: versions,
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	}
 }
 
@@ -171,7 +170,7 @@ func claudeModel(label string, versions ...string) ai.ModelOptions {
 //
 // Catalog: https://platform.claude.com/docs/en/models/overview
 // Retirements: https://platform.claude.com/docs/en/about-claude/model-deprecations
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	"claude-fable-5-2":          claudeModel("Claude Fable 5.2", "claude-fable-5-2"),
 	"claude-fable-5-1":          claudeModel("Claude Fable 5.1", "claude-fable-5-1"),
 	"claude-fable-5":            claudeModel("Claude Fable 5", "claude-fable-5"),
@@ -193,10 +192,10 @@ var supportedModels = map[string]ai.ModelOptions{
 // generation: the base URL can point at a gateway serving models that predate
 // Structured Outputs, and schema instructions in the prompt work on every
 // Claude model.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Supports: &multimodal,
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 type Anthropic struct {
@@ -222,8 +221,8 @@ type Anthropic struct {
 	// plugin resolves, most often for a model released after this version of
 	// the plugin.
 	//
-	//	&anthropic.Anthropic{Models: map[string]ai.ModelOptions{
-	//		"claude-haiku-4-5-20251001": {Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	//	&anthropic.Anthropic{Models: map[string]genkit.ModelOptions{
+	//		"claude-haiku-4-5-20251001": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -232,7 +231,7 @@ type Anthropic struct {
 	// ones [Anthropic.ListActions] advertises and [Anthropic.ResolveAction] builds,
 	// which is the way to describe a curated model differently: Init has
 	// already registered those and nothing can re-register them.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 }
@@ -242,7 +241,7 @@ func (a *Anthropic) Name() string {
 	return provider
 }
 
-func (a *Anthropic) Init(ctx context.Context) []api.Action {
+func (a *Anthropic) Init(ctx context.Context) ([]action.Any, error) {
 	url := os.Getenv("ANTHROPIC_BASE_URL")
 	if url == "" {
 		url = baseURL
@@ -277,18 +276,21 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 	a.openAICompatible.MediaTypes = mediaTypes
 	a.openAICompatible.Opts = a.Opts
 	a.openAICompatible.ListModels = listClaudeModels
-	actions := a.openAICompatible.Init(ctx)
+	actions, err := a.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	// define default models
 	for model := range supportedModels {
 		actions = append(actions, a.newModel(model, a.modelOptions(model)))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Claude model without registering it.
-func (a *Anthropic) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (a *Anthropic) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	return compat_oai.NewChatModel[ChatConfig](&a.openAICompatible, id, opts)
 }
 
@@ -299,7 +301,7 @@ func (a *Anthropic) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
 // Every path that describes a model goes through this one, which is what
 // makes a caller's entry authoritative whether Init, ListActions or
 // ResolveAction gets there first.
-func (a *Anthropic) modelOptions(id string) ai.ModelOptions {
+func (a *Anthropic) modelOptions(id string) genkit.ModelOptions {
 	return compat_oai.ModelOptionsFor(provider, id, supportedModels, dynamicModelOptions, a.Models)
 }
 
@@ -307,35 +309,13 @@ func (a *Anthropic) modelOptions(id string) ai.ModelOptions {
 // the config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(anthropic.ModelRef("claude-haiku-4-5-20251001", &anthropic.ChatConfig{
+//	genkit.WithModel(anthropic.ModelRef("claude-haiku-4-5-20251001", &anthropic.ChatConfig{
 //		MaxOutputTokens: 1024,
 //	}))
 //
 // id is the model ID, with or without the provider prefix.
-func ModelRef(id string, config *ChatConfig) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
-}
-
-// DefineModel builds a Claude model and returns it, without registering it.
-//
-// Deprecated: describe the model through [Anthropic.Models] instead. This
-// method builds the model and registers nothing, so the result carries only
-// the model's name: generation resolves a model from that name and serves the
-// request with the capabilities the plugin resolves, not the ones passed
-// here. An entry in Models reaches both paths.
-func (a *Anthropic) DefineModel(id string, opts ai.ModelOptions) ai.Model {
-	return a.newModel(id, opts)
-}
-
-// Model returns a previously registered model.
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass
-// ai.WithModelName("anthropic/claude-haiku-4-5-20251001") or, to carry config
-// with it, [ModelRef]. Use [genkit.LookupModel] when the action itself is what
-// you need.
-func (a *Anthropic) Model(g *genkit.Genkit, id string) ai.Model {
-	return genkit.LookupModel(g, compat_oai.ActionName(provider, id))
+func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // listClaudeModels pages through the models list. It is a native Anthropic
@@ -373,12 +353,12 @@ func listClaudeModels(ctx context.Context, client *openai.Client) ([]string, err
 
 // ListActions lists the Claude models the configured endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (a *Anthropic) ListActions(ctx context.Context) []api.ActionDesc {
+func (a *Anthropic) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &a.openAICompatible, a.modelOptions)
 }
 
 // ResolveAction dynamically builds a Claude model, described by the plugin's
 // config schema and capabilities.
-func (a *Anthropic) ResolveAction(atype api.ActionType, id string) api.Action {
+func (a *Anthropic) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&a.openAICompatible, atype, id, a.modelOptions)
 }

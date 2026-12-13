@@ -17,13 +17,14 @@ package zai
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"genkit.dev/genkit/plugins/compat_oai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -158,7 +159,7 @@ func (c ChatConfig) ApplyToChatCompletion(params *openai.ChatCompletionNewParams
 // only, not json_schema, so a schema reaches the model as prompt
 // instructions. See https://docs.z.ai/api-reference/llm/chat-completion.
 var (
-	textOnly = ai.ModelSupports{
+	textOnly = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		SystemRole: true,
@@ -166,7 +167,7 @@ var (
 		ToolChoice: false,
 		Output:     []string{"text", "json"},
 	}
-	multimodal = ai.ModelSupports{
+	multimodal = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		SystemRole: true,
@@ -183,7 +184,7 @@ var (
 // and an undeclared list leaves config version pinning unconstrained.
 //
 // Catalog: https://docs.z.ai/guides/overview/pricing
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	// GLM 5.4 takes text, image, video, and file input. See
 	// https://docs.z.ai/guides/llm/glm-5.4.
 	"glm-5.4":             {Label: "Z.ai GLM 5.4", Supports: &multimodal},
@@ -216,10 +217,10 @@ var supportedModels = map[string]ai.ModelOptions{
 
 // dynamicModelOptions is advertised for GLM models that resolve dynamically
 // rather than appearing in supportedModels.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Supports: &textOnly,
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // ZAI configures the Z.ai GLM plugin.
@@ -239,8 +240,8 @@ type ZAI struct {
 	// plugin resolves, most often for a model released after this version of
 	// the plugin.
 	//
-	//	&zai.ZAI{Models: map[string]ai.ModelOptions{
-	//		"glm-5.1": {Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	//	&zai.ZAI{Models: map[string]genkit.ModelOptions{
+	//		"glm-5.1": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -249,7 +250,7 @@ type ZAI struct {
 	// ones [ZAI.ListActions] advertises and [ZAI.ResolveAction] builds,
 	// which is the way to describe a curated model differently: Init has
 	// already registered those and nothing can re-register them.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 }
@@ -260,7 +261,7 @@ func (z *ZAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (z *ZAI) Init(ctx context.Context) []api.Action {
+func (z *ZAI) Init(ctx context.Context) ([]action.Any, error) {
 	baseURL := os.Getenv("ZAI_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -271,7 +272,7 @@ func (z *ZAI) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("ZAI_API_KEY")
 	}
 	if apiKey == "" {
-		panic("zai plugin initialization failed: apiKey is required")
+		return nil, errors.New("zai plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -283,16 +284,19 @@ func (z *ZAI) Init(ctx context.Context) []api.Action {
 	z.openAICompatible.Provider = provider
 	z.openAICompatible.ClassifyError = classifyError
 	z.openAICompatible.Opts = opts
-	actions := z.openAICompatible.Init(ctx)
+	actions, err := z.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, z.newModel(model, z.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a GLM model without registering it.
-func (z *ZAI) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (z *ZAI) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	return compat_oai.NewChatModel[ChatConfig](&z.openAICompatible, id, opts)
 }
 
@@ -303,7 +307,7 @@ func (z *ZAI) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
 // Every path that describes a model goes through this one, which is what
 // makes a caller's entry authoritative whether Init, ListActions or
 // ResolveAction gets there first.
-func (z *ZAI) modelOptions(id string) ai.ModelOptions {
+func (z *ZAI) modelOptions(id string) genkit.ModelOptions {
 	return compat_oai.ModelOptionsFor(provider, id, supportedModels, dynamicModelOptions, z.Models)
 }
 
@@ -311,24 +315,24 @@ func (z *ZAI) modelOptions(id string) ai.ModelOptions {
 // config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
+//	genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
 //		Thinking: &zai.ThinkingConfig{Type: "enabled"},
 //	}))
 //
 // id is the model ID, with or without the provider prefix.
-func ModelRef(id string, config *ChatConfig) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
+func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // ListActions lists the models the configured Z.ai endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (z *ZAI) ListActions(ctx context.Context) []api.ActionDesc {
+func (z *ZAI) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &z.openAICompatible, z.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the Z.ai endpoint,
 // described by the plugin's config schema and capabilities.
-func (z *ZAI) ResolveAction(atype api.ActionType, id string) api.Action {
+func (z *ZAI) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&z.openAICompatible, atype, id, z.modelOptions)
 }
 

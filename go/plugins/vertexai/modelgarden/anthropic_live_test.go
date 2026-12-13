@@ -19,11 +19,11 @@ package modelgarden_test
 import (
 	"testing"
 
+	"genkit.dev/genkit/plugins/internal/anthropiclive"
+	"genkit.dev/genkit/plugins/internal/livetest"
+	"genkit.dev/genkit/plugins/vertexai/modelgarden"
+	"genkit.dev/genkit/v2"
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/internal/anthropic/anthropiclive"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
 )
 
 // vertexEnv gates a Model Garden live test on the project and location the
@@ -40,8 +40,8 @@ func TestAnthropicLive(t *testing.T) {
 
 	const model = "vertexai/claude-haiku-4-5"
 	anthropiclive.Run(t, g, livetest.Suite{
-		Model: ai.NewModelRef(model, nil),
-		ReasoningModel: ai.NewModelRef(model, &anthropic.MessageNewParams{
+		Model: genkit.NewModelRef(model, nil),
+		ReasoningModel: genkit.NewModelRef(model, &anthropic.MessageNewParams{
 			MaxTokens: 4096,
 			Thinking: anthropic.ThinkingConfigParamUnion{
 				OfEnabled: &anthropic.ThinkingConfigEnabledParam{BudgetTokens: 2048},

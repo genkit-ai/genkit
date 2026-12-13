@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package firebasex
 
 import (
 	"context"
@@ -45,7 +45,7 @@ const (
 )
 
 // The options below follow the compile-time-checked pattern used by
-// [github.com/firebase/genkit/go/ai] options: each option carrier implements only
+// [genkit.dev/genkit/v2] options: each option carrier implements only
 // the apply method(s) for the services it is valid for, so passing an option to
 // the wrong constructor is a compile error (e.g. WithTTL is a stream-manager-only
 // option and cannot be passed to [NewFirestoreSessionStore]). Every option also

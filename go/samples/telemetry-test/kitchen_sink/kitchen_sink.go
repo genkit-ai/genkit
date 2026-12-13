@@ -20,11 +20,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/firebase"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"genkit.dev/genkit/plugins/firebase"
+	"genkit.dev/genkit/plugins/googlegenai"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/genkithttp"
 	"google.golang.org/genai"
 )
 
@@ -46,14 +45,17 @@ func main() {
 	})
 
 	// Initialize Genkit with plugins
-	g := genkit.Init(ctx, genkit.WithPlugins(
+	g, err := genkit.Init(ctx, genkit.WithPlugins(
 		&googlegenai.GoogleAI{},
 	))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define a tool for web search simulation - using struct input for model compatibility
-	searchTool := genkit.DefineTool(g, "webSearch",
+	searchTool := g.DefineTool("webSearch",
 		"Search the web for information about a topic",
-		func(ctx *ai.ToolContext, input SearchInput) (*SearchResult, error) {
+		func(ctx context.Context, input SearchInput) (*SearchResult, error) {
 			// Simulate search with some realistic results
 			return &SearchResult{
 				Title:   fmt.Sprintf("Search results for: %s", input.Query),
@@ -63,18 +65,17 @@ func main() {
 	)
 
 	// Flow 1: Text with Tools
-	genkit.DefineFlow(g, "textFlow", func(ctx context.Context, topic string) (string, error) {
+	g.DefineFlow("textFlow", func(ctx context.Context, topic string) (string, error) {
 		if topic == "" {
 			topic = "artificial intelligence"
 		}
 
-		searchResp, err := genkit.Generate(ctx, g,
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithTools(searchTool),
-			ai.WithConfig(&genai.GenerateContentConfig{
+		searchResp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithTools(searchTool),
+			genkit.WithConfig(&genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.7),
 			}),
-			ai.WithPrompt("Research information about %s. Use the webSearch tool to find relevant details.", topic))
+			genkit.WithPrompt("Research information about %s. Use the webSearch tool to find relevant details.", topic))
 		if err != nil {
 			return "", fmt.Errorf("research failed: %w", err)
 		}
@@ -87,21 +88,20 @@ func main() {
 		Prompt   string `json:"prompt,omitempty"`
 	}
 
-	genkit.DefineFlow(g, "imageFlow", func(ctx context.Context, req ImageRequest) (string, error) {
+	g.DefineFlow("imageFlow", func(ctx context.Context, req ImageRequest) (string, error) {
 		prompt := req.Prompt
 		if prompt == "" {
 			prompt = "Describe what you see in this image"
 		}
 
-		resp, err := genkit.Generate(ctx, g,
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithMessages(
-				ai.NewUserMessage(
-					ai.NewTextPart(prompt),
-					ai.NewMediaPart("", req.ImageURL),
+		resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithMessages(
+				genkit.NewUserMessage(
+					genkit.NewTextPart(prompt),
+					genkit.NewMediaPart("", req.ImageURL),
 				),
 			),
-			ai.WithConfig(&genai.GenerateContentConfig{
+			genkit.WithConfig(&genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.7),
 			}))
 		if err != nil {
@@ -111,16 +111,15 @@ func main() {
 	})
 
 	// Flow 3: Batch processing flow
-	genkit.DefineFlow(g, "batchFlow", func(ctx context.Context, topics []string) (map[string]string, error) {
+	g.DefineFlow("batchFlow", func(ctx context.Context, topics []string) (map[string]string, error) {
 		results := make(map[string]string)
 
 		for _, topic := range topics {
-			resp, err := genkit.Generate(ctx, g,
-				ai.WithModelName("googleai/gemini-flash-latest"),
-				ai.WithConfig(&genai.GenerateContentConfig{
+			resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+				genkit.WithConfig(&genai.GenerateContentConfig{
 					Temperature: genai.Ptr[float32](0.8),
 				}),
-				ai.WithPrompt("Generate a brief, interesting fact about %s", topic))
+				genkit.WithPrompt("Generate a brief, interesting fact about %s", topic))
 			if err != nil {
 				results[topic] = fmt.Sprintf("Error: %v", err)
 			} else {
@@ -152,13 +151,13 @@ func main() {
 	fmt.Println(`curl -X POST http://localhost:3400/batchFlow -H 'Content-Type: application/json' -d '{"data": ["AI", "robotics", "quantum"]}'`)
 
 	mux := http.NewServeMux()
-	for _, flow := range genkit.ListFlows(g) {
+	for _, flow := range g.ListFlows() {
 		fmt.Printf("Registered flow: %s\n", flow.Name())
-		mux.HandleFunc("POST /"+flow.Name(), genkit.Handler(flow))
+		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 	}
 
 	fmt.Println("\nAll telemetry modules active - check Google Cloud Console!")
-	if err := server.Start(ctx, "127.0.0.1:3400", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:3400", mux); err != nil {
 		log.Fatal(err)
 	}
 }
