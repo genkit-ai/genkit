@@ -1319,6 +1319,29 @@ describe('prompt', () => {
         ['Talk like a pirate.', 'hi Genkit']
       );
     });
+
+    it('passes input.default to resolver functions', async () => {
+      const hi = ai.definePrompt({
+        name: 'hiWithDefaultFn',
+        input: {
+          schema: z.object({
+            name: z.string(),
+            persona: z.string().optional(),
+          }),
+          default: { persona: 'pirate' },
+        },
+        system: async (input) => `Talk like a ${input.persona}.`,
+        prompt: async (input) => `hi ${input.name}`,
+      });
+
+      const { messages } = await hi.render({ name: 'Genkit' });
+
+      assert.ok(messages);
+      assert.deepStrictEqual(
+        messages.map((m) => m.content[0].text),
+        ['Talk like a pirate.', 'hi Genkit']
+      );
+    });
   });
 
   it('includes metadata expected by the dev ui', async () => {

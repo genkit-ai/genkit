@@ -119,13 +119,13 @@ export interface PromptConfig<
     schema?: I;
     jsonSchema?: JSONSchema7;
     /**
-     * Values for input fields the caller leaves out, used when the template
-     * (`system`, `prompt` or `messages` given as a string) is rendered. A
-     * value in the input wins. Set from `input.default` in a `.prompt`
-     * file. Applied after the input is validated, so it fills optional
-     * fields; a required field still has to be in the input.
+     * Values for input fields the caller leaves out, used when the prompt is
+     * rendered (string templates and resolver functions alike). A key set in
+     * the input wins. Set from `input.default` in a `.prompt` file. Applied
+     * after the input is validated, so it fills optional fields; a required
+     * field still has to be in the input.
      */
-    default?: Record<string, unknown>;
+    default?: Partial<InferOutput<I>>;
   };
   system?: string | Part | Part[] | PartsResolver<InferOutput<I>>;
   prompt?: string | Part | Part[] | PartsResolver<InferOutput<I>>;
@@ -286,12 +286,16 @@ function definePromptAsync<
         renderOptions = { ...renderOptions }; // make a copy, we will be trimming
         const session = getCurrentSession(registry);
         const resolvedOptions = await optionsPromise;
+        const inputWithDefaults = applyInputDefaults(
+          input,
+          resolvedOptions.input?.default
+        );
 
         // order of these matters:
         await renderSystemPrompt(
           registry,
           session,
-          input,
+          inputWithDefaults,
           messages,
           resolvedOptions,
           promptCache,
@@ -300,7 +304,7 @@ function definePromptAsync<
         await renderMessages(
           registry,
           session,
-          input,
+          inputWithDefaults,
           messages,
           resolvedOptions,
           renderOptions,
@@ -309,7 +313,7 @@ function definePromptAsync<
         await renderUserPrompt(
           registry,
           session,
-          input,
+          inputWithDefaults,
           messages,
           resolvedOptions,
           promptCache,
@@ -627,19 +631,16 @@ async function renderMessages<
           options.messages
         );
       }
-      const rendered = await promptCache.messages(
-        {
-          input,
-          context: {
-            ...(renderOptions?.context || getContext()),
-            state: session?.getCustom(),
-          },
-          messages: renderOptions?.messages?.map((m) =>
-            Message.parseData(m)
-          ) as DpMessage[],
+      const rendered = await promptCache.messages({
+        input,
+        context: {
+          ...(renderOptions?.context || getContext()),
+          state: session?.getCustom(),
         },
-        withInputDefaults(options.input?.default)
-      );
+        messages: renderOptions?.messages?.map((m) =>
+          Message.parseData(m)
+        ) as DpMessage[],
+      });
       messages.push(...(rendered.messages as MessageData[]));
     } else {
       messages.push(...options.messages);
@@ -756,14 +757,19 @@ function normalizeParts(parts: string | Part | Part[]): Part[] {
 }
 
 /**
- * The render options for a compiled template: dotprompt fills in input
- * fields the caller left out from `input.default` (a value in the input
- * wins).
+ * The input with `input.default` filled in for the keys it doesn't set (a
+ * key set in the input wins, as in dotprompt's own merge). Only an object
+ * input, or none, takes defaults; anything else is returned as is.
  */
-function withInputDefaults(
-  defaults: Record<string, unknown> | undefined
-): { input: { default: Record<string, unknown> } } | undefined {
-  return defaults ? { input: { default: defaults } } : undefined;
+function applyInputDefaults<T>(input: T, defaults: Partial<T> | undefined): T {
+  if (
+    !defaults ||
+    (input !== undefined &&
+      (typeof input !== 'object' || input === null || Array.isArray(input)))
+  ) {
+    return input;
+  }
+  return { ...defaults, ...input };
 }
 
 async function renderDotpromptToParts<
@@ -778,16 +784,13 @@ async function renderDotpromptToParts<
   options: PromptConfig<I, O, CustomOptions>,
   renderOptions: PromptGenerateOptions<O, CustomOptions> | undefined
 ): Promise<Part[]> {
-  const renderred = await promptFn(
-    {
-      input,
-      context: {
-        ...(renderOptions?.context || getContext()),
-        state: session?.getCustom(),
-      },
+  const renderred = await promptFn({
+    input,
+    context: {
+      ...(renderOptions?.context || getContext()),
+      state: session?.getCustom(),
     },
-    withInputDefaults(options.input?.default)
-  );
+  });
   if (renderred.messages.length !== 1) {
     throw new Error('parts tempate must produce only one message');
   }
