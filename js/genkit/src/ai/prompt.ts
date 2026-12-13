@@ -118,6 +118,14 @@ export interface PromptConfig<
   input?: {
     schema?: I;
     jsonSchema?: JSONSchema7;
+    /**
+     * Values for input fields the caller leaves out, used when the template
+     * (`system`, `prompt` or `messages` given as a string) is rendered. A
+     * value in the input wins. Set from `input.default` in a `.prompt`
+     * file. Applied after the input is validated, so it fills optional
+     * fields; a required field still has to be in the input.
+     */
+    default?: Record<string, unknown>;
   };
   system?: string | Part | Part[] | PartsResolver<InferOutput<I>>;
   prompt?: string | Part | Part[] | PartsResolver<InferOutput<I>>;
@@ -439,6 +447,7 @@ function promptMetadata(options: PromptConfig<any, any, any>) {
       config: options.config,
       input: {
         schema: options.input ? toJsonSchema(options.input) : undefined,
+        ...(options.input?.default ? { default: options.input.default } : {}),
       },
       name: withoutVariant(options.name),
       model: modelName(options.model),
@@ -618,16 +627,19 @@ async function renderMessages<
           options.messages
         );
       }
-      const rendered = await promptCache.messages({
-        input,
-        context: {
-          ...(renderOptions?.context || getContext()),
-          state: session?.getCustom(),
+      const rendered = await promptCache.messages(
+        {
+          input,
+          context: {
+            ...(renderOptions?.context || getContext()),
+            state: session?.getCustom(),
+          },
+          messages: renderOptions?.messages?.map((m) =>
+            Message.parseData(m)
+          ) as DpMessage[],
         },
-        messages: renderOptions?.messages?.map((m) =>
-          Message.parseData(m)
-        ) as DpMessage[],
-      });
+        withInputDefaults(options.input?.default)
+      );
       messages.push(...(rendered.messages as MessageData[]));
     } else {
       messages.push(...options.messages);
@@ -743,6 +755,17 @@ function normalizeParts(parts: string | Part | Part[]): Part[] {
   return [parts as Part];
 }
 
+/**
+ * The render options for a compiled template: dotprompt fills in input
+ * fields the caller left out from `input.default` (a value in the input
+ * wins).
+ */
+function withInputDefaults(
+  defaults: Record<string, unknown> | undefined
+): { input: { default: Record<string, unknown> } } | undefined {
+  return defaults ? { input: { default: defaults } } : undefined;
+}
+
 async function renderDotpromptToParts<
   I extends GenkitSchema = GenkitSchema,
   O extends GenkitSchema = GenkitSchema,
@@ -755,13 +778,16 @@ async function renderDotpromptToParts<
   options: PromptConfig<I, O, CustomOptions>,
   renderOptions: PromptGenerateOptions<O, CustomOptions> | undefined
 ): Promise<Part[]> {
-  const renderred = await promptFn({
-    input,
-    context: {
-      ...(renderOptions?.context || getContext()),
-      state: session?.getCustom(),
+  const renderred = await promptFn(
+    {
+      input,
+      context: {
+        ...(renderOptions?.context || getContext()),
+        state: session?.getCustom(),
+      },
     },
-  });
+    withInputDefaults(options.input?.default)
+  );
   if (renderred.messages.length !== 1) {
     throw new Error('parts tempate must produce only one message');
   }
@@ -946,6 +972,7 @@ function loadPrompt(
         },
         input: {
           jsonSchema: promptMetadata.input?.schema,
+          default: promptMetadata.input?.default,
         },
         metadata,
         maxTurns: promptMetadata.raw?.['maxTurns'],
