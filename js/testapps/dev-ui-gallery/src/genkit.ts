@@ -44,7 +44,7 @@ logger.setLogLevel('debug');
 // instance (its runtime ID otherwise).
 export const ai2 = genkit({
   name: 'Instance Two: Gemini platform API',
-  model: googleGenAI.model('gemini-3.8-flash'),
+  model: googleGenAI.model('gemini-4-hydrogen'),
   plugins: [googleGenAI({ enterprise: true, experimental_debugTraces: true })],
 });
 

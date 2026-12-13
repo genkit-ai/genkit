@@ -1384,7 +1384,7 @@ export const contextCompressionFlow = ai.defineFlow(
   },
   async () => {
     const response = await ai.generate({
-      model: googleGenAI.model('gemini-3.6-flash'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt:
         'Use getCityReport for Paris and for Tokyo, then tell me in one ' +
         'sentence which city is warmer.',
