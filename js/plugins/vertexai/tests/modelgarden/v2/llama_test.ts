@@ -85,11 +85,32 @@ describe('Llama request conversion', () => {
         type: 'function',
         function: {
           name: 'my_tool',
+          description: 'a tool',
           parameters: {
             type: 'object',
             properties: { foo: { type: 'string' } },
           },
         },
+      },
+    ]);
+  });
+
+  it('should omit an empty tool description', () => {
+    const genkitRequest: GenerateRequest<typeof LlamaConfigSchema> = {
+      messages: [{ role: 'user', content: [{ text: 'Hello' }] }],
+      tools: [
+        {
+          name: 'my_tool',
+          description: ' ',
+          inputSchema: { type: 'object' },
+        },
+      ],
+    };
+    const openAIRequest = toRequestBody(fakeModel, genkitRequest);
+    assert.deepStrictEqual(openAIRequest.tools, [
+      {
+        type: 'function',
+        function: { name: 'my_tool', parameters: { type: 'object' } },
       },
     ]);
   });
