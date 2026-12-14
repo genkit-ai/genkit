@@ -19,6 +19,7 @@ package genkit
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/internal/base"
@@ -181,6 +182,7 @@ func NewBackgroundModel[Config any](
 		o.Label = name
 	}
 	o.Supports = cloneModelSupports(o.Supports)
+	o.Versions = slices.Clone(o.Versions)
 
 	mopts := &ModelOptions{
 		ConfigSchema: o.ConfigSchema,

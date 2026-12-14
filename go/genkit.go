@@ -98,7 +98,11 @@ func FromContext(ctx context.Context) *Genkit {
 }
 
 func withGenkit(ctx context.Context, g *Genkit) context.Context {
-	return base.GenkitCtxKey.NewContext(ctx, g)
+	ctx = base.GenkitCtxKey.NewContext(ctx, g)
+	if g != nil {
+		ctx = base.SchemaLookupKey.NewContext(ctx, registrarAdapter{r: g.reg})
+	}
+	return ctx
 }
 
 // Genkit encapsulates a Genkit instance, providing access to its registry,
@@ -108,7 +112,8 @@ func withGenkit(ctx context.Context, g *Genkit) context.Context {
 // A Genkit instance is created using [Init] and stopped with [Genkit.Close] or
 // [Genkit.Shutdown].
 type Genkit struct {
-	reg *registry // Registry for actions, values, and other resources.
+	reg    *registry // Registry for actions, values, and other resources.
+	parent *Genkit   // Parent instance for child registries; nil on root.
 
 	// listFailing holds the names of the dynamic plugins whose last
 	// ListActions failed, so that a failure the Dev UI polls into is logged
@@ -127,7 +132,7 @@ type Genkit struct {
 var _ io.Closer = (*Genkit)(nil)
 
 func (g *Genkit) newChild() *Genkit {
-	return &Genkit{reg: g.reg.newChild()}
+	return &Genkit{reg: g.reg.newChild(), parent: g}
 }
 
 func (g *Genkit) isChild() bool {
@@ -1000,7 +1005,7 @@ func (g *Genkit) RegisterMiddlewares(descs ...*MiddlewareDesc) {
 		if d.buildFromJSON == nil {
 			panic(fmt.Sprintf("Genkit.RegisterMiddlewares: descriptor %q has no factory; construct it with NewMiddlewareDesc", d.Name))
 		}
-		g.reg.registerValue(base.MiddlewareRegistryPrefix+d.Name, d)
+		g.reg.registerValue(base.MiddlewareRegistryPrefix+d.Name, cloneMiddlewareDesc(d))
 	}
 }
 

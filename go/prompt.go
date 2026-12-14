@@ -209,6 +209,12 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 
 	p := newPromptHandle[In, Out, Stream](nil, g)
 	p.opts = *pOpts
+	p.opts.InputSchema = base.CloneMap(p.opts.InputSchema)
+	p.opts.OutputSchema = base.CloneMap(p.opts.OutputSchema)
+	p.opts.Config = base.CloneValue(p.opts.Config)
+	p.opts.DefaultInput = base.CloneMap(p.opts.DefaultInput)
+	p.opts.Use = cloneMiddlewareArgs(p.opts.Use)
+	p.opts.Metadata = nil
 
 	var modelName string
 	if pOpts.Model != nil {
@@ -237,7 +243,7 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 		resources = append(resources, value.Name())
 	}
 
-	metadata := p.opts.Metadata
+	metadata := maps.Clone(pOpts.Metadata)
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
@@ -245,7 +251,7 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 
 	baseName, variant := splitVariant(name)
 
-	use, err := configsToRefs(pOpts.commonGenOptions.Use)
+	use, err := configsToRefs(p.opts.Use)
 	if err != nil {
 		panic(fmt.Errorf("%s: error processing middleware: %w", ctor, err))
 	}
@@ -272,7 +278,9 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 		promptMetadata["variant"] = variant
 	}
 	if m, ok := metadata["prompt"].(map[string]any); ok {
+		m = maps.Clone(m)
 		maps.Copy(m, promptMetadata)
+		metadata["prompt"] = m
 	} else {
 		metadata["prompt"] = promptMetadata
 	}
@@ -598,11 +606,9 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 
 	r := p.g
 	if len(newTools) > 0 {
-		if !r.isChild() {
-			r = r.newChild()
-		}
+		r = r.newChild()
 		for _, t := range newTools {
-			t.registerTool(r)
+			t.registerDynamicTool(r)
 		}
 	}
 
@@ -760,30 +766,26 @@ func (p *Prompt[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMes
 // Desc returns a descriptor of the prompt with resolved schema references.
 func (p *Prompt[In, Out, Stream]) Desc() action.Desc {
 	desc := p.action.Desc()
-	descMeta := maps.Clone(desc.Metadata)
-	if promptMeta, ok := descMeta["prompt"].(map[string]any); ok {
-		promptMeta = maps.Clone(promptMeta)
+	if promptMeta, ok := desc.Metadata["prompt"].(map[string]any); ok {
 		if inputMeta, ok := promptMeta["input"].(map[string]any); ok {
-			inputMeta = maps.Clone(inputMeta)
 			if inputSchema, ok := inputMeta["schema"].(map[string]any); ok {
-				if resolved, err := resolveSchema(p.g.reg, inputSchema); err == nil {
-					inputMeta["schema"] = resolved
+				if _, hasRef := inputSchema["$ref"].(string); hasRef {
+					if resolved, err := resolveSchema(p.g.reg, inputSchema); err == nil {
+						inputMeta["schema"] = base.CloneMap(resolved)
+					}
 				}
 			}
-			promptMeta["input"] = inputMeta
 		}
 		if outputMeta, ok := promptMeta["output"].(map[string]any); ok {
-			outputMeta = maps.Clone(outputMeta)
 			if outputSchema, ok := outputMeta["schema"].(map[string]any); ok {
-				if resolved, err := resolveSchema(p.g.reg, outputSchema); err == nil {
-					outputMeta["schema"] = resolved
+				if _, hasRef := outputSchema["$ref"].(string); hasRef {
+					if resolved, err := resolveSchema(p.g.reg, outputSchema); err == nil {
+						outputMeta["schema"] = base.CloneMap(resolved)
+					}
 				}
 			}
-			promptMeta["output"] = outputMeta
 		}
-		descMeta["prompt"] = promptMeta
 	}
-	desc.Metadata = descMeta
 	return desc
 }
 
@@ -895,6 +897,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 	if modelRef, ok := p.opts.Model.(ModelRef); ok && config == nil {
 		config = modelRef.Config()
 	}
+	config = base.CloneValue(config)
 
 	var modelName string
 	if p.opts.Model != nil {
@@ -905,6 +908,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "invalid output schema for prompt %q: %w", p.Name(), err)
 	}
+	outputSchema = base.CloneMap(outputSchema)
 
 	useRefs, err := configsToRefs(p.opts.Use)
 	if err != nil {

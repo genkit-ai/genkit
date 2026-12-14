@@ -578,6 +578,70 @@ func TestActionContextValue(t *testing.T) {
 	}
 }
 
+func TestActionDescBoundaryIsolation(t *testing.T) {
+	r := genkit.MustInit(context.Background())
+	r.RegisterSchema("SharedIn", map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"name": map[string]any{"type": "string"}},
+		"required":   []string{"name"},
+	})
+
+	meta := map[string]any{
+		"nested": map[string]any{"flag": true},
+		"tags":   []string{"a", "b"},
+	}
+	outSchema := map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"ok": map[string]any{"type": "boolean"}},
+	}
+	a := action.New(action.TypeCustom, "isolated", &action.Options{
+		Metadata:     meta,
+		InputSchema:  map[string]any{"$ref": "genkit:SharedIn"},
+		OutputSchema: outSchema,
+	}, func(ctx context.Context, in any) (any, error) { return in, nil })
+	r.RegisterActions(a)
+
+	// Mutate caller inputs after construction.
+	meta["nested"].(map[string]any)["flag"] = false
+	meta["tags"].([]string)[0] = "mutated"
+	outSchema["properties"].(map[string]any)["ok"].(map[string]any)["type"] = "integer"
+
+	desc1 := a.Desc()
+	if got := desc1.Metadata["nested"].(map[string]any)["flag"]; got != true {
+		t.Errorf("caller metadata mutation leaked into action: %v", got)
+	}
+	if got := desc1.Metadata["tags"].([]string)[0]; got != "a" {
+		t.Errorf("caller metadata slice mutation leaked into action: %v", got)
+	}
+	if got := desc1.OutputSchema["properties"].(map[string]any)["ok"].(map[string]any)["type"]; got != "boolean" {
+		t.Errorf("caller output schema mutation leaked into action: %v", got)
+	}
+
+	// Mutate returned Desc maps, including resolved registry schema.
+	desc1.Metadata["nested"].(map[string]any)["flag"] = false
+	desc1.Metadata["tags"].([]string)[0] = "mutated"
+	desc1.InputSchema["properties"].(map[string]any)["name"].(map[string]any)["type"] = "integer"
+	desc1.InputSchema["required"].([]string)[0] = "mutated"
+	desc1.OutputSchema["properties"].(map[string]any)["ok"].(map[string]any)["type"] = "string"
+
+	desc2 := a.Desc()
+	if got := desc2.Metadata["nested"].(map[string]any)["flag"]; got != true {
+		t.Errorf("Desc() metadata mutation leaked back into action: %v", got)
+	}
+	if got := desc2.Metadata["tags"].([]string)[0]; got != "a" {
+		t.Errorf("Desc() slice mutation leaked back into action: %v", got)
+	}
+	if got := desc2.InputSchema["properties"].(map[string]any)["name"].(map[string]any)["type"]; got != "string" {
+		t.Errorf("Desc() resolved input schema mutation leaked into registry: %v", got)
+	}
+	if got := desc2.InputSchema["required"].([]string)[0]; got != "name" {
+		t.Errorf("Desc() resolved input schema required slice mutation leaked into registry: %v", got)
+	}
+	if got := desc2.OutputSchema["properties"].(map[string]any)["ok"].(map[string]any)["type"]; got != "boolean" {
+		t.Errorf("Desc() output schema mutation leaked back into action: %v", got)
+	}
+}
+
 func defineAction[In, Out any](r *genkit.Genkit, name string, atype action.Type, metadata map[string]any, inputSchema map[string]any, fn action.Func[In, Out]) *action.Action[In, Out, struct{}] {
 	a := action.New(atype, name, &action.Options{Metadata: metadata, InputSchema: inputSchema}, fn)
 	r.RegisterActions(a)

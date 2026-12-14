@@ -412,3 +412,309 @@ func TestGeneratePipeline_EndToEnd(t *testing.T) {
 		t.Errorf("recorded approveAction spans = %d, want >= 2", len(rec.ByName("approveAction")))
 	}
 }
+
+// TestConcurrentDynamicAndMiddlewareTools exercises concurrent sharing of
+// unregistered tools, middleware-contributed tools (both unregistered and
+// registered), parallel nested Generate calls from inside tools, concurrent
+// partial/helper registration with child prompt rendering, and concurrent
+// Desc() mutation under -race.
+func TestConcurrentDynamicAndMiddlewareTools(t *testing.T) {
+	t.Parallel()
+	g := genkittest.MustInit(t)
+
+	g.RegisterSchema("TagPayload", map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"tag": map[string]any{"type": "string"}},
+		"required":   []string{"tag"},
+	})
+
+	// Shared unregistered tool using a named registry schema ref.
+	sharedDynTool := genkit.NewTool("sharedDyn", "echoes tag",
+		func(ctx context.Context, in any) (string, error) {
+			m := in.(map[string]any)
+			return "dyn:" + fmt.Sprint(m["tag"]), nil
+		},
+		genkit.WithInputSchemaName("TagPayload"),
+	)
+
+	// Shared middleware-contributed unregistered tool using a named schema ref.
+	sharedMWTool := genkit.NewTool("sharedMW", "echoes tag from middleware",
+		func(ctx context.Context, in any) (string, error) {
+			m := in.(map[string]any)
+			return "mw:" + fmt.Sprint(m["tag"]), nil
+		},
+		genkit.WithInputSchemaName("TagPayload"),
+	)
+
+	// Globally registered tool also returned via Hooks.Tools.
+	registeredMWTool := g.DefineTool("registeredMW", "registered tool via hooks",
+		func(ctx context.Context, in any) (string, error) {
+			m := in.(map[string]any)
+			return "reg:" + fmt.Sprint(m["tag"]), nil
+		},
+		genkit.WithInputSchemaName("TagPayload"),
+	)
+
+	sharedHooks := genkit.Hooks{
+		Tools: []genkit.AnyTool{sharedMWTool, registeredMWTool},
+	}
+
+	model := genkittest.DefineModelFunc(t, g, "test/dyn-mw-model",
+		func(ctx context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			for _, m := range req.Messages {
+				for _, p := range m.Content {
+					if p.IsToolResponse() {
+						return &genkit.ModelResponse{
+							Request: req,
+							Message: genkit.NewModelTextMessage("done:" + fmt.Sprint(p.ToolResponse.Output)),
+						}, nil
+					}
+				}
+			}
+			// Prompt format: "<toolName>:<tag>"
+			parts := strings.SplitN(strings.TrimSpace(req.Messages[len(req.Messages)-1].Text()), ":", 2)
+			return &genkit.ModelResponse{
+				Request: req,
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
+						Name:  parts[0],
+						Input: map[string]any{"tag": parts[1]},
+						Ref:   parts[1],
+					})},
+				},
+			}, nil
+		},
+	)
+
+	promptWithDyn := g.DefinePrompt[map[string]any]("dyn-prompt",
+		genkit.WithModel(model),
+		genkit.WithTools(sharedDynTool),
+		genkit.WithPrompt("sharedDyn:{{tag}}"),
+	)
+
+	const workers = 24
+	genkittest.Parallel(t, workers, func(id int) error {
+		tag := fmt.Sprintf("w-%d", id)
+		// Concurrently read and mutate returned Desc() maps to verify isolation.
+		d := registeredMWTool.Desc()
+		d.Metadata["callerEdit"] = id
+		if d.InputSchema != nil {
+			d.InputSchema["callerEdit"] = id
+		}
+
+		switch id % 4 {
+		case 0:
+			resp, err := g.Generate(t.Context(),
+				genkit.WithModel(model),
+				genkit.WithTools(sharedDynTool),
+				genkit.WithPrompt("sharedDyn:"+tag),
+			)
+			if err != nil {
+				return fmt.Errorf("WithTools(sharedDynTool): %w", err)
+			}
+			if got, want := resp.Text(), "done:dyn:"+tag; got != want {
+				return fmt.Errorf("got %q, want %q", got, want)
+			}
+		case 1:
+			resp, err := g.Generate(t.Context(),
+				genkit.WithModel(model),
+				genkit.WithUse(sharedHooks),
+				genkit.WithPrompt("sharedMW:"+tag),
+			)
+			if err != nil {
+				return fmt.Errorf("WithUse(sharedHooks) sharedMW: %w", err)
+			}
+			if got, want := resp.Text(), "done:mw:"+tag; got != want {
+				return fmt.Errorf("got %q, want %q", got, want)
+			}
+		case 2:
+			resp, err := g.Generate(t.Context(),
+				genkit.WithModel(model),
+				genkit.WithUse(sharedHooks),
+				genkit.WithPrompt("registeredMW:"+tag),
+			)
+			if err != nil {
+				return fmt.Errorf("WithUse(sharedHooks) registeredMW: %w", err)
+			}
+			if got, want := resp.Text(), "done:reg:"+tag; got != want {
+				return fmt.Errorf("got %q, want %q", got, want)
+			}
+		case 3:
+			text, _, err := promptWithDyn.Execute(t.Context(), map[string]any{"tag": tag})
+			if err != nil {
+				return fmt.Errorf("promptWithDyn.Execute: %w", err)
+			}
+			if got, want := text, "done:dyn:"+tag; got != want {
+				return fmt.Errorf("got %q, want %q", got, want)
+			}
+		}
+		return nil
+	})
+}
+
+// TestConcurrentNestedGenerateOnChildRegistry verifies that parallel tool calls
+// running inside an outer Generate that already uses a child registry can each
+// invoke genkit.FromContext(ctx).Generate with their own dynamic or middleware
+// tools of the same name without colliding or leaking into siblings.
+func TestConcurrentNestedGenerateOnChildRegistry(t *testing.T) {
+	t.Parallel()
+	g := genkittest.MustInit(t)
+
+	innerModel := genkittest.DefineModelFunc(t, g, "test/inner-model",
+		func(ctx context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			for _, m := range req.Messages {
+				for _, p := range m.Content {
+					if p.IsToolResponse() {
+						return &genkit.ModelResponse{
+							Request: req,
+							Message: genkit.NewModelTextMessage(fmt.Sprint(p.ToolResponse.Output)),
+						}, nil
+					}
+				}
+			}
+			return &genkit.ModelResponse{
+				Request: req,
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
+						Name:  "localHelper",
+						Input: "go",
+						Ref:   "1",
+					})},
+				},
+			}, nil
+		},
+	)
+
+	outerTool := genkit.NewTool("spawnInner", "calls nested Generate with its own localHelper tool",
+		func(ctx context.Context, tag string) (string, error) {
+			local := genkit.NewTool("localHelper", "returns caller-specific tag",
+				func(ctx context.Context, _ string) (string, error) {
+					return "inner:" + tag, nil
+				},
+			)
+			resp, err := genkit.FromContext(ctx).Generate(ctx,
+				genkit.WithModel(innerModel),
+				genkit.WithUse(genkit.Hooks{Tools: []genkit.AnyTool{local}}),
+				genkit.WithPrompt("run"),
+			)
+			if err != nil {
+				return "", err
+			}
+			return resp.Text(), nil
+		},
+	)
+
+	outerModel := genkittest.DefineModelFunc(t, g, "test/outer-model",
+		func(ctx context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			var outs []string
+			for _, m := range req.Messages {
+				for _, p := range m.Content {
+					if p.IsToolResponse() {
+						outs = append(outs, fmt.Sprint(p.ToolResponse.Output))
+					}
+				}
+			}
+			if len(outs) > 0 {
+				return &genkit.ModelResponse{
+					Request: req,
+					Message: genkit.NewModelTextMessage(strings.Join(outs, ",")),
+				}, nil
+			}
+			return &genkit.ModelResponse{
+				Request: req,
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "spawnInner", Input: "A", Ref: "a"}),
+						genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "spawnInner", Input: "B", Ref: "b"}),
+						genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "spawnInner", Input: "C", Ref: "c"}),
+						genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "spawnInner", Input: "D", Ref: "d"}),
+					},
+				},
+			}, nil
+		},
+	)
+
+	resp, err := g.Generate(t.Context(),
+		genkit.WithModel(outerModel),
+		genkit.WithTools(outerTool),
+		genkit.WithPrompt("go"),
+	)
+	if err != nil {
+		t.Fatalf("outer Generate: %v", err)
+	}
+	if got, want := resp.Text(), "inner:A,inner:B,inner:C,inner:D"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestConcurrentDotpromptPartialAndHelperWithChildRegistry verifies that
+// registering partials/helpers on the root while child registries clone
+// dotprompt does not race on the shared dotprompt instance.
+func TestConcurrentDotpromptPartialAndHelperWithChildRegistry(t *testing.T) {
+	t.Parallel()
+	g := genkittest.MustInit(t)
+
+	model := genkittest.DefineModelFunc(t, g, "test/dp-race-model",
+		func(ctx context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			for _, m := range req.Messages {
+				for _, p := range m.Content {
+					if p.IsToolResponse() {
+						return &genkit.ModelResponse{
+							Request: req,
+							Message: genkit.NewModelTextMessage(fmt.Sprint(p.ToolResponse.Output)),
+						}, nil
+					}
+				}
+			}
+			return &genkit.ModelResponse{
+				Request: req,
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
+						Name:  "renderOnChild",
+						Input: req.Messages[len(req.Messages)-1].Text(),
+						Ref:   "1",
+					})},
+				},
+			}, nil
+		},
+	)
+	// Running inside Generate with a dynamic tool gives FromContext(ctx) a child
+	// *Genkit, so DefinePrompt + Render executes cloneDotprompt() on the child.
+	renderOnChild := genkit.NewTool("renderOnChild", "renders a prompt on the child registry",
+		func(ctx context.Context, name string) (string, error) {
+			child := genkit.FromContext(ctx)
+			p := child.DefinePrompt[map[string]any]("child-dp-"+name, genkit.WithPrompt("hello {{name}}"))
+			req, err := p.Render(ctx, map[string]any{"name": name})
+			if err != nil {
+				return "", err
+			}
+			return req.Messages[0].Text(), nil
+		},
+	)
+
+	const workers = 16
+	genkittest.Parallel(t, workers, func(id int) error {
+		if id%2 == 0 {
+			g.RegisterPartial(fmt.Sprintf("p%d", id), "partial")
+			g.RegisterHelper(fmt.Sprintf("h%d", id), func(s string) string { return s })
+			return nil
+		}
+		tag := fmt.Sprintf("u%d", id)
+		resp, err := g.Generate(t.Context(),
+			genkit.WithModel(model),
+			genkit.WithTools(renderOnChild),
+			genkit.WithPrompt(tag),
+		)
+		if err != nil {
+			return err
+		}
+		if got, want := resp.Text(), "hello "+tag; got != want {
+			return fmt.Errorf("got %q, want %q", got, want)
+		}
+		return nil
+	})
+}

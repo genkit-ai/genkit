@@ -19,7 +19,6 @@ package genkit
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"reflect"
 
 	"genkit.dev/genkit/v2/internal/base"
@@ -199,7 +198,7 @@ func NewMiddlewareDesc[M Middleware](prototype M, opts ...MiddlewareOption) *Mid
 	return &MiddlewareDesc{
 		Name:         name,
 		Description:  mOpts.Description,
-		Metadata:     maps.Clone(mOpts.Metadata),
+		Metadata:     base.CloneMap(mOpts.Metadata),
 		ConfigSchema: schema.Infer(prototype),
 		buildFromJSON: func(ctx context.Context, configJSON []byte) (*Hooks, error) {
 			cfg := isolate(prototype)
@@ -291,11 +290,21 @@ func (middlewareRefArg) New(context.Context) (*Hooks, error) {
 	return nil, status.Errorf(status.ErrInternal, "ai: middlewareRefArg must be resolved via the registry")
 }
 
-// LookupMiddleware returns the registered middleware descriptor with the
-// given name, or nil if no such descriptor exists in the registry or any
-// ancestor. Primarily useful for inspection and for the reflection API;
-// callers dispatching middleware should do so through [WithUse].
-func (g *Genkit) LookupMiddleware(name string) *MiddlewareDesc {
+// cloneMiddlewareDesc returns a copy of d with isolated Metadata and
+// ConfigSchema maps.
+func cloneMiddlewareDesc(d *MiddlewareDesc) *MiddlewareDesc {
+	if d == nil {
+		return nil
+	}
+	cp := *d
+	cp.Metadata = base.CloneMap(d.Metadata)
+	cp.ConfigSchema = base.CloneMap(d.ConfigSchema)
+	return &cp
+}
+
+// lookupMiddleware returns the registered middleware descriptor without cloning,
+// for internal read-only dispatch.
+func (g *Genkit) lookupMiddleware(name string) *MiddlewareDesc {
 	v := g.reg.lookupValue(middlewareRegistryKey(name))
 	if v == nil {
 		return nil
@@ -304,12 +313,38 @@ func (g *Genkit) LookupMiddleware(name string) *MiddlewareDesc {
 	return d
 }
 
+// LookupMiddleware returns a copy of the registered middleware descriptor with
+// the given name, or nil if no such descriptor exists in the registry or any
+// ancestor. Primarily useful for inspection and for the reflection API;
+// callers dispatching middleware should do so through [WithUse].
+func (g *Genkit) LookupMiddleware(name string) *MiddlewareDesc {
+	return cloneMiddlewareDesc(g.lookupMiddleware(name))
+}
+
 // MiddlewarePlugin is implemented by plugins that provide middleware. The
 // returned descriptors are registered in the registry during [Init],
 // with any plugin-level state captured by the descriptor's build closure via
 // the prototype passed to [NewMiddlewareDesc].
 type MiddlewarePlugin interface {
 	Middlewares(ctx context.Context) ([]*MiddlewareDesc, error)
+}
+
+// cloneMiddlewareArgs copies mws and deep-clones the raw config of any lazy
+// [middlewareRefArg] entries so caller mutations cannot leak into stored options.
+func cloneMiddlewareArgs(mws []Middleware) []Middleware {
+	if len(mws) == 0 {
+		return nil
+	}
+	out := make([]Middleware, len(mws))
+	for i, c := range mws {
+		if lazy, ok := c.(middlewareRefArg); ok {
+			lazy.config = base.CloneValue(lazy.config)
+			out[i] = lazy
+			continue
+		}
+		out[i] = c
+	}
+	return out
 }
 
 // configsToRefs converts a user-supplied slice of [Middleware] values into
@@ -329,7 +364,7 @@ func configsToRefs(configs []Middleware) ([]*MiddlewareRef, error) {
 			continue
 		}
 		if lazy, ok := c.(middlewareRefArg); ok {
-			refs = append(refs, &MiddlewareRef{Name: lazy.name, Config: lazy.config})
+			refs = append(refs, &MiddlewareRef{Name: lazy.name, Config: base.CloneValue(lazy.config)})
 			continue
 		}
 		refs = append(refs, &MiddlewareRef{Name: c.Name(), Config: c})
@@ -406,7 +441,7 @@ func resolveRefs(ctx context.Context, g *Genkit, refs []*MiddlewareRef) ([]named
 			// middleware registered as "inline" cannot stand in for the lost hooks.
 			return nil, status.Errorf(status.ErrFailedPrecondition, "genkit: inline middleware (Hooks or MiddlewareFunc) cannot run from a serialized request, and the name %q is reserved for it; define a named struct that implements Middleware and register it with RegisterMiddlewares and NewMiddlewareDesc", inlineMiddlewareName)
 		}
-		d := g.LookupMiddleware(ref.Name)
+		d := g.lookupMiddleware(ref.Name)
 		if d == nil {
 			return nil, status.Errorf(status.ErrNotFound, "ai: middleware %q not registered (is the providing plugin installed?)", ref.Name)
 		}

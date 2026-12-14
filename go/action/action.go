@@ -112,9 +112,9 @@ type StreamCallback[Stream any] = func(context.Context, Stream) error
 // Define* functions in package genkit.
 type Action[In, Out, Stream any] struct {
 	regBinder
-	fn        StreamingFunc[In, Out, Stream] // Function that is called during runtime. May not actually support streaming.
-	desc      *Desc                          // Descriptor of the action.
-	registrar base.ActionRegistrar           // Registry for schema resolution. Set when registered.
+	fn      StreamingFunc[In, Out, Stream] // Function that is called during runtime. May not actually support streaming.
+	desc    *Desc                          // Descriptor of the action.
+	schemas base.SchemaLookup              // Registry schema lookup. Set when registered.
 }
 
 // Options configures the optional attributes of an [Action]. A nil options
@@ -186,9 +186,11 @@ func newAction[In, Out, Stream any](atype Type, name string, opts *Options) *Act
 	// output schema is the tool's declared output, the envelope's "output"
 	// field, as in the JS and Dart runtimes. So the schema is never inferred
 	// from Out (see validateOutput).
-	outputSchema := opts.OutputSchema
-	if atype != TypeToolV2 {
-		outputSchema = base.SchemaFor[Out](outputSchema, false)
+	var outputSchema map[string]any
+	if atype == TypeToolV2 {
+		outputSchema = base.CloneMap(opts.OutputSchema)
+	} else {
+		outputSchema = base.SchemaFor[Out](opts.OutputSchema, false)
 	}
 
 	a := &Action[In, Out, Stream]{
@@ -203,7 +205,7 @@ func newAction[In, Out, Stream any](atype Type, name string, opts *Options) *Act
 			// from the sentinel would make every action advertise a bogus
 			// streamSchema.
 			StreamSchema: base.SchemaFor[Stream](opts.StreamSchema, true),
-			Metadata:     opts.Metadata,
+			Metadata:     base.CloneMap(opts.Metadata),
 		},
 	}
 	a.regBinder = base.NewActionRegisterBinder(a, func(r base.ActionRegistrar) { a.register(r) })
@@ -239,13 +241,13 @@ func (a *Action[In, Out, Stream]) run(ctx context.Context, input In, cb StreamCa
 			defer func() { recordActionMetrics(ctx, a.desc.Name, start, err) }()
 
 			var inputSchema map[string]any
-			inputSchema, err = base.ResolveSchema(a.registrar, a.desc.InputSchema)
+			inputSchema, err = base.ResolveSchema(a.schemaLookup(ctx), a.desc.InputSchema)
 			if err != nil {
 				return base.Zero[Out](), status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", a.desc.Key, err)
 			}
 
 			var outputSchema map[string]any
-			outputSchema, err = a.resolveOutputSchema()
+			outputSchema, err = a.resolveOutputSchema(ctx)
 			if err != nil {
 				return base.Zero[Out](), err
 			}
@@ -290,10 +292,19 @@ func recordActionMetrics(ctx context.Context, name string, start time.Time, err 
 	}
 }
 
+// schemaLookup returns the action's bound schema lookup, falling back to the
+// context's schema lookup for unregistered actions running in a request.
+func (a *Action[In, Out, Stream]) schemaLookup(ctx context.Context) base.SchemaLookup {
+	if a.schemas != nil {
+		return a.schemas
+	}
+	return base.SchemaLookupKey.FromContext(ctx)
+}
+
 // resolveOutputSchema resolves the action's OutputSchema $refs through the
 // registry.
-func (a *Action[In, Out, Stream]) resolveOutputSchema() (map[string]any, error) {
-	schema, err := base.ResolveSchema(a.registrar, a.desc.OutputSchema)
+func (a *Action[In, Out, Stream]) resolveOutputSchema(ctx context.Context) (map[string]any, error) {
+	schema, err := base.ResolveSchema(a.schemaLookup(ctx), a.desc.OutputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid output schema for action %q: %w", a.desc.Key, err)
 	}
@@ -322,7 +333,11 @@ func (a *Action[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMes
 }
 
 func (a *Action[In, Out, Stream]) runJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage], fn StreamingFunc[In, Out, Stream], spanInit any) (RunResult, error) {
-	in, err := base.UnmarshalAndNormalize[In](input, a.desc.InputSchema)
+	inputSchema, err := base.ResolveSchema(a.schemaLookup(ctx), a.desc.InputSchema)
+	if err != nil {
+		return RunResult{}, status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", a.desc.Key, err)
+	}
+	in, err := base.UnmarshalAndNormalize[In](input, inputSchema)
 	if err != nil {
 		return RunResult{}, status.Errorf(status.ErrInvalidInput, "invalid input to action %q: %w", a.desc.Key, err)
 	}
@@ -363,31 +378,36 @@ func (a *Action[In, Out, Stream]) runJSON(ctx context.Context, input json.RawMes
 // Desc returns a descriptor of the action with resolved schema references.
 // Schema references that cannot be resolved (e.g., the action is not yet registered,
 // or the referenced schema has not been defined) are returned as-is.
+// Returned schema and metadata maps are copies isolated from the action.
 func (a *Action[In, Out, Stream]) Desc() Desc {
 	desc := *a.desc
-	if a.registrar == nil {
-		return desc
-	}
-	for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
-		if resolved, err := base.ResolveSchema(a.registrar, *p); err == nil {
-			*p = resolved
+	if a.schemas != nil {
+		for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
+			if resolved, err := base.ResolveSchema(a.schemas, *p); err == nil {
+				*p = resolved
+			}
 		}
 	}
+	desc.InputSchema = base.CloneMap(desc.InputSchema)
+	desc.OutputSchema = base.CloneMap(desc.OutputSchema)
+	desc.StreamSchema = base.CloneMap(desc.StreamSchema)
+	desc.InitSchema = base.CloneMap(desc.InitSchema)
+	desc.Metadata = base.CloneMap(desc.Metadata)
 	return desc
 }
 
-// bind sets the action's registrar and strips the stale "dynamic" marker on
+// bind sets the action's schema lookup and strips the stale "dynamic" marker on
 // definition-time registration.
 func (a *Action[In, Out, Stream]) bind(r base.ActionRegistrar) {
 	if base.ShouldStripDynamicMarker(a.desc.Metadata, r) {
 		a.desc.Metadata = base.WithoutDynamicMarker(a.desc.Metadata)
 	}
-	a.registrar = r
+	a.schemas = r
 }
 
 // register binds the action to r and registers it under its descriptor key.
 //
-// register writes the action's registrar reference (and, on definition-time
+// register writes the action's schema lookup (and, on definition-time
 // registration, its metadata) without synchronization, like the constructors
 // it composes with. Register an action before sharing it across goroutines;
 // registering one that is concurrently in use is a data race.

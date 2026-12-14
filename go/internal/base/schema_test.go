@@ -147,6 +147,138 @@ func TestCloneSchemaIsDeep(t *testing.T) {
 	}
 }
 
+func TestCloneMapDeep(t *testing.T) {
+	original := map[string]any{
+		"nested":   map[string]any{"a": "b"},
+		"strMap":   map[string]string{"k": "v"},
+		"anySlice": []any{"x", map[string]any{"y": 1}},
+		"strSlice": []string{"v1", "v2"},
+		"intSlice": []int{1, 2},
+		"intMap":   map[string]int{"n": 7},
+		"nilSlice": ([]string)(nil),
+		"empty":    []string{},
+	}
+	clone := CloneMap(original)
+	if !reflect.DeepEqual(original, clone) {
+		t.Fatal("clone does not equal original")
+	}
+
+	clone["nested"].(map[string]any)["a"] = "mutated"
+	clone["strMap"].(map[string]string)["k"] = "mutated"
+	clone["anySlice"].([]any)[0] = "mutated"
+	clone["anySlice"].([]any)[1].(map[string]any)["y"] = 99
+	clone["strSlice"].([]string)[0] = "mutated"
+	clone["intSlice"].([]int)[0] = 99
+	clone["intMap"].(map[string]int)["n"] = 99
+
+	if got := original["nested"].(map[string]any)["a"]; got != "b" {
+		t.Errorf("nested map mutated: got %v", got)
+	}
+	if got := original["strMap"].(map[string]string)["k"]; got != "v" {
+		t.Errorf("strMap mutated: got %v", got)
+	}
+	if got := original["anySlice"].([]any)[0]; got != "x" {
+		t.Errorf("anySlice mutated: got %v", got)
+	}
+	if got := original["anySlice"].([]any)[1].(map[string]any)["y"]; got != 1 {
+		t.Errorf("nested map in slice mutated: got %v", got)
+	}
+	if got := original["strSlice"].([]string)[0]; got != "v1" {
+		t.Errorf("strSlice mutated: got %v", got)
+	}
+	if got := original["intSlice"].([]int)[0]; got != 1 {
+		t.Errorf("intSlice mutated: got %v", got)
+	}
+	if got := original["intMap"].(map[string]int)["n"]; got != 7 {
+		t.Errorf("intMap mutated: got %v", got)
+	}
+	if clone["nilSlice"].([]string) != nil {
+		t.Error("nil slice became non-nil")
+	}
+	if s := clone["empty"].([]string); s == nil || len(s) != 0 {
+		t.Errorf("empty slice changed: %#v", s)
+	}
+}
+
+type testLiveObj struct {
+	Label string
+}
+
+func (o *testLiveObj) Ping() string { return o.Label }
+
+func TestCloneMapStructsAndPlainPointers(t *testing.T) {
+	type plainMeta struct {
+		Name   string
+		Schema map[string]any
+		Tags   []string
+	}
+	type plainRef struct {
+		Name   string
+		Config any
+	}
+	type cyclicNode struct {
+		Name string
+		Next *cyclicNode
+	}
+
+	cycle := &cyclicNode{Name: "a"}
+	cycle.Next = cycle
+	live := &testLiveObj{Label: "live"}
+	temp := 0.5
+
+	original := map[string]any{
+		"meta": plainMeta{
+			Name:   "agent",
+			Schema: map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "string"}}},
+			Tags:   []string{"t1"},
+		},
+		"refs": []*plainRef{
+			{Name: "mw", Config: map[string]any{"k": "v"}},
+		},
+		"temp":  &temp,
+		"live":  live,
+		"cycle": cycle,
+	}
+
+	clone := CloneMap(original)
+
+	// Mutate struct value's nested map and slice.
+	cm := clone["meta"].(plainMeta)
+	cm.Schema["properties"].(map[string]any)["x"].(map[string]any)["type"] = "integer"
+	cm.Tags[0] = "mutated"
+	if got := original["meta"].(plainMeta).Schema["properties"].(map[string]any)["x"].(map[string]any)["type"]; got != "string" {
+		t.Errorf("struct value map mutated: %v", got)
+	}
+	if got := original["meta"].(plainMeta).Tags[0]; got != "t1" {
+		t.Errorf("struct value slice mutated: %v", got)
+	}
+
+	// Mutate plain-data pointer struct and its Config map.
+	cr := clone["refs"].([]*plainRef)[0]
+	cr.Name = "mutated"
+	cr.Config.(map[string]any)["k"] = "mutated"
+	if origRef := original["refs"].([]*plainRef)[0]; origRef.Name != "mw" || origRef.Config.(map[string]any)["k"] != "v" {
+		t.Errorf("plain pointer struct mutated: %+v", origRef)
+	}
+
+	// Mutate scalar pointer.
+	*clone["temp"].(*float64) = 0.9
+	if temp != 0.5 {
+		t.Errorf("scalar pointer mutated: %v", temp)
+	}
+
+	// Live object pointer with methods passes through unchanged.
+	if clone["live"].(*testLiveObj) != live {
+		t.Error("live object pointer was copied instead of kept by reference")
+	}
+
+	// Cyclic plain struct pointer is copied without infinite recursion.
+	cc := clone["cycle"].(*cyclicNode)
+	if cc == cycle || cc.Next != cc || cc.Name != "a" {
+		t.Errorf("cyclic struct clone broken: %+v", cc)
+	}
+}
+
 func contains(haystack []string, needle string) bool {
 	for _, s := range haystack {
 		if s == needle {

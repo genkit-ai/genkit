@@ -20,6 +20,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"genkit.dev/genkit/v2/action"
@@ -285,5 +287,600 @@ func TestPromptRunJSONForwardsToAction(t *testing.T) {
 	}
 	if len(res.Output) == 0 {
 		t.Error("RunJSON() returned no result")
+	}
+}
+
+type testIsolationMW struct {
+	Label string `json:"label,omitempty"`
+}
+
+func (testIsolationMW) Name() string                        { return "test/iso" }
+func (testIsolationMW) New(context.Context) (*Hooks, error) { return &Hooks{}, nil }
+
+func TestRegistryPlainDataIsolation(t *testing.T) {
+	t.Run("RegisterSchema isolates caller map", func(t *testing.T) {
+		g := MustInit(context.Background())
+		s := map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"name": map[string]any{"type": "string"}},
+			"required":   []string{"name"},
+		}
+		g.RegisterSchema("User", s)
+
+		s["properties"].(map[string]any)["name"].(map[string]any)["type"] = "integer"
+		s["required"].([]string)[0] = "mutated"
+
+		stored := g.reg.lookupSchema("User")
+		if got := stored["properties"].(map[string]any)["name"].(map[string]any)["type"]; got != "string" {
+			t.Errorf("caller schema mutation leaked into registry: %v", got)
+		}
+		if got := stored["required"].([]string)[0]; got != "name" {
+			t.Errorf("caller required slice mutation leaked into registry: %v", got)
+		}
+	})
+
+	t.Run("RegisterMiddlewares and LookupMiddleware isolate descriptors", func(t *testing.T) {
+		g := MustInit(context.Background())
+		meta := map[string]any{"nested": map[string]any{"a": "b"}}
+		desc := NewMiddlewareDesc(testIsolationMW{}, WithDescription("orig"), WithMetadata(meta))
+		g.RegisterMiddlewares(desc)
+
+		// Mutate caller metadata and registered descriptor after registration.
+		meta["nested"].(map[string]any)["a"] = "mutated"
+		desc.Description = "mutated"
+		desc.Metadata["nested"].(map[string]any)["a"] = "mutated2"
+		desc.ConfigSchema["type"] = "mutated"
+
+		got1 := g.LookupMiddleware("test/iso")
+		if got1.Description != "orig" {
+			t.Errorf("Description mutated: %q", got1.Description)
+		}
+		if got := got1.Metadata["nested"].(map[string]any)["a"]; got != "b" {
+			t.Errorf("Metadata mutated: %v", got)
+		}
+		if got1.ConfigSchema["type"] != "object" {
+			t.Errorf("ConfigSchema mutated: %v", got1.ConfigSchema["type"])
+		}
+
+		// Mutate looked-up descriptor.
+		got1.Description = "changed"
+		got1.Metadata["nested"].(map[string]any)["a"] = "changed"
+		got1.ConfigSchema["type"] = "changed"
+
+		got2 := g.LookupMiddleware("test/iso")
+		if got2.Description != "orig" || got2.Metadata["nested"].(map[string]any)["a"] != "b" || got2.ConfigSchema["type"] != "object" {
+			t.Errorf("LookupMiddleware mutation leaked into registry: %+v", got2)
+		}
+	})
+
+	t.Run("NewModel isolates versions, configSchema, and metadata", func(t *testing.T) {
+		versions := []string{"v1", "v2"}
+		cfgSchema := map[string]any{"type": "object", "properties": map[string]any{"temp": map[string]any{"type": "number"}}}
+		meta := map[string]any{"nested": map[string]any{"k": "v"}}
+		m := NewModel("test/iso-model", &ModelOptions{
+			Versions:     versions,
+			ConfigSchema: cfgSchema,
+			Metadata:     meta,
+		}, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
+		})
+
+		versions[0] = "mutated"
+		cfgSchema["properties"].(map[string]any)["temp"].(map[string]any)["type"] = "string"
+		meta["nested"].(map[string]any)["k"] = "mutated"
+
+		d1 := m.Desc()
+		modelMeta := d1.Metadata["model"].(map[string]any)
+		if got := modelMeta["versions"].([]string)[0]; got != "v1" {
+			t.Errorf("Versions mutation leaked: %v", got)
+		}
+		customOpts := modelMeta["customOptions"].(map[string]any)
+		if got := customOpts["properties"].(map[string]any)["temp"].(map[string]any)["type"]; got != "number" {
+			t.Errorf("ConfigSchema mutation leaked: %v", got)
+		}
+		if got := d1.Metadata["nested"].(map[string]any)["k"]; got != "v" {
+			t.Errorf("Metadata mutation leaked: %v", got)
+		}
+
+		// Mutate returned Desc maps and slices.
+		modelMeta["versions"].([]string)[0] = "changed"
+		customOpts["properties"].(map[string]any)["temp"].(map[string]any)["type"] = "boolean"
+		d1.Metadata["nested"].(map[string]any)["k"] = "changed"
+
+		d2 := m.Desc()
+		modelMeta2 := d2.Metadata["model"].(map[string]any)
+		if got := modelMeta2["versions"].([]string)[0]; got != "v1" {
+			t.Errorf("Desc() versions mutation leaked: %v", got)
+		}
+		if got := d2.Metadata["nested"].(map[string]any)["k"]; got != "v" {
+			t.Errorf("Desc() metadata mutation leaked: %v", got)
+		}
+	})
+
+	t.Run("DefinePrompt isolates caller metadata, Desc schemas, and Render output schema", func(t *testing.T) {
+		g := MustInit(context.Background())
+		g.RegisterSchema("In", map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"a": map[string]any{"type": "string"}},
+		})
+		g.RegisterSchema("Out", map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"x": map[string]any{"type": "string"}},
+		})
+		callerMeta := map[string]any{"nested": map[string]any{"k": "v"}}
+		p := g.DefinePrompt[any]("iso-prompt",
+			WithPrompt("hi"),
+			WithMetadata(callerMeta),
+			WithInputSchemaName("In"),
+			WithOutputSchemaName("Out"),
+		)
+
+		// DefinePrompt must not mutate callerMeta in place.
+		if _, leaked := callerMeta["type"]; leaked {
+			t.Errorf("DefinePrompt mutated caller metadata map: %v", callerMeta)
+		}
+		callerMeta["nested"].(map[string]any)["k"] = "mutated"
+		desc := p.Desc()
+		if got := desc.Metadata["nested"].(map[string]any)["k"]; got != "v" {
+			t.Errorf("caller metadata mutation leaked into prompt: %v", got)
+		}
+
+		// Mutate resolved input/output schemas in Prompt.Desc() metadata.
+		promptMeta := desc.Metadata["prompt"].(map[string]any)
+		promptMeta["input"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)["a"].(map[string]any)["type"] = "integer"
+		promptMeta["output"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)["x"].(map[string]any)["type"] = "integer"
+		if got := g.reg.lookupSchema("In")["properties"].(map[string]any)["a"].(map[string]any)["type"]; got != "string" {
+			t.Errorf("Desc() input schema mutation leaked into registry: %v", got)
+		}
+		if got := g.reg.lookupSchema("Out")["properties"].(map[string]any)["x"].(map[string]any)["type"]; got != "string" {
+			t.Errorf("Desc() output schema mutation leaked into registry: %v", got)
+		}
+
+		req, err := p.Render(context.Background(), map[string]any{"a": "hi"})
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		req.Output.JSONSchema["properties"].(map[string]any)["x"].(map[string]any)["type"] = "integer"
+		if got := g.reg.lookupSchema("Out")["properties"].(map[string]any)["x"].(map[string]any)["type"]; got != "string" {
+			t.Errorf("Render() Output.JSONSchema mutation leaked into registry: %v", got)
+		}
+	})
+
+	t.Run("Tool.Definition isolates returned schemas and metadata", func(t *testing.T) {
+		g := MustInit(context.Background())
+		g.RegisterSchema("ToolIn", map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"q": map[string]any{"type": "string"}},
+		})
+		tl := g.DefineTool("isoTool", "desc", func(ctx context.Context, in any) (string, error) {
+			return "ok", nil
+		}, WithInputSchemaName("ToolIn"), WithMetadata(map[string]any{"nested": map[string]any{"k": "v"}}))
+
+		def1 := tl.Definition()
+		def1.InputSchema["properties"].(map[string]any)["q"].(map[string]any)["type"] = "integer"
+		def1.Metadata["nested"].(map[string]any)["k"] = "mutated"
+
+		def2 := tl.Definition()
+		if got := def2.InputSchema["properties"].(map[string]any)["q"].(map[string]any)["type"]; got != "string" {
+			t.Errorf("Tool.Definition InputSchema mutation leaked: %v", got)
+		}
+		if got := def2.Metadata["nested"].(map[string]any)["k"]; got != "v" {
+			t.Errorf("Tool.Definition Metadata mutation leaked: %v", got)
+		}
+	})
+}
+
+func TestChildListActionsDeduplicatesByKeyNotName(t *testing.T) {
+	root := MustInit(context.Background())
+	root.DefineFlow("shared", func(ctx context.Context, s string) (string, error) { return s, nil })
+
+	child := root.newChild()
+	tl := NewTool("shared", "tool sharing bare name with parent flow", func(ctx context.Context, s string) (string, error) {
+		return s, nil
+	})
+	tl.registerDynamicTool(child)
+
+	var foundFlow, foundTool bool
+	for _, a := range child.ListActions() {
+		switch a.Desc().Type {
+		case action.TypeFlow:
+			if a.Name() == "shared" {
+				foundFlow = true
+			}
+		case action.TypeToolV2:
+			if a.Name() == "shared" {
+				foundTool = true
+			}
+		}
+	}
+	if !foundFlow || !foundTool {
+		t.Errorf("child.ListActions() foundFlow=%v foundTool=%v, want both true", foundFlow, foundTool)
+	}
+}
+
+type countingDynamicPlugin struct {
+	resolved atomic.Int64
+}
+
+func (p *countingDynamicPlugin) Name() string                               { return "cdyn" }
+func (p *countingDynamicPlugin) Init(context.Context) ([]action.Any, error) { return nil, nil }
+func (p *countingDynamicPlugin) ListActions(context.Context) ([]action.Desc, error) {
+	return nil, nil
+}
+func (p *countingDynamicPlugin) ResolveAction(atype action.Type, id string) action.Any {
+	if atype != action.TypeModel {
+		return nil
+	}
+	p.resolved.Add(1)
+	return NewModel("cdyn/"+id, nil, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+		return &ModelResponse{Message: NewModelTextMessage(id), Request: req}, nil
+	})
+}
+
+func TestChildResolveActionCachesOnOwnerPluginRegistry(t *testing.T) {
+	plug := &countingDynamicPlugin{}
+	root := MustInit(context.Background(), WithPlugins(plug))
+
+	const workers = 16
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			child := root.newChild()
+			if m := child.LookupModel("cdyn/shared-model"); m == nil {
+				t.Errorf("child.LookupModel returned nil")
+			}
+		}()
+	}
+	wg.Wait()
+
+	if got := plug.resolved.Load(); got != 1 {
+		t.Errorf("ResolveAction calls across child registries = %d, want 1", got)
+	}
+	if root.reg.lookupAction(action.KeyFromName(action.TypeModel, "cdyn/shared-model")) == nil {
+		t.Error("resolved action was not cached on root registry")
+	}
+}
+
+func TestChildToolResolvesSchemasWithoutMutatingTool(t *testing.T) {
+	root := MustInit(context.Background())
+	root.RegisterSchema("ChildIn", map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"q": map[string]any{"type": "string"}},
+		"required":   []string{"q"},
+	})
+	dynTool := NewTool("dynChildTool", "echo", func(ctx context.Context, in any) (string, error) {
+		return in.(map[string]any)["q"].(string), nil
+	}, WithInputSchemaName("ChildIn"))
+
+	child := root.newChild()
+	dynTool.registerDynamicTool(child)
+
+	// Shared tool remains unbound so concurrent requests never race.
+	if dynTool.registry != nil {
+		t.Error("registerDynamicTool on child mutated shared tool.registry")
+	}
+
+	// Raw LookupAction and ListActions resolve named genkit: schemas too.
+	raw := child.LookupAction(action.KeyFromName(action.TypeToolV2, "dynChildTool"))
+	if raw == nil {
+		t.Fatal("child.LookupAction returned nil")
+	}
+	if got := raw.Desc().InputSchema["type"]; got != "object" {
+		t.Errorf("child.LookupAction().Desc().InputSchema[type] = %v, want object", got)
+	}
+
+	looked := child.LookupTool("dynChildTool")
+	if looked == nil {
+		t.Fatal("child.LookupTool returned nil")
+	}
+	if !sameAction(looked.toolAction(), dynTool.toolAction()) {
+		t.Error("child registry should preserve action identity via sameAction")
+	}
+	if got := looked.(action.Any).Desc().InputSchema["type"]; got != "object" {
+		t.Errorf("LookupTool().Desc().InputSchema[type] = %v, want object", got)
+	}
+	if got := looked.Definition().InputSchema["type"]; got != "object" {
+		t.Errorf("LookupTool().Definition().InputSchema[type] = %v, want object", got)
+	}
+	// RunRaw resolves genkit: schemas even with a bare context.Background().
+	res, err := looked.RunRaw(context.Background(), map[string]any{"q": "hello"})
+	if err != nil {
+		t.Fatalf("LookupTool().RunRaw: %v", err)
+	}
+	if res.Output != "hello" {
+		t.Errorf("RunRaw output = %v, want hello", res.Output)
+	}
+}
+
+func TestFromContextSeesMiddlewareToolsWithDynamicTools(t *testing.T) {
+	g := MustInit(context.Background())
+	mwTool := NewTool("mwVisible", "middleware tool", func(ctx context.Context, s string) (string, error) {
+		return s, nil
+	})
+	dynTool := NewTool("dynCaller", "checks FromContext", func(ctx context.Context, _ string) (string, error) {
+		if FromContext(ctx).LookupTool("mwVisible") == nil {
+			return "", errors.New("FromContext(ctx).LookupTool(mwVisible) returned nil")
+		}
+		return "found", nil
+	})
+	model := g.DefineModel("test/mw-ctx-model", &ModelOptions{Supports: &ModelSupports{Multiturn: true, Tools: true}}, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+		for _, m := range req.Messages {
+			for _, p := range m.Content {
+				if p.IsToolResponse() {
+					return &ModelResponse{Request: req, Message: NewModelTextMessage(p.ToolResponse.Output.(string))}, nil
+				}
+			}
+		}
+		return &ModelResponse{
+			Request: req,
+			Message: &Message{
+				Role: RoleModel,
+				Content: []*Part{NewToolRequestPart(&ToolRequest{
+					Name:  "dynCaller",
+					Input: "go",
+					Ref:   "1",
+				})},
+			},
+		}, nil
+	})
+
+	resp, err := g.Generate(context.Background(),
+		WithModel(model),
+		WithTools(dynTool),
+		WithUse(Hooks{Tools: []AnyTool{mwTool}}),
+		WithPrompt("run"),
+	)
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if got := resp.Text(); got != "found" {
+		t.Errorf("got %q, want %q", got, "found")
+	}
+}
+
+func TestPromptIsolatesConfigDefaultInputAndMiddlewareRefs(t *testing.T) {
+	g := MustInit(context.Background())
+	cfg := map[string]any{"temperature": 0.2, "nested": map[string]any{"a": "b"}}
+	defIn := map[string]any{"name": "alice", "meta": map[string]any{"k": "v"}}
+	mwCfg := map[string]any{"mode": "strict"}
+
+	p := g.DefinePrompt[any]("iso-config-prompt",
+		WithPrompt("hi {{name}}"),
+		WithConfig(cfg),
+		WithInputType(defIn),
+		WithUse(middlewareRefArg{name: "test/mw", config: mwCfg}),
+	)
+
+	// Mutate caller inputs after DefinePrompt.
+	cfg["temperature"] = 0.9
+	cfg["nested"].(map[string]any)["a"] = "mutated"
+	defIn["name"] = "bob"
+	defIn["meta"].(map[string]any)["k"] = "mutated"
+	mwCfg["mode"] = "mutated"
+
+	// Render returns isolated Config and Use entries.
+	req1, err := p.Render(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Render 1: %v", err)
+	}
+	if got := req1.Config.(map[string]any)["temperature"]; got != 0.2 {
+		t.Errorf("caller Config mutation leaked: %v", got)
+	}
+	if got := req1.Messages[0].Text(); got != "hi alice" {
+		t.Errorf("caller DefaultInput mutation leaked: %q", got)
+	}
+	if got := req1.Use[0].Config.(map[string]any)["mode"]; got != "strict" {
+		t.Errorf("caller MiddlewareRef config mutation leaked: %v", got)
+	}
+
+	// Mutating req1 must not affect req2.
+	req1.Config.(map[string]any)["temperature"] = 0.8
+	req1.Config.(map[string]any)["nested"].(map[string]any)["a"] = "changed"
+	req1.Use[0].Name = "changed"
+	req1.Use[0].Config.(map[string]any)["mode"] = "changed"
+
+	req2, err := p.Render(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Render 2: %v", err)
+	}
+	if got := req2.Config.(map[string]any)["temperature"]; got != 0.2 {
+		t.Errorf("Render Config mutation leaked: %v", got)
+	}
+	if got := req2.Config.(map[string]any)["nested"].(map[string]any)["a"]; got != "b" {
+		t.Errorf("Render nested Config mutation leaked: %v", got)
+	}
+	if got := req2.Use[0].Config.(map[string]any)["mode"]; got != "strict" {
+		t.Errorf("Render Use Config mutation leaked: %v", got)
+	}
+
+	// Mutating Desc().Metadata["prompt"]["use"] must not affect stored descriptor.
+	d1 := p.Desc()
+	use1 := d1.Metadata["prompt"].(map[string]any)["use"].([]*MiddlewareRef)
+	use1[0].Name = "tampered"
+	use1[0].Config.(map[string]any)["mode"] = "tampered"
+
+	d2 := p.Desc()
+	use2 := d2.Metadata["prompt"].(map[string]any)["use"].([]*MiddlewareRef)
+	if use2[0].Name != "test/mw" || use2[0].Config.(map[string]any)["mode"] != "strict" {
+		t.Errorf("Desc() MiddlewareRef mutation leaked: %+v", use2[0])
+	}
+}
+
+func TestNestedGenerateWithToolsShadowsOuterTool(t *testing.T) {
+	g := MustInit(context.Background())
+
+	innerModel := g.DefineModel("test/shadow-inner", &ModelOptions{Supports: &ModelSupports{Multiturn: true, Tools: true}},
+		func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+			for _, m := range req.Messages {
+				for _, p := range m.Content {
+					if p.IsToolResponse() {
+						return &ModelResponse{Request: req, Message: NewModelTextMessage(p.ToolResponse.Output.(string))}, nil
+					}
+				}
+			}
+			return &ModelResponse{
+				Request: req,
+				Message: &Message{
+					Role:    RoleModel,
+					Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "helper", Input: "go", Ref: "1"})},
+				},
+			}, nil
+		},
+	)
+
+	outerHelper := NewTool("helper", "outer helper", func(ctx context.Context, _ string) (string, error) {
+		return "outer", nil
+	})
+	caller := NewTool("caller", "calls inner Generate with shadowing helper", func(ctx context.Context, _ string) (string, error) {
+		innerHelper := NewTool("helper", "inner helper", func(ctx context.Context, _ string) (string, error) {
+			return "inner", nil
+		})
+		resp, err := FromContext(ctx).Generate(ctx,
+			WithModel(innerModel),
+			WithTools(innerHelper),
+			WithPrompt("run"),
+		)
+		if err != nil {
+			return "", err
+		}
+		return resp.Text(), nil
+	})
+
+	outerModel := g.DefineModel("test/shadow-outer", &ModelOptions{Supports: &ModelSupports{Multiturn: true, Tools: true}},
+		func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+			for _, m := range req.Messages {
+				for _, p := range m.Content {
+					if p.IsToolResponse() {
+						return &ModelResponse{Request: req, Message: NewModelTextMessage(p.ToolResponse.Output.(string))}, nil
+					}
+				}
+			}
+			return &ModelResponse{
+				Request: req,
+				Message: &Message{
+					Role:    RoleModel,
+					Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "caller", Input: "go", Ref: "1"})},
+				},
+			}, nil
+		},
+	)
+
+	resp, err := g.Generate(context.Background(),
+		WithModel(outerModel),
+		WithTools(outerHelper, caller),
+		WithPrompt("start"),
+	)
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if got := resp.Text(); got != "inner" {
+		t.Errorf("got %q, want %q", got, "inner")
+	}
+}
+
+func TestDefinePromptAndToolOnChildRegistryBindSchemas(t *testing.T) {
+	root := MustInit(context.Background())
+	root.RegisterSchema("S", map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"q": map[string]any{"type": "string"}},
+		"required":   []string{"q"},
+	})
+	child := root.newChild()
+
+	p := child.DefinePrompt[any]("child-p", WithInputSchemaName("S"), WithPrompt("hi {{q}}"))
+	if got := p.Desc().InputSchema["type"]; got != "object" {
+		t.Errorf("child DefinePrompt Desc().InputSchema[type] = %v, want object", got)
+	}
+	req, err := p.Render(context.Background(), map[string]any{"q": "world"})
+	if err != nil {
+		t.Fatalf("child prompt Render(context.Background()): %v", err)
+	}
+	if got := req.Messages[0].Text(); got != "hi world" {
+		t.Errorf("Render text = %q, want %q", got, "hi world")
+	}
+
+	tl := child.DefineTool("child-t", "desc", func(ctx context.Context, in any) (string, error) {
+		return in.(map[string]any)["q"].(string), nil
+	}, WithInputSchemaName("S"))
+	if got := tl.Definition().InputSchema["type"]; got != "object" {
+		t.Errorf("child DefineTool Definition().InputSchema[type] = %v, want object", got)
+	}
+	out, err := tl.Run(context.Background(), map[string]any{"q": "ok"})
+	if err != nil {
+		t.Fatalf("child tool Run(context.Background()): %v", err)
+	}
+	if out != "ok" {
+		t.Errorf("tool Run = %q, want %q", out, "ok")
+	}
+}
+
+func TestChildRegisterPartialAndHelperStayLocal(t *testing.T) {
+	root := MustInit(context.Background())
+	root.RegisterPartial("shared", "root")
+
+	c1 := root.newChild()
+	c2 := root.newChild()
+
+	c1.RegisterPartial("header", "c1-header")
+	c2.RegisterPartial("header", "c2-header")
+	c1.RegisterHelper("wrap", func(s string) string { return "[" + s + "]" })
+	c2.RegisterHelper("wrap", func(s string) string { return "(" + s + ")" })
+
+	p1 := c1.DefinePrompt[any]("p1", WithPrompt("{{> header}}-{{wrap \"x\"}}"))
+	p2 := c2.DefinePrompt[any]("p2", WithPrompt("{{> header}}-{{wrap \"x\"}}"))
+	r1, err := p1.Render(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("c1 Render: %v", err)
+	}
+	r2, err := p2.Render(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("c2 Render: %v", err)
+	}
+	if got := r1.Messages[0].Text(); got != "c1-header-[x]" {
+		t.Errorf("c1 rendered %q, want %q", got, "c1-header-[x]")
+	}
+	if got := r2.Messages[0].Text(); got != "c2-header-(x)" {
+		t.Errorf("c2 rendered %q, want %q", got, "c2-header-(x)")
+	}
+	// Root must not contain child-registered partials or helpers.
+	if _, ok := root.reg.cloneDotprompt().Partials["header"]; ok {
+		t.Error("child partial leaked into root registry")
+	}
+	if _, ok := root.reg.cloneDotprompt().Helpers["wrap"]; ok {
+		t.Error("child helper leaked into root registry")
+	}
+}
+
+func TestToolRunDoesNotLeakForeignSchemaLookupIntoContext(t *testing.T) {
+	g1 := MustInit(context.Background())
+	g1.RegisterSchema("OnlyG1", map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"x": map[string]any{"type": "string"}},
+		"required":   []string{"x"},
+	})
+	g2 := MustInit(context.Background())
+	g2.RegisterSchema("OnlyG2", map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"y": map[string]any{"type": "string"}},
+		"required":   []string{"y"},
+	})
+
+	unreg := NewTool("unregG2", "uses OnlyG2", func(ctx context.Context, in any) (string, error) {
+		return in.(map[string]any)["y"].(string), nil
+	}, WithInputSchemaName("OnlyG2"))
+
+	// Tool registered on g1 runs inside a ctx belonging to g2.
+	t1 := g1.DefineTool("t1", "registered on g1", func(ctx context.Context, in any) (string, error) {
+		return unreg.Run(ctx, map[string]any{"y": "from-g2"})
+	}, WithInputSchemaName("OnlyG1"))
+
+	out, err := t1.Run(withGenkit(context.Background(), g2), map[string]any{"x": "from-g1"})
+	if err != nil {
+		t.Fatalf("t1.Run inside g2 context: %v", err)
+	}
+	if out != "from-g2" {
+		t.Errorf("got %q, want %q", out, "from-g2")
 	}
 }

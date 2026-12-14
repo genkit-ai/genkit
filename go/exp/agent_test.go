@@ -2204,3 +2204,25 @@ func TestExperimentalGate(t *testing.T) {
 		requireExperimental(g, "test")
 	})
 }
+
+func TestAgent_DescStateSchemaIsolated(t *testing.T) {
+	reg := newTestRegistry(t)
+	af := DefineCustomAgent(reg, "schemaAgent",
+		func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
+			return sess.Result(), nil
+		},
+	)
+
+	d1 := af.Desc()
+	meta1, ok := d1.Metadata["agent"].(AgentMetadata)
+	if !ok || meta1.StateSchema == nil {
+		t.Fatalf("Desc().Metadata[agent] = %T (%+v), want AgentMetadata with StateSchema", d1.Metadata["agent"], d1.Metadata["agent"])
+	}
+	meta1.StateSchema["type"] = "mutated"
+
+	d2 := af.Desc()
+	meta2 := d2.Metadata["agent"].(AgentMetadata)
+	if got := meta2.StateSchema["type"]; got == "mutated" {
+		t.Errorf("AgentMetadata.StateSchema mutation leaked across Desc() calls")
+	}
+}

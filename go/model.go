@@ -677,7 +677,7 @@ func modelConfigSchemas[Config any](override map[string]any, versions []string) 
 // it only ever reaches the fresh map [base.SchemaMapFor] allocates per call.
 func effectiveConfigSchema[Config any](override map[string]any) map[string]any {
 	if override != nil {
-		return override
+		return base.CloneMap(override)
 	}
 	schema := base.SchemaMapFor[Config]()
 	stripRequired(schema)

@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"iter"
-	"maps"
 	"sync"
 	"time"
 
@@ -143,9 +142,9 @@ type regBinder = base.RegisterBinder
 // Experimental: bidirectional streaming is experimental and subject to change.
 type Bidi[In, Out, Stream, Init any] struct {
 	regBinder
-	desc      *action.Desc
-	registrar base.ActionRegistrar
-	bidiFn    BidiFunc[In, Out, Stream, Init]
+	desc    *action.Desc
+	schemas base.SchemaLookup
+	bidiFn  BidiFunc[In, Out, Stream, Init]
 }
 
 // BidiOptions configures the optional attributes of a [Bidi]. It
@@ -184,13 +183,17 @@ func NewBidi[In, Out, Stream, Init any](
 		}
 	}
 
-	metadata := make(map[string]any, len(opts.Metadata)+1)
-	maps.Copy(metadata, opts.Metadata)
+	metadata := base.CloneMap(opts.Metadata)
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
 	metadata["bidi"] = true
 
-	outputSchema := opts.OutputSchema
-	if atype != action.TypeToolV2 {
-		outputSchema = base.SchemaFor[Out](outputSchema, false)
+	var outputSchema map[string]any
+	if atype == action.TypeToolV2 {
+		outputSchema = base.CloneMap(opts.OutputSchema)
+	} else {
+		outputSchema = base.SchemaFor[Out](opts.OutputSchema, false)
 	}
 
 	b := &Bidi[In, Out, Stream, Init]{
@@ -215,16 +218,21 @@ func NewBidi[In, Out, Stream, Init any](
 func (b *Bidi[In, Out, Stream, Init]) Name() string { return b.desc.Name }
 
 // Desc returns a descriptor of the action with resolved schema references.
+// Returned schema and metadata maps are copies isolated from the action.
 func (b *Bidi[In, Out, Stream, Init]) Desc() action.Desc {
 	desc := *b.desc
-	if b.registrar == nil {
-		return desc
-	}
-	for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
-		if resolved, err := base.ResolveSchema(b.registrar, *p); err == nil {
-			*p = resolved
+	if b.schemas != nil {
+		for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
+			if resolved, err := base.ResolveSchema(b.schemas, *p); err == nil {
+				*p = resolved
+			}
 		}
 	}
+	desc.InputSchema = base.CloneMap(desc.InputSchema)
+	desc.OutputSchema = base.CloneMap(desc.OutputSchema)
+	desc.StreamSchema = base.CloneMap(desc.StreamSchema)
+	desc.InitSchema = base.CloneMap(desc.InitSchema)
+	desc.Metadata = base.CloneMap(desc.Metadata)
 	return desc
 }
 
@@ -234,8 +242,15 @@ func (b *Bidi[In, Out, Stream, Init]) register(r base.ActionRegistrar) {
 	if base.ShouldStripDynamicMarker(b.desc.Metadata, r) {
 		b.desc.Metadata = base.WithoutDynamicMarker(b.desc.Metadata)
 	}
-	b.registrar = r
+	b.schemas = r
 	r.RegisterAction(b.desc.Key, b)
+}
+
+func (b *Bidi[In, Out, Stream, Init]) schemaLookup(ctx context.Context) base.SchemaLookup {
+	if b.schemas != nil {
+		return b.schemas
+	}
+	return base.SchemaLookupKey.FromContext(ctx)
 }
 
 // Run executes the bidi action as a single one-shot call with the zero Init
@@ -261,13 +276,13 @@ func (b *Bidi[In, Out, Stream, Init]) run(ctx context.Context, input In, cb acti
 			defer func() { recordActionMetrics(ctx, b.desc.Name, start, err) }()
 
 			var inputSchema map[string]any
-			inputSchema, err = base.ResolveSchema(b.registrar, b.desc.InputSchema)
+			inputSchema, err = base.ResolveSchema(b.schemaLookup(ctx), b.desc.InputSchema)
 			if err != nil {
 				return base.Zero[Out](), status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", b.desc.Key, err)
 			}
 
 			var outputSchema map[string]any
-			outputSchema, err = b.resolveOutputSchema()
+			outputSchema, err = b.resolveOutputSchema(ctx)
 			if err != nil {
 				return base.Zero[Out](), err
 			}
@@ -287,7 +302,11 @@ func (b *Bidi[In, Out, Stream, Init]) run(ctx context.Context, input In, cb acti
 }
 
 func (b *Bidi[In, Out, Stream, Init]) runJSON(ctx context.Context, input json.RawMessage, cb action.StreamCallback[json.RawMessage], fn action.StreamingFunc[In, Out, Stream], spanInit any) (action.RunResult, error) {
-	in, err := base.UnmarshalAndNormalize[In](input, b.desc.InputSchema)
+	inputSchema, err := base.ResolveSchema(b.schemaLookup(ctx), b.desc.InputSchema)
+	if err != nil {
+		return action.RunResult{}, status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", b.desc.Key, err)
+	}
+	in, err := base.UnmarshalAndNormalize[In](input, inputSchema)
 	if err != nil {
 		return action.RunResult{}, status.Errorf(status.ErrInvalidInput, "invalid input to action %q: %w", b.desc.Key, err)
 	}
@@ -336,8 +355,8 @@ func (b *Bidi[In, Out, Stream, Init]) spanMetadata(ctx context.Context, spanInit
 	return sm
 }
 
-func (b *Bidi[In, Out, Stream, Init]) resolveOutputSchema() (map[string]any, error) {
-	schema, err := base.ResolveSchema(b.registrar, b.desc.OutputSchema)
+func (b *Bidi[In, Out, Stream, Init]) resolveOutputSchema(ctx context.Context) (map[string]any, error) {
+	schema, err := base.ResolveSchema(b.schemaLookup(ctx), b.desc.OutputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid output schema for action %q: %w", b.desc.Key, err)
 	}
@@ -368,7 +387,7 @@ func recordActionMetrics(ctx context.Context, name string, start time.Time, err 
 // outgoing chunks are forwarded to cb.
 func (b *Bidi[In, Out, Stream, Init]) oneShotFn(init Init) action.StreamingFunc[In, Out, Stream] {
 	return func(ctx context.Context, input In, cb action.StreamCallback[Stream]) (Out, error) {
-		if err := b.validateInit(init); err != nil {
+		if err := b.validateInit(ctx, init); err != nil {
 			return base.Zero[Out](), err
 		}
 
@@ -429,7 +448,7 @@ func (b *Bidi[In, Out, Stream, Init]) RunBidiJSON(ctx context.Context, input jso
 	if !base.HasJSONValue(input) {
 		return action.RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q requires input for a one-shot run; open a streaming session to defer input", b.desc.Key)
 	}
-	init, hasInit, err := b.decodeInit(opts)
+	init, hasInit, err := b.decodeInit(ctx, opts)
 	if err != nil {
 		return action.RunResult{}, err
 	}
@@ -448,7 +467,7 @@ func (b *Bidi[In, Out, Stream, Init]) RunBidiJSON(ctx context.Context, input jso
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 func (b *Bidi[In, Out, Stream, Init]) Connect(ctx context.Context, init Init) (*BidiConnection[In, Out, Stream], error) {
-	if err := b.validateInit(init); err != nil {
+	if err := b.validateInit(ctx, init); err != nil {
 		return nil, err
 	}
 	return b.startBidi(ctx, init, b.spanInitValue(init)), nil
@@ -460,14 +479,14 @@ func (b *Bidi[In, Out, Stream, Init]) Connect(ctx context.Context, init Init) (*
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 func (b *Bidi[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opts *BidiJSONOptions) (BidiJSONConnection, error) {
-	init, hasInit, err := b.decodeInit(opts)
+	init, hasInit, err := b.decodeInit(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := b.validateInit(init); err != nil {
+	if err := b.validateInit(ctx, init); err != nil {
 		return nil, err
 	}
-	inputSchema, err := base.ResolveSchema(b.registrar, b.desc.InputSchema)
+	inputSchema, err := base.ResolveSchema(b.schemaLookup(ctx), b.desc.InputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", b.desc.Key, err)
 	}
@@ -488,12 +507,12 @@ func (b *Bidi[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opts *Bid
 	}, nil
 }
 
-func (b *Bidi[In, Out, Stream, Init]) decodeInit(opts *BidiJSONOptions) (Init, bool, error) {
+func (b *Bidi[In, Out, Stream, Init]) decodeInit(ctx context.Context, opts *BidiJSONOptions) (Init, bool, error) {
 	var init Init
 	if opts == nil || !base.HasJSONValue(opts.Init) {
 		return init, false, nil
 	}
-	schema, err := base.ResolveSchema(b.registrar, b.desc.InitSchema)
+	schema, err := base.ResolveSchema(b.schemaLookup(ctx), b.desc.InitSchema)
 	if err != nil {
 		return init, false, status.Errorf(status.ErrInvalidSchema, "invalid init schema for action %q: %w", b.desc.Key, err)
 	}
@@ -504,14 +523,14 @@ func (b *Bidi[In, Out, Stream, Init]) decodeInit(opts *BidiJSONOptions) (Init, b
 	return init, true, nil
 }
 
-func (b *Bidi[In, Out, Stream, Init]) validateInit(init Init) error {
+func (b *Bidi[In, Out, Stream, Init]) validateInit(ctx context.Context, init Init) error {
 	if b.desc.InitSchema == nil {
 		return nil
 	}
 	if base.IsNil(init) {
 		return nil
 	}
-	schema, err := base.ResolveSchema(b.registrar, b.desc.InitSchema)
+	schema, err := base.ResolveSchema(b.schemaLookup(ctx), b.desc.InitSchema)
 	if err != nil {
 		return status.Errorf(status.ErrInvalidSchema, "invalid init schema for action %q: %w", b.desc.Key, err)
 	}
@@ -534,7 +553,7 @@ func (b *Bidi[In, Out, Stream, Init]) startBidi(ctx context.Context, init Init, 
 				if err != nil {
 					return out, err
 				}
-				outputSchema, err := b.resolveOutputSchema()
+				outputSchema, err := b.resolveOutputSchema(ctx)
 				if err != nil {
 					return out, err
 				}

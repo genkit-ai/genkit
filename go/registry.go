@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"sync"
 
 	"genkit.dev/genkit/v2/action"
@@ -46,6 +47,8 @@ type registry struct {
 	schemas   map[string]map[string]any
 	values    map[string]any // Values can truly be anything.
 	dotprompt *dotprompt.Dotprompt
+	partials  map[string]string // Child-local dotprompt partials (nil on root).
+	helpers   map[string]any    // Child-local dotprompt helpers (nil on root).
 }
 
 // registrarAdapter adapts *registry to [base.ActionRegistrar] without
@@ -120,12 +123,11 @@ func registerAction(g *Genkit, act action.Any) {
 // for lookups if a value is not found in the child.
 func (r *registry) newChild() *registry {
 	return &registry{
-		parent:    r,
-		actions:   map[string]action.Any{},
-		plugins:   map[string]Plugin{},
-		values:    map[string]any{},
-		schemas:   make(map[string]map[string]any),
-		dotprompt: r.dotprompt,
+		parent:  r,
+		actions: map[string]action.Any{},
+		plugins: map[string]Plugin{},
+		values:  map[string]any{},
+		schemas: make(map[string]map[string]any),
 	}
 }
 
@@ -159,15 +161,15 @@ func (r *registry) registerAction(key string, act action.Any) {
 	slog.Debug("registered action", "key", key)
 }
 
-// registerSchema records a JSON schema (as a map[string]any) in the registry.
-// It panics if a schema with the same name is already registered.
+// registerSchema records a copy of a JSON schema (as a map[string]any) in the
+// registry. It panics if a schema with the same name is already registered.
 func (r *registry) registerSchema(name string, schema map[string]any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.schemas[name]; ok {
 		panic(fmt.Sprintf("schema %q is already registered", name))
 	}
-	r.schemas[name] = schema
+	r.schemas[name] = base.CloneMap(schema)
 	slog.Debug("registered schema", "schema", name)
 }
 
@@ -268,24 +270,28 @@ func (r *registry) lookupAction(key string) action.Any {
 	return nil
 }
 
+// ownerForDynamicPlugin finds the Genkit instance in g's hierarchy whose
+// registry owns the named DynamicPlugin.
+func (g *Genkit) ownerForDynamicPlugin(provider string) (*Genkit, DynamicPlugin) {
+	for cur := g; cur != nil; cur = cur.parent {
+		cur.reg.mu.RLock()
+		p, ok := cur.reg.plugins[provider]
+		cur.reg.mu.RUnlock()
+		if ok {
+			dp, _ := p.(DynamicPlugin)
+			return cur, dp
+		}
+	}
+	return nil, nil
+}
+
 // resolveAction looks up an action by key. If the action is not found, it attempts dynamic resolution.
 // Returns the action if found, or nil if not found.
-// This method is safe to call concurrently and uses a single mutex to serialize all resolution operations.
-// The resolved action is registered and then the requested key is looked up
-// again, so a plugin may return an action bundle whose registration covers the
-// requested key among others (see [DynamicPlugin]).
+// This method is safe to call concurrently and serializes resolution on the
+// registry that owns the matching DynamicPlugin so child registries share the
+// resolved cache instead of racing or re-resolving per request.
 func (g *Genkit) resolveAction(key string) action.Any {
-	r := g.reg
-	act := r.lookupAction(key)
-	if act != nil {
-		return act
-	}
-
-	r.resolveMu.Lock()
-	defer r.resolveMu.Unlock()
-
-	act = r.lookupAction(key)
-	if act != nil {
+	if act := g.reg.lookupAction(key); act != nil {
 		return act
 	}
 
@@ -295,18 +301,23 @@ func (g *Genkit) resolveAction(key string) action.Any {
 		return nil
 	}
 
-	plugins := r.listPlugins()
-	for _, plugin := range plugins {
-		if dp, ok := plugin.(DynamicPlugin); ok && dp.Name() == provider {
-			resolvedAction := dp.ResolveAction(typ, name)
-			if resolvedAction != nil {
-				registerAction(g, resolvedAction)
-			}
-			break
-		}
+	owner, dp := g.ownerForDynamicPlugin(provider)
+	if dp == nil {
+		return nil
 	}
 
-	return r.lookupAction(key)
+	owner.reg.resolveMu.Lock()
+	defer owner.reg.resolveMu.Unlock()
+
+	if act := owner.reg.lookupAction(key); act != nil {
+		return act
+	}
+
+	if resolvedAction := dp.ResolveAction(typ, name); resolvedAction != nil {
+		registerAction(owner, resolvedAction)
+	}
+
+	return owner.reg.lookupAction(key)
 }
 
 // resolveActionFor returns the typed action for the given type and name in g,
@@ -384,63 +395,50 @@ func (g *Genkit) CancelOperation[Out any](ctx context.Context, op *action.Operat
 	return m.Cancel(ctx, op)
 }
 
+// listActionsMap returns all registered actions keyed by their full registry key.
+// Child registry actions take precedence over parent actions with the same key.
+func (r *registry) listActionsMap() map[string]action.Any {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var all map[string]action.Any
+	if r.parent != nil {
+		all = r.parent.listActionsMap()
+	} else {
+		all = make(map[string]action.Any, len(r.actions))
+	}
+	maps.Copy(all, r.actions)
+	return all
+}
+
 // listActions returns a list of all registered actions.
 // This includes actions from both the current registry and its parent hierarchy.
 // Child registry actions take precedence over parent actions with the same key.
 func (r *registry) listActions() []action.Any {
+	return slices.Collect(maps.Values(r.listActionsMap()))
+}
+
+// listPluginsMap returns all registered plugins keyed by name.
+// Child registry plugins take precedence over parent plugins with the same name.
+func (r *registry) listPluginsMap() map[string]Plugin {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var actions []action.Any
 
+	var all map[string]Plugin
 	if r.parent != nil {
-		parentValues := r.parent.listActions()
-		for _, pv := range parentValues {
-			found := false
-			for _, cv := range r.actions {
-				if pv.Name() == cv.Name() {
-					found = true
-					break
-				}
-			}
-			if !found {
-				actions = append(actions, pv)
-			}
-		}
+		all = r.parent.listPluginsMap()
+	} else {
+		all = make(map[string]Plugin, len(r.plugins))
 	}
-	for _, v := range r.actions {
-		actions = append(actions, v)
-	}
-	return actions
+	maps.Copy(all, r.plugins)
+	return all
 }
 
 // listPlugins returns a list of all registered plugins.
 // This includes plugins from both the current registry and its parent hierarchy.
 // Child registry plugins take precedence over parent plugins with the same key.
 func (r *registry) listPlugins() []Plugin {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	var plugins []Plugin
-
-	if r.parent != nil {
-		parentValues := r.parent.listPlugins()
-		for _, pv := range parentValues {
-			found := false
-			for _, cv := range r.plugins {
-				if pv.Name() == cv.Name() {
-					found = true
-					break
-				}
-			}
-			if !found {
-				plugins = append(plugins, pv)
-			}
-		}
-	}
-
-	for _, p := range r.plugins {
-		plugins = append(plugins, p)
-	}
-	return plugins
+	return slices.Collect(maps.Values(r.listPluginsMap()))
 }
 
 // listValues returns a list of values of all registered values.
@@ -462,10 +460,22 @@ func (r *registry) listValues() map[string]any {
 	return allValues
 }
 
-// registerPartial adds the partial to the list of partials to the dotprompt instance.
+// registerPartial adds the partial to the registry's dotprompt partials.
+// On a child registry, the partial stays local to the child and does not
+// mutate the parent or root dotprompt instance.
 func (r *registry) registerPartial(name string, source string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.parent != nil {
+		if r.partials == nil {
+			r.partials = make(map[string]string)
+		}
+		if r.partials[name] != "" {
+			panic(fmt.Sprintf("partial %q is already defined", name))
+		}
+		r.partials[name] = source
+		return
+	}
 	if r.dotprompt == nil {
 		r.dotprompt = dotprompt.NewDotprompt(nil)
 	}
@@ -478,10 +488,22 @@ func (r *registry) registerPartial(name string, source string) {
 	r.dotprompt.Partials[name] = source
 }
 
-// registerHelper adds a helper function to the dotprompt instance.
+// registerHelper adds a helper function to the registry's dotprompt helpers.
+// On a child registry, the helper stays local to the child and does not
+// mutate the parent or root dotprompt instance.
 func (r *registry) registerHelper(name string, fn any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.parent != nil {
+		if r.helpers == nil {
+			r.helpers = make(map[string]any)
+		}
+		if r.helpers[name] != nil {
+			panic(fmt.Sprintf("helper %q is already defined", name))
+		}
+		r.helpers[name] = fn
+		return
+	}
 	if r.dotprompt == nil {
 		r.dotprompt = dotprompt.NewDotprompt(nil)
 	}
@@ -494,8 +516,28 @@ func (r *registry) registerHelper(name string, fn any) {
 	r.dotprompt.Helpers[name] = fn
 }
 
-// cloneDotprompt returns a clone of the Dotprompt instance.
+// cloneDotprompt returns a clone of the Dotprompt instance with any child-local
+// partials and helpers overlaid. Parent cloning runs before locking the child
+// so root mutations and child clones synchronize cleanly on the root mutex.
 func (r *registry) cloneDotprompt() *dotprompt.Dotprompt {
+	if r.parent != nil {
+		dp := r.parent.cloneDotprompt()
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		if len(r.partials) > 0 {
+			if dp.Partials == nil {
+				dp.Partials = make(map[string]string, len(r.partials))
+			}
+			maps.Copy(dp.Partials, r.partials)
+		}
+		if len(r.helpers) > 0 {
+			if dp.Helpers == nil {
+				dp.Helpers = make(map[string]any, len(r.helpers))
+			}
+			maps.Copy(dp.Helpers, r.helpers)
+		}
+		return dp
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.dotprompt.Clone()

@@ -1752,6 +1752,39 @@ func TestResolveBidiActionFor(t *testing.T) {
 	}
 }
 
+func TestBidiDescBoundaryIsolation(t *testing.T) {
+	meta := map[string]any{"nested": map[string]any{"k": "v"}}
+	initSchema := map[string]any{"type": "object", "properties": map[string]any{"p": map[string]any{"type": "string"}}}
+	b := actionx.NewBidi(action.TypeCustom, "bidi-isolated", &actionx.BidiOptions{
+		Metadata:   meta,
+		InitSchema: initSchema,
+	}, func(ctx context.Context, init any, in <-chan string, out chan<- string) (string, error) {
+		return "ok", nil
+	})
+
+	meta["nested"].(map[string]any)["k"] = "mutated"
+	initSchema["properties"].(map[string]any)["p"].(map[string]any)["type"] = "integer"
+
+	d1 := b.Desc()
+	if got := d1.Metadata["nested"].(map[string]any)["k"]; got != "v" {
+		t.Errorf("caller metadata mutation leaked: %v", got)
+	}
+	if got := d1.InitSchema["properties"].(map[string]any)["p"].(map[string]any)["type"]; got != "string" {
+		t.Errorf("caller init schema mutation leaked: %v", got)
+	}
+
+	d1.Metadata["nested"].(map[string]any)["k"] = "mutated2"
+	d1.InitSchema["properties"].(map[string]any)["p"].(map[string]any)["type"] = "boolean"
+
+	d2 := b.Desc()
+	if got := d2.Metadata["nested"].(map[string]any)["k"]; got != "v" {
+		t.Errorf("Desc() metadata mutation leaked: %v", got)
+	}
+	if got := d2.InitSchema["properties"].(map[string]any)["p"].(map[string]any)["type"]; got != "string" {
+		t.Errorf("Desc() init schema mutation leaked: %v", got)
+	}
+}
+
 func defineAction[In, Out any](r *genkit.Genkit, name string, atype action.Type, metadata map[string]any, inputSchema map[string]any, fn action.Func[In, Out]) *action.Action[In, Out, struct{}] {
 	a := action.New(atype, name, &action.Options{Metadata: metadata, InputSchema: inputSchema}, fn)
 	r.RegisterActions(a)

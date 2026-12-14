@@ -216,6 +216,7 @@ func NewModel[Config any](
 		o.Label = name
 	}
 	o.Supports = cloneModelSupports(o.Supports)
+	o.Versions = slices.Clone(o.Versions)
 
 	configSchema, inputSchema := modelConfigSchemas[Config](o.ConfigSchema, o.Versions)
 	metadata := modelActionMetadata(action.TypeModel, &o, configSchema, o.Metadata)
@@ -564,6 +565,9 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 			continue
 		}
 		for _, t := range mw.hooks.Tools {
+			if base.IsNil(t) {
+				continue
+			}
 			if toolNames[t.Name()] {
 				return nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: tool %q is contributed by middleware but already declared elsewhere", t.Name())
 			}
@@ -572,15 +576,19 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 		}
 	}
 	if len(middlewareTools) > 0 {
-		if !g.isChild() {
-			g = g.newChild()
-		}
-		// Definitions are captured only after registration: Definition resolves
-		// schema $refs (e.g. from WithOutputSchemaName) only once the tool has
-		// a registry.
+		g = g.newChild()
+		ctx = withGenkit(ctx, g)
+		// Capture definitions through the child registry so schema $refs
+		// (e.g. from WithOutputSchemaName) resolve without mutating the tool.
 		for _, t := range middlewareTools {
-			t.registerTool(g)
-			toolDefs = append(toolDefs, t.Definition())
+			t.registerDynamicTool(g)
+			var def *ToolDefinition
+			if bound := g.LookupTool(t.Name()); bound != nil {
+				def = bound.Definition()
+			} else {
+				def = t.Definition()
+			}
+			toolDefs = append(toolDefs, def)
 		}
 	}
 
@@ -1399,7 +1407,7 @@ func (g *Genkit) Generate(ctx context.Context, opts ...GenerateOption) (*ModelRe
 		if err != nil {
 			return nil, status.Errorf(status.ErrInvalidArgument, "Generate: invalid output schema: %w", err)
 		}
-		genOpts.OutputSchema = resolved
+		genOpts.OutputSchema = base.CloneMap(resolved)
 		if genOpts.OutputFormat == "" {
 			genOpts.OutputFormat = OutputFormatJSON
 		}
@@ -1416,11 +1424,9 @@ func (g *Genkit) Generate(ctx context.Context, opts ...GenerateOption) (*ModelRe
 	}
 
 	if len(dynamicTools) > 0 {
-		if !g.isChild() {
-			g = g.newChild()
-		}
+		g = g.newChild()
 		for _, t := range dynamicTools {
-			t.registerTool(g)
+			t.registerDynamicTool(g)
 		}
 	}
 
