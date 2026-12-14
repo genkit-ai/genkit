@@ -19,14 +19,30 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, test } from 'node:test';
+import { describe, it, type TestContext } from 'node:test';
 import { FORMAT_TYPES, updateContent } from './copyright';
 
-const checker = join(__dirname, 'copyright.ts');
-const runner = require.resolve('tsx/cli');
-const jsFormat = FORMAT_TYPES[0];
-const existingLicense = '/**\n * Copyright 2024 Google LLC\n */\n\n';
-const body = 'console.log("fixture");\n';
+const CHECKER_PATH = join(__dirname, 'copyright.ts');
+const TSX_CLI_PATH = require.resolve('tsx/cli');
+const JS_FORMAT = FORMAT_TYPES[0];
+const EXISTING_LICENSE = '/**\n * Copyright 2024 Google LLC\n */\n\n';
+const SAMPLE_BODY = 'console.log("fixture");\n';
+
+const EXPECTED_JS_HEADER = `/**
+ * Copyright ${new Date().getFullYear()} Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */`;
 
 function run(command: string, args: string[], cwd: string) {
   const result = spawnSync(command, args, {
@@ -37,6 +53,26 @@ function run(command: string, args: string[], cwd: string) {
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return result;
+}
+
+function runCopyright(args: string[], cwd: string) {
+  return run(process.execPath, [TSX_CLI_PATH, CHECKER_PATH, ...args], cwd);
+}
+
+function createTempDir(t: TestContext, options?: { git?: boolean }) {
+  const dir = mkdtempSync(join(tmpdir(), 'genkit-copyright-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  if (options?.git) {
+    const git = run('git', ['init', '--quiet'], dir);
+    assert.equal(git.status, 0, git.stderr);
+  }
+  return dir;
+}
+
+function parseMissingFiles(stderr: string): string[] {
+  const match = stderr.match(/Copyright header missing in ([^\r\n]+)/);
+  assert.ok(match, `expected missing-header message in stderr: ${stderr}`);
+  return match[1].split(', ').sort();
 }
 
 describe('FORMAT_TYPES', () => {
@@ -66,180 +102,138 @@ describe('FORMAT_TYPES', () => {
   ];
 
   for (const filename of matched) {
-    test(`matches ${filename}`, () => {
-      assert.ok(
-        FORMAT_TYPES.some(({ regex }) => regex.test(filename)),
-        `expected ${filename} to match`
-      );
+    it(`matches ${filename}`, () => {
+      assert.ok(FORMAT_TYPES.some(({ regex }) => regex.test(filename)));
     });
   }
 
   for (const filename of ignored) {
-    test(`ignores ${filename}`, () => {
+    it(`ignores ${filename}`, () => {
       assert.equal(
         FORMAT_TYPES.some(({ regex }) => regex.test(filename)),
-        false,
-        `expected ${filename} to be ignored`
+        false
       );
     });
   }
 });
 
 describe('updateContent', () => {
-  const cases = [
-    ...[
-      ['LF', '\n'],
-      ['CRLF', '\r\n'],
-      ['CR', '\r'],
-      ['line separator', '\u2028'],
-      ['paragraph separator', '\u2029'],
-    ].map(([name, newline]) => ({
-      name: `preserves hashbang with ${name}`,
-      prefix: `#!/usr/bin/env node${newline}`,
-      source: `#!/usr/bin/env node${newline}${body}`,
-      remainder: body,
-    })),
-    {
-      name: 'preserves hashbang without a final newline',
-      prefix: '#!/usr/bin/env node\n',
-      source: '#!/usr/bin/env node',
-      remainder: '',
-    },
-    {
-      name: 'does not treat non-leading hashbang as a hashbang',
-      prefix: '',
-      source: 'console.log("#! is ordinary text");\n',
-      remainder: 'console.log("#! is ordinary text");\n',
-    },
-    {
-      name: 'handles empty source',
-      prefix: '',
-      source: '',
-      remainder: '',
-    },
+  const newlineCases = [
+    { name: 'LF', newline: '\n' },
+    { name: 'CRLF', newline: '\r\n' },
+    { name: 'CR', newline: '\r' },
+    { name: 'line separator', newline: '\u2028' },
+    { name: 'paragraph separator', newline: '\u2029' },
   ];
 
-  for (const fixture of cases) {
-    test(fixture.name, () => {
-      const updated = updateContent(fixture.source, jsFormat);
-      assert.ok(updated.startsWith(fixture.prefix + '/**\n'));
-      assert.equal(updated.match(/Copyright \d{4} Google LLC/g)?.length, 1);
-      const headerEnd = updated.indexOf(' */\n\n');
-      assert.notEqual(headerEnd, -1);
+  for (const { name, newline } of newlineCases) {
+    it(`preserves a leading hashbang terminated by ${name}`, () => {
+      const source = `#!/usr/bin/env node${newline}${SAMPLE_BODY}`;
+
+      const updated = updateContent(source, JS_FORMAT);
+
       assert.equal(
-        updated.slice(headerEnd + ' */\n\n'.length),
-        fixture.remainder
+        updated,
+        `#!/usr/bin/env node${newline}${EXPECTED_JS_HEADER}\n\n${SAMPLE_BODY}`
       );
     });
   }
+
+  it('terminates a leading hashbang that has no trailing newline', () => {
+    const updated = updateContent('#!/usr/bin/env node', JS_FORMAT);
+
+    assert.equal(updated, `#!/usr/bin/env node\n${EXPECTED_JS_HEADER}\n\n`);
+  });
+
+  it('does not treat a non-leading hashbang as a hashbang', () => {
+    const source = 'console.log("#! is ordinary text");\n';
+
+    const updated = updateContent(source, JS_FORMAT);
+
+    assert.equal(updated, `${EXPECTED_JS_HEADER}\n\n${source}`);
+  });
+
+  it('prepends the license header to empty source', () => {
+    const updated = updateContent('', JS_FORMAT);
+
+    assert.equal(updated, `${EXPECTED_JS_HEADER}\n\n`);
+  });
 });
 
 describe('CLI integration', () => {
-  test('explicit target mode updates module files, preserves hashbang, and leaves other files untouched', (t) => {
-    // No Git repository: explicit paths must not fall back to file discovery.
-    const directory = mkdtempSync(join(tmpdir(), 'genkit-copyright-'));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-
+  it('reports missing headers for explicit targets without requiring a git repo', (t) => {
+    const dir = createTempDir(t);
     const targets = ['selected.js', 'selected.mjs', 'selected.cjs'];
-    const source = `#!/usr/bin/env node\n${body}`;
-    const unrelated = join(directory, 'unrelated.js');
-
     for (const filename of targets) {
-      writeFileSync(join(directory, filename), source);
+      writeFileSync(join(dir, filename), SAMPLE_BODY);
     }
-    writeFileSync(unrelated, body);
+    writeFileSync(join(dir, 'unrelated.js'), SAMPLE_BODY);
 
-    const before = run(
-      process.execPath,
-      [runner, checker, ...targets, '--check'],
-      directory
-    );
-    assert.equal(before.status, 1, before.stderr);
-    for (const filename of targets) {
-      assert.match(before.stderr, new RegExp(filename.replace('.', '\\.')));
-    }
+    const result = runCopyright([...targets, '--check'], dir);
 
-    const update = run(
-      process.execPath,
-      [runner, checker, ...targets],
-      directory
-    );
-    assert.equal(update.status, 0, update.stderr);
-
-    for (const filename of targets) {
-      const updated = readFileSync(join(directory, filename), 'utf8');
-      assert.ok(updated.startsWith('#!/usr/bin/env node\n/**\n'));
-      const executed = run(process.execPath, [filename], directory);
-      assert.equal(executed.status, 0, executed.stderr);
-      assert.equal(executed.stdout.trim(), 'fixture');
-    }
-
-    const after = run(
-      process.execPath,
-      [runner, checker, '--check', ...targets],
-      directory
-    );
-    assert.equal(after.status, 0, after.stderr);
-    assert.equal(readFileSync(unrelated, 'utf8'), body);
+    assert.equal(result.status, 1);
+    assert.deepEqual(parseMissingFiles(result.stderr), targets.sort());
   });
 
-  test('git discovery updates missing module files, skips already-licensed and ignored files, and is idempotent', (t) => {
-    const directory = mkdtempSync(join(tmpdir(), 'genkit-copyright-'));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-
-    const git = run('git', ['init', '--quiet'], directory);
-    assert.equal(git.status, 0, git.stderr);
-
-    const missingFiles = ['a.mjs', 'b.cjs', 'c.mts', 'd.cts'];
-    for (const filename of missingFiles) {
-      writeFileSync(
-        join(directory, filename),
-        filename.endsWith('js') ? `#!/usr/bin/env node\n${body}` : body
-      );
+  it('updates only explicit targets and preserves executable hashbangs', (t) => {
+    const dir = createTempDir(t);
+    const targets = ['selected.js', 'selected.mjs', 'selected.cjs'];
+    const source = `#!/usr/bin/env node\n${SAMPLE_BODY}`;
+    for (const filename of targets) {
+      writeFileSync(join(dir, filename), source);
     }
+    writeFileSync(join(dir, 'unrelated.js'), SAMPLE_BODY);
 
-    const licensedContent = `#!/usr/bin/env node\r\n${existingLicense}${body}`;
-    writeFileSync(join(directory, 'licensed.mjs'), licensedContent);
-    writeFileSync(join(directory, 'ignored.json'), '{"ok": true}\n');
+    const update = runCopyright(targets, dir);
 
-    const before = run(
-      process.execPath,
-      [runner, checker, '--check'],
-      directory
-    );
-    assert.equal(before.status, 1, before.stderr);
-    for (const filename of missingFiles) {
-      assert.match(before.stderr, new RegExp(filename.replace('.', '\\.')));
-    }
-    assert.doesNotMatch(before.stderr, /licensed\.mjs|ignored\.json/);
-
-    const update = run(process.execPath, [runner, checker], directory);
     assert.equal(update.status, 0, update.stderr);
+    assert.equal(readFileSync(join(dir, 'unrelated.js'), 'utf8'), SAMPLE_BODY);
+    for (const filename of targets) {
+      const executed = run(process.execPath, [filename], dir);
+      assert.equal(executed.stdout.trim(), 'fixture', executed.stderr);
+    }
+  });
 
-    const after = run(
-      process.execPath,
-      [runner, checker, '--check'],
-      directory
+  it('discovers missing module files in a git repo while skipping licensed and ignored files', (t) => {
+    const dir = createTempDir(t, { git: true });
+    const missing = ['a.mjs', 'b.cjs', 'c.mts', 'd.cts'];
+    for (const filename of missing) {
+      writeFileSync(join(dir, filename), SAMPLE_BODY);
+    }
+    writeFileSync(
+      join(dir, 'licensed.mjs'),
+      `#!/usr/bin/env node\r\n${EXISTING_LICENSE}${SAMPLE_BODY}`
     );
-    assert.equal(after.status, 0, after.stderr);
+    writeFileSync(join(dir, 'ignored.json'), '{"ok": true}\n');
 
-    assert.equal(
-      readFileSync(join(directory, 'licensed.mjs'), 'utf8'),
-      licensedContent
-    );
-    assert.equal(
-      readFileSync(join(directory, 'ignored.json'), 'utf8'),
-      '{"ok": true}\n'
-    );
+    const result = runCopyright(['--check'], dir);
 
-    const snapshot = missingFiles.map((f) =>
-      readFileSync(join(directory, f), 'utf8')
-    );
-    const secondUpdate = run(process.execPath, [runner, checker], directory);
-    assert.equal(secondUpdate.status, 0, secondUpdate.stderr);
+    assert.equal(result.status, 1);
+    assert.deepEqual(parseMissingFiles(result.stderr), missing);
+  });
+
+  it('updates discovered files idempotently without modifying licensed or ignored files', (t) => {
+    const dir = createTempDir(t, { git: true });
+    const missing = ['a.mjs', 'b.cjs', 'c.mts', 'd.cts'];
+    for (const filename of missing) {
+      writeFileSync(join(dir, filename), SAMPLE_BODY);
+    }
+    const licensed = `#!/usr/bin/env node\r\n${EXISTING_LICENSE}${SAMPLE_BODY}`;
+    writeFileSync(join(dir, 'licensed.mjs'), licensed);
+    writeFileSync(join(dir, 'ignored.json'), '{"ok": true}\n');
+
+    assert.equal(runCopyright([], dir).status, 0);
+    const snapshot = missing.map((f) => readFileSync(join(dir, f), 'utf8'));
+
+    assert.equal(runCopyright([], dir).status, 0);
+    assert.equal(runCopyright(['--check'], dir).status, 0);
     assert.deepEqual(
-      missingFiles.map((f) => readFileSync(join(directory, f), 'utf8')),
-      snapshot
+      {
+        files: missing.map((f) => readFileSync(join(dir, f), 'utf8')),
+        licensed: readFileSync(join(dir, 'licensed.mjs'), 'utf8'),
+        ignored: readFileSync(join(dir, 'ignored.json'), 'utf8'),
+      },
+      { files: snapshot, licensed, ignored: '{"ok": true}\n' }
     );
   });
 });
