@@ -18,12 +18,14 @@ package openai_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/openai/openai-go"
 	oresp "github.com/openai/openai-go/responses"
+	"github.com/openai/openai-go/shared"
 
 	openaiPlugin "genkit.dev/genkit/plugins/openai"
 	"genkit.dev/genkit/v2"
@@ -129,6 +131,44 @@ func TestOpenAILive(t *testing.T) {
 			t.Fatal("expected tool-assisted response")
 		}
 	})
+
+	// A reasoning model replays its reasoning items across the tool loop,
+	// stored or, with store false, from their encrypted content.
+	reasoningModel := requireEnvValue("OPENAI_REASONING_MODEL", "gpt-5.4-mini")
+	for i, tc := range []struct {
+		store, encrypted bool
+	}{{true, false}, {false, true}, {false, false}} {
+		store := tc.store
+		t.Run(fmt.Sprintf("reasoning tool loop store=%v encrypted=%v", tc.store, tc.encrypted), func(t *testing.T) {
+			lookup := g.DefineTool(
+				fmt.Sprintf("lookup_code_%d", i),
+				"Returns the secret code for a name",
+				func(ctx context.Context, input struct {
+					Name string `json:"name"`
+				}) (string, error) {
+					return "code-" + input.Name, nil
+				},
+			)
+			config := &oresp.ResponseNewParams{
+				Store:     openai.Bool(store),
+				Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffortLow, Summary: shared.ReasoningSummaryAuto},
+			}
+			if tc.encrypted {
+				config.Include = []oresp.ResponseIncludable{oresp.ResponseIncludableReasoningEncryptedContent}
+			}
+			resp, err := g.Generate(ctx,
+				genkit.WithModel(openaiPlugin.ModelRef(reasoningModel, config)),
+				genkit.WithPrompt("Look up the secret codes for alice and then for bob, one call at a time, and reply with both codes."),
+				genkit.WithTools(lookup),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(resp.Text(), "code-alice") || !strings.Contains(resp.Text(), "code-bob") {
+				t.Fatalf("reply %q is missing the codes", resp.Text())
+			}
+		})
+	}
 
 	t.Run("previous response id", func(t *testing.T) {
 		m := openaiPlugin.ModelRef(modelName, nil)

@@ -55,6 +55,9 @@ choice and output format come from Genkit options (`genkit.WithPrompt`,
 `genkit.WithTools`, `genkit.WithToolChoice`, `genkit.WithOutputType`); a config
 that sets them is rejected.
 
+Tools are sent non-strict by default. Set `"strict": true` in a tool's metadata
+to opt in; strict mode requires every property to be required.
+
 This plugin registers its models under the `openai` provider, as
 `compat_oai/openai` does, so use one of the two in an app.
 

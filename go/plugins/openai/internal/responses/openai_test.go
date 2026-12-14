@@ -118,8 +118,9 @@ func TestToOpenAITools(t *testing.T) {
 				if tool.Name != "weather" {
 					t.Errorf("got name %q, want %q", tool.Name, "weather")
 				}
-				if !tool.Strict.Valid() || !tool.Strict.Value {
-					t.Errorf("expected strict=true, got valid=%v value=%v", tool.Strict.Valid(), tool.Strict.Value)
+				// Strict is opt-in.
+				if !tool.Strict.Valid() || tool.Strict.Value {
+					t.Errorf("expected strict=false, got valid=%v value=%v", tool.Strict.Valid(), tool.Strict.Value)
 				}
 			},
 		},
@@ -271,7 +272,11 @@ func TestToOpenAIRequest(t *testing.T) {
 					{
 						Role: genkit.RoleModel,
 						Content: []*genkit.Part{
-							genkit.NewReasoningPart("thinking", nil),
+							func() *genkit.Part {
+								part := genkit.NewReasoningPart("thinking", nil)
+								part.Metadata = map[string]any{"id": "rs_0"}
+								return part
+							}(),
 							genkit.NewToolRequestPart(&genkit.ToolRequest{
 								Ref:   "call_123",
 								Name:  "weather",
@@ -339,11 +344,11 @@ func TestToOpenAIRequest(t *testing.T) {
 				}
 
 				userMsg := items[0].OfInputMessage
-				if userMsg == nil || len(userMsg.Content) != 1 || userMsg.Content[0].OfInputFile == nil {
-					t.Fatal("expected first user content to be input_file")
+				if userMsg == nil || len(userMsg.Content) != 1 || userMsg.Content[0].OfInputText == nil {
+					t.Fatal("expected first user content to be input_text")
 				}
-				if !userMsg.Content[0].OfInputFile.FileData.Valid() || userMsg.Content[0].OfInputFile.FileData.Value != "raw data" {
-					t.Fatalf("unexpected file data: %+v", userMsg.Content[0].OfInputFile.FileData)
+				if got := userMsg.Content[0].OfInputText.Text; got != "raw data" {
+					t.Fatalf("unexpected data text: %q", got)
 				}
 
 				if items[1].OfOutputMessage == nil {
@@ -541,7 +546,7 @@ func TestHandleStreamEvent(t *testing.T) {
 		}
 	})
 
-	t.Run("refusal delta", func(t *testing.T) {
+	t.Run("refusal delta is not streamed as output", func(t *testing.T) {
 		state := newStreamState()
 		event := mustStreamEvent(t, `{"type":"response.refusal.delta","content_index":0,"delta":"blocked","item_id":"msg_1","output_index":0,"sequence_number":1}`)
 		var text string
@@ -552,8 +557,8 @@ func TestHandleStreamEvent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text != "blocked" {
-			t.Fatalf("unexpected refusal text: %q", text)
+		if text != "" {
+			t.Fatalf("refusal streamed as text: %q", text)
 		}
 	})
 

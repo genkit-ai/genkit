@@ -210,31 +210,15 @@ func handleStreamEvent(
 		if state.emittedText[key] {
 			return nil
 		}
+		state.emittedText[key] = true
 		return cb(ctx, &genkit.ModelResponseChunk{
 			Role:    genkit.RoleModel,
 			Content: []*genkit.Part{genkit.NewTextPart(v.Text)},
 		})
-	case responses.ResponseRefusalDeltaEvent:
-		if v.Delta == "" {
-			return nil
-		}
-		state.emittedRefusals[contentKey(v.ItemID, v.ContentIndex)] = true
-		return cb(ctx, &genkit.ModelResponseChunk{
-			Role:    genkit.RoleModel,
-			Content: []*genkit.Part{genkit.NewTextPart(v.Delta)},
-		})
-	case responses.ResponseRefusalDoneEvent:
-		if v.Refusal == "" {
-			return nil
-		}
-		key := contentKey(v.ItemID, v.ContentIndex)
-		if state.emittedRefusals[key] {
-			return nil
-		}
-		return cb(ctx, &genkit.ModelResponseChunk{
-			Role:    genkit.RoleModel,
-			Content: []*genkit.Part{genkit.NewTextPart(v.Refusal)},
-		})
+	case responses.ResponseRefusalDeltaEvent, responses.ResponseRefusalDoneEvent:
+		// A refusal isn't output: the final response reports it as blocked,
+		// with the refusal as its finish message.
+		return nil
 	case responses.ResponseReasoningDeltaEvent:
 		text := normalizeReasoningDelta(v.Delta)
 		if text == "" {
@@ -253,6 +237,7 @@ func handleStreamEvent(
 		if state.emittedReasoning[key] {
 			return nil
 		}
+		state.emittedReasoning[key] = true
 		return cb(ctx, &genkit.ModelResponseChunk{
 			Role:    genkit.RoleModel,
 			Content: []*genkit.Part{genkit.NewReasoningPart(v.Text, nil)},
@@ -274,6 +259,7 @@ func handleStreamEvent(
 		if state.emittedReasoning[key] {
 			return nil
 		}
+		state.emittedReasoning[key] = true
 		return cb(ctx, &genkit.ModelResponseChunk{
 			Role:    genkit.RoleModel,
 			Content: []*genkit.Part{genkit.NewReasoningPart(v.Text, nil)},
@@ -286,6 +272,7 @@ func handleStreamEvent(
 		if state.emittedReasoning[key] {
 			return nil
 		}
+		state.emittedReasoning[key] = true
 		return cb(ctx, &genkit.ModelResponseChunk{
 			Role:    genkit.RoleModel,
 			Content: []*genkit.Part{genkit.NewReasoningPart(v.Text, nil)},
@@ -362,6 +349,9 @@ func toOpenAIRequest(input *genkit.ModelRequest) (*responses.ResponseNewParams, 
 	items, err := toOpenAIInput(input.Messages)
 	if err != nil {
 		return nil, err
+	}
+	if req.Store.Valid() && !req.Store.Value {
+		items = dropUnreplayableReasoning(items)
 	}
 	if len(items) > 0 {
 		req.Input = responses.ResponseNewParamsInputUnion{
@@ -457,14 +447,14 @@ func toOpenAIInput(messages []*genkit.Message) (responses.ResponseInputParam, er
 				if !part.IsToolResponse() || part.ToolResponse == nil {
 					return nil, fmt.Errorf("unsupported tool message part: %+v", part)
 				}
-				output, err := json.Marshal(part.ToolResponse.Output)
+				output, err := toolOutput(part.ToolResponse)
 				if err != nil {
-					return nil, fmt.Errorf("failed to marshal tool response output for %s: %w", part.ToolResponse.Ref, err)
+					return nil, err
 				}
 				items = append(items, responses.ResponseInputItemUnionParam{
 					OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
 						CallID: part.ToolResponse.Ref,
-						Output: string(output),
+						Output: output,
 						Status: "completed",
 					},
 				})
@@ -481,6 +471,9 @@ func toOpenAIMessageContent(parts []*genkit.Part) (responses.ResponseInputMessag
 	out := responses.ResponseInputMessageContentListParam{}
 
 	for _, part := range parts {
+		if part == nil {
+			continue
+		}
 		switch {
 		case part.IsText():
 			out = append(out, responses.ResponseInputContentUnionParam{
@@ -491,21 +484,33 @@ func toOpenAIMessageContent(parts []*genkit.Part) (responses.ResponseInputMessag
 		case part.IsMedia():
 			// A media part holds a data: URL or an http(s) URL; the Responses
 			// API takes either as the image URL.
-			imageURL := part.Text
-			if imageURL == "" {
+			// Images go as input_image; anything else (a PDF, say) as
+			// input_file, which takes a data: URL or a file URL.
+			url := part.Text
+			if url == "" {
 				return nil, errors.New("media part has no URL")
+			}
+			if contentType := mediaContentType(part); contentType != "" && !strings.HasPrefix(contentType, "image/") {
+				file := &responses.ResponseInputFileParam{Filename: oa.String(fileName(contentType))}
+				if !strings.HasPrefix(url, "data:") {
+					return nil, fmt.Errorf("%s media must be inline as a data: URL", contentType)
+				}
+				file.FileData = oa.String(url)
+				out = append(out, responses.ResponseInputContentUnionParam{OfInputFile: file})
+				continue
 			}
 			out = append(out, responses.ResponseInputContentUnionParam{
 				OfInputImage: &responses.ResponseInputImageParam{
 					Detail:   responses.ResponseInputImageDetailAuto,
-					ImageURL: oa.String(imageURL),
+					ImageURL: oa.String(url),
 				},
 			})
 		case part.IsData():
+			// A data part carries structured data; the model reads it as its
+			// JSON text.
 			out = append(out, responses.ResponseInputContentUnionParam{
-				OfInputFile: &responses.ResponseInputFileParam{
-					FileData: oa.String(part.DataString()),
-					Filename: oa.String("input.txt"),
+				OfInputText: &responses.ResponseInputTextParam{
+					Text: part.DataString(),
 				},
 			})
 		default:
@@ -519,67 +524,98 @@ func toOpenAIMessageContent(parts []*genkit.Part) (responses.ResponseInputMessag
 func toOpenAIModelHistoryItems(parts []*genkit.Part) ([]responses.ResponseInputItemUnionParam, error) {
 	items := make([]responses.ResponseInputItemUnionParam, 0)
 	textContent := make([]responses.ResponseOutputMessageContentUnionParam, 0)
+	// messageID is the ID of the output message the pending text came from.
+	// A reasoning item must be followed by the item it produced, so items
+	// are replayed with the IDs the API issued.
+	messageID := ""
 	flushText := func() {
 		if len(textContent) == 0 {
 			return
 		}
 		items = append(items, responses.ResponseInputItemUnionParam{
 			OfOutputMessage: &responses.ResponseOutputMessageParam{
+				ID:      messageID,
 				Status:  responses.ResponseOutputMessageStatusCompleted,
 				Content: textContent,
 			},
 		})
 		textContent = nil
+		messageID = ""
+	}
+	addText := func(part *genkit.Part, text string) {
+		id := itemID(part)
+		if len(textContent) > 0 && id != messageID {
+			flushText()
+		}
+		messageID = id
+		textContent = append(textContent, responses.ResponseOutputMessageContentUnionParam{
+			OfOutputText: &responses.ResponseOutputTextParam{Text: text},
+		})
 	}
 
 	for _, part := range parts {
+		if part == nil {
+			continue
+		}
 		switch {
 		case part.IsText():
-			textContent = append(textContent, responses.ResponseOutputMessageContentUnionParam{
-				OfOutputText: &responses.ResponseOutputTextParam{
-					Text: part.Text,
-				},
-			})
+			addText(part, part.Text)
 		case part.IsData():
-			textContent = append(textContent, responses.ResponseOutputMessageContentUnionParam{
-				OfOutputText: &responses.ResponseOutputTextParam{
-					Text: part.Text,
-				},
-			})
+			addText(part, part.DataString())
 		case part.IsToolRequest():
+			if part.ToolRequest == nil {
+				return nil, fmt.Errorf("tool request part has no request: %+v", part)
+			}
 			flushText()
-			payload, err := json.Marshal(part.ToolRequest.Input)
+			input := part.ToolRequest.Input
+			if input == nil {
+				input = map[string]any{}
+			}
+			payload, err := json.Marshal(input)
 			if err != nil {
 				return nil, fmt.Errorf("failed to marshal tool request input for %s: %w", part.ToolRequest.Ref, err)
 			}
-			items = append(items, responses.ResponseInputItemUnionParam{
-				OfFunctionCall: &responses.ResponseFunctionToolCallParam{
-					CallID:    part.ToolRequest.Ref,
-					Name:      part.ToolRequest.Name,
-					Arguments: string(payload),
-					Status:    responses.ResponseFunctionToolCallStatusCompleted,
-				},
-			})
+			call := &responses.ResponseFunctionToolCallParam{
+				CallID:    part.ToolRequest.Ref,
+				Name:      part.ToolRequest.Name,
+				Arguments: string(payload),
+				Status:    responses.ResponseFunctionToolCallStatusCompleted,
+			}
+			if id := itemID(part); id != "" {
+				call.ID = oa.String(id)
+			}
+			items = append(items, responses.ResponseInputItemUnionParam{OfFunctionCall: call})
 		case part.IsToolResponse():
+			if part.ToolResponse == nil {
+				return nil, fmt.Errorf("tool response part has no response: %+v", part)
+			}
 			flushText()
-			output, err := json.Marshal(part.ToolResponse.Output)
+			output, err := toolOutput(part.ToolResponse)
 			if err != nil {
-				return nil, fmt.Errorf("failed to marshal tool response output for %s: %w", part.ToolResponse.Ref, err)
+				return nil, err
 			}
 			items = append(items, responses.ResponseInputItemUnionParam{
 				OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
 					CallID: part.ToolResponse.Ref,
-					Output: string(output),
+					Output: output,
 					Status: "completed",
 				},
 			})
 		case part.IsReasoning():
+			// The API accepts a reasoning item only by the ID it issued; one
+			// from another provider, or without an ID, can't be replayed.
+			id, _ := part.Metadata["id"].(string)
+			if id == "" {
+				continue
+			}
 			flushText()
+			summary := []responses.ResponseReasoningItemSummaryParam{}
+			if part.Text != "" {
+				summary = append(summary, responses.ResponseReasoningItemSummaryParam{Text: part.Text})
+			}
 			reasoning := &responses.ResponseReasoningItemParam{
-				Summary: []responses.ResponseReasoningItemSummaryParam{{
-					Text: part.Text,
-				}},
-				Status: responses.ResponseReasoningItemStatusCompleted,
+				Summary: summary,
+				Status:  responses.ResponseReasoningItemStatusCompleted,
 			}
 			if part.Metadata != nil {
 				if encrypted, ok := part.Metadata["encrypted_content"].(string); ok && encrypted != "" {
@@ -603,19 +639,23 @@ func toOpenAIModelHistoryItems(parts []*genkit.Part) ([]responses.ResponseInputI
 
 func toOpenAITools(tools []*genkit.ToolDefinition) ([]responses.ToolUnionParam, error) {
 	resp := make([]responses.ToolUnionParam, 0, len(tools))
-	regex := regexp.MustCompile(toolNameRegex)
 	for _, t := range tools {
+		if t == nil {
+			continue
+		}
 		if t.Name == "" {
 			return nil, errors.New("tool name is required")
 		}
-		if !regex.MatchString(t.Name) {
+		if !toolNameRegexp.MatchString(t.Name) {
 			return nil, fmt.Errorf("tool name must match regex: %s", toolNameRegex)
 		}
 		inputSchema := t.InputSchema
 		if len(inputSchema) == 0 {
 			inputSchema = map[string]any{"type": "object", "properties": map[string]any{}}
 		}
-		strict := true
+		// Strict mode is opt-in, as in compat_oai: it requires every
+		// property to be required, which most Go input types don't satisfy.
+		strict := false
 		if v, ok := t.Metadata["strict"].(bool); ok {
 			strict = v
 		}
@@ -652,14 +692,21 @@ func toOpenAIToolChoice(choice genkit.ToolChoice) responses.ResponseNewParamsToo
 }
 
 func toGenkitResponse(resp *responses.Response) (*genkit.ModelResponse, error) {
+	// OpenAI's output tokens include the reasoning tokens; Genkit counts
+	// them apart.
+	outputTokens := int(resp.Usage.OutputTokens)
+	reasoningTokens := int(resp.Usage.OutputTokensDetails.ReasoningTokens)
+	if reasoningTokens > 0 && outputTokens >= reasoningTokens {
+		outputTokens -= reasoningTokens
+	}
 	r := &genkit.ModelResponse{
 		Raw: resp.RawJSON(),
 		Usage: &genkit.GenerationUsage{
 			InputTokens:         int(resp.Usage.InputTokens),
-			OutputTokens:        int(resp.Usage.OutputTokens),
+			OutputTokens:        outputTokens,
 			TotalTokens:         int(resp.Usage.TotalTokens),
 			CachedContentTokens: int(resp.Usage.InputTokensDetails.CachedTokens),
-			ThoughtsTokens:      int(resp.Usage.OutputTokensDetails.ReasoningTokens),
+			ThoughtsTokens:      reasoningTokens,
 		},
 	}
 
@@ -675,8 +722,10 @@ func toGenkitResponse(resp *responses.Response) (*genkit.ModelResponse, error) {
 		default:
 			r.FinishReason = genkit.FinishReasonOther
 		}
+		r.FinishMessage = resp.IncompleteDetails.Reason
 	case responses.ResponseStatusFailed:
-		r.FinishReason = genkit.FinishReasonOther
+		r.FinishReason = genkit.FinishReasonFailed
+		r.FinishMessage = resp.Error.Message
 	case responses.ResponseStatusCancelled:
 		r.FinishReason = genkit.FinishReasonInterrupted
 	default:
@@ -690,23 +739,35 @@ func toGenkitResponse(resp *responses.Response) (*genkit.ModelResponse, error) {
 			for _, content := range v.Content {
 				switch c := content.AsAny().(type) {
 				case responses.ResponseOutputText:
-					msg.Content = append(msg.Content, genkit.NewTextPart(c.Text))
+					part := genkit.NewTextPart(c.Text)
+					if v.ID != "" {
+						// Replayed with the message's ID; see toOpenAIModelHistoryItems.
+						part.Metadata = map[string]any{"id": v.ID}
+					}
+					msg.Content = append(msg.Content, part)
 				case responses.ResponseOutputRefusal:
-					msg.Content = append(msg.Content, genkit.NewTextPart(c.Refusal))
+					r.FinishReason = genkit.FinishReasonBlocked
+					r.FinishMessage = c.Refusal
 				}
 			}
 		case responses.ResponseFunctionToolCall:
-			msg.Content = append(msg.Content, genkit.NewToolRequestPart(&genkit.ToolRequest{
+			part := genkit.NewToolRequestPart(&genkit.ToolRequest{
 				Ref:   firstNonEmpty(v.CallID, v.ID),
 				Name:  v.Name,
 				Input: decodeJSONArg(v.Arguments),
-			}))
+			})
+			if v.ID != "" {
+				part.Metadata = map[string]any{"id": v.ID}
+			}
+			msg.Content = append(msg.Content, part)
 		case responses.ResponseReasoningItem:
 			text := make([]string, 0, len(v.Summary))
 			for _, s := range v.Summary {
 				text = append(text, s.Text)
 			}
-			if len(text) > 0 {
+			// Keep an item with an empty summary too: replaying it by ID (and
+			// its encrypted content) carries the reasoning to the next turn.
+			if len(text) > 0 || v.ID != "" {
 				part := genkit.NewReasoningPart(strings.Join(text, "\n"), nil)
 				if part.Metadata == nil {
 					part.Metadata = map[string]any{}
@@ -880,4 +941,67 @@ func rejectManagedConfig(c *responses.ResponseNewParams) error {
 		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: genkit.WithOutputType() or genkit.WithOutputFormat()")
 	}
 	return nil
+}
+
+var toolNameRegexp = regexp.MustCompile(toolNameRegex)
+
+// toolOutput is a tool's output as the function_call_output string: a string
+// output as it is, anything else as JSON.
+func toolOutput(resp *genkit.ToolResponse) (string, error) {
+	if s, ok := resp.Output.(string); ok {
+		return s, nil
+	}
+	b, err := json.Marshal(resp.Output)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal tool response output for %s: %w", resp.Ref, err)
+	}
+	return string(b), nil
+}
+
+// mediaContentType is a media part's content type, from the part or from its
+// data: URL.
+func mediaContentType(p *genkit.Part) string {
+	ct := p.ContentType
+	if ct == "" {
+		if rest, ok := strings.CutPrefix(p.Text, "data:"); ok {
+			ct, _, _ = strings.Cut(rest, ",")
+		}
+	}
+	ct, _, _ = strings.Cut(ct, ";")
+	return strings.ToLower(strings.TrimSpace(ct))
+}
+
+// fileName is a placeholder file name for an input_file of contentType; the
+// API reads the file's type from its extension.
+func fileName(contentType string) string {
+	switch contentType {
+	case "application/pdf":
+		return "input.pdf"
+	case "text/plain":
+		return "input.txt"
+	}
+	if _, sub, ok := strings.Cut(contentType, "/"); ok && sub != "" {
+		return "input." + sub
+	}
+	return "input"
+}
+
+// itemID is the ID of the API output item a part came from, if any.
+func itemID(p *genkit.Part) string {
+	id, _ := p.Metadata["id"].(string)
+	return id
+}
+
+// dropUnreplayableReasoning removes reasoning items the API can't resolve:
+// with store false, it keeps no items, so a reasoning item is only usable
+// with its encrypted content (from include "reasoning.encrypted_content").
+func dropUnreplayableReasoning(items responses.ResponseInputParam) responses.ResponseInputParam {
+	out := items[:0]
+	for _, it := range items {
+		if it.OfReasoning != nil && !it.OfReasoning.EncryptedContent.Valid() {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
 }
