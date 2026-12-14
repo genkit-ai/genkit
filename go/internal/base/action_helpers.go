@@ -49,14 +49,14 @@ func ResolveSchema(r SchemaLookup, schema map[string]any) (map[string]any, error
 	return resolved, nil
 }
 
-// SchemaFor returns the JSON schema describing values of type T: the explicit
-// override when non-nil, otherwise a schema inferred from T. When
-// unitMeansNone is true, the struct{} sentinel type ("no value") yields no
+// SchemaFor returns the JSON schema describing values of type T: a deep copy
+// of the explicit override when non-nil, otherwise a schema inferred from T.
+// When unitMeansNone is true, the struct{} sentinel type ("no value") yields no
 // schema at all; the stream and init slots use it so that actions without
 // streaming or init don't advertise a schema for the sentinel.
 func SchemaFor[T any](override map[string]any, unitMeansNone bool) map[string]any {
 	if override != nil {
-		return override
+		return CloneMap(override)
 	}
 	if unitMeansNone && IsUnitType[T]() {
 		return nil

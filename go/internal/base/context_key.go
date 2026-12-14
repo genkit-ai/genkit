@@ -50,6 +50,10 @@ func (k ContextKey[T]) FromContext(ctx context.Context) T {
 // generations or agent turns; read by genkit.FromContext.
 var GenkitCtxKey = NewContextKey[any]()
 
+// SchemaLookupKey holds the active [SchemaLookup] on a context so unregistered
+// actions (such as per-request dynamic tools) can resolve genkit: schema refs.
+var SchemaLookupKey = NewContextKey[SchemaLookup]()
+
 // FlowContext carries flow-scoped metadata on a context.
 type FlowContext struct {
 	FlowName string

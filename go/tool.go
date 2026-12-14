@@ -203,10 +203,9 @@ type AnyTool interface {
 	Definition() *ToolDefinition
 	// RunRaw runs this tool using the provided raw input and returns the full [ToolResult].
 	RunRaw(ctx context.Context, input any) (*ToolResult, error)
-	// registerTool registers the tool with the given registry. Generation uses it
-	// to make a tool passed to [WithTools] or [Hooks.Tools] reachable for the
-	// call; a tool from [Genkit.LookupTool] is registered already.
-	registerTool(g *Genkit)
+	// registerDynamicTool attaches the tool to a per-request child registry
+	// without mutating the shared tool or action.
+	registerDynamicTool(g *Genkit)
 	// toolAction returns the underlying action, so generation can tell when a
 	// toolset returns a tool that is already registered.
 	toolAction() action.Any
@@ -580,29 +579,10 @@ func (t *ResumableTool[In, Out, Res]) Name() string {
 // The tool validates a payload that did not arrive as its Res against it
 // before it re-executes.
 func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
-	desc := t.action.Desc()
-
-	// Resolve the input schema if it contains a $ref.
-	inputSchema := desc.InputSchema
-	if t.registry != nil {
-		if resolved, err := resolveSchema(t.registry, inputSchema); err == nil {
-			inputSchema = resolved
-		}
-	}
-
-	// The output schema of a tool action is the tool's declared output, none
-	// when its output type carries no schema, e.g. any.
-	outputSchema := desc.OutputSchema
-
-	// Resolve the output schema if it contains a $ref.
-	if t.registry != nil && outputSchema != nil {
-		if resolved, err := resolveSchema(t.registry, outputSchema); err == nil {
-			outputSchema = resolved
-		}
-	}
+	desc := t.Desc()
 
 	toolMeta := toolMetaOf(desc)
-	metadata := maps.Clone(desc.Metadata)
+	metadata := desc.Metadata
 	for _, k := range toolActionKeys {
 		delete(metadata, k)
 	}
@@ -620,20 +600,74 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	return &ToolDefinition{
 		Name:         desc.Name,
 		Description:  desc.Description,
-		InputSchema:  inputSchema,
-		OutputSchema: outputSchema,
+		InputSchema:  desc.InputSchema,
+		OutputSchema: desc.OutputSchema,
 		Metadata:     metadata,
 	}
 }
 
-// registerTool registers the tool with g under "tool.v2".
+// registerTool registers the tool with g under "tool.v2", binding the tool and
+// its action to g. Used by DefineTool and RegisterActions.
 func (t *ResumableTool[In, Out, Res]) registerTool(g *Genkit) {
 	t.registry = g.reg
 	registerAction(g, t.action)
 }
 
+// boundAction wraps an action.Any with a child registry's schema lookup so
+// per-request dynamic tools resolve genkit: schema refs without mutating the
+// shared action.
+type boundAction struct {
+	action.Any
+	g *Genkit
+}
+
+func (b boundAction) Desc() action.Desc {
+	desc := b.Any.Desc()
+	for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
+		if _, ok := (*p)["$ref"].(string); ok {
+			if resolved, err := resolveSchema(b.g.reg, *p); err == nil {
+				*p = base.CloneMap(resolved)
+			}
+		}
+	}
+	return desc
+}
+
+func (b boundAction) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
+	ctx = base.SchemaLookupKey.NewContext(ctx, registrarAdapter{r: b.g.reg})
+	return b.Any.RunJSON(ctx, input, cb)
+}
+
+func unwrapAction(a action.Any) action.Any {
+	if b, ok := a.(boundAction); ok {
+		return b.Any
+	}
+	return a
+}
+
+// registerDynamicTool attaches the tool to a per-request child registry without
+// mutating t or t.action, so the same tool can be shared across concurrent
+// Generate or Prompt.Execute calls.
+func (t *ResumableTool[In, Out, Res]) registerDynamicTool(g *Genkit) {
+	act := boundAction{Any: unwrapAction(t.action), g: g}
+	provider, id := action.ParseName(act.Name())
+	g.reg.registerAction(action.NewKey(action.TypeToolV2, provider, id), act)
+}
+
 // Desc returns the tool's action descriptor: its name, schemas, and metadata.
-func (t *ResumableTool[In, Out, Res]) Desc() action.Desc { return t.action.Desc() }
+func (t *ResumableTool[In, Out, Res]) Desc() action.Desc {
+	desc := t.action.Desc()
+	if t.registry != nil {
+		for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
+			if _, ok := (*p)["$ref"].(string); ok {
+				if resolved, err := resolveSchema(t.registry, *p); err == nil {
+					*p = base.CloneMap(resolved)
+				}
+			}
+		}
+	}
+	return desc
+}
 
 // toolMetaOf returns the "tool" map of an action's metadata, where
 // [toolMetadata] records the per-tool flags; nil when absent, so lookups on
@@ -1038,7 +1072,7 @@ func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (too
 					cur = reg.toolAction()
 				}
 			}
-			if prev == cur {
+			if sameAction(prev, cur) {
 				return true, nil
 			}
 			return false, status.Errorf(status.ErrInvalidArgument, "duplicate tool %q", name)
@@ -1071,7 +1105,7 @@ func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (too
 					continue
 				}
 				if existing := g.LookupTool(name); existing != nil {
-					if existing.toolAction() == tool.toolAction() {
+					if sameAction(existing.toolAction(), tool.toolAction()) {
 						continue
 					}
 					return nil, nil, status.Errorf(status.ErrInvalidArgument, "tool %q of toolset %q has the name of a registered tool", name, ts.Name())
@@ -1093,12 +1127,24 @@ func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (too
 		if deduped {
 			continue
 		}
-		if g.LookupTool(name) == nil {
-			if tool, ok := toolRef.(AnyTool); ok {
+		if tool, ok := toolRef.(AnyTool); ok {
+			if existing := g.LookupTool(name); existing == nil || !sameAction(existing.toolAction(), tool.toolAction()) {
 				newTools = append(newTools, tool)
 			}
 		}
 	}
 
 	return toolNames, newTools, nil
+}
+
+func sameAction(a, b action.Any) bool {
+	ua, ub := unwrapAction(a), unwrapAction(b)
+	if base.IsNil(ua) || base.IsNil(ub) {
+		return base.IsNil(ua) && base.IsNil(ub)
+	}
+	ta, tb := reflect.TypeOf(ua), reflect.TypeOf(ub)
+	if ta != tb || !ta.Comparable() {
+		return false
+	}
+	return ua == ub
 }
