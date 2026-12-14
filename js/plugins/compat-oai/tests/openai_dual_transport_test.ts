@@ -210,6 +210,42 @@ describe('Chat Completions limits', () => {
     expect(requests).toEqual([]);
   });
 
+  it.each([
+    [
+      'gpt-6-astra',
+      "gpt-6-astra does not support tools on the 'chat_completions' transport. Use transport 'responses'.",
+    ],
+    ['gpt-5-search-api', 'gpt-5-search-api does not support tools.'],
+  ])('rejects tools on %s with the message %j', async (id, message) => {
+    const { ai } = setup();
+    await expect(
+      ai
+        .generate({
+          model: openAI.model(id),
+          prompt: 'Weather in Paris?',
+          tools: ['getWeather'],
+        })
+        .then((r) => r.throwIfError())
+    ).rejects.toThrow(expect.objectContaining({ originalMessage: message }));
+  });
+
+  it('rejects a built-in tool on gpt-5-search-api without a transport hint', async () => {
+    const { ai } = setup();
+    await expect(
+      ai
+        .generate({
+          model: openAI.model('gpt-5-search-api'),
+          prompt: 'Weather in Paris?',
+          config: { tools: [{ type: 'web_search' }] },
+        })
+        .then((r) => r.throwIfError())
+    ).rejects.toThrow(
+      expect.objectContaining({
+        originalMessage: 'gpt-5-search-api does not support tools.',
+      })
+    );
+  });
+
   it('sends a raw function tool in config.tools on gpt-6-astra behind a custom base URL', async () => {
     process.env.OPENAI_BASE_URL = 'https://gateway.example.com/v1';
     const { ai, requests } = setup();
@@ -368,6 +404,21 @@ describe('Chat Completions limits', () => {
     expect(requests[0].body).not.toHaveProperty('reasoningEffort');
   });
 
+  it.each([null, ''])(
+    'keeps a raw reasoning_effort when reasoningEffort is %j over Chat Completions',
+    async (value) => {
+      const { ai, requests } = setup();
+      await ai.generate({
+        model: 'openai/gpt-5',
+        prompt: 'hi',
+        config: { reasoningEffort: value, reasoning_effort: 'high' },
+      });
+      expect(requests[0].url).toMatch(/\/chat\/completions$/);
+      expect(requests[0].body.reasoning_effort).toBe('high');
+      expect(requests[0].body).not.toHaveProperty('reasoningEffort');
+    }
+  );
+
   it('sends timeout as an SDK request option over Chat Completions', async () => {
     const { Completions } =
       await import('openai/resources/chat/completions/completions.mjs');
@@ -464,6 +515,23 @@ describe('responsesModel', () => {
     expect(
       ref.withVersion('gpt-5-2025-08-07').withConfig({ store: false }).config
     ).toEqual({ store: false, transport: 'responses' });
+  });
+
+  it('keeps the pin over a transport in its config', () => {
+    expect(
+      // @ts-expect-error transport is not a responsesModel config key
+      openAI.responsesModel('gpt-5', { transport: 'chat_completions' }).config
+    ).toEqual({ transport: 'responses' });
+  });
+
+  it('yields to a transport in the request config', async () => {
+    const { ai, requests } = setup();
+    await ai.generate({
+      model: openAI.responsesModel('gpt-5'),
+      prompt: 'hi',
+      config: { transport: 'chat_completions' },
+    });
+    expect(requests[0].url).toMatch(/\/chat\/completions$/);
   });
 
   it('names the same action as model()', () => {
@@ -923,6 +991,29 @@ describe('reasoning config', () => {
       generate_summary: 'auto',
       summary: 'concise',
     });
+  });
+
+  it.each<[string, unknown]>([
+    ['reasoningEffort', null],
+    ['reasoningEffort', ''],
+    ['reasoningSummary', null],
+    ['reasoningSummary', ''],
+  ])('treats %s: %j as unset', (key, value) => {
+    const messages: MessageData[] = [
+      { role: 'user', content: [{ text: 'hi' }] },
+    ];
+    expect(
+      toOpenAIResponsesRequestBody('gpt-5', {
+        messages,
+        config: { reasoning: { effort: 'high' }, [key]: value },
+      }).reasoning
+    ).toEqual({ effort: 'high' });
+    expect(
+      toOpenAIResponsesRequestBody('gpt-5', {
+        messages,
+        config: { [key]: value },
+      })
+    ).not.toHaveProperty('reasoning');
   });
 });
 

@@ -90,6 +90,7 @@ export type {
   OpenAIMessageMetadata,
   OpenAIPartMetadata,
 } from '../responses-items.js';
+export type { OpenAITransport };
 
 /** Options of the OpenAI plugin. */
 export type OpenAIPluginOptions = Omit<
@@ -413,12 +414,13 @@ export type OpenAIPlugin = {
   ): ModelReference<typeof OpenAIChatCompletionConfigSchema>;
   model(name: string, config?: any): ModelReference<GenkitSchema>;
   /**
-   * A reference to an OpenAI text model that always uses the Responses API.
-   * It names the same action as `model(name)`.
+   * A reference to an OpenAI text model that uses the Responses API. It names
+   * the same action as `model(name)`. A `transport` in the request config,
+   * such as `config: { transport: 'chat_completions' }`, overrides the pin.
    */
   responsesModel(
     name: string,
-    config?: z.infer<typeof OpenAIResponsesConfigSchema>
+    config?: z.infer<typeof OpenAIResponsesConfigSchema> & { transport?: never }
   ): ModelReference<typeof OpenAIResponsesConfigSchema>;
   embedder(
     name:

@@ -583,11 +583,13 @@ export function toOpenAIResponsesRequestBody(
       : []),
   ];
   if (include.length) body.include = [...new Set(include)];
-  if (reasoningEffort !== undefined || reasoningSummary !== undefined) {
+  const effortSet = reasoningEffort != null && reasoningEffort !== '';
+  const summarySet = reasoningSummary != null && reasoningSummary !== '';
+  if (effortSet || summarySet) {
     body.reasoning = {
       ...body.reasoning,
-      ...(reasoningEffort !== undefined ? { effort: reasoningEffort } : {}),
-      ...(reasoningSummary !== undefined ? { summary: reasoningSummary } : {}),
+      ...(effortSet ? { effort: reasoningEffort } : {}),
+      ...(summarySet ? { summary: reasoningSummary } : {}),
     };
   }
 

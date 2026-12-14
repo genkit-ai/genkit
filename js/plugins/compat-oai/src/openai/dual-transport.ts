@@ -99,7 +99,7 @@ function toChatRequest(request: GenerateRequest): GenerateRequest {
   return {
     ...request,
     config:
-      reasoningEffort === undefined
+      reasoningEffort == null || reasoningEffort === ''
         ? config
         : { ...config, reasoning_effort: reasoningEffort },
   };
@@ -132,27 +132,31 @@ function enforceChatLimits(
     });
   }
   const configTools = request.config?.tools;
-  const builtIn =
-    isOpenAIHost(baseURL) && Array.isArray(configTools)
-      ? configTools.find(
-          (t) => typeof t?.type === 'string' && !CHAT_TOOL_TYPES.has(t.type)
-        )
-      : undefined;
+  const toolCount =
+    (request.tools?.length ?? 0) +
+    (Array.isArray(configTools) ? configTools.length : 0);
+  if (toolCount === 0 || !isOpenAIHost(baseURL)) return;
+  const responsesServesTools = (
+    CHAT_NO_TOOLS_MODELS as readonly string[]
+  ).includes(modelName);
+  if (info.supports?.tools === false && !responsesServesTools) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `${modelName} does not support tools.`,
+    });
+  }
+  const builtIn = Array.isArray(configTools)
+    ? configTools.find(
+        (t) => typeof t?.type === 'string' && !CHAT_TOOL_TYPES.has(t.type)
+      )
+    : undefined;
   if (builtIn) {
     throw new GenkitError({
       status: 'INVALID_ARGUMENT',
       message: `Built-in tool '${String(builtIn.type)}' in config.tools is not supported on the 'chat_completions' transport (model ${modelName}). Use transport 'responses'.`,
     });
   }
-  const toolCount =
-    (request.tools?.length ?? 0) +
-    (Array.isArray(configTools) ? configTools.length : 0);
-  if (
-    toolCount > 0 &&
-    isOpenAIHost(baseURL) &&
-    (info.supports?.tools === false ||
-      (CHAT_NO_TOOLS_MODELS as readonly string[]).includes(modelName))
-  ) {
+  if (responsesServesTools) {
     throw new GenkitError({
       status: 'INVALID_ARGUMENT',
       message: `${modelName} does not support tools on the 'chat_completions' transport. Use transport 'responses'.`,

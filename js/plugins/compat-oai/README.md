@@ -61,7 +61,8 @@ Every OpenAI text model can use either API. Pick one per request, per plugin or 
 // Every model of this plugin instance:
 openAI({ transport: 'responses' });
 
-// One reference, pinned (withConfig and withVersion keep the pin):
+// One reference, pinned (withConfig and withVersion keep the pin, and a
+// `transport` in the request config overrides it):
 await ai.generate({
   model: openAI.responsesModel('gpt-6-astra'),
   prompt: 'Weather in Paris?',
