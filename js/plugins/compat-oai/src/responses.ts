@@ -20,7 +20,6 @@ import type {
   GenerateResponseData,
   MessageData,
   Part,
-  StatusName,
   StreamingCallback,
 } from 'genkit';
 import { GenkitError, z } from 'genkit';
@@ -42,12 +41,12 @@ import {
   toGenkitError,
   type InternalModelOptions,
 } from './model.js';
+import { failureStatus } from './responses-errors.js';
 import { streamOpenAIResponse } from './responses-stream.js';
 import { unwrapValue, wrapSchemaRoot } from './schema-root.js';
 import { closeObjectSchemas } from './strict-schema.js';
 import { effectiveToolChoice } from './tool-choice.js';
 import {
-  extractDataFromBase64Url,
   generateFilenameFromContentType,
   isImageContentType,
   maybeCreateRequestScopedOpenAIClient,
@@ -175,7 +174,7 @@ export function toOpenAIResponsesTool(tool: ToolDefinition): FunctionTool {
   return {
     type: 'function',
     name: tool.name,
-    description: tool.description,
+    ...(tool.description?.trim() ? { description: tool.description } : {}),
     parameters: tool.inputSchema ?? null,
     strict: false,
   };
@@ -240,14 +239,17 @@ function toToolResultContent(
   if (part.text !== undefined) return part.text;
   if (part.resource) return `Resource: ${part.resource.uri}`;
   if (!part.media) return JSON.stringify(part.data ?? part);
-  const inline = extractDataFromBase64Url(part.media.url);
-  const contentType = part.media.contentType || inline?.contentType || '';
+  const url = part.media.url;
+  const dataType = url.startsWith('data:') ? dataUrlMediaType(url) : undefined;
+  const contentType = bareMediaType(part.media.contentType) || dataType || '';
   const note = `[${contentType || 'media'} content omitted: not supported by the model]`;
-  if (contentType.startsWith('text/') && inline) {
+  if (contentType.startsWith('text/') && dataType) {
     // atob/TextDecoder rather than Buffer: Genkit also runs outside Node.
     try {
       return new TextDecoder().decode(
-        Uint8Array.from(atob(inline.data), (c) => c.charCodeAt(0))
+        Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) =>
+          c.charCodeAt(0)
+        )
       );
     } catch {
       return note;
@@ -256,7 +258,7 @@ function toToolResultContent(
   if (
     !contentType ||
     isImageContentType(contentType) ||
-    (inline && contentType === 'application/pdf')
+    (dataType && contentType === 'application/pdf')
   ) {
     return toOpenAIResponsesContent(part, visualDetailLevel);
   }
@@ -533,23 +535,6 @@ function toFinishInfo(response: OpenAIResponse): {
     default:
       return { finishReason: 'unknown' };
   }
-}
-
-/** Maps the error code of a failed Response onto a Genkit status. */
-function failureStatus(code: string | undefined): StatusName {
-  switch (code) {
-    case 'rate_limit_exceeded':
-    case 'insufficient_quota':
-      return 'RESOURCE_EXHAUSTED';
-    case 'context_length_exceeded':
-    case 'invalid_prompt':
-      return 'INVALID_ARGUMENT';
-    case 'server_error':
-      return 'INTERNAL';
-    case 'vector_store_timeout':
-      return 'DEADLINE_EXCEEDED';
-  }
-  return code?.includes('image') ? 'INVALID_ARGUMENT' : 'UNKNOWN';
 }
 
 /**

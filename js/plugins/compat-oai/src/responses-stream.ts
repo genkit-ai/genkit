@@ -28,6 +28,7 @@ import type {
   ResponseCreateParamsNonStreaming,
   ResponseStreamEvent,
 } from 'openai/resources/responses/responses.mjs';
+import { failureStatus } from './responses-errors.js';
 import { WrapperStreamUnwrapper } from './schema-root.js';
 
 interface ToolCallAccumulator {
@@ -121,8 +122,10 @@ export function fromOpenAIResponsesStreamEvent(
  * caller-visible content.
  * @returns The response of the terminal event (`completed`, `incomplete` or
  * `failed`), as converted by `convert`.
- * @throws GenkitError if the stream ends with no terminal event, or what
- * `convert` throws.
+ * @throws The reason of `requestOptions.signal` if it aborted the stream
+ * before a terminal event.
+ * @throws GenkitError if the stream sends an error event or ends with no
+ * terminal event, or what `convert` throws.
  */
 export async function streamOpenAIResponse(params: {
   client: OpenAI;
@@ -141,6 +144,12 @@ export async function streamOpenAIResponse(params: {
   const state = new ResponsesStreamState(params.unwrapRoot);
   let terminal: OpenAIResponse | undefined;
   for await (const event of stream) {
+    if (event.type === 'error') {
+      throw new GenkitError({
+        status: failureStatus(event.code ?? undefined),
+        message: `OpenAI Responses API request failed${event.code ? ` (${event.code})` : ''}: ${event.message}`,
+      });
+    }
     if (
       event.type === 'response.completed' ||
       event.type === 'response.incomplete' ||
@@ -152,6 +161,8 @@ export async function streamOpenAIResponse(params: {
     if (content.length) sendChunk({ content });
   }
   if (!terminal) {
+    // The SDK ends the stream without throwing when the request is aborted.
+    requestOptions.signal?.throwIfAborted();
     throw new GenkitError({
       status: 'UNAVAILABLE',
       message:

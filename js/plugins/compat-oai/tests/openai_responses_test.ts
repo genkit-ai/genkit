@@ -91,8 +91,13 @@ interface Recorded {
  * A `fetch` for the OpenAI client that records each request and answers
  * `/responses` with the queued Response (or, for a streaming request, the
  * queued list of SSE events) and `/chat/completions` with a fixed completion.
+ * `eventHeader: false` sends SSE events with no `event:` line; `holdOpen`
+ * keeps the stream open after its events until the request is aborted.
  */
-function fakeFetch(queue: unknown[] = []) {
+function fakeFetch(
+  queue: unknown[] = [],
+  { eventHeader = true, holdOpen = false } = {}
+) {
   const requests: Recorded[] = [];
   const fetch: Fetch = async (url, init) => {
     const sent = JSON.parse(String(init?.body));
@@ -101,13 +106,28 @@ function fakeFetch(queue: unknown[] = []) {
       ? (queue.shift() ?? textResponse('ok'))
       : CHAT_COMPLETION;
     if (sent.stream) {
-      const events = body as { type: string }[];
-      return new Response(
-        events
-          .map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)
-          .join(''),
-        { status: 200, headers: { 'content-type': 'text/event-stream' } }
-      );
+      const events = (body as { type: string }[])
+        .map(
+          (e) =>
+            `${eventHeader ? `event: ${e.type}\n` : ''}data: ${JSON.stringify(e)}\n\n`
+        )
+        .join('');
+      const signal = init?.signal;
+      const sseBody = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(events));
+          if (!holdOpen) return controller.close();
+          signal?.addEventListener('abort', () =>
+            controller.error(
+              new DOMException('This operation was aborted', 'AbortError')
+            )
+          );
+        },
+      });
+      return new Response(sseBody, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
     }
     return new Response(JSON.stringify(body), {
       status: 200,
@@ -1148,6 +1168,20 @@ describe('Responses function tools', () => {
     ]);
   });
 
+  it('omits a blank tool description', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: USER_HI,
+      tools: [
+        { ...WEATHER_TOOL, description: '' },
+        { ...WEATHER_TOOL, description: '  ' },
+      ],
+    });
+    expect(body.tools).toHaveLength(2);
+    for (const tool of body.tools ?? []) {
+      expect(tool).not.toHaveProperty('description');
+    }
+  });
+
   it('sends tool_choice only with tools', () => {
     expect(
       toOpenAIResponsesRequestBody('o3-pro', {
@@ -1348,6 +1382,62 @@ describe('Responses function tools', () => {
             type: 'input_file',
             filename: 'file.pdf',
             file_data: 'data:application/pdf;base64,JVBERg==',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('reads the media type of tool response media from a data URL with parameters', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                name: 'fetch',
+                ref: 'call_1',
+                output: undefined,
+                content: [
+                  {
+                    media: {
+                      url: 'data:text/plain;charset=utf-8;base64,aGVsbG8=',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:audio/wav;charset=utf-8;base64,UklGRg==',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:application/pdf;name=a.pdf;base64,JVBERg==',
+                      contentType: 'Application/PDF',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(body.input).toEqual([
+      {
+        type: 'function_call_output',
+        call_id: 'call_1',
+        output:
+          'hello\n\n[audio/wav content omitted: not supported by the model]\n\n[1 media part(s) follow in the next message]',
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'Media returned by tool "fetch":' },
+          {
+            type: 'input_file',
+            filename: 'file.pdf',
+            file_data: 'data:application/pdf;name=a.pdf;base64,JVBERg==',
           },
         ],
       },
@@ -1857,6 +1947,75 @@ describe('Responses streaming', () => {
         { type: 'error', code: 'server_error', message: 'stream boom' },
       ]).then((r) => r.response.throwIfError())
     ).rejects.toThrow(/stream boom/);
+  });
+
+  it('throws an error event sent without an SSE event header', async () => {
+    const { fetch } = fakeFetch(
+      [[{ type: 'error', code: 'rate_limit_exceeded', message: 'slow down' }]],
+      { eventHeader: false }
+    );
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const { response } = ai.generateStream({
+      model: openAI.model('gpt-5.3-codex'),
+      prompt: 'hi',
+    });
+    await expect(response.then((r) => r.throwIfError())).rejects.toThrow(
+      expect.objectContaining({
+        status: 'RESOURCE_EXHAUSTED',
+        message: expect.stringContaining('slow down'),
+      })
+    );
+  });
+
+  describe('aborted mid-stream', () => {
+    async function abortedStream(abortSignal: AbortSignal, abort = () => {}) {
+      const { fetch } = fakeFetch([[textDelta('Hel')]], { holdOpen: true });
+      const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+      const { stream: s, response } = ai.generateStream({
+        model: openAI.model('gpt-5.3-codex'),
+        prompt: 'hi',
+        abortSignal,
+      });
+      const drained = (async () => {
+        for await (const _ of s) abort();
+      })();
+      await drained;
+      return (await response).error;
+    }
+
+    it('reports the abort of the caller signal as CANCELLED', async () => {
+      const controller = new AbortController();
+      expect(
+        await abortedStream(controller.signal, () => controller.abort())
+      ).toMatchObject({ status: 'CANCELLED' });
+    });
+
+    it('reports a timeout reason of the caller signal as DEADLINE_EXCEEDED', async () => {
+      const controller = new AbortController();
+      expect(
+        await abortedStream(controller.signal, () =>
+          controller.abort(new DOMException('timed out', 'TimeoutError'))
+        )
+      ).toMatchObject({ status: 'DEADLINE_EXCEEDED' });
+    });
+  });
+
+  it('keeps a completed response when the caller aborts before the stream closes', async () => {
+    const { fetch } = fakeFetch(
+      [sse([textDelta('Hel')], textResponse('Hel'))],
+      { holdOpen: true }
+    );
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const controller = new AbortController();
+    const { stream: s, response } = ai.generateStream({
+      model: openAI.model('gpt-5.3-codex'),
+      prompt: 'hi',
+      abortSignal: controller.signal,
+    });
+    (async () => {
+      for await (const _ of s) controller.abort();
+    })().catch(() => {});
+    expect((await response).text).toBe('Hel');
   });
 
   it('does not stream to a model that rejects streaming', async () => {
