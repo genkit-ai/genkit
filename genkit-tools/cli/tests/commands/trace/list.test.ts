@@ -105,7 +105,11 @@ describe('trace list command', () => {
     await traceList.parseAsync(['node', 'list']);
 
     expect(findProjectRoot).toHaveBeenCalled();
-    expect(runWithManager).toHaveBeenCalled();
+    expect(runWithManager).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Function),
+      { telemetry: true }
+    );
     expect(mockManager.listTraces).toHaveBeenCalledWith({
       limit: 15,
       continuationToken: undefined,

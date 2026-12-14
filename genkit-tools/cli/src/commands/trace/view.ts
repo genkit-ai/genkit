@@ -94,5 +94,5 @@ export const traceView = addJsonOutputOption(
       }
     };
 
-    await runWithManager(projectRoot, runAction);
+    await runWithManager(projectRoot, runAction, { telemetry: true });
   });

@@ -185,7 +185,7 @@ describe('flow list command', () => {
     expect(runWithManager).toHaveBeenCalledWith(
       '/mock/project/root',
       expect.any(Function),
-      { runtimeCommand: ['go', 'run', '.'], auth: undefined }
+      { runtimeCommand: ['go', 'run', '.'], auth: undefined, telemetry: false }
     );
   });
 
@@ -196,7 +196,7 @@ describe('flow list command', () => {
     expect(runWithManager).toHaveBeenCalledWith(
       '/mock/project/root',
       expect.any(Function),
-      { runtimeCommand: undefined, auth: undefined }
+      { runtimeCommand: undefined, auth: undefined, telemetry: false }
     );
   });
 });

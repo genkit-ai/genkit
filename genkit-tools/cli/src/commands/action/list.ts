@@ -104,6 +104,6 @@ export const actionList = addRuntimeCommandOptions(
           `\nTip: Use "genkit action view <key>" to inspect an action's schemas.`
         );
       },
-      { runtimeCommand, auth: options.experimentalAuth }
+      { runtimeCommand, auth: options.experimentalAuth, telemetry: false }
     );
   });

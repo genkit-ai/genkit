@@ -208,7 +208,7 @@ describe('model list command', () => {
     expect(runWithManager).toHaveBeenCalledWith(
       '/mock/project/root',
       expect.any(Function),
-      { runtimeCommand: ['npm', 'start'], auth: undefined }
+      { runtimeCommand: ['npm', 'start'], auth: undefined, telemetry: false }
     );
   });
 
@@ -219,7 +219,7 @@ describe('model list command', () => {
     expect(runWithManager).toHaveBeenCalledWith(
       '/mock/project/root',
       expect.any(Function),
-      { runtimeCommand: undefined, auth: undefined }
+      { runtimeCommand: undefined, auth: undefined, telemetry: false }
     );
   });
 });

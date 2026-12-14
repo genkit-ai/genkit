@@ -96,6 +96,6 @@ export const flowList = addRuntimeCommandOptions(
           `\nTip: Use "genkit flow view <name>" to inspect a flow's schemas.`
         );
       },
-      { runtimeCommand, auth: options.experimentalAuth }
+      { runtimeCommand, auth: options.experimentalAuth, telemetry: false }
     );
   });

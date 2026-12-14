@@ -179,7 +179,7 @@ export const logList = addJsonOutputOption(
       }
     };
 
-    await runWithManager(projectRoot, runAction);
+    await runWithManager(projectRoot, runAction, { telemetry: true });
   });
 
 function formatBody(value: unknown): string {

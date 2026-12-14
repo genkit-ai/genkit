@@ -257,6 +257,22 @@ describe('getDevEnvVars', () => {
       /^ws:\/\/127\.0\.0\.1:\d+$/
     );
   });
+
+  it('skips telemetry server resolution and telemetry env vars when telemetry is false', async () => {
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    const startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+
+    const { envVars, telemetryServerUrl } = await getDevEnvVars('/root', {
+      telemetry: false,
+    });
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(telemetryServerUrl).toBeUndefined();
+    expect(envVars).toEqual({ GENKIT_ENV: 'dev' });
+    vi.restoreAllMocks();
+  });
 });
 
 // The env vars and the manager's handshake suppression are each tested on
@@ -320,6 +336,65 @@ describe('experimentalUseOtel -> suppressRuntimeTelemetry', () => {
       );
     }
   );
+
+  it('startManager skips telemetry server when telemetry is false', async () => {
+    const prevTelemetry = process.env.GENKIT_TELEMETRY_SERVER;
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    const startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+
+    try {
+      await startManager({
+        projectRoot: '/root',
+        telemetry: false,
+      });
+
+      expect(startTelemetrySpy).not.toHaveBeenCalled();
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          telemetryServerUrl: undefined,
+        })
+      );
+    } finally {
+      if (prevTelemetry !== undefined) {
+        process.env.GENKIT_TELEMETRY_SERVER = prevTelemetry;
+      }
+    }
+  });
+
+  it('startDevProcessManager skips telemetry server when telemetry is false', async () => {
+    const prevTelemetry = process.env.GENKIT_TELEMETRY_SERVER;
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    const startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+
+    try {
+      const { processPromise } = await startDevProcessManager(
+        '/root',
+        'node',
+        ['-e', ''],
+        {
+          envVars: { GENKIT_ENV: 'dev' },
+          telemetry: false,
+          nonInteractive: true,
+        }
+      );
+      await processPromise;
+
+      expect(startTelemetrySpy).not.toHaveBeenCalled();
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          telemetryServerUrl: undefined,
+        })
+      );
+    } finally {
+      if (prevTelemetry !== undefined) {
+        process.env.GENKIT_TELEMETRY_SERVER = prevTelemetry;
+      }
+    }
+  });
 });
 
 describe('waitForRuntime', () => {
@@ -628,6 +703,60 @@ describe('runWithManager', () => {
     } finally {
       logger.level = origLevel;
     }
+  });
+
+  it('skips telemetry server by default in attached mode', async () => {
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    const startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+
+    await runWithManager('/mock/root', async () => {});
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(RuntimeManager.create).toHaveBeenCalledWith(
+      expect.objectContaining({ telemetryServerUrl: undefined })
+    );
+  });
+
+  it('resolves telemetry server in attached mode when telemetry is true', async () => {
+    await runWithManager('/mock/root', async () => {}, { telemetry: true });
+
+    expect(RuntimeManager.create).toHaveBeenCalledWith(
+      expect.objectContaining({ telemetryServerUrl: 'http://localhost:4033' })
+    );
+  });
+
+  it('resolves telemetry server by default in ephemeral mode', async () => {
+    mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
+    vi.spyOn(ProcessManager.prototype, 'start').mockResolvedValue(undefined);
+
+    await runWithManager('/mock/root', async () => {}, {
+      runtimeCommand: ['node', 'app.js'],
+    });
+
+    expect(RuntimeManager.create).toHaveBeenCalledWith(
+      expect.objectContaining({ telemetryServerUrl: 'http://localhost:4033' })
+    );
+  });
+
+  it('skips telemetry server in ephemeral mode when telemetry is false', async () => {
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    const startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+    mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
+    vi.spyOn(ProcessManager.prototype, 'start').mockResolvedValue(undefined);
+
+    await runWithManager('/mock/root', async () => {}, {
+      runtimeCommand: ['node', 'app.js'],
+      telemetry: false,
+    });
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(RuntimeManager.create).toHaveBeenCalledWith(
+      expect.objectContaining({ telemetryServerUrl: undefined })
+    );
   });
 });
 

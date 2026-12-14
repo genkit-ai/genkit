@@ -680,7 +680,11 @@ export const devTestModel = new Command('dev:test-model')
         );
         manager = result.manager;
       } else {
-        manager = await startManager({ projectRoot, manageHealth: false });
+        manager = await startManager({
+          projectRoot,
+          manageHealth: false,
+          telemetry: false,
+        });
       }
 
       await waitForRuntime(manager);

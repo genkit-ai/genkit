@@ -101,6 +101,7 @@ export const actionView = addActionViewOptions(
         runtimeCommand,
         waitForActionKeys: [normalizedKey],
         auth: options.experimentalAuth,
+        telemetry: false,
       }
     );
   });

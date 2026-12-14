@@ -165,6 +165,7 @@ describe('action view command', () => {
         runtimeCommand: ['npm', 'start'],
         waitForActionKeys: ['/tool/getWeather'],
         auth: undefined,
+        telemetry: false,
       }
     );
   });
@@ -201,6 +202,7 @@ describe('action view command', () => {
         runtimeCommand: undefined,
         waitForActionKeys: ['/tool/getWeather'],
         auth: undefined,
+        telemetry: false,
       }
     );
   });

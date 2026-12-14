@@ -94,6 +94,7 @@ export const flowView = addActionViewOptions(
         runtimeCommand,
         waitForActionKeys: [actionKey],
         auth: options.experimentalAuth,
+        telemetry: false,
       }
     );
   });

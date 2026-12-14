@@ -179,6 +179,7 @@ export const modelView = addActionViewOptions(
         runtimeCommand,
         waitForAnyActionKey: candidateKeys,
         auth: options.experimentalAuth,
+        telemetry: false,
       }
     );
   });
