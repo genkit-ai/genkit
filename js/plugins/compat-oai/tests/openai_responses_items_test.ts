@@ -1077,8 +1077,8 @@ describe('Responses history through the plugin', () => {
         // drain
       }
     })();
-    await expect(drained).rejects.toThrow();
-    await expect(final).rejects.toThrow(
+    await drained;
+    await expect(final.then((r) => r.throwIfError())).rejects.toThrow(
       expect.objectContaining({ status: 'UNIMPLEMENTED' })
     );
   });
@@ -1181,10 +1181,12 @@ describe('config.tools', () => {
       const { fetch, requests } = fakeFetch([]);
       const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
       await expect(
-        ai.generate({
-          model: openAI.model('gpt-5.3-codex', { tools: [{ type }] }),
-          prompt: 'hi',
-        })
+        ai
+          .generate({
+            model: openAI.model('gpt-5.3-codex', { tools: [{ type }] }),
+            prompt: 'hi',
+          })
+          .then((r) => r.throwIfError())
       ).rejects.toThrow(
         expect.objectContaining({
           status: 'INVALID_ARGUMENT',
@@ -1203,10 +1205,12 @@ describe('config.tools', () => {
     const { fetch, requests } = fakeFetch([]);
     const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
     await expect(
-      ai.generate({
-        model: openAI.model('gpt-5.3-codex', { tools: [tool] }),
-        prompt: 'hi',
-      })
+      ai
+        .generate({
+          model: openAI.model('gpt-5.3-codex', { tools: [tool] }),
+          prompt: 'hi',
+        })
+        .then((r) => r.throwIfError())
     ).rejects.toThrow(
       expect.objectContaining({
         status: 'INVALID_ARGUMENT',
