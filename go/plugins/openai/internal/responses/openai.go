@@ -97,10 +97,25 @@ func ConfigSchema(config any) map[string]any {
 			return &jsonschema.Schema{Type: "number"}
 		case "Opt[bool]":
 			return &jsonschema.Schema{Type: "boolean"}
+		case "ResponsePromptVariableUnionParam":
+			// A string, or an input text, image or file object.
+			return &jsonschema.Schema{AnyOf: []*jsonschema.Schema{{Type: "string"}, {Type: "object"}}}
 		}
 		return nil
 	}
-	return schemaAsMap(r.Reflect(config))
+	s := schemaAsMap(r.Reflect(config))
+	// The SDK's embedded param.APIObject reflects an "any" property into
+	// every object; it is machinery, not a request field.
+	drop := func(sub map[string]any) map[string]any {
+		if props, ok := sub["properties"].(map[string]any); ok {
+			delete(props, "any")
+		}
+		return sub
+	}
+	drop(s)
+	schema.Walk(s, drop)
+	configSchemaOverrides.Apply(s)
+	return s
 }
 
 func Generate(
@@ -112,9 +127,15 @@ func Generate(
 ) (*genkit.ModelResponse, error) {
 	req, err := toOpenAIRequest(input)
 	if err != nil {
+		if _, ok := status.Classified(err); ok {
+			return nil, err
+		}
 		return nil, status.Errorf(status.ErrInvalidArgument, "openai: building the request: %w", err)
 	}
-	req.Model = model
+	// A config model pins the exact version the request is served by.
+	if req.Model == "" {
+		req.Model = model
+	}
 
 	if cb == nil {
 		resp, err := client.Responses.New(ctx, *req)
@@ -332,6 +353,9 @@ func handleStreamEvent(
 func toOpenAIRequest(input *genkit.ModelRequest) (*responses.ResponseNewParams, error) {
 	req, err := configFromRequest(input)
 	if err != nil {
+		return nil, err
+	}
+	if err := rejectManagedConfig(req); err != nil {
 		return nil, err
 	}
 
@@ -827,3 +851,33 @@ func failedResponseError(resp *responses.Response) error {
 var defaultConfigSchema = sync.OnceValue(func() map[string]any {
 	return ConfigSchema(responses.ResponseNewParams{})
 })
+
+// configSchemaOverrides hides the request fields a Genkit option owns from the
+// dev UI. They stay in the schema as permissive entries so a config that sets
+// one reaches [rejectManagedConfig], which names the option to use.
+var configSchemaOverrides = schema.Overrides{
+	Hidden: []string{
+		"input",       // genkit.WithMessages / genkit.WithPrompt
+		"tools",       // genkit.WithTools
+		"tool_choice", // genkit.WithToolChoice
+		"text",        // genkit.WithOutputType / genkit.WithOutputFormat
+	},
+}
+
+// rejectManagedConfig reports a config field that a Genkit option owns: the
+// request builds each one, so accepting it would silently drop the value.
+func rejectManagedConfig(c *responses.ResponseNewParams) error {
+	switch {
+	case c.Input.OfString.Valid() || len(c.Input.OfInputItemList) > 0:
+		return status.Errorf(status.ErrInvalidArgument, "input must be set using Genkit feature: genkit.WithMessages() or genkit.WithPrompt()")
+	case len(c.Tools) > 0:
+		return status.Errorf(status.ErrInvalidArgument, "tools must be set using Genkit feature: genkit.WithTools()")
+	case c.ToolChoice.OfToolChoiceMode.Valid() || c.ToolChoice.OfHostedTool != nil || c.ToolChoice.OfFunctionTool != nil:
+		return status.Errorf(status.ErrInvalidArgument, "tool choice must be set using Genkit feature: genkit.WithToolChoice()")
+	case c.Background.Valid() && c.Background.Value:
+		return status.Errorf(status.ErrInvalidArgument, "background responses are not supported: the plugin waits for the response")
+	case c.Text.Format.OfText != nil || c.Text.Format.OfJSONSchema != nil || c.Text.Format.OfJSONObject != nil:
+		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: genkit.WithOutputType() or genkit.WithOutputFormat()")
+	}
+	return nil
+}

@@ -50,6 +50,14 @@ func main() {
 Use `genkit.WithConfig` with `responses.ResponseNewParams` for OpenAI-specific
 generation options.
 
+Set `Model` in the config to pin an exact model version. Input, tools, tool
+choice and output format come from Genkit options (`genkit.WithPrompt`,
+`genkit.WithTools`, `genkit.WithToolChoice`, `genkit.WithOutputType`); a config
+that sets them is rejected.
+
+This plugin registers its models under the `openai` provider, as
+`compat_oai/openai` does, so use one of the two in an app.
+
 ## OpenAI Compatible Plugin
 
 This package targets OpenAI's Responses API. If you need a generic

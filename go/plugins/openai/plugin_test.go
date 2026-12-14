@@ -19,6 +19,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,7 @@ import (
 	"testing"
 
 	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/status"
 )
 
 // fakeAPI serves /models and records the last /responses body.
@@ -85,6 +87,25 @@ func TestPluginListsAndGenerates(t *testing.T) {
 	}
 	if last["model"] != "gpt-test" || last["temperature"] != 0.5 || last["max_output_tokens"] != float64(10) {
 		t.Errorf("request body = %v", last)
+	}
+
+	// Prompt variables are strings or input objects.
+	if _, err := g.Generate(ctx,
+		genkit.WithModelName("openai/gpt-test"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{"prompt": map[string]any{"id": "pmpt_1", "variables": map[string]any{"x": "y"}}}),
+	); err != nil {
+		t.Errorf("prompt variables config: %v", err)
+	}
+
+	// A field a Genkit option owns is refused, naming the option.
+	_, err = g.Generate(ctx,
+		genkit.WithModelName("openai/gpt-test"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{"tool_choice": "auto"}),
+	)
+	if !errors.Is(err, status.ErrInvalidArgument) {
+		t.Errorf("tool_choice config err = %v, want INVALID_ARGUMENT", err)
 	}
 }
 
