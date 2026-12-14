@@ -70,7 +70,10 @@ const OPENAI_HOSTS: ReadonlySet<string> = new Set([
 /** Whether an OpenAI client base URL points at OpenAI's own API host. */
 export function isOpenAIHost(baseURL: string): boolean {
   try {
-    return OPENAI_HOSTS.has(new URL(baseURL).hostname);
+    const url = new URL(baseURL);
+    return (
+      url.protocol === 'https:' && !url.port && OPENAI_HOSTS.has(url.hostname)
+    );
   } catch {
     return false;
   }

@@ -20,7 +20,7 @@ import type { ModelAction } from 'genkit/model';
 import type { Fetch } from 'openai/core';
 import type { Response as OpenAIResponse } from 'openai/resources/responses/responses.mjs';
 import 'openai/shims/web';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openAICompatible } from '../src/index.js';
 import { openAI } from '../src/openai/index.js';
 import { SERVED_RESPONSES_ONLY_MODELS } from '../src/openai/transport-data.js';
@@ -175,6 +175,24 @@ describe('toOpenAIResponsesRequestBody', () => {
             file_data: 'data:application/pdf;base64,QUJD',
           },
         ],
+      },
+    ]);
+  });
+
+  it('names a file by its explicit content type over the data URL type', () => {
+    const url = 'data:application/octet-stream;base64,QUJD';
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: [
+        {
+          role: 'user',
+          content: [{ media: { url, contentType: 'application/pdf' } }],
+        },
+      ],
+    });
+    expect(body.input).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'input_file', filename: 'file.pdf', file_data: url }],
       },
     ]);
   });
@@ -701,6 +719,9 @@ describe('fromOpenAIResponse', () => {
 
 describe('openAI plugin with Responses-only models', () => {
   const savedBaseUrl = process.env.OPENAI_BASE_URL;
+  beforeEach(() => {
+    delete process.env.OPENAI_BASE_URL;
+  });
   afterEach(() => {
     vi.restoreAllMocks();
     if (savedBaseUrl === undefined) delete process.env.OPENAI_BASE_URL;
@@ -836,6 +857,26 @@ describe('openAI plugin with Responses-only models', () => {
     expect(requests[0].body).not.toHaveProperty('timeout');
     expect(create.mock.calls[0][1]).toMatchObject({ timeout: 1000 });
   });
+
+  it.each([null, '', '600000'])(
+    'ignores a non-number timeout %j on both transports',
+    async (timeout) => {
+      const { fetch, requests } = fakeFetch();
+      const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+      for (const transport of ['chat_completions', 'responses']) {
+        const res = await ai.generate({
+          model: 'openai/o3-pro',
+          prompt: 'hi',
+          config: { transport, timeout },
+        });
+        expect(res.finishReason).toBe('stop');
+      }
+      expect(requests.map((r) => r.url)).toEqual([
+        'https://api.openai.com/v1/chat/completions',
+        'https://api.openai.com/v1/responses',
+      ]);
+    }
+  );
 
   it('sends maxOutputTokens on the chat transport', async () => {
     const { fetch, requests } = fakeFetch();

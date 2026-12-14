@@ -35,7 +35,7 @@ export const OpenAIResponsesConfigSchema = ResponsesCommonConfigSchema.extend({
   ...OPENAI_SHARED_CONFIG_SHAPE,
   timeout: z.number().int().positive().optional(),
   transport: z.enum(OPENAI_TRANSPORTS).optional(),
-}).passthrough();
+});
 
 /** Model info of OpenAI models served over the Responses API. */
 export const RESPONSES_MODEL_INFO: ModelInfo = {

@@ -70,7 +70,10 @@ export function defineOpenAIModel<
         pluginOptions,
         undefined,
         modelRef.info
-      )({ ...request, config: chatConfig }, { ...options, timeout });
+      )(
+        { ...request, config: chatConfig },
+        { ...options, ...(typeof timeout === 'number' ? { timeout } : {}) }
+      );
     }
   );
 }

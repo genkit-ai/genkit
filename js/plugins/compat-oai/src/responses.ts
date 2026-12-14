@@ -146,7 +146,7 @@ export function toOpenAIResponsesContent(
       }
       return {
         type: 'input_file',
-        filename: generateFilenameFromContentType(dataType),
+        filename: generateFilenameFromContentType(contentType),
         file_data: part.media.url,
       };
     }
