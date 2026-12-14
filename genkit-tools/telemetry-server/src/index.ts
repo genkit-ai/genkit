@@ -32,6 +32,7 @@ import {
   traceDataFromOtlp,
 } from './utils/otlp.js';
 
+export { BroadcastManager } from './broadcast-manager.js';
 export { LocalFileLogStore } from './file-log-store.js';
 export { LocalFileTraceStore } from './file-trace-store.js';
 export { TraceQuerySchema, type TraceQuery, type TraceStore } from './types.js';
@@ -136,6 +137,11 @@ export interface TelemetryAppParams {
    */
   maxRequestBodySize?: string | number;
   corsOrigin?: string | RegExp;
+  /**
+   * Optional broadcast manager instance for SSE trace streaming.
+   * Defaults to a new {@link BroadcastManager} per app instance.
+   */
+  broadcastManager?: BroadcastManager;
 }
 
 export interface StartTelemetryServerParams extends TelemetryAppParams {
@@ -156,7 +162,7 @@ export interface StartTelemetryServerParams extends TelemetryAppParams {
 export function createTelemetryApp(
   params: TelemetryAppParams
 ): express.Express {
-  const broadcastManager = new BroadcastManager();
+  const broadcastManager = params.broadcastManager ?? new BroadcastManager();
   const api = express();
   // Allow all origins and expose trace ID header
   api.use(
@@ -193,9 +199,8 @@ export function createTelemetryApp(
 
   // SSE endpoint for live trace streaming
   api.get('/api/traces/:traceId/stream', async (request, response, next) => {
+    const { traceId } = request.params;
     try {
-      const { traceId } = request.params;
-
       // Set SSE headers
       response.setHeader('Content-Type', 'text/event-stream');
       response.setHeader('Cache-Control', 'no-cache');
@@ -203,21 +208,30 @@ export function createTelemetryApp(
       response.setHeader('Access-Control-Allow-Origin', '*');
       response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
+      // Subscribe before loading the snapshot so broadcasts arriving while
+      // traceStore.load() is in flight are buffered rather than dropped.
+      broadcastManager.subscribe(traceId, response, { buffered: true });
+
       // Send initial snapshot of current trace data
       const currentTrace = await params.traceStore.load(traceId);
+      if (
+        response.destroyed ||
+        response.writableEnded ||
+        !broadcastManager.isSubscribed(traceId, response)
+      ) {
+        broadcastManager.unsubscribe(traceId, response);
+        return;
+      }
+
       if (currentTrace) {
         const snapshot = JSON.stringify(currentTrace);
         response.write(`data: ${snapshot}\n\n`);
       }
 
-      // Register this connection for broadcasts
-      broadcastManager.subscribe(traceId, response);
-
-      // Clean up on disconnect
-      response.on('close', () => {
-        broadcastManager.unsubscribe(traceId, response);
-      });
+      // Flush any events buffered during load() and switch to direct live writes
+      broadcastManager.flush(traceId, response);
     } catch (e) {
+      broadcastManager.unsubscribe(traceId, response);
       next(e);
     }
   });
