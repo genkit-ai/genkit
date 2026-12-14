@@ -184,14 +184,11 @@ describe.each(PROVIDERS)('$name chat wire', (provider) => {
 
   it('maps a refusal to a blocked response with its finishMessage', async () => {
     const { ai } = setup(provider, [REFUSAL]);
-    const error = await ai
-      .generate({ model: provider.model, prompt: 'hi' })
-      .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(GenerationBlockedError);
-    const response = (error as GenerationBlockedError).detail.response;
+    const response = await ai.generate({ model: provider.model, prompt: 'hi' });
     expect(response.finishReason).toBe('blocked');
     expect(response.finishMessage).toBe('I cannot.');
     expect(response.text).toBe('');
+    expect(() => response.throwIfError()).toThrow(GenerationBlockedError);
   });
 });
 
@@ -227,6 +224,11 @@ describe('openAICompatible tokenCapField', () => {
 
 describe.each([
   ['xAI', 'xai/grok-3', (fetch: Fetch) => xAI({ apiKey: 'k', fetch })],
+  [
+    'xAI grok-2-vision-1212',
+    'xai/grok-2-vision-1212',
+    (fetch: Fetch) => xAI({ apiKey: 'k', fetch }),
+  ],
   [
     'deepSeek',
     'deepseek/deepseek-chat',

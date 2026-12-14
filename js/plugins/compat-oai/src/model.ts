@@ -99,10 +99,7 @@ export const ChatCompletionCommonConfigSchema = z.looseObject({
   temperature: z.number().min(0).max(2).optional(),
   maxOutputTokens: z
     .number()
-    .describe(
-      'Maximum number of tokens to generate. openAICompatible sends it only ' +
-        'when tokenCapField is set.'
-    )
+    .describe('Maximum number of tokens to generate.')
     .optional(),
   topP: z
     .number()
@@ -907,7 +904,7 @@ export function toOpenAIRequestBody(
   const toolChoice = effectiveToolChoice(request, tools.length > 0);
   const tokenCapField = pluginOptions?.tokenCapField;
   if (requestBuilder) {
-    body.tool_choice = toolChoice;
+    if (toolChoice !== undefined) body.tool_choice = toolChoice;
     // If override provided, apply the override to the OpenAI request.
     // User must control passthrough config too.
     requestBuilder(request, body);

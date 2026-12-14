@@ -198,12 +198,14 @@ console.log(result.text);
 - `toolChoice` is sent as `tool_choice` when the request has tools.
   `required` applies to the first turn only: after a tool response it is sent
   as `auto`, so the tool loop can end.
-- `maxOutputTokens` and `toolChoice` win over raw `max_tokens`,
-  `max_completion_tokens` and `tool_choice` keys in `config`. A raw key is
-  sent only when its Genkit field is unset.
+- `openAI` and `openAICompatible` forward raw `max_tokens`,
+  `max_completion_tokens` and `tool_choice` keys in `config`. `toolChoice`
+  wins over a raw `tool_choice`. `maxOutputTokens` wins over a raw token cap
+  key only when `tokenCapField` is set, as it is for `openAI`. `xAI`,
+  `deepSeek` and `mistral` drop these raw keys.
 - A refusal ends the response with `finishReason: 'blocked'` and the refusal
-  text in `finishMessage`. `ai.generate` then throws a
-  `GenerationBlockedError`.
+  text in `finishMessage`. `ai.generate` returns this response with `error`
+  set. Call `.throwIfError()` on it to throw a `GenerationBlockedError`.
 
 ### Mistral
 
