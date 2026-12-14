@@ -22,6 +22,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"genkit.dev/genkit/v2"
 	"genkit.dev/genkit/v2/genkithttp"
@@ -565,7 +566,7 @@ func ExampleGenkit_DefineModel() {
 }
 
 // This example defines a background model, starts an operation with
-// GenerateOperation, and checks it with CheckOperation.
+// Generate and WithBackground, and waits for it with WaitOperation.
 func ExampleGenkit_DefineBackgroundModel() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
@@ -583,13 +584,15 @@ func ExampleGenkit_DefineBackgroundModel() {
 		},
 	)
 
-	op, err := g.GenerateOperation(ctx, genkit.WithModelName("custom/async"),
+	resp, err := g.Generate(ctx,
+		genkit.WithModelName("custom/async"),
 		genkit.WithPrompt("render clip"),
+		genkit.WithBackground(),
 	)
 	if err != nil {
 		log.Fatal(err)
 	}
-	op, err = g.CheckOperation(ctx, op)
+	op, err := g.WaitOperation(ctx, resp.Operation, genkit.WithPollInterval(time.Millisecond))
 	if err != nil {
 		log.Fatal(err)
 	}

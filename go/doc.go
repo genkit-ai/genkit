@@ -60,9 +60,11 @@ Set a default model at initialization with [WithDefaultModel] or
 [WithDefaultModelName] so callers can omit [WithModelName]. For custom models,
 use [Genkit.DefineModel].
 
-Long-running models (such as video generation) return an operation handle:
-start one with [Genkit.GenerateOperation] and poll it with [Genkit.CheckOperation], or
-define one with [Genkit.DefineBackgroundModel].
+Long-running models (such as video generation) return an operation: start one
+with [Genkit.Generate] and [WithBackground], poll it with
+[Genkit.CheckOperation], wait for it with [Genkit.WaitOperation], or cancel it
+with [Genkit.CancelOperation]. Define custom background models with
+[Genkit.DefineBackgroundModel].
 
 # Structured Output
 
@@ -269,10 +271,10 @@ Part constructors: [NewTextPart], [NewMediaPart], [NewDataPart],
 # Generation Options
 
 Generation methods ([Genkit.Generate], [Genkit.GenerateText], [Genkit.GenerateData],
-[Genkit.GenerateStream], [Genkit.GenerateDataStream], [Genkit.GenerateOperation]) accept functional
+[Genkit.GenerateStream], [Genkit.GenerateDataStream]) accept functional
 options:
 
-  - Model & config: [WithModel], [WithModelName], [WithConfig]
+  - Model & config: [WithModel], [WithModelName], [WithBackground], [WithConfig]
   - Prompting: [WithPrompt], [WithPromptParts], [WithSystem], [WithSystemParts],
     [WithMessages], and their ...Fn variants
   - Tools & resources: [WithTools], [WithToolChoice], [WithMaxTurns],

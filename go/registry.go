@@ -340,6 +340,11 @@ type opChecker[Out any] interface {
 	Check(ctx context.Context, op *action.Operation[Out]) (*action.Operation[Out], error)
 }
 
+// opCanceller matches any *action.Background[In, Out] for a fixed Out regardless of In.
+type opCanceller[Out any] interface {
+	Cancel(ctx context.Context, op *action.Operation[Out]) (*action.Operation[Out], error)
+}
+
 // CheckOperation checks the status of a background operation by looking up the
 // action and calling its Check method.
 func (g *Genkit) CheckOperation[Out any](ctx context.Context, op *action.Operation[Out]) (*action.Operation[Out], error) {
@@ -357,6 +362,26 @@ func (g *Genkit) CheckOperation[Out any](ctx context.Context, op *action.Operati
 	}
 
 	return m.Check(ctx, op)
+}
+
+// CancelOperation requests cancellation of a background operation by looking up
+// the action and calling its Cancel method. It returns [status.ErrUnimplemented]
+// when the background action does not support cancellation.
+func (g *Genkit) CancelOperation[Out any](ctx context.Context, op *action.Operation[Out]) (*action.Operation[Out], error) {
+	if op == nil {
+		return nil, status.Errorf(status.ErrInvalidArgument, "CancelOperation: operation is nil")
+	}
+
+	if op.Action == "" {
+		return nil, status.Errorf(status.ErrInvalidArgument, "CancelOperation: operation is missing original request information")
+	}
+
+	m, ok := g.resolveAction(op.Action).(opCanceller[Out])
+	if !ok {
+		return nil, status.Errorf(status.ErrInvalidArgument, "CancelOperation: failed to resolve background action %q from original request", op.Action)
+	}
+
+	return m.Cancel(ctx, op)
 }
 
 // listActions returns a list of all registered actions.

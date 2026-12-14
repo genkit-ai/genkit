@@ -828,8 +828,9 @@ func (g *Genkit) DefineModel[Config any](
 
 // DefineBackgroundModel defines a long-running model, registers it on g along
 // with its check (and optional cancel) actions, and returns the
-// [BackgroundModel]. Callers start operations with [Genkit.GenerateOperation] and poll
-// them with [Genkit.CheckOperation].
+// [BackgroundModel]. Callers start operations with [Genkit.Generate] and
+// [WithBackground], poll them with [Genkit.CheckOperation], wait for completion
+// with [Genkit.WaitOperation], or cancel them with [Genkit.CancelOperation].
 //
 // name identifies the model (e.g. "myProvider/videoGen"), startFn initiates an
 // operation, and checkFn returns its updated status. Set

@@ -179,6 +179,7 @@ type commonGenOptions struct {
 	MaxToolConcurrency *int          // Maximum number of tools executed concurrently per turn (0 = unbounded).
 	ReturnToolRequests *bool         // Whether to return tool requests instead of making the tool calls and continuing the generation.
 	FailOnToolError    *bool         // Whether a tool execution error fails the generation instead of returning to the model.
+	Background         bool          // Whether to run the request as a background (long-running) operation.
 	Use                []Middleware  // Middleware to apply to generation (Generate, Model, and Tool hooks).
 }
 
@@ -217,6 +218,9 @@ func (o *commonGenOptions) applyCommonGen(opts *commonGenOptions) {
 	}
 	if o.FailOnToolError != nil {
 		opts.FailOnToolError = o.FailOnToolError
+	}
+	if o.Background {
+		opts.Background = true
 	}
 	opts.Use = append(opts.Use, o.Use...)
 }
@@ -378,6 +382,19 @@ func WithReturnToolRequests(returnReqs bool) CommonGenOption {
 // [Part.IsToolError] tool response. Defaults to false.
 func WithFailOnToolError(failOnToolError bool) CommonGenOption {
 	return &commonGenOptions{FailOnToolError: &failOnToolError}
+}
+
+// WithBackground runs generation as a long-running background operation.
+// The model is resolved as a [BackgroundModel] only, and the returned
+// [ModelResponse] carries a [ModelResponse.Operation] to poll with
+// [Genkit.CheckOperation], wait on with [Genkit.WaitOperation], or cancel with
+// [Genkit.CancelOperation].
+//
+// Streaming is not supported in background mode and fails with
+// [status.ErrInvalidArgument]. The tool loop and output schema validation do
+// not run on the start response.
+func WithBackground() CommonGenOption {
+	return &commonGenOptions{Background: true}
 }
 
 // WithToolChoice configures whether by default tool calls are required, disabled, or optional for the prompt.
@@ -1036,8 +1053,8 @@ type generateOptions struct {
 }
 
 // GenerateOption is an option for model generation, accepted by [Genkit.Generate],
-// [Genkit.GenerateText], [Genkit.GenerateData], [Genkit.GenerateStream], [Genkit.GenerateDataStream], and
-// [Genkit.GenerateOperation].
+// [Genkit.GenerateText], [Genkit.GenerateData], [Genkit.GenerateStream], and
+// [Genkit.GenerateDataStream].
 type GenerateOption interface {
 	applyGenerate(*generateOptions)
 }

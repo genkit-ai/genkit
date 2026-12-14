@@ -11,7 +11,7 @@
 // "googleai/gemini-flash-latest" or "vertexai/gemini-3.8-flash"), including
 // newly released models not listed in internal capability tables. Veo video
 // models, which only Vertex AI serves, resolve on demand as background models
-// via [VideoModelRef] and [genkit.Genkit.GenerateOperation].
+// via [VideoModelRef], [genkit.Genkit.Generate], and [genkit.WithBackground].
 //
 // Gemini models are served through the Interactions API
 // (https://ai.google.dev/gemini-api/docs/interactions) where it serves them,
@@ -149,8 +149,8 @@ type GoogleAI struct {
 // It implements [genkit.DynamicPlugin] and resolves Gemini, Imagen, and embedder
 // IDs served by Vertex AI on demand when referenced as "vertexai/<id>"
 // (for example, genkit.WithModelName("vertexai/gemini-3.8-flash")). Veo video
-// models resolve as background models via [VideoModelRef] and
-// [genkit.Genkit.GenerateOperation].
+// models resolve as background models via [VideoModelRef],
+// [genkit.Genkit.Generate], and [genkit.WithBackground].
 type VertexAI struct {
 	ProjectID  string // Google Cloud project to use for Vertex AI. If empty, the value of the environment variable GOOGLE_CLOUD_PROJECT will be consulted.
 	Location   string // Location of the Vertex AI service. If empty, GOOGLE_CLOUD_LOCATION and GOOGLE_CLOUD_REGION environment variables will be consulted, in that order. Accepts a regional location (e.g. "us-central1"), a multi-region location ("us" or "eu"), or "global".

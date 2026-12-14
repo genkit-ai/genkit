@@ -87,7 +87,7 @@ func (b *BackgroundModel) Check(ctx context.Context, op *ModelOperation) (*Model
 	return b.action.Check(ctx, op)
 }
 
-// Cancel cancels a running background operation. It fails with UNAVAILABLE if
+// Cancel cancels a running background operation. It fails with UNIMPLEMENTED if
 // the model does not support cancellation; see
 // [BackgroundModel.SupportsCancel].
 func (b *BackgroundModel) Cancel(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
@@ -239,41 +239,6 @@ func NewBackgroundModel[Config any](
 		Check:       checkFn,
 		Cancel:      o.Cancel,
 	}, wrappedFn))
-}
-
-// GenerateOperation starts a long-running background model generation using
-// [GenerateOption] arguments and returns a [ModelOperation]. Poll the returned
-// operation with [Genkit.CheckOperation] until Done is true.
-//
-// GenerateOperation accepts the same options as [Genkit.Generate].
-//
-// Example:
-//
-//	op, err := g.GenerateOperation(ctx,
-//		genkit.WithModelName("vertexai/veo-3.1-generate-001"),
-//		genkit.WithPrompt("A banana riding a bicycle."),
-//	)
-//	if err != nil {
-//		log.Fatal(err)
-//	}
-//	for !op.Done {
-//		time.Sleep(5 * time.Second)
-//		op, err = g.CheckOperation(ctx, op)
-//		if err != nil {
-//			log.Fatal(err)
-//		}
-//	}
-//	if op.Error != nil {
-//		log.Fatal(op.Error)
-//	}
-//	fmt.Println(op.Output.Media())
-func (g *Genkit) GenerateOperation(ctx context.Context, opts ...GenerateOption) (*ModelOperation, error) {
-	resp, err := g.Generate(ctx, opts...)
-	if err != nil {
-		return nil, err
-	}
-
-	return modelOpFromResponse(resp)
 }
 
 // backgroundModelToModelFn wraps a background model start function into a [modelFunc] for middleware compatibility.
