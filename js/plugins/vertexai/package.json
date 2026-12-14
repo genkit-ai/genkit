@@ -13,7 +13,7 @@
     "generative-ai",
     "model garden"
   ],
-  "version": "2.0.0-dev.0",
+  "version": "2.0.0-dev.1",
   "type": "module",
   "engines": {
     "node": ">=22.12"
