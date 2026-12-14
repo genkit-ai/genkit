@@ -13,22 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { TRPCError, initTRPC } from '@trpc/server';
+import { initTRPC } from '@trpc/server';
 import { z } from 'zod';
-import {
-  getDatasetStore,
-  getEvalStore,
-  runNewEvaluation,
-  validateSchema,
-} from '../eval/index.js';
 import type { BaseRuntimeManager } from '../manager/manager.js';
-import { AppProcessStatus } from '../manager/process-manager.js';
+import type { AppProcessStatus } from '../manager/process-manager.js';
 import { GenkitToolsError, type RuntimeInfo } from '../manager/types.js';
 import type { Action } from '../types/action.js';
 import * as apis from '../types/apis.js';
 import { CancelActionRequestSchema } from '../types/apis.js';
 import type { EnvironmentVariable } from '../types/env.js';
-import * as evals from '../types/eval.js';
 import { TraceDataSchema } from '../types/index.js';
 import {
   PageViewEvent,
@@ -56,19 +49,6 @@ const t = initTRPC.create({
     return shape;
   },
 });
-
-/**
- * Schema for a dataset id supplied by an (unauthenticated) client. Dataset ids
- * are used to build on-disk file paths, so they must be constrained to simple
- * file-name-safe tokens to prevent path traversal. This mirrors the validation
- * used when a dataset is created (see `generateDatasetId`).
- */
-const DatasetIdSchema = z
-  .string()
-  .regex(
-    /^[A-Za-z][A-Za-z0-9_.-]{4,34}[A-Za-z0-9]$/,
-    'Invalid dataset id: must be 6-36 characters, alphanumeric with hyphens, dots and underscores, starting with a letter and ending with a letter or number.'
-  );
 
 const analyticsEventForRoute = (
   path: string,
@@ -116,7 +96,6 @@ const loggedProcedure = t.procedure.use(async (opts) => {
   return result;
 });
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export const TOOLS_SERVER_ROUTER = (manager: BaseRuntimeManager) =>
   t.router({
     /** Retrieves all runnable actions. */
@@ -165,108 +144,6 @@ export const TOOLS_SERVER_ROUTER = (manager: BaseRuntimeManager) =>
       .output(z.void())
       .mutation(async ({ input }) => {
         return manager.addTrace(input);
-      }),
-
-    /** Retrieves all eval run keys */
-    listEvalRunKeys: loggedProcedure
-      .input(apis.ListEvalKeysRequestSchema)
-      .output(apis.ListEvalKeysResponseSchema)
-      .query(async ({ input }) => {
-        const store = await getEvalStore();
-        const response = await store.list(input);
-        return {
-          evalRunKeys: response.evalRunKeys,
-        };
-      }),
-
-    /** Retrieves a single eval run by ID */
-    getEvalRun: loggedProcedure
-      .input(apis.GetEvalRunRequestSchema)
-      .output(evals.EvalRunSchema)
-      .query(async ({ input }) => {
-        const parts = input.name.split('/');
-        const evalRunId = parts[1];
-        const store = await getEvalStore();
-        const evalRun = await store.load(evalRunId);
-        if (!evalRun) {
-          throw new TRPCError({
-            code: 'NOT_FOUND',
-            message: `Eval run with ${input.name} not found`,
-          });
-        }
-        return evalRun;
-      }),
-
-    /** Deletes a single eval run by ID */
-    deleteEvalRun: loggedProcedure
-      .input(apis.DeleteEvalRunRequestSchema)
-      .mutation(async ({ input }) => {
-        const parts = input.name.split('/');
-        const evalRunId = parts[1];
-        const store = await getEvalStore();
-        await store.delete(evalRunId);
-      }),
-
-    /** Retrieves all eval datasets */
-    listDatasets: loggedProcedure
-      .output(z.array(evals.DatasetMetadataSchema))
-      .query(async () => {
-        const response = await getDatasetStore().listDatasets();
-        return response;
-      }),
-
-    /** Retrieves an existing dataset */
-    getDataset: loggedProcedure
-      .input(DatasetIdSchema)
-      .output(evals.DatasetSchema)
-      .query(async ({ input }) => {
-        const response = await getDatasetStore().getDataset(input);
-        return response;
-      }),
-
-    /** Creates a new dataset */
-    createDataset: loggedProcedure
-      .input(apis.CreateDatasetRequestSchema)
-      .output(evals.DatasetMetadataSchema)
-      .mutation(async ({ input }) => {
-        const response = await getDatasetStore().createDataset(input);
-        return response;
-      }),
-
-    /** Updates an exsting dataset */
-    updateDataset: loggedProcedure
-      .input(apis.UpdateDatasetRequestSchema)
-      .output(evals.DatasetMetadataSchema)
-      .mutation(async ({ input }) => {
-        const response = await getDatasetStore().updateDataset(input);
-        return response;
-      }),
-
-    /** Deletes an exsting dataset */
-    deleteDataset: loggedProcedure
-      .input(DatasetIdSchema)
-      .output(z.void())
-      .mutation(async ({ input }) => {
-        const response = await getDatasetStore().deleteDataset(input);
-        return response;
-      }),
-
-    /** Start new evaluation run */
-    runNewEvaluation: loggedProcedure
-      .input(apis.RunNewEvaluationRequestSchema)
-      .output(evals.EvalRunKeySchema)
-      .mutation(async ({ input }) => {
-        const response = await runNewEvaluation(manager, input);
-        return response;
-      }),
-
-    /** Validate given data against a target action schema */
-    validateDatasetSchema: loggedProcedure
-      .input(apis.ValidateDataRequestSchema)
-      .output(apis.ValidateDataResponseSchema)
-      .mutation(async ({ input }) => {
-        const response = await validateSchema(manager, input);
-        return response;
       }),
 
     /** Send a screen view analytics event */

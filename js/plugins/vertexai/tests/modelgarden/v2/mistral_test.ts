@@ -27,7 +27,7 @@ import {
   fromMistralResponse,
   toMistralRequest,
   type MistralConfigSchema,
-} from '../../../src/modelgarden/v2/mistral';
+} from '../../../src/modelgarden/v2/mistral.js';
 
 const MODEL_ID = 'mistral-large-2411';
 
@@ -209,11 +209,6 @@ describe('fromMistralResponse', () => {
           inputTokens: 123,
           outputTokens: 234,
         },
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          created: undefined,
-        },
         raw: {
           id: 'abcd1234',
           object: 'chat.completion',
@@ -294,11 +289,6 @@ describe('fromMistralResponse', () => {
         usage: {
           inputTokens: 123,
           outputTokens: 234,
-        },
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          created: undefined,
         },
         raw: {
           id: 'abcd1234',
@@ -501,6 +491,28 @@ describe('edge cases', () => {
     assert.equal(result.maxTokens, 500);
     assert.equal(result.topP, 0.9);
     assert.deepEqual(result.stop, ['END']);
+  });
+
+  it('should keep zero configuration values', () => {
+    const input = {
+      messages: [{ role: 'user' as const, content: [{ text: 'test' }] }],
+      config: { temperature: 0, maxOutputTokens: 0, topP: 0 },
+    };
+
+    const result = toMistralRequest(MODEL_ID, input);
+    assert.equal(result.temperature, 0);
+    assert.equal(result.maxTokens, 0);
+    assert.equal(result.topP, 0);
+  });
+
+  it('should omit topP when unset', () => {
+    const input = {
+      messages: [{ role: 'user' as const, content: [{ text: 'test' }] }],
+      config: {},
+    };
+
+    const result = toMistralRequest(MODEL_ID, input);
+    assert.ok(!('topP' in result));
   });
 });
 

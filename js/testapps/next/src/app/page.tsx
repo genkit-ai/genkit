@@ -18,14 +18,13 @@
 
 'use client';
 
-import type { tellJoke } from '@/genkit/joke';
-import { runFlow, streamFlow } from '@genkit-ai/next/client';
+import { runFlow, streamFlow } from 'genkit/beta/client';
 import { useEffect, useRef, useState } from 'react';
 import styles from './page.module.css';
 
 async function run(type: string, setResponse: (response: string) => void) {
   setResponse('...');
-  const resp = await runFlow<typeof tellJoke>({
+  const resp = await runFlow<string>({
     url: '/api/joke',
     input: type === '' ? null : type,
   });
@@ -35,7 +34,7 @@ async function run(type: string, setResponse: (response: string) => void) {
 async function stream(type: string, setResponse: (response: string) => void) {
   let accum = '';
   setResponse('...');
-  const { stream, output } = streamFlow<typeof tellJoke>({
+  const { stream, output } = streamFlow<string, string>({
     url: '/api/joke',
     input: type === '' ? null : type,
   });

@@ -19,7 +19,7 @@ import { genkit, type ActionMetadata } from 'genkit';
 import type { ModelInfo } from 'genkit/model';
 import { describe, it } from 'node:test';
 import anthropic from '../src/index.js';
-import { TEST_ONLY } from '../src/models.js';
+import { TEST_ONLY, type KnownClaudeModels } from '../src/models.js';
 import { PluginOptions, __testClient } from '../src/types.js';
 
 import { createMockAnthropicClient } from './mocks/anthropic-client.js';
@@ -96,16 +96,13 @@ describe('Anthropic Plugin', () => {
     assert.ok(plugin.resolve, 'Plugin should have resolve method');
 
     // Test resolving a valid model
-    const validModel = plugin.resolve!('model', 'anthropic/claude-haiku-4-5');
+    const validModel = plugin.resolve!('model', 'claude-haiku-4-5');
     assert.ok(validModel, 'Should resolve valid model');
     assert.strictEqual(typeof validModel, 'function');
 
     // Test resolving an unknown model name - should return a model action
     // (following Google GenAI pattern: accept any model name, let API validate)
-    const unknownModel = plugin.resolve!(
-      'model',
-      'anthropic/unknown-model-xyz'
-    );
+    const unknownModel = plugin.resolve!('model', 'unknown-model-xyz');
     assert.ok(unknownModel, 'Should resolve unknown model name');
     assert.strictEqual(
       typeof unknownModel,
@@ -114,10 +111,7 @@ describe('Anthropic Plugin', () => {
     );
 
     // Test resolving with invalid action type (using 'tool' as invalid for this context)
-    const invalidActionType = plugin.resolve!(
-      'tool',
-      'anthropic/claude-haiku-4-5'
-    );
+    const invalidActionType = plugin.resolve!('tool', 'claude-haiku-4-5');
     assert.strictEqual(
       invalidActionType,
       undefined,
@@ -133,8 +127,8 @@ describe('Anthropic Plugin', () => {
           id: 'claude-haiku-4-5-latest',
           display_name: 'Claude 4.5 Haiku Latest',
         },
-        { id: 'claude-sonnet-4-5', display_name: 'Claude 4.5 Sonnet' },
-        { id: 'claude-sonnet-4', display_name: 'Claude 4 Sonnet' },
+        { id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6' },
+        { id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' },
         { id: 'claude-new-5-20251212', display_name: 'Claude New 5' },
         { id: 'claude-experimental-latest' },
       ],
@@ -159,12 +153,12 @@ describe('Anthropic Plugin', () => {
       'Latest variant should be listed separately'
     );
     assert.ok(
-      names.includes('anthropic/claude-sonnet-4-5'),
-      'Unknown Claude 4.5 Sonnet should be listed with full model ID'
+      names.includes('anthropic/claude-sonnet-4-6'),
+      'Known Claude Sonnet 4.6 model should be listed with full model ID'
     );
     assert.ok(
-      names.includes('anthropic/claude-sonnet-4'),
-      'Known Claude Sonnet 4 model should be listed with full model ID'
+      names.includes('anthropic/claude-opus-5-5'),
+      'Known Claude Opus 5.5 model should be listed with full model ID'
     );
     assert.ok(
       names.includes('anthropic/claude-new-5-20251212'),
@@ -186,6 +180,13 @@ describe('Anthropic Plugin', () => {
       (model) => model.name === 'anthropic/claude-new-5-20251212'
     );
     assert.ok(newModelMetadata, 'New model metadata should exist');
+    const newModelInfo = getModelInfo(newModelMetadata);
+    assert.deepStrictEqual(
+      newModelInfo?.supports?.output,
+      ['text'],
+      'Unknown models should fall back to text-only output'
+    );
+    assert.strictEqual(newModelInfo?.supports?.constrained, undefined);
 
     const experimentalMetadata = models.find(
       (model) => model.name === 'anthropic/claude-experimental-latest'
@@ -230,6 +231,32 @@ describe('Anthropic Plugin', () => {
       listStub.mock.calls.length,
       1,
       'beta.models.list should only be called once due to caching'
+    );
+  });
+});
+
+describe('Known model list', () => {
+  const CURRENT_MODELS: KnownClaudeModels[] = [
+    'claude-fable-5-2',
+    'claude-fable-5-1',
+    'claude-fable-5',
+    'claude-opus-5-5',
+    'claude-opus-5',
+    'claude-opus-4-8',
+    'claude-opus-4-7',
+    'claude-opus-4-6',
+    'claude-opus-4-5',
+    'claude-sonnet-5-5',
+    'claude-sonnet-5',
+    'claude-sonnet-4-6',
+    'claude-haiku-5-5',
+    'claude-haiku-4-5',
+  ];
+
+  it('lists exactly the current models', () => {
+    assert.deepStrictEqual(
+      Object.keys(KNOWN_MODELS).sort(),
+      [...CURRENT_MODELS].sort()
     );
   });
 });
@@ -307,7 +334,7 @@ describe('Anthropic resolve helpers', () => {
       [__testClient]: mockClient,
     } as PluginOptions);
 
-    const action = plugin.resolve?.('model', 'anthropic/claude-haiku-4-5');
+    const action = plugin.resolve?.('model', 'claude-haiku-4-5');
     assert.ok(action, 'Action should be resolved');
 
     const abortSignal = new AbortController().signal;

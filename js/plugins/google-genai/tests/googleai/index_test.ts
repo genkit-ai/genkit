@@ -16,10 +16,14 @@
 
 import * as assert from 'assert';
 import { genkit } from 'genkit';
+import { logger } from 'genkit/logging';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import * as sinon from 'sinon';
+import { TEST_ONLY as COMMON_TEST_ONLY } from '../../src/common/utils.js';
 import {
   TEST_ONLY as EMBEDDER_TEST_ONLY,
   EmbeddingConfigSchema,
+  model as embedderModel,
 } from '../../src/googleai/embedder.js';
 import {
   TEST_ONLY as GEMINI_TEST_ONLY,
@@ -158,14 +162,14 @@ describe('GoogleAI Plugin', () => {
         ai.registry.lookupAction(
           '/background-model/googleai/veo-3.1-generate-preview'
         ),
-        /Veo models on the Gemini API have been shut down\. Use gemini-omni-1\.1-flash/
+        /Veo models on the Gemini API have been shut down\. Use gemini-omni-1\.2-flash/
       );
       await assert.rejects(
         ai.generate({
           model: 'googleai/veo-3.1-generate-preview',
           prompt: 'a cat',
         }),
-        /Veo models on the Gemini API have been shut down\. Use gemini-omni-1\.1-flash/
+        /Veo models on the Gemini API have been shut down\. Use gemini-omni-1\.2-flash/
       );
     });
 
@@ -191,6 +195,33 @@ describe('GoogleAI Plugin', () => {
         embedder?.__action.name,
         `googleai/${testEmbedderName}`
       );
+    });
+  });
+
+  describe('deprecation', () => {
+    afterEach(() => {
+      COMMON_TEST_ONLY.resetDeprecationWarnings();
+    });
+
+    it('warns once when the plugin is created or a ref is made', () => {
+      COMMON_TEST_ONLY.resetDeprecationWarnings();
+      const warnStub = sinon.stub(logger, 'warn');
+      try {
+        // A ref alone (e.g. googleAI.model() next to googleGenAI()) warns.
+        googleAI.model('gemini-3.8-flash');
+        googleAI();
+        googleAI.embedder('gemini-embedding-2');
+        const warnings = warnStub
+          .getCalls()
+          .filter((c) => String(c.args[0]).includes('is deprecated'));
+        assert.strictEqual(warnings.length, 1);
+        assert.match(
+          String(warnings[0].args[0]),
+          /googleAI\(\) is deprecated: use googleGenAI\(\)/
+        );
+      } finally {
+        warnStub.restore();
+      }
     });
   });
 
@@ -364,15 +395,19 @@ describe('GoogleAI Plugin', () => {
     });
 
     it('should handle names with googleai/ prefix', () => {
-      const embedderName = 'googleai/text-embedding-custom';
-      const embedderRef = googleAI.embedder(embedderName);
-      assert.strictEqual(embedderRef.name, embedderName);
+      const embedderRef = googleAI.embedder('gemini-embedding-custom');
+      assert.strictEqual(embedderRef.name, 'googleai/gemini-embedding-custom');
+      assert.strictEqual(
+        embedderModel('googleai/gemini-embedding-custom').name,
+        'googleai/gemini-embedding-custom'
+      );
     });
 
     it('should handle names with embedders/ prefix', () => {
-      const embedderName = 'embedders/text-embedding-custom';
-      const embedderRef = googleAI.embedder(embedderName);
-      assert.strictEqual(embedderRef.name, 'googleai/text-embedding-custom');
+      assert.strictEqual(
+        embedderModel('embedders/gemini-embedding-custom').name,
+        'googleai/gemini-embedding-custom'
+      );
     });
   });
 
@@ -461,6 +496,39 @@ describe('GoogleAI Plugin', () => {
       const actions = await plugin.list!();
       const actionNames = actions.map((a) => a.name);
       assert.deepStrictEqual(actionNames, ['googleai/gemini-2.5-flash']);
+    });
+
+    it('skips models without supportedGenerationMethods (e.g. genie-4)', async () => {
+      // genie-4 as ListModels returns it (seen live, Nov 2026): no
+      // supportedGenerationMethods at all. It used to throw, which dropped
+      // every listed model.
+      const mockModels = [
+        {
+          name: 'models/genie-4',
+          version: '001',
+          displayName: 'Genie 4',
+          description: 'Real-time audio-video generation model',
+          inputTokenLimit: 1048576,
+          outputTokenLimit: 65536,
+        },
+        {
+          name: 'models/gemini-2.5-flash',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-embedding-001',
+          supportedGenerationMethods: ['embedContent'],
+        },
+      ];
+      fetchMock.mock.mockImplementation(async () =>
+        createMockResponse(mockModels)
+      );
+      const plugin = googleAI();
+      const actions = await plugin.list!();
+      assert.deepStrictEqual(
+        actions.map((a) => a.name).sort(),
+        ['googleai/gemini-2.5-flash', 'googleai/gemini-embedding-001'].sort()
+      );
     });
 
     it('should handle fetch errors gracefully', async () => {

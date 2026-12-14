@@ -27,6 +27,7 @@ import (
 	"github.com/firebase/genkit/go/plugins/compat_oai/dashscope"
 	"github.com/firebase/genkit/go/plugins/compat_oai/deepseek"
 	"github.com/firebase/genkit/go/plugins/compat_oai/kimi"
+	"github.com/firebase/genkit/go/plugins/compat_oai/mistral"
 	"github.com/firebase/genkit/go/plugins/compat_oai/openrouter"
 	"github.com/firebase/genkit/go/plugins/compat_oai/xai"
 	"github.com/firebase/genkit/go/plugins/compat_oai/zai"
@@ -60,6 +61,7 @@ func TestConfigSchemaConformance(t *testing.T) {
 	t.Setenv("DASHSCOPE_API_KEY", "test-key")
 	t.Setenv("DEEPSEEK_API_KEY", "test-key")
 	t.Setenv("KIMI_API_KEY", "test-key")
+	t.Setenv("MISTRAL_API_KEY", "test-key")
 	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	t.Setenv("XAI_API_KEY", "test-key")
 	t.Setenv("ZAI_API_KEY", "test-key")
@@ -75,10 +77,11 @@ func TestConfigSchemaConformance(t *testing.T) {
 		plugin api.DynamicPlugin
 		id     string
 	}{
-		{&anthropic.Anthropic{}, "claude-sonnet-4-5-20250929"},
+		{&anthropic.Anthropic{}, "claude-haiku-4-5-20251001"},
 		{&dashscope.DashScope{}, "qwen-plus"},
 		{&deepseek.DeepSeek{}, "deepseek-v4-pro"},
 		{&kimi.Kimi{}, "kimi-k3"},
+		{&mistral.Mistral{}, "mistral-small-latest"},
 		{&openrouter.OpenRouter{}, "openai/gpt-5"},
 		{&xai.XAI{}, "grok-4.5"},
 		{&zai.ZAI{}, "glm-5.1"},
@@ -171,6 +174,7 @@ func TestModelsOverrideConformance(t *testing.T) {
 	t.Setenv("DASHSCOPE_API_KEY", "test-key")
 	t.Setenv("DEEPSEEK_API_KEY", "test-key")
 	t.Setenv("KIMI_API_KEY", "test-key")
+	t.Setenv("MISTRAL_API_KEY", "test-key")
 	t.Setenv("XAI_API_KEY", "test-key")
 	t.Setenv("ZAI_API_KEY", "test-key")
 
@@ -180,20 +184,23 @@ func TestModelsOverrideConformance(t *testing.T) {
 
 	g := genkit.Init(context.Background(), genkit.WithPlugins(
 		&anthropic.Anthropic{Models: map[string]ai.ModelOptions{
-			"anthropic/claude-sonnet-4-5-20250929": pinned}},
+			"anthropic/claude-haiku-4-5-20251001": pinned}},
 		&dashscope.DashScope{Models: map[string]ai.ModelOptions{"qwen-plus": pinned}},
 		&deepseek.DeepSeek{Models: map[string]ai.ModelOptions{
 			"deepseek/deepseek-v4-pro": pinned}},
 		&kimi.Kimi{Models: map[string]ai.ModelOptions{"kimi-k3": pinned}},
+		&mistral.Mistral{Models: map[string]ai.ModelOptions{
+			"mistral/mistral-small-latest": pinned}},
 		&xai.XAI{Models: map[string]ai.ModelOptions{"xai/grok-4.5": pinned}},
 		&zai.ZAI{Models: map[string]ai.ModelOptions{"glm-5.1": pinned}},
 	))
 
 	for _, name := range []string{
-		"anthropic/claude-sonnet-4-5-20250929",
+		"anthropic/claude-haiku-4-5-20251001",
 		"dashscope/qwen-plus",
 		"deepseek/deepseek-v4-pro",
 		"kimi/kimi-k3",
+		"mistral/mistral-small-latest",
 		"xai/grok-4.5",
 		"zai/glm-5.1",
 	} {
@@ -234,6 +241,7 @@ func TestClosedEnumsUseNamedTypes(t *testing.T) {
 		"dashscope":  dashscope.ChatConfig{},
 		"deepseek":   deepseek.ChatConfig{},
 		"kimi":       kimi.ChatConfig{},
+		"mistral":    mistral.ChatConfig{},
 		"openrouter": openrouter.ChatConfig{},
 		"xai":        xai.ChatConfig{},
 		"zai":        zai.ChatConfig{},

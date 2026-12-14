@@ -26,7 +26,6 @@ import (
 	"github.com/firebase/genkit/go/core/api"
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/openai/openai-go/option"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -98,10 +97,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	baseURL := fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1", location)
 
 	m.oai.Provider = provider
-	m.oai.Opts = []option.RequestOption{
-		option.WithBaseURL(baseURL),
-		option.WithHTTPClient(httpClient),
-	}
+	m.oai.Opts = openAIClientOptions(baseURL, httpClient)
 
 	var actions []api.Action
 	actions = append(actions, m.oai.Init(ctx)...)

@@ -14,7 +14,10 @@
  * limitations under the License.
  */
 
+import { toStandardJsonSchema } from '@valibot/to-json-schema';
+import { type } from 'arktype';
 import { genkit, z } from 'genkit/beta';
+import * as v from 'valibot';
 
 const ai = genkit({});
 
@@ -142,6 +145,51 @@ export const withInputSchema = ai.defineFlow(
     return await ai.run('call-llm1', async () => {
       return `foo: ${foo}`;
     });
+  }
+);
+
+// Input and output are parsed with their schemas: defaults, transforms and
+// refinements apply, whether the flow is called directly, streamed, or run
+// from the Dev UI. Try `{ "query": "  genkit  " }` in the Dev UI.
+export const withSchemaParsing = ai.defineFlow(
+  {
+    name: 'withSchemaParsing',
+    inputSchema: z
+      .object({
+        query: z.string().trim().min(1),
+        limit: z.number().int().default(3),
+        since: z
+          .string()
+          .optional()
+          .transform((s) => (s ? new Date(s) : undefined)),
+      })
+      .refine((i) => i.query !== 'forbidden', {
+        message: 'that query is not allowed',
+        path: ['query'],
+      }),
+    outputSchema: z.object({
+      results: z.array(z.string()),
+      truncated: z.boolean().default(false),
+    }),
+  },
+  // input: { query: string; limit: number; since?: Date }
+  async ({ query, limit, since }) => {
+    const results = Array.from(
+      { length: limit },
+      (_, i) =>
+        `${query} #${i + 1}${since ? ` since ${since.toISOString()}` : ''}`
+    );
+    // `truncated` is filled in by the output schema default.
+    return { results };
+  }
+);
+
+export const callsWithSchemaParsing = ai.defineFlow(
+  'callsWithSchemaParsing',
+  async () => {
+    // Callers pass the schema's input type: `limit` and `since` are optional.
+    const { results, truncated } = await withSchemaParsing({ query: ' hi ' });
+    return { results, truncated };
   }
 );
 
@@ -294,6 +342,63 @@ export const largeSteps = ai.defineFlow({ name: 'largeSteps' }, async () => {
   });
   return 'something...';
 });
+
+// Flows, tools and agent state accept any Standard Schema library that also
+// implements Standard JSON Schema, not just zod. ArkType works as is; Valibot
+// via `toStandardJsonSchema()`.
+export const arkWeather = ai.defineFlow(
+  {
+    name: 'arkWeather',
+    inputSchema: type({ city: 'string', 'days?': 'number.integer > 0' }),
+    outputSchema: type({ city: 'string', days: 'number' }),
+  },
+  async ({ city, days = 3 }) => ({ city, days })
+);
+
+export const valibotLookup = ai.defineTool(
+  {
+    name: 'valibotLookup',
+    description: 'Looks up a record by id',
+    inputSchema: toStandardJsonSchema(v.object({ id: v.string() })),
+    outputSchema: toStandardJsonSchema(
+      v.object({ id: v.string(), found: v.boolean() })
+    ),
+  },
+  async ({ id }) => ({ id, found: id.length > 0 })
+);
+
+export const valibotFlow = ai.defineFlow(
+  {
+    name: 'valibotFlow',
+    inputSchema: toStandardJsonSchema(
+      v.object({
+        id: v.pipe(v.string(), v.trim(), v.minLength(1)),
+        // Defaults and transforms run, same as for zod schemas.
+        tags: v.optional(v.array(v.string()), []),
+      })
+    ),
+  },
+  async ({ id, tags }) => {
+    const record = await valibotLookup({ id });
+    return { ...record, tags };
+  }
+);
+
+export const arkCounterAgent = ai.defineCustomAgent(
+  { name: 'arkCounterAgent', stateSchema: type({ count: 'number' }) },
+  async (sess) => {
+    await sess.run(async () => {
+      sess.updateCustom((s) => ({ count: (s?.count ?? 0) + 1 }));
+      return { finishReason: 'stop' as const };
+    });
+    return {
+      message: {
+        role: 'model',
+        content: [{ text: `count: ${sess.getCustom()?.count}` }],
+      },
+    };
+  }
+);
 
 const loremIpsum = [
   'lorem',

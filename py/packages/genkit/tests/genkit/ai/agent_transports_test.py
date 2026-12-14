@@ -44,7 +44,7 @@ def _find_free_port() -> int:
 
 
 async def _agent_endpoint(request: Request) -> StreamingResponse:
-    """Minimal expressHandler-shaped agent endpoint: {data, init} + SSE."""
+    """Minimal agent endpoint shaped like `genkit/http` in JS: {data, init} + SSE."""
     body = await request.json()
     assert 'data' in body, 'request must use the flow {"data": ...} envelope'
     assert 'input' not in body

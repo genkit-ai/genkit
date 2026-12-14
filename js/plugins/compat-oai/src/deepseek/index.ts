@@ -20,9 +20,10 @@ import {
   modelActionMetadata,
   ModelReference,
   z,
+  type GenkitSchema,
 } from 'genkit';
 import { logger } from 'genkit/logging';
-import { type GenkitPluginV2 } from 'genkit/plugin';
+import { type GenkitPluginInstance } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import { openAICompatible, PluginOptions } from '../index.js';
@@ -78,7 +79,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
 
 export function deepSeekPlugin(
   options?: DeepSeekPluginOptions
-): GenkitPluginV2 {
+): GenkitPluginInstance {
   const apiKey = options?.apiKey ?? process.env.DEEPSEEK_API_KEY;
   if (!apiKey) {
     throw new GenkitError({
@@ -110,15 +111,15 @@ export function deepSeekPlugin(
 }
 
 export type DeepSeekPlugin = {
-  (params?: DeepSeekPluginOptions): GenkitPluginV2;
+  (params?: DeepSeekPluginOptions): GenkitPluginInstance;
   model(
     name: keyof typeof SUPPORTED_DEEPSEEK_MODELS,
     config?: z.infer<typeof DeepSeekChatCompletionConfigSchema>
   ): ModelReference<typeof DeepSeekChatCompletionConfigSchema>;
-  model(name: string, config?: any): ModelReference<z.ZodTypeAny>;
+  model(name: string, config?: any): ModelReference<GenkitSchema>;
 };
 
-const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
+const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
   return deepSeekModelRef({
     name,
     config,

@@ -17,7 +17,13 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import * as assert from 'assert';
 import { genkit } from 'genkit';
-import { describe, it } from 'node:test';
+import { logger } from 'genkit/logging';
+import { describe, it, mock } from 'node:test';
+import {
+  GenkitMcpHost,
+  toToolResponse,
+  type McpHostOptions,
+} from '../src/index.js';
 import { registerAllTools } from '../src/util/tools.js';
 import { FakeTransport } from './fakes.js';
 
@@ -47,7 +53,9 @@ describe('registerAllTools', () => {
       serverName: 'test-server',
     });
 
-    const action = await ai.registry.lookupAction('/tool/test-server/testTool');
+    const action = await ai.registry.lookupAction(
+      '/tool.v2/test-server/testTool'
+    );
     assert.ok(action);
 
     const result = await action(
@@ -55,11 +63,16 @@ describe('registerAllTools', () => {
       { context: { mcp: { _meta: { progressToken: 'token-123' } } } }
     );
 
-    // The fake transport appends the _meta object to the result content
-    assert.deepStrictEqual(result, 'response{"progressToken":"token-123"}');
+    // The fake transport echoes _meta as an extra text block.
+    assert.deepStrictEqual(result, {
+      content: [
+        { text: 'response' },
+        { text: '{"progressToken":"token-123"}' },
+      ],
+    });
   });
 
-  it('should pass _meta from context to callTool request for multipart tools', async () => {
+  it('should pass _meta from context to callTool request in raw mode', async () => {
     const ai = genkit({});
     const transport = new FakeTransport();
     transport.tools.push({
@@ -82,7 +95,7 @@ describe('registerAllTools', () => {
     await registerAllTools(ai, client, {
       name: 'test-host',
       serverName: 'test-server',
-      multipart: true,
+      toolResponseMode: 'raw',
     });
 
     const action = await ai.registry.lookupAction(
@@ -96,12 +109,16 @@ describe('registerAllTools', () => {
     );
 
     assert.deepStrictEqual(result, {
-      output: 'response{"progressToken":"token-multipart"}',
-      metadata: undefined,
+      output: {
+        content: [
+          { type: 'text', text: 'response' },
+          { type: 'text', text: '{"progressToken":"token-multipart"}' },
+        ],
+      },
     });
   });
 
-  it('should return structuredContent as output', async () => {
+  it('should return structuredContent as output in structured mode', async () => {
     const ai = genkit({});
     const transport = new FakeTransport();
     transport.tools.push({
@@ -125,7 +142,7 @@ describe('registerAllTools', () => {
     await registerAllTools(ai, client, {
       name: 'test-host',
       serverName: 'test-server',
-      multipart: true,
+      toolResponseMode: 'structured',
     });
 
     const action = await ai.registry.lookupAction(
@@ -135,9 +152,11 @@ describe('registerAllTools', () => {
 
     const result = await action({}, {});
 
+    // The text block doesn't repeat structuredContent, so it's kept.
     assert.deepStrictEqual(result, {
       output: { foo: 'bar', count: 42 },
-      metadata: undefined,
+      content: [{ text: 'this text is ignored' }],
+      metadata: { mcp: { structuredContent: { foo: 'bar', count: 42 } } },
     });
   });
 
@@ -171,7 +190,6 @@ describe('registerAllTools', () => {
     await registerAllTools(ai, client, {
       name: 'test-host',
       serverName: 'test-server',
-      multipart: true,
     });
 
     const action = await ai.registry.lookupAction(
@@ -193,9 +211,47 @@ describe('registerAllTools', () => {
           resource: {
             uri: 'file:///my-file.txt',
           },
+          metadata: { mcp: { name: 'my-file.txt' } },
         },
       ],
-      metadata: undefined,
     });
+  });
+
+  it('exports toToolResponse so custom mappers can delegate to built-in modes', () => {
+    const result = toToolResponse(
+      {
+        content: [{ type: 'text', text: '{"temp":72}' }],
+        structuredContent: { temp: 72 },
+      },
+      'structured'
+    );
+
+    assert.deepStrictEqual(result, {
+      output: { temp: 72 },
+      metadata: { mcp: { structuredContent: { temp: 72 } } },
+    });
+  });
+
+  it('warns when removed rawToolResponses or multipart options are passed', () => {
+    const warnMock = mock.method(logger, 'warn', () => {});
+    try {
+      new GenkitMcpHost({
+        name: 'legacy-host',
+        rawToolResponses: true,
+        multipart: true,
+      } as unknown as McpHostOptions);
+
+      assert.strictEqual(warnMock.mock.calls.length, 2);
+      assert.match(
+        String(warnMock.mock.calls[0].arguments[0]),
+        /rawToolResponses.*toolResponseMode/
+      );
+      assert.match(
+        String(warnMock.mock.calls[1].arguments[0]),
+        /multipart.*toolResponseMode/
+      );
+    } finally {
+      warnMock.mock.restore();
+    }
   });
 });

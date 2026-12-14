@@ -34,4 +34,4 @@ export {
   type ApiKeyContext,
   type ContextProvider,
   type RequestData,
-} from '@genkit-ai/core';
+} from './core/index.js';

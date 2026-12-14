@@ -31,10 +31,15 @@ export {
   ValidationError,
   annotateSchema,
   parseSchema,
+  parseSchemaAsync,
   toJsonSchema,
+  toZodSchema,
   validateSchema,
+  type GenkitSchema,
+  type InferInput,
+  type InferOutput,
   type JSONSchema,
   type ProvidedSchema,
   type ValidationErrorDetail,
   type ValidationResponse,
-} from '@genkit-ai/core/schema';
+} from './core/schema.js';

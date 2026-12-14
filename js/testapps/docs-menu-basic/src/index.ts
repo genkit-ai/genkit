@@ -16,9 +16,10 @@
 
 // This sample is referenced by the genkit docs. Changes should be made to
 // both.
-import { startFlowServer } from '@genkit-ai/express';
 import { googleAI } from '@genkit-ai/google-genai';
 import { genkit, z } from 'genkit';
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 
 const ai = genkit({
   plugins: [googleAI()],
@@ -43,6 +44,9 @@ export const menuSuggestionFlow = ai.defineFlow(
   }
 );
 
-startFlowServer({
-  flows: [menuSuggestionFlow],
-});
+// Public so the sample can be called with curl; add a contextProvider (for
+// example `apiKey()` from 'genkit/context') before deploying.
+const api = genkitRouter().add(menuSuggestionFlow, { public: true });
+
+// Listens on 0.0.0.0:$PORT, falling back to 3400.
+serve(api).then((server) => console.log(`Listening on ${server.url}`));

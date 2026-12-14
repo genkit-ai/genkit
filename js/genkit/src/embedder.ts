@@ -38,4 +38,4 @@ export {
   type EmbedderReference,
   type Embedding,
   type EmbeddingBatch,
-} from '@genkit-ai/ai/embedder';
+} from './ai/embedder.js';

@@ -23,6 +23,7 @@ import { getGenkitClientHeader } from '../../src/common/utils.js';
 import { getVertexAIUrl } from '../../src/vertexai/client.js';
 import {
   EmbeddingConfig,
+  EmbeddingConfigSchema,
   defineEmbedder,
   model,
 } from '../../src/vertexai/embedder.js';
@@ -38,6 +39,47 @@ it('reports the default dimensions for multimodal embedders', () => {
     model('custom-multimodalembedding', { multimodal: true }).info?.dimensions,
     1408
   );
+});
+
+describe('embedder namespace', () => {
+  it('names refs vertexai/ by default', () => {
+    assert.strictEqual(
+      model('gemini-embedding-2').name,
+      'vertexai/gemini-embedding-2'
+    );
+  });
+
+  it('names known and unlisted embedders under the given namespace', () => {
+    for (const name of ['gemini-embedding-2', 'text-embedding-9']) {
+      const ref = model(name, {}, 'googlegenai');
+      assert.strictEqual(ref.name, `googlegenai/${name}`);
+      assert.strictEqual(ref.configSchema, EmbeddingConfigSchema);
+      assert.deepStrictEqual(ref.info, model(name).info);
+    }
+    const multimodal = model(
+      'custom-multimodalembedding',
+      { multimodal: true },
+      'googlegenai'
+    );
+    assert.strictEqual(
+      multimodal.name,
+      'googlegenai/custom-multimodalembedding'
+    );
+    assert.strictEqual(multimodal.info?.dimensions, 1408);
+  });
+
+  it('defines the embedder under the given namespace', () => {
+    const embedder = defineEmbedder(
+      'gemini-embedding-2',
+      { kind: 'express', apiKey: 'test-key' },
+      undefined,
+      'googlegenai'
+    );
+    assert.strictEqual(
+      embedder.__action.name,
+      'googlegenai/gemini-embedding-2'
+    );
+  });
 });
 
 describe('defineEmbedder', () => {
@@ -402,6 +444,61 @@ describe('defineEmbedder', () => {
         /Unsupported contentType: 'application\/pdf/
       );
       sinon.assert.notCalled(fetchStub);
+    });
+  });
+
+  describe('location option', () => {
+    const doc = new Document({ content: [{ text: 'Hello' }] });
+
+    it('sends predict requests to the location in the options', async () => {
+      const embedder = defineEmbedder(
+        'multimodalembedding@001',
+        globalClientOptions
+      );
+      mockFetchResponse({ predictions: [] });
+
+      await embedder.run({
+        input: [doc],
+        options: { location: 'us-central1' },
+      });
+
+      assert.strictEqual(
+        fetchStub.lastCall.args[0],
+        'https://us-central1-aiplatform.googleapis.com/v1beta1/projects/test-project/locations/us-central1/publishers/google/models/multimodalembedding@001:predict'
+      );
+    });
+
+    it('sends embedContent requests to the location in the options', async () => {
+      const embedder = defineEmbedder(
+        'gemini-embedding-2',
+        globalClientOptions
+      );
+      mockFetchResponse({ embedding: { values: [0.1] } });
+
+      await embedder.run({
+        input: [doc],
+        options: { location: 'us-central1' },
+      });
+
+      assert.strictEqual(
+        fetchStub.lastCall.args[0],
+        'https://us-central1-aiplatform.googleapis.com/v1beta1/projects/test-project/locations/us-central1/publishers/google/models/gemini-embedding-2:embedContent'
+      );
+    });
+
+    it('uses the plugin location when the options have none', async () => {
+      const embedder = defineEmbedder(
+        'multimodalembedding@001',
+        globalClientOptions
+      );
+      mockFetchResponse({ predictions: [] });
+
+      await embedder.run({ input: [doc] });
+
+      assert.strictEqual(
+        fetchStub.lastCall.args[0],
+        'https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global/publishers/google/models/multimodalembedding@001:predict'
+      );
     });
   });
 });

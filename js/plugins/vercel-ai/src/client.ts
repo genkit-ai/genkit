@@ -513,12 +513,10 @@ export class GenkitChatTransport implements ChatTransport<UIMessage> {
             enqueue({ type: 'abort', reason: 'Request was aborted' });
           } else {
             ensureStarted();
-            // `streamFlow` throws plain `Error`s whose message already embeds
-            // the HTTP status and any Genkit error status/message/details
-            // (e.g. `"Server returned: 500: ..."` or `"<status>: <message>\n
-            // <details>"`), so `err.message` preserves that context. For
-            // non-Error throwables, stringify rather than collapsing to a
-            // generic label so detail isn't lost.
+            // `streamFlow` throws a `GenkitError` whose message is the
+            // server's `<STATUS>: <message>`, so `err.message` keeps that
+            // context. For non-Error throwables, stringify rather than
+            // collapsing to a generic label so detail isn't lost.
             enqueue({
               type: 'error',
               errorText: errorTextFromUnknown(err),

@@ -17,7 +17,7 @@
 /**
  * This file defines schema and types that are used by Genkit evaluators.
  *
- * NOTE: Keep this file in sync with genkit/ai/src/evaluator.ts!
+ * NOTE: Keep this file in sync with js/genkit/src/ai/evaluator.ts!
  * Eventually tools will be source of truth for these types (by generating a
  * JSON schema) but until then this file must be manually kept in sync
  */
@@ -25,7 +25,8 @@ import { z } from 'zod';
 import { DocumentDataSchema, DocumentPartSchema } from './document.js';
 
 //
-// IMPORTANT: Keep this file in sync with genkit/ai/src/reranker.ts!
+// Rerankers were removed from Genkit JS but are still used by other SDKs
+// (e.g. Go), so these schemas stay part of the shared genkit-schema.json.
 //
 
 /**

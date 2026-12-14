@@ -36,6 +36,7 @@ import type {
 import type {
   GenkitSpanContext,
   Instrumentation,
+  InstrumentationNext,
   InstrumentationSpanInfo,
 } from 'genkit/tracing';
 import {
@@ -57,9 +58,6 @@ import {
   normalizeMessages,
 } from './genai/gen-ai-message-mapping.js';
 import { GenAiMetrics } from './genai/gen-ai-metrics.js';
-
-/** The continuation passed by the dispatcher; returns the raw action result. */
-type Next<T> = (span: Span, ctx: GenkitSpanContext) => Promise<T>;
 
 /** Options for {@link GenAiInstrumentation}. */
 export interface GenAiInstrumentationOptions {
@@ -161,6 +159,8 @@ export class GenAiInstrumentation implements Instrumentation {
   private readonly injectedTracer?: Tracer;
   private readonly injectedMeter?: Meter;
   private readonly injectedLogger?: Logger;
+  /** Errors already recorded on each span; see `recordError`. */
+  private readonly spanErrors = new WeakMap<Span, Set<unknown>>();
 
   private cachedTracer?: Tracer;
   private cachedMetrics?: GenAiMetrics;
@@ -203,7 +203,7 @@ export class GenAiInstrumentation implements Instrumentation {
 
   async runInNewSpan<T>(
     info: InstrumentationSpanInfo,
-    next: Next<T>
+    next: InstrumentationNext<T>
   ): Promise<T> {
     const actionType =
       info.labels?.[SUBTYPE_LABEL] ?? info.labels?.[TYPE_LABEL];
@@ -211,6 +211,7 @@ export class GenAiInstrumentation implements Instrumentation {
       case 'model':
         return this.runModelSpan(info, next);
       case 'tool':
+      case 'tool.v2':
         if (this.emitToolSpans) return this.runToolSpan(info, next);
         return this.runGenericSpan(info, next, actionType);
       default:
@@ -220,7 +221,7 @@ export class GenAiInstrumentation implements Instrumentation {
 
   private async runModelSpan<T>(
     info: InstrumentationSpanInfo,
-    next: Next<T>
+    next: InstrumentationNext<T>
   ): Promise<T> {
     const { model, prefix } = splitModelName(info.metadata.name);
     const provider = deriveProviderName(prefix);
@@ -246,20 +247,35 @@ export class GenAiInstrumentation implements Instrumentation {
       spanOptions(info, SpanKind.CLIENT, attrs),
       async (span) => {
         this.maybeWarnNotRecording(span);
+        // Set when the model action handles a failure without throwing, so the
+        // finish reason and duration metric still count the call as failed.
+        // The first one wins, as for the span status; a throw overrides it.
+        let recordedErrorType: string | undefined;
         try {
-          const output = await next(span, spanContextOf(span));
+          const output = await next(
+            spanContextOf(span, (e) => {
+              recordedErrorType ??= errorTypeOf(e);
+              this.recordError(span, e);
+            })
+          );
+          const failed = recordedErrorType !== undefined;
           const response = asGenerateResponse(output);
-          if (response) this.addResponseAttributes(span, response, false);
+          if (response) this.addResponseAttributes(span, response, failed);
           if (this.contentCapturingMode !== 'NO_CONTENT') {
-            this.recordContent(span, request, response);
+            this.recordContent(span, request, response, failed);
           }
           this.maybeCaptureActionIO(span, info.metadata.input, output);
           if (this.emitMetrics) {
-            this.recordModelMetrics(startTime, metricAttrs, response);
+            this.recordModelMetrics(
+              startTime,
+              metricAttrs,
+              response,
+              recordedErrorType
+            );
           }
           return output;
         } catch (e) {
-          this.recordError(span, e);
+          this.recordError(span, e, true);
           if (this.emitMetrics) {
             this.recordModelMetrics(
               startTime,
@@ -278,7 +294,7 @@ export class GenAiInstrumentation implements Instrumentation {
 
   private async runToolSpan<T>(
     info: InstrumentationSpanInfo,
-    next: Next<T>
+    next: InstrumentationNext<T>
   ): Promise<T> {
     const attrs: Attributes = {
       [GenAiAttr.operationName]: GenAiOperation.executeTool,
@@ -291,14 +307,16 @@ export class GenAiInstrumentation implements Instrumentation {
       async (span) => {
         this.maybeWarnNotRecording(span);
         try {
-          const output = await next(span, spanContextOf(span));
+          const output = await next(
+            spanContextOf(span, (e) => this.recordError(span, e))
+          );
           if (this.contentCapturingMode !== 'NO_CONTENT') {
             this.recordToolContent(span, info.metadata.input, output);
           }
           this.maybeCaptureActionIO(span, info.metadata.input, output);
           return output;
         } catch (e) {
-          this.recordError(span, e);
+          this.recordError(span, e, true);
           throw e;
         } finally {
           span.end();
@@ -309,7 +327,7 @@ export class GenAiInstrumentation implements Instrumentation {
 
   private async runGenericSpan<T>(
     info: InstrumentationSpanInfo,
-    next: Next<T>,
+    next: InstrumentationNext<T>,
     subtype: string | undefined
   ): Promise<T> {
     const attrs: Attributes = subtype
@@ -321,11 +339,13 @@ export class GenAiInstrumentation implements Instrumentation {
       async (span) => {
         this.maybeWarnNotRecording(span);
         try {
-          const output = await next(span, spanContextOf(span));
+          const output = await next(
+            spanContextOf(span, (e) => this.recordError(span, e))
+          );
           this.maybeCaptureActionIO(span, info.metadata.input, output);
           return output;
         } catch (e) {
-          this.recordError(span, e);
+          this.recordError(span, e, true);
           throw e;
         } finally {
           span.end();
@@ -460,7 +480,8 @@ export class GenAiInstrumentation implements Instrumentation {
   private recordContent(
     span: Span,
     request: GenerateRequest | undefined,
-    response: GenerateResponseData | undefined
+    response: GenerateResponseData | undefined,
+    failed: boolean
   ): void {
     const inputMessages = request
       ? normalizeMessages(request.messages)
@@ -468,12 +489,12 @@ export class GenAiInstrumentation implements Instrumentation {
     const outputMessages: Record<string, unknown>[] = [];
     const message = response ? resolveMessage(response) : undefined;
     if (message) {
-      const reason = this.resolveFinishReasons(response!, false)[0];
+      const reason = this.resolveFinishReasons(response!, failed)[0];
       outputMessages.push(mapOutputMessage(message, reason));
     }
 
     // Encoded once and shared by the span and event sinks.
-    const content: Attributes = {};
+    const content: Record<string, string> = {};
     if (inputMessages) {
       content[GenAiAttr.inputMessages] = safeStringify(inputMessages.messages);
       if (inputMessages.systemInstructions.length) {
@@ -493,7 +514,7 @@ export class GenAiInstrumentation implements Instrumentation {
    * `execute_tool` span and/or the operation.details event.
    */
   private recordToolContent(span: Span, input: unknown, output: unknown): void {
-    const content: Attributes = {};
+    const content: Record<string, string> = {};
     if (input !== undefined) {
       content[GenAiAttr.toolCallArguments] = safeStringify(input);
     }
@@ -509,7 +530,7 @@ export class GenAiInstrumentation implements Instrumentation {
    * correlated to the span via the active context (EVENT_ONLY /
    * SPAN_AND_EVENT).
    */
-  private writeContent(span: Span, content: Attributes): void {
+  private writeContent(span: Span, content: Record<string, string>): void {
     if (this.captureOnSpan) span.setAttributes(content);
     if (this.captureOnEvent) {
       this.otelLogger.emit({
@@ -538,10 +559,22 @@ export class GenAiInstrumentation implements Instrumentation {
     );
   }
 
-  private recordError(span: Span, e: unknown): void {
-    const message = e instanceof Error ? e.message : String(e);
-    span.setStatus({ code: SpanStatusCode.ERROR, message });
-    span.setAttribute(GenAiAttr.errorType, errorTypeOf(e));
+  /**
+   * The thrown error failed the span, so it owns the status and `error.type`;
+   * otherwise the first recorded one does (later ones are usually its
+   * consequences). Each error is one exception event, even if recorded and
+   * then rethrown.
+   */
+  private recordError(span: Span, e: unknown, thrown = false): void {
+    let seen = this.spanErrors.get(span);
+    if (!seen) this.spanErrors.set(span, (seen = new Set()));
+    if (thrown || seen.size === 0) {
+      const message = e instanceof Error ? e.message : String(e);
+      span.setStatus({ code: SpanStatusCode.ERROR, message });
+      span.setAttribute(GenAiAttr.errorType, errorTypeOf(e));
+    }
+    if (seen.has(e)) return;
+    seen.add(e);
     if (e instanceof Error) span.recordException(e);
   }
 
@@ -565,10 +598,9 @@ function safeStringify(value: unknown): string {
 }
 
 /**
- * Builds the span options shared by all span kinds. Forwards span links and
- * copies Genkit labels (including user `telemetryLabels`) as attributes,
- * matching core's OTelInstrumentation and the Go plugin. GenAI attributes are
- * spread last so a label can never clobber them.
+ * Builds the span options shared by all span kinds. Copies Genkit labels
+ * (including user `telemetryLabels`) as attributes, matching the Go plugin.
+ * GenAI attributes are spread last so a label can never clobber them.
  */
 function spanOptions(
   info: InstrumentationSpanInfo,
@@ -578,7 +610,6 @@ function spanOptions(
   return {
     kind,
     attributes: { ...info.labels, ...attrs },
-    ...(info.links?.length ? { links: info.links } : {}),
   };
 }
 
@@ -602,8 +633,15 @@ function resolveFinishReason(r: GenerateResponseData): string | undefined {
   return r.finishReason ?? r.candidates?.[0]?.finishReason;
 }
 
-/** A backend-independent span context derived from the OTel span. */
-function spanContextOf(span: Span): GenkitSpanContext {
+/**
+ * A backend-independent span context derived from the OTel span.
+ * `recordError` marks the span failed for a failure the body handled and did
+ * not rethrow; the span still ends normally.
+ */
+function spanContextOf(
+  span: Span,
+  recordError: (e: unknown) => void
+): GenkitSpanContext {
   return {
     get traceId() {
       return span.spanContext().traceId;
@@ -611,6 +649,7 @@ function spanContextOf(span: Span): GenkitSpanContext {
     get spanId() {
       return span.spanContext().spanId;
     },
+    recordError,
     setMetadata(values: Record<string, unknown>) {
       for (const [k, v] of Object.entries(values)) {
         if (v == null) continue;

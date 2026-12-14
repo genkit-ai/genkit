@@ -15,8 +15,9 @@
  */
 
 import {
-  generateMiddleware,
+  GenerationAbortedError,
   ModelReferenceSchema,
+  generateMiddleware,
   z,
   type ActionContext,
   type GenerateMiddleware,
@@ -1838,16 +1839,18 @@ export const contextCompression: GenerateMiddleware<
             ? summaryModelRef
             : summaryModelRef.name;
 
-        const response = await ai.generate({
-          model: resolvedSummaryModel,
-          config: {
-            maxOutputTokens: DEFAULT_SUMMARIZE_MAX_OUTPUT_TOKENS,
-            ...refConfig,
-          },
-          prompt,
-          abortSignal: ctx?.abortSignal,
-          ...(ctx?.context !== undefined ? { context: ctx.context } : {}),
-        });
+        const response = (
+          await ai.generate({
+            model: resolvedSummaryModel,
+            config: {
+              maxOutputTokens: DEFAULT_SUMMARIZE_MAX_OUTPUT_TOKENS,
+              ...refConfig,
+            },
+            prompt,
+            abortSignal: ctx?.abortSignal,
+            ...(ctx?.context !== undefined ? { context: ctx.context } : {}),
+          })
+        ).throwIfError();
 
         const finishReason = response.finishReason;
         if (finishReason && finishReason !== 'stop') {
@@ -1872,9 +1875,12 @@ export const contextCompression: GenerateMiddleware<
           tailMessages: toKeep,
         };
       } catch (e: unknown) {
+        // Rethrow only real cancellation. The loop also classifies the
+        // summarizer's own timeout as aborted, which should still fall back.
+        const cause = e instanceof GenerationAbortedError ? e.cause : e;
         if (
           ctx?.abortSignal?.aborted ||
-          (e instanceof Error && e.name === 'AbortError')
+          (cause instanceof Error && cause.name === 'AbortError')
         ) {
           throw e;
         }
@@ -2036,9 +2042,9 @@ export const contextCompression: GenerateMiddleware<
           if (isTopLevel && latestCompressionMeta) {
             return {
               ...response,
-              custom: {
-                ...((response.custom as Record<string, unknown>) ?? {}),
-                contextCompression: latestCompressionMeta,
+              metadata: {
+                ...response.metadata,
+                contextCompressionStats: latestCompressionMeta,
               },
             };
           }
@@ -2411,9 +2417,9 @@ export const contextCompression: GenerateMiddleware<
         if (isTopLevel && latestCompressionMeta) {
           return {
             ...response,
-            custom: {
-              ...((response.custom as Record<string, unknown>) ?? {}),
-              contextCompression: latestCompressionMeta,
+            metadata: {
+              ...response.metadata,
+              contextCompressionStats: latestCompressionMeta,
             },
           };
         }

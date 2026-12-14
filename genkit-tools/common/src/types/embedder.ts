@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { DocumentDataSchema } from './document.js';
 
 //
-// IMPORTANT: Keep this file in sync with genkit/ai/src/embedder.ts!
+// IMPORTANT: Keep this file in sync with js/genkit/src/ai/embedder.ts!
 //
 
 /**

@@ -47,8 +47,6 @@ func TestGoogleAILive(t *testing.T) {
 		flash:       flash,
 		imageModel:  "gemini-3.1-flash-image",
 		speechModel: "gemini-2.5-flash-preview-tts",
-		videoModel:  "veo-3.1-lite-generate-preview",
-		videoRef:    func(id string) ai.ModelRef { return googlegenai.VideoModelRef("googleai/"+id, nil) },
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{

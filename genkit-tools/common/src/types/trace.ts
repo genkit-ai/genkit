@@ -19,7 +19,7 @@ import * as z from 'zod';
 
 extendZodWithOpenApi(z);
 
-// NOTE: Keep this file in sync with js/core/src/tracing/types.ts!
+// NOTE: Keep this file in sync with js/genkit/src/core/tracing/types.ts!
 // Eventually tools will be source of truth for these types (by generating a
 // JSON schema) but until then this file must be manually kept in sync
 

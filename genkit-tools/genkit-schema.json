@@ -814,6 +814,9 @@
         "model": {
           "type": "string"
         },
+        "background": {
+          "type": "boolean"
+        },
         "docs": {
           "type": "array",
           "items": {

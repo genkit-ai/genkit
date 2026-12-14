@@ -21,7 +21,7 @@
 // across language implementations (JS, Go, ...) to ensure cross-language
 // compatibility of the Agent abstraction at the wire-protocol level. See
 // docs/agents-conformance-testing.md for the full spec format reference and
-// harness requirements, and js/ai/tests/agents_spec_test.ts for the
+// harness requirements, and js/genkit/tests/ai/agents_spec_test.ts for the
 // reference (JS) harness this one mirrors.
 //
 // The harness lives in the external [package exp_test] (not [package exp]) so

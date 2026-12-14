@@ -14,24 +14,29 @@
  * limitations under the License.
  */
 
+import * as assert from 'assert';
+import { beforeEach, describe, it } from 'node:test';
 import {
   generateMiddleware,
   interrupt,
   modelRef,
   type GenerateResponseChunkData,
   type MessageData,
-} from '@genkit-ai/ai';
-import { ModelAction } from '@genkit-ai/ai/model';
-import { Operation, z, type JSONSchema7 } from '@genkit-ai/core';
-import * as assert from 'assert';
-import { beforeEach, describe, it } from 'node:test';
-import { dynamicResource, genkit, tool, type GenkitBeta } from '../src/beta';
+} from '../src/ai/index.js';
+import { ModelAction } from '../src/ai/model.js';
+import { genkit, resource, tool, type GenkitBeta } from '../src/beta.js';
+import {
+  GenkitError,
+  Operation,
+  z,
+  type JSONSchema7,
+} from '../src/core/index.js';
 import {
   defineEchoModel,
   defineProgrammableModel,
   runAsync,
   type ProgrammableModel,
-} from './helpers';
+} from './helpers.js';
 
 describe('generate', () => {
   describe('default model', () => {
@@ -51,13 +56,8 @@ describe('generate', () => {
       assert.strictEqual(response.text, 'Echo: hi; config: {}');
     });
 
-    it('calls the default model with just a string prompt', async () => {
-      const response = await ai.generate('hi');
-      assert.strictEqual(response.text, 'Echo: hi; config: {}');
-    });
-
-    it('calls the default model with just parts prompt', async () => {
-      const response = await ai.generate([{ text: 'hi' }]);
+    it('calls the default model with a parts prompt', async () => {
+      const response = await ai.generate({ prompt: [{ text: 'hi' }] });
       assert.strictEqual(response.text, 'Echo: hi; config: {}');
     });
 
@@ -74,7 +74,6 @@ describe('generate', () => {
         config: {
           version: undefined,
         },
-        docs: undefined,
         messages: [
           {
             role: 'system',
@@ -100,7 +99,6 @@ describe('generate', () => {
         config: {
           version: undefined,
         },
-        docs: undefined,
         messages: [
           {
             role: 'user',
@@ -150,7 +148,7 @@ describe('generate', () => {
     });
 
     it('streams the default model', async () => {
-      const { response, stream } = await ai.generateStream('hi');
+      const { response, stream } = ai.generateStream({ prompt: 'hi' });
 
       const chunks: string[] = [];
       for await (const chunk of stream) {
@@ -193,10 +191,9 @@ describe('generate', () => {
       ai = genkit({});
     });
 
-    it('rethrows response errors', async () => {
+    it('reports response errors on the final response', async () => {
       ai.defineModel(
         {
-          apiVersion: 'v2',
           name: 'blockingModel',
         },
         async (request, { sendChunk, streamingRequested }) => {
@@ -239,15 +236,16 @@ describe('generate', () => {
         }
       );
 
-      await assert.rejects(async () => {
-        const { response, stream } = ai.generateStream({
-          prompt: 'hi',
-          model: 'blockingModel',
-        });
-        for await (const _ of stream) {
-        }
-        await response;
+      const { response, stream } = ai.generateStream({
+        prompt: 'hi',
+        model: 'blockingModel',
       });
+      for await (const _ of stream) {
+      }
+      const res = await response;
+      assert.strictEqual(res.finishReason, 'blocked');
+      assert.strictEqual(res.error?.status, 'FAILED_PRECONDITION');
+      assert.throws(() => res.throwIfError(), /blocked/i);
     });
 
     it('rethrows initialization errors', async () => {
@@ -266,7 +264,7 @@ describe('generate', () => {
 
     it('passes the streaming callback to the model', async () => {
       const model = defineEchoModel(ai);
-      const flow = ai.defineFlow('wrapper', async (_, streamingCallback) => {
+      const flow = ai.defineFlow('wrapper', async () => {
         const response = await ai.generate({
           model: model,
           prompt: 'hi',
@@ -275,21 +273,22 @@ describe('generate', () => {
         return response.text;
       });
       await flow();
-      assert.ok((model as any).__test__lastStreamingCallback);
+      assert.ok((model as any).__test__lastStreamingRequested);
     });
 
     it('strips out the noop streaming callback', async () => {
       const model = defineEchoModel(ai);
-      const flow = ai.defineFlow('wrapper', async (_, streamingCallback) => {
+      // A non-streamed flow's `sendChunk` is the noop sentinel.
+      const flow = ai.defineFlow('wrapper', async (_, { sendChunk }) => {
         const response = await ai.generate({
           model: model,
           prompt: 'hi',
-          onChunk: streamingCallback,
+          onChunk: sendChunk,
         });
         return response.text;
       });
       await flow();
-      assert.ok(!(model as any).__test__lastStreamingCallback);
+      assert.ok(!(model as any).__test__lastStreamingRequested);
     });
   });
 
@@ -442,7 +441,7 @@ describe('generate', () => {
               outputSchema: {
                 $schema: 'http://json-schema.org/draft-07/schema#',
               },
-              key: '/tool/testTool',
+              key: '/tool.v2/testTool',
             },
           ],
         }
@@ -509,7 +508,7 @@ describe('generate', () => {
         },
         async () => 'tool called 1'
       );
-      const dynamicTestTool2 = ai.dynamicTool(
+      const dynamicTestTool2 = tool(
         {
           name: 'dynamicTestTool2',
           inputJsonSchema: schema,
@@ -652,7 +651,7 @@ describe('generate', () => {
             outputSchema: {
               $schema: 'http://json-schema.org/draft-07/schema#',
             },
-            key: '/tool/dynamicTestTool1',
+            key: '/tool.v2/dynamicTestTool1',
           },
           {
             description: 'description 2',
@@ -661,7 +660,7 @@ describe('generate', () => {
             outputSchema: {
               $schema: 'http://json-schema.org/draft-07/schema#',
             },
-            key: '/tool/dynamicTestTool2',
+            key: '/tool.v2/dynamicTestTool2',
           },
           {
             description: 'description',
@@ -675,8 +674,6 @@ describe('generate', () => {
             name: 'dynamicMultipartTool',
             outputSchema: {
               $schema: 'http://json-schema.org/draft-07/schema#',
-              additionalProperties: true,
-              type: 'object',
             },
             key: '/tool.v2/dynamicMultipartTool',
           },
@@ -685,7 +682,7 @@ describe('generate', () => {
     });
 
     it('calls the dynamic resource', async () => {
-      const dynamicTestResource = dynamicResource(
+      const dynamicTestResource = resource(
         {
           name: 'dynamicTestTool',
           uri: 'foo://foo',
@@ -748,7 +745,7 @@ describe('generate', () => {
           foo: { type: 'string' },
         },
       } as JSONSchema7;
-      const dynamicTestTool = ai.dynamicTool({
+      const dynamicTestTool = tool({
         name: 'dynamicTestTool',
         inputJsonSchema: schema,
         description: 'description',
@@ -1046,7 +1043,7 @@ describe('generate', () => {
       ]);
     });
 
-    it('throws when exceeding max tool call iterations', async () => {
+    it('reports aborted when exceeding max tool call iterations', async () => {
       ai.defineTool(
         { name: 'testTool', description: 'description' },
         async () => 'tool called'
@@ -1070,17 +1067,21 @@ describe('generate', () => {
         };
       };
 
-      await assert.rejects(
-        ai.generate({
-          prompt: 'call the tool',
-          tools: ['testTool'],
-          maxTurns: 17,
-        }),
-        (err: Error) => {
-          return err.message.includes(
-            'Exceeded maximum tool call iterations (17)'
-          );
-        }
+      const res = await ai.generate({
+        prompt: 'call the tool',
+        tools: ['testTool'],
+        maxTurns: 17,
+      });
+      assert.strictEqual(res.finishReason, 'aborted');
+      assert.strictEqual(res.error?.status, 'ABORTED');
+      assert.ok(
+        res.error?.message.includes(
+          'Exceeded maximum tool call iterations (17)'
+        )
+      );
+      assert.throws(
+        () => res.throwIfError(),
+        /Exceeded maximum tool call iterations \(17\)/
       );
     });
 
@@ -1284,7 +1285,7 @@ describe('generate', () => {
             outputSchema: {
               $schema: 'http://json-schema.org/draft-07/schema#',
             },
-            key: '/tool/interruptingTool',
+            key: '/tool.v2/interruptingTool',
           },
           {
             description: 'description',
@@ -1295,7 +1296,7 @@ describe('generate', () => {
             outputSchema: {
               $schema: 'http://json-schema.org/draft-07/schema#',
             },
-            key: '/tool/simpleTool',
+            key: '/tool.v2/simpleTool',
           },
           {
             description: 'description',
@@ -1306,7 +1307,7 @@ describe('generate', () => {
             outputSchema: {
               $schema: 'http://json-schema.org/draft-07/schema#',
             },
-            key: '/tool/resumableTool',
+            key: '/tool.v2/resumableTool',
           },
           {
             description: 'description',
@@ -1317,7 +1318,7 @@ describe('generate', () => {
             outputSchema: {
               $schema: 'http://json-schema.org/draft-07/schema#',
             },
-            key: '/tool/dynamicInterrupt',
+            key: '/tool.v2/dynamicInterrupt',
           },
         ],
       });
@@ -1543,14 +1544,205 @@ describe('generate', () => {
 
       const { operation } = await ai.generate({
         model: 'bkg-model',
+        background: true,
         prompt: 'call the tool',
         tools: ['testTool'],
       });
 
-      delete (operation as any).latencyMs;
-      assert.deepStrictEqual(operation, {
-        action: '/background-model/bkg-model',
-        id: '123',
+      assert.strictEqual(operation?.id, '123');
+      assert.strictEqual(operation?.action, '/background-model/bkg-model');
+      assert.strictEqual(operation?.done, false);
+    });
+
+    describe('explicit background mode', () => {
+      const startedOp = { id: '123' };
+
+      function defineBkgModel(name = 'bkg-model') {
+        return ai.defineBackgroundModel({
+          name,
+          async start() {
+            return { ...startedOp };
+          },
+          async check(operation) {
+            return operation;
+          },
+        });
+      }
+
+      it('does not fall back to a background model without the flag', async () => {
+        defineBkgModel();
+
+        await assert.rejects(
+          ai.generate({ model: 'bkg-model', prompt: 'hi' }),
+          (e: GenkitError) => {
+            assert.strictEqual(e.status, 'NOT_FOUND');
+            assert.match(e.message, /pass `background: true`/);
+            return true;
+          }
+        );
+      });
+
+      it('does not fall back to a regular model with the flag', async () => {
+        await assert.rejects(
+          ai.generate({
+            model: 'programmableModel',
+            prompt: 'hi',
+            background: true,
+          }),
+          (e: GenkitError) => {
+            assert.strictEqual(e.status, 'NOT_FOUND');
+            assert.match(e.message, /drop `background: true`/);
+            return true;
+          }
+        );
+      });
+
+      it('resolves a name registered as both kinds per the flag', async () => {
+        ai.defineModel({ name: 'dual' }, async () => ({
+          message: { role: 'model', content: [{ text: 'regular' }] },
+          finishReason: 'stop',
+        }));
+        defineBkgModel('dual');
+
+        const regular = await ai.generate({ model: 'dual', prompt: 'hi' });
+        assert.strictEqual(regular.text, 'regular');
+        assert.strictEqual(regular.operation, undefined);
+
+        const { operation, text } = await ai.generate({
+          model: 'dual',
+          prompt: 'hi',
+          background: true,
+        });
+        assert.strictEqual(operation?.id, '123');
+        assert.strictEqual(operation?.action, '/background-model/dual');
+        assert.strictEqual(text, '');
+      });
+
+      it('accepts a background model action', async () => {
+        const bkg = defineBkgModel();
+
+        const { operation } = await ai.generate({
+          model: bkg,
+          prompt: 'hi',
+          background: true,
+        });
+        assert.strictEqual(operation?.id, '123');
+      });
+
+      it('accepts a model reference', async () => {
+        let startConfig: Record<string, unknown> | undefined;
+        ai.defineBackgroundModel({
+          name: 'bkg-model',
+          async start(request) {
+            startConfig = request.config;
+            return { ...startedOp };
+          },
+          async check(operation) {
+            return operation;
+          },
+        });
+
+        const { operation } = await ai.generate({
+          model: modelRef({ name: 'bkg-model', config: { temperature: 1 } }),
+          prompt: 'hi',
+          background: true,
+        });
+        assert.strictEqual(operation?.id, '123');
+        assert.strictEqual(startConfig?.temperature, 1);
+
+        await assert.rejects(
+          ai.generate({
+            model: modelRef({ name: 'no-such-model' }),
+            prompt: 'hi',
+            background: true,
+          }),
+          { status: 'NOT_FOUND', message: /Background model 'no-such-model'/ }
+        );
+      });
+
+      it('accepts a background model looked up by key', async () => {
+        defineBkgModel();
+        // A background model's registry entry is its start action.
+        const startAction: ModelAction = await ai.registry.lookupAction(
+          '/background-model/bkg-model'
+        );
+
+        const { operation } = await ai.generate({
+          model: startAction,
+          prompt: 'hi',
+          background: true,
+        });
+        assert.strictEqual(operation?.id, '123');
+        await assert.rejects(
+          ai.generate({ model: startAction, prompt: 'hi' }),
+          {
+            status: 'INVALID_ARGUMENT',
+          }
+        );
+      });
+
+      it('rejects a model action used in the wrong mode', async () => {
+        const bkg = defineBkgModel();
+        const regular = ai.defineModel({ name: 'regular' }, async () => ({
+          message: { role: 'model', content: [{ text: 'regular' }] },
+        }));
+
+        await assert.rejects(ai.generate({ model: bkg, prompt: 'hi' }), {
+          status: 'INVALID_ARGUMENT',
+        });
+        await assert.rejects(
+          ai.generate({ model: regular, prompt: 'hi', background: true }),
+          { status: 'INVALID_ARGUMENT' }
+        );
+      });
+
+      it('rejects streaming a background call', async () => {
+        defineBkgModel();
+
+        await assert.rejects(
+          ai.generate({
+            model: 'bkg-model',
+            prompt: 'hi',
+            background: true,
+            onChunk: () => {},
+          }),
+          { status: 'INVALID_ARGUMENT' }
+        );
+        // Excluded by the types too; the runtime check covers JS callers.
+        const { response } = ai.generateStream({
+          model: 'bkg-model',
+          prompt: 'hi',
+          // @ts-expect-error `background` is not a stream option
+          background: true,
+        });
+        await assert.rejects(response, { status: 'INVALID_ARGUMENT' });
+        // Checked before the model resolves, so a missing model reports the
+        // bad combination rather than NOT_FOUND.
+        await assert.rejects(
+          ai.generate({
+            model: 'no-such-model',
+            prompt: 'hi',
+            background: true,
+            onChunk: () => {},
+          }),
+          { status: 'INVALID_ARGUMENT', message: /does not stream/ }
+        );
+      });
+
+      it('runs a prompt in background mode per call', async () => {
+        defineBkgModel();
+        const prompt = ai.definePrompt({
+          name: 'bkgPrompt',
+          model: 'bkg-model',
+          prompt: 'hi',
+        });
+
+        const { operation } = await prompt({}, { background: true });
+        assert.strictEqual(operation?.id, '123');
+
+        // @ts-expect-error `background` is not a stream option
+        const { response } = prompt.stream({}, { background: true });
+        await assert.rejects(response, { status: 'INVALID_ARGUMENT' });
       });
     });
 

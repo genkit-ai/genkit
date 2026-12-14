@@ -17,10 +17,10 @@
 import type { Tracer } from '@opentelemetry/api';
 import type { LogRecord, Logger } from '@opentelemetry/api-logs';
 import {
-  BasicTracerProvider,
   SimpleSpanProcessor,
+  TracerProvider,
   type SpanExporter,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 
 /**
  * A minimal in-memory Logger. Avoids pulling in `@opentelemetry/sdk-logs` just
@@ -40,8 +40,8 @@ export class RecordingLogger implements Logger {
 
 /** Builds a real Tracer that exports finished spans to `exporter`. */
 export function getTracer(exporter: SpanExporter): Tracer {
-  const provider = new BasicTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(exporter)],
+  const provider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter })],
   });
   return provider.getTracer('test');
 }

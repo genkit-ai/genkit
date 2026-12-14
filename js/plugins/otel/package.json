@@ -12,14 +12,17 @@
     "genai",
     "generative-ai"
   ],
-  "version": "0.3.0",
-  "type": "commonjs",
+  "version": "0.4.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
-    "check": "tsc",
-    "compile": "tsup-node",
+    "check": "tsc --noEmit",
+    "compile": "tsc",
     "build:clean": "rimraf ./lib",
-    "build": "pnpm build:clean && pnpm check && pnpm compile",
-    "build:watch": "tsup-node --watch",
+    "build": "rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
     "test": "node --import tsx --test tests/*_test.ts"
   },
   "repository": {
@@ -30,28 +33,29 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "@opentelemetry/api": "^1.9.1",
-    "@opentelemetry/api-logs": "^0.222.0"
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/api-logs": "^0.223.0"
   },
   "peerDependencies": {
     "genkit": "workspace:^"
   },
   "devDependencies": {
-    "@opentelemetry/sdk-trace-base": "^2.11.0",
-    "@types/node": "^20.11.16",
+    "@opentelemetry/sdk-trace": "^3.1.1",
+    "@types/node": "catalog:",
     "genkit": "workspace:*",
-    "rimraf": "^6.0.1",
-    "tsup": "^8.3.5",
-    "tsx": "^4.19.2",
-    "typescript": "^5.9.3"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
+  "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",
-      "require": "./lib/index.js",
-      "import": "./lib/index.mjs",
       "default": "./lib/index.js"
     }
-  }
+  },
+  "files": [
+    "lib"
+  ]
 }

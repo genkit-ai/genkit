@@ -16,8 +16,10 @@
 
 import * as assert from 'assert';
 import { GenkitError, embedderRef, modelRef } from 'genkit';
+import { logger } from 'genkit/logging';
 import { GenerateRequest } from 'genkit/model';
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
+import * as sinon from 'sinon';
 import { fromInteractionSync } from '../../src/common/interaction-converters.js';
 import { InteractionSseEvent } from '../../src/common/interaction-types.js';
 import {
@@ -44,13 +46,68 @@ import {
   parseRetryAfterMs,
   parseStreamErrorText,
   processStream,
+  refuseConfigFields,
+  toSnakeCaseKeys,
   toSnakeCaseObj,
+  unwrapErrorBody,
+  warnDeprecatedPlugin,
   withoutHeaders,
 } from '../../src/common/utils.js';
 
-const { aggregateResponses } = TEST_ONLY;
+const { aggregateResponses, resetDeprecationWarnings } = TEST_ONLY;
 
 describe('Common Utils', () => {
+  describe('warnDeprecatedPlugin', () => {
+    afterEach(() => {
+      sinon.restore();
+      resetDeprecationWarnings();
+    });
+
+    it('warns once per plugin, naming the replacement', () => {
+      resetDeprecationWarnings();
+      const warnStub = sinon.stub(logger, 'warn');
+      warnDeprecatedPlugin('googleAI');
+      warnDeprecatedPlugin('googleAI');
+      warnDeprecatedPlugin('vertexAI');
+      assert.strictEqual(warnStub.callCount, 2);
+      assert.match(
+        String(warnStub.firstCall.args[0]),
+        /googleAI\(\) is deprecated: use googleGenAI\(\) /
+      );
+      assert.match(
+        String(warnStub.secondCall.args[0]),
+        /vertexAI\(\) is deprecated: use googleGenAI\(\{ enterprise: true \}\) /
+      );
+    });
+  });
+
+  describe('refuseConfigFields', () => {
+    it('throws INVALID_ARGUMENT for set fields under googlegenai', () => {
+      assert.throws(
+        () =>
+          refuseConfigFields(
+            'googlegenai',
+            { location: 'us', payGo: undefined, labels: { a: 'b' } },
+            'the Gemini Developer API',
+            'Do X.'
+          ),
+        {
+          name: 'GenkitError',
+          status: 'INVALID_ARGUMENT',
+          message:
+            'INVALID_ARGUMENT: config.location, config.labels are not supported on the Gemini Developer API. Do X.',
+        }
+      );
+    });
+
+    it('does nothing for other namespaces or unset fields', () => {
+      for (const namespace of ['googleai', 'vertexai'] as const) {
+        refuseConfigFields(namespace, { location: 'us' }, 'x', 'y');
+      }
+      refuseConfigFields('googlegenai', { location: undefined }, 'x', 'y');
+    });
+  });
+
   describe('extractErrMsg', () => {
     it('extracts message from an Error object', () => {
       const error = new Error('This is a test error.');
@@ -104,6 +161,10 @@ describe('Common Utils', () => {
       assert.strictEqual(modelName('model/foo'), 'foo');
       assert.strictEqual(modelName('embedders/bar'), 'bar');
       assert.strictEqual(modelName('background-model/baz'), 'baz');
+      assert.strictEqual(
+        modelName('googlegenai/gemini-3.8-flash'),
+        'gemini-3.8-flash'
+      );
     });
 
     it('returns the name if no known prefix is present', () => {
@@ -817,6 +878,58 @@ describe('Common Utils', () => {
         ' World'
       );
     });
+
+    it('keeps urlContextMetadata from the streamed chunks', () => {
+      const responses: GenerateContentResponse[] = [
+        {
+          candidates: [
+            {
+              index: 0,
+              content: { role: 'model', parts: [{ text: 'Hello' }] },
+              urlContextMetadata: {
+                urlMetadata: [
+                  {
+                    retrievedUrl: 'https://example.com/a',
+                    urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          candidates: [
+            {
+              index: 0,
+              content: { role: 'model', parts: [{ text: ' World' }] },
+              urlContextMetadata: {
+                urlMetadata: [
+                  {
+                    retrievedUrl: 'https://example.com/b',
+                    urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ];
+
+      const aggregated = aggregateResponses(responses);
+
+      assert.deepStrictEqual(aggregated.candidates?.[0].urlContextMetadata, {
+        urlMetadata: [
+          {
+            retrievedUrl: 'https://example.com/a',
+            urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+          },
+          {
+            retrievedUrl: 'https://example.com/b',
+            urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+          },
+        ],
+      });
+    });
   });
 
   describe('toSnakeCaseObj', () => {
@@ -830,6 +943,29 @@ describe('Common Utils', () => {
       assert.deepStrictEqual(toSnakeCaseObj([{ a: 1 }]), {});
       assert.deepStrictEqual(toSnakeCaseObj('text'), {});
       assert.deepStrictEqual(toSnakeCaseObj(null), {});
+    });
+  });
+
+  describe('toSnakeCaseKeys', () => {
+    it('converts top-level keys and keeps values as given', () => {
+      assert.deepStrictEqual(
+        toSnakeCaseKeys({
+          topK: 3,
+          headers: { Authorization: 'Bearer x' },
+          metadata_filter: 'a=b',
+        }),
+        {
+          top_k: 3,
+          headers: { Authorization: 'Bearer x' },
+          metadata_filter: 'a=b',
+        }
+      );
+    });
+
+    it('returns an empty object for arrays and non-objects', () => {
+      assert.deepStrictEqual(toSnakeCaseKeys([{ a: 1 }]), {});
+      assert.deepStrictEqual(toSnakeCaseKeys('text'), {});
+      assert.deepStrictEqual(toSnakeCaseKeys(null), {});
     });
   });
 
@@ -981,7 +1117,7 @@ describe('Common Utils', () => {
       response.catch(() => {});
 
       try {
-        for await (const val of asyncStream) {
+        for await (const _ of asyncStream) {
           // should throw
         }
         assert.fail('Should have thrown on malformed JSON');
@@ -1013,7 +1149,7 @@ describe('Common Utils', () => {
       response.catch(() => {});
 
       try {
-        for await (const val of asyncStream) {
+        for await (const _ of asyncStream) {
           // First one is yielded, but then trailing fails parsing
         }
         assert.fail('Should have thrown on trailing data');
@@ -1049,7 +1185,7 @@ describe('Common Utils', () => {
       response.catch(() => {});
 
       try {
-        for await (const val of asyncStream) {
+        for await (const _ of asyncStream) {
           // should throw
         }
         assert.fail('Should have thrown on error body');
@@ -1086,7 +1222,7 @@ describe('Common Utils', () => {
         const { stream: asyncStream } = processStream(mockResponse);
 
         await assert.rejects(async () => {
-          for await (const val of asyncStream) {
+          for await (const _ of asyncStream) {
             // should throw
           }
         });
@@ -1945,6 +2081,46 @@ describe('Common Utils', () => {
       const err = parseInteractionStreamErrorText('not json at all');
       assert.ok(!(err instanceof GenkitError));
       assert.ok(err.message.includes('Failed to parse stream'));
+    });
+
+    it('reads an error body wrapped in a one-element array', () => {
+      // A bad API key returns the error in a list (seen live with the Dart
+      // plugin, Nov 2026).
+      const err = parseInteractionStreamErrorText(
+        JSON.stringify([
+          {
+            error: {
+              code: 400,
+              message: 'API key not valid. Please pass a valid API key.',
+              status: 'INVALID_ARGUMENT',
+            },
+          },
+        ])
+      );
+      assert.ok(err instanceof GenkitError, 'Expected GenkitError');
+      assert.strictEqual(err.status, 'INVALID_ARGUMENT');
+      assert.strictEqual(
+        err.message,
+        'INVALID_ARGUMENT: API key not valid. Please pass a valid API key.'
+      );
+    });
+  });
+
+  describe('unwrapErrorBody', () => {
+    it('unwraps a one-element array', () => {
+      assert.deepStrictEqual(unwrapErrorBody([{ error: { code: 400 } }]), {
+        error: { code: 400 },
+      });
+    });
+
+    it('leaves objects, other arrays and other values as they are', () => {
+      const body = { error: { code: 400 } };
+      assert.strictEqual(unwrapErrorBody(body), body);
+      const two = [{ a: 1 }, { b: 2 }];
+      assert.strictEqual(unwrapErrorBody(two), two);
+      assert.deepStrictEqual(unwrapErrorBody([]), []);
+      assert.strictEqual(unwrapErrorBody('text'), 'text');
+      assert.strictEqual(unwrapErrorBody(null), null);
     });
   });
 });

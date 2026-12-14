@@ -20,7 +20,7 @@
     "genkit": "workspace:*"
   },
   "devDependencies": {
-    "rimraf": "^6.0.1",
-    "typescript": "^5.9.3"
+    "rimraf": "catalog:",
+    "typescript": "catalog:"
   }
 }
