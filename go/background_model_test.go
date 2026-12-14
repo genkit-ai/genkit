@@ -145,9 +145,9 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 	})
 }
 
-// An operation's failure keeps its status through GenerateOperation, which
-// carries the operation on a model response and back.
-func TestGenerateOperationKeepsErrorStatus(t *testing.T) {
+// An operation's failure keeps its status through Generate with WithBackground,
+// which carries the operation on a model response and back.
+func TestGenerateBackgroundKeepsErrorStatus(t *testing.T) {
 	r := &Genkit{reg: newRegistry()}
 	configureFormats(r)
 	defineGenerateAction(r)
@@ -158,12 +158,12 @@ func TestGenerateOperationKeepsErrorStatus(t *testing.T) {
 		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) { return op, nil },
 	))
 
-	op, err := r.GenerateOperation(context.Background(), WithModelName("test/failing"), WithPrompt("go"))
+	resp, err := r.Generate(context.Background(), WithModelName("test/failing"), WithPrompt("go"), WithBackground())
 	if err != nil {
-		t.Fatalf("GenerateOperation() error = %v", err)
+		t.Fatalf("Generate(WithBackground) error = %v", err)
 	}
-	if !errors.Is(op.Error, status.ErrInvalidArgument) {
-		t.Errorf("op.Error = %v, want it to match ErrInvalidArgument", op.Error)
+	if !errors.Is(resp.Operation.Error, status.ErrInvalidArgument) {
+		t.Errorf("resp.Operation.Error = %v, want it to match ErrInvalidArgument", resp.Operation.Error)
 	}
 }
 
@@ -262,16 +262,8 @@ func TestExplicitBackgroundMode(t *testing.T) {
 		if bgResp.Operation == nil || bgResp.Operation.ID != "bg-op-1" {
 			t.Fatalf("Generate(background) operation = %+v, want id bg-op-1", bgResp.Operation)
 		}
-
-		op, err := g.GenerateOperation(ctx, WithModelName("test/dual"), WithPrompt("hi"))
-		if err != nil {
-			t.Fatalf("GenerateOperation() error = %v", err)
-		}
-		if op.ID != "bg-op-1" {
-			t.Errorf("GenerateOperation() ID = %q, want bg-op-1", op.ID)
-		}
-		if syncCalls != 1 || bgCalls != 2 {
-			t.Errorf("calls = (sync=%d, bg=%d), want (1, 2)", syncCalls, bgCalls)
+		if syncCalls != 1 || bgCalls != 1 {
+			t.Errorf("calls = (sync=%d, bg=%d), want (1, 1)", syncCalls, bgCalls)
 		}
 	})
 
@@ -299,9 +291,6 @@ func TestExplicitBackgroundMode(t *testing.T) {
 		if _, err := g.Generate(ctx, WithModelName("test/sync-only"), WithPrompt("hi"), WithBackground()); !errors.Is(err, ErrModelNotFound) {
 			t.Errorf("Generate(sync-only with WithBackground) error = %v, want ErrModelNotFound", err)
 		}
-		if _, err := g.GenerateOperation(ctx, WithModelName("test/sync-only"), WithPrompt("hi")); !errors.Is(err, ErrModelNotFound) {
-			t.Errorf("GenerateOperation(sync-only) error = %v, want ErrModelNotFound", err)
-		}
 		if syncCalls != 0 || bgCalls != 0 {
 			t.Errorf("no mismatched model should run, got sync=%d bg=%d", syncCalls, bgCalls)
 		}
@@ -327,13 +316,10 @@ func TestExplicitBackgroundMode(t *testing.T) {
 		if _, err := g.Generate(ctx, WithModel(syncModel), WithPrompt("hi"), WithBackground()); !errors.Is(err, status.ErrInvalidArgument) {
 			t.Errorf("Generate(Model with WithBackground) error = %v, want ErrInvalidArgument", err)
 		}
-		if _, err := g.GenerateOperation(ctx, WithModel(syncModel), WithPrompt("hi")); !errors.Is(err, status.ErrInvalidArgument) {
-			t.Errorf("GenerateOperation(Model) error = %v, want ErrInvalidArgument", err)
-		}
 
-		op, err := g.GenerateOperation(ctx, WithModel(bgModel), WithPrompt("hi"))
-		if err != nil || op.ID != "direct-op" {
-			t.Errorf("GenerateOperation(BackgroundModel) = (%+v, %v), want direct-op", op, err)
+		resp, err := g.Generate(ctx, WithModel(bgModel), WithPrompt("hi"), WithBackground())
+		if err != nil || resp.Operation == nil || resp.Operation.ID != "direct-op" {
+			t.Errorf("Generate(BackgroundModel, WithBackground) = (%+v, %v), want direct-op", resp, err)
 		}
 	})
 
@@ -343,9 +329,6 @@ func TestExplicitBackgroundMode(t *testing.T) {
 
 		if _, err := g.Generate(ctx, WithModelName("does/not-exist"), WithPrompt("hi"), WithBackground(), WithStreaming(noopStream)); !errors.Is(err, status.ErrInvalidArgument) {
 			t.Errorf("Generate(WithBackground+WithStreaming) error = %v, want ErrInvalidArgument", err)
-		}
-		if _, err := g.GenerateOperation(ctx, WithModelName("does/not-exist"), WithPrompt("hi"), WithStreaming(noopStream)); !errors.Is(err, status.ErrInvalidArgument) {
-			t.Errorf("GenerateOperation(WithStreaming) error = %v, want ErrInvalidArgument", err)
 		}
 		if _, err := g.GenerateWithRequest(ctx, &GenerateActionRequest{
 			Model:      "does/not-exist",
@@ -435,11 +418,26 @@ func TestExplicitBackgroundMode(t *testing.T) {
 		type out struct {
 			Answer string `json:"answer"`
 		}
-		if _, err := g.GenerateOperation(ctx, WithModelName("test/constrained-bg"), WithPrompt("hi"), WithOutputType(out{})); err != nil {
-			t.Fatalf("GenerateOperation() error = %v", err)
+		if _, err := g.Generate(ctx, WithModelName("test/constrained-bg"), WithPrompt("hi"), WithOutputType(out{}), WithBackground()); err != nil {
+			t.Fatalf("Generate(WithBackground) error = %v", err)
 		}
 		if !gotConstrained {
 			t.Error("req.Output.Constrained = false, want true for background model advertising ConstrainedSupportAll")
+		}
+
+		// Descriptor metadata decoded from JSON holds a plain string rather than
+		// the typed ConstrainedSupport value.
+		wireDesc := action.Desc{
+			Metadata: map[string]any{
+				"model": map[string]any{
+					"supports": map[string]any{
+						"constrained": string(ConstrainedSupportAll),
+					},
+				},
+			},
+		}
+		if !descSupportsConstrained(wireDesc, false) {
+			t.Error("descSupportsConstrained(string metadata) = false, want true")
 		}
 	})
 
@@ -455,9 +453,27 @@ func TestExplicitBackgroundMode(t *testing.T) {
 		if _, err := g.Generate(ctx, WithPrompt("hi")); !errors.Is(err, status.ErrInvalidArgument) {
 			t.Errorf("Generate(default bg without WithBackground) error = %v, want ErrInvalidArgument", err)
 		}
-		op, err := g.GenerateOperation(ctx, WithPrompt("hi"))
-		if err != nil || op.ID != "def-op" {
-			t.Errorf("GenerateOperation(default bg) = (%+v, %v), want def-op", op, err)
+		resp, err := g.Generate(ctx, WithPrompt("hi"), WithBackground())
+		if err != nil || resp.Operation == nil || resp.Operation.ID != "def-op" {
+			t.Errorf("Generate(default bg, WithBackground) = (%+v, %v), want def-op", resp, err)
+		}
+	})
+
+	t.Run("missing operation in background response returns ErrFailedPrecondition", func(t *testing.T) {
+		g := MustInit(ctx)
+		g.DefineBackgroundModel("test/strip-op", nil,
+			func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
+				return &ModelOperation{ID: "op-1"}, nil
+			},
+			func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) { return op, nil },
+		)
+		stripOp := Hooks{
+			WrapModel: func(ctx context.Context, p *ModelParams, next ModelNext) (*ModelResponse, error) {
+				return &ModelResponse{}, nil
+			},
+		}
+		if _, err := g.Generate(ctx, WithModelName("test/strip-op"), WithPrompt("hi"), WithBackground(), WithUse(stripOp)); !errors.Is(err, status.ErrFailedPrecondition) {
+			t.Errorf("Generate(nil operation) error = %v, want ErrFailedPrecondition", err)
 		}
 	})
 }

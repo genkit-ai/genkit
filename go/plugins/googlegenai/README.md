@@ -682,8 +682,9 @@ Veo has strict safety policies. If a prompt triggers a safety filter, the operat
 Generate a video from a text description.
 
 ```go
-op, err := g.GenerateOperation(ctx,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("vertexai/veo-3.1-generate-001"),
+    genkit.WithBackground(),
     genkit.WithMessages(genkit.NewUserTextMessage("A majestic dragon soaring over a mystical forest at dawn.")),
     genkit.WithConfig(&genai.GenerateVideosConfig{
         AspectRatio:     "16:9",
@@ -696,7 +697,7 @@ if err != nil {
 }
 
 // Wait for completion (or poll manually with g.CheckOperation)
-op, err = g.WaitOperation(ctx, op, genkit.WithWaitTimeout(10*time.Minute))
+op, err := g.WaitOperation(ctx, resp.Operation, genkit.WithWaitTimeout(10*time.Minute))
 ```
 
 #### Image-to-Video
@@ -707,8 +708,9 @@ Animate a static image using a text prompt.
 // Load image data (e.g., base64 encoded)
 imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
-op, err := g.GenerateOperation(ctx,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("vertexai/veo-3.1-generate-001"),
+    genkit.WithBackground(),
     genkit.WithMessages(genkit.NewUserMessage(
         genkit.NewTextPart("The cat wakes up and starts accelerating the go-kart."),
         imagePart,
@@ -729,8 +731,9 @@ Edit or transform an existing video.
 // Provide the URI of a Veo-generated video to edit
 videoPart := genkit.NewMediaPart("video/mp4", "gs://my-bucket/previous-output.mp4")
 
-op, err := g.GenerateOperation(ctx,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("vertexai/veo-3.1-generate-001"),
+    genkit.WithBackground(),
     genkit.WithMessages(genkit.NewUserMessage(
         genkit.NewTextPart("Change the video style to be a cartoon from 1950."),
         videoPart,

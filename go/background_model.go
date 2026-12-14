@@ -19,7 +19,6 @@ package genkit
 import (
 	"context"
 	"encoding/json"
-	"slices"
 
 	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/internal/base"
@@ -240,39 +239,6 @@ func NewBackgroundModel[Config any](
 		Check:       checkFn,
 		Cancel:      o.Cancel,
 	}, wrappedFn))
-}
-
-// GenerateOperation starts a long-running background model generation using
-// [GenerateOption] arguments and returns a [ModelOperation]. It is shorthand
-// for [Genkit.Generate] with [WithBackground], extracting the returned
-// operation. Poll it with [Genkit.CheckOperation], wait for completion with
-// [Genkit.WaitOperation], or request cancellation with [Genkit.CancelOperation].
-//
-// GenerateOperation accepts the same options as [Genkit.Generate], except
-// [WithStreaming], which fails with [status.ErrInvalidArgument].
-//
-// Example:
-//
-//	op, err := g.GenerateOperation(ctx,
-//		genkit.WithModelName("vertexai/veo-3.1-generate-001"),
-//		genkit.WithPrompt("A banana riding a bicycle."),
-//	)
-//	if err != nil {
-//		log.Fatal(err)
-//	}
-//	op, err = g.WaitOperation(ctx, op, genkit.WithWaitTimeout(10*time.Minute))
-//	if err != nil {
-//		log.Fatal(err)
-//	}
-//	fmt.Println(op.Output.Media())
-func (g *Genkit) GenerateOperation(ctx context.Context, opts ...GenerateOption) (*ModelOperation, error) {
-	allOpts := append(slices.Clone(opts), WithBackground())
-	resp, err := g.Generate(ctx, allOpts...)
-	if err != nil {
-		return nil, err
-	}
-
-	return modelOpFromResponse(resp)
 }
 
 // backgroundModelToModelFn wraps a background model start function into a [modelFunc] for middleware compatibility.

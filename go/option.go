@@ -1053,8 +1053,8 @@ type generateOptions struct {
 }
 
 // GenerateOption is an option for model generation, accepted by [Genkit.Generate],
-// [Genkit.GenerateText], [Genkit.GenerateData], [Genkit.GenerateStream], [Genkit.GenerateDataStream], and
-// [Genkit.GenerateOperation].
+// [Genkit.GenerateText], [Genkit.GenerateData], [Genkit.GenerateStream], and
+// [Genkit.GenerateDataStream].
 type GenerateOption interface {
 	applyGenerate(*generateOptions)
 }

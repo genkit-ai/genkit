@@ -137,9 +137,9 @@ func main() {
 }
 
 // DefineAnimate turns the picture into a video. Video generation runs far longer
-// than a request should wait, so the model is a background one: GenerateOperation
-// starts the work and returns a handle, and CheckOperation asks whether it
-// has finished.
+// than a request should wait, so the model is a background one: Generate with
+// WithBackground starts the work and returns an operation, and CheckOperation
+// asks whether it has finished.
 //
 // Polling in a streaming flow is what makes the wait visible: each check sends a
 // chunk, so a caller watching the stream sees progress instead of a stalled
@@ -154,7 +154,9 @@ func DefineAnimate(g *genkit.Genkit) {
 				return nil, err
 			}
 
-			op, err := g.GenerateOperation(ctx, genkit.WithModel(videoModel),
+			resp, err := g.Generate(ctx,
+				genkit.WithModel(videoModel),
+				genkit.WithBackground(),
 				genkit.WithPromptParts(
 					genkit.NewTextPart(input.Motion),
 					genkit.NewMediaPart(imageType, image),
@@ -164,7 +166,7 @@ func DefineAnimate(g *genkit.Genkit) {
 				return nil, fmt.Errorf("could not start the video: %w", err)
 			}
 
-			op, err = awaitVideo(ctx, g, op, sendChunk)
+			op, err := awaitVideo(ctx, g, resp.Operation, sendChunk)
 			if err != nil {
 				return nil, err
 			}

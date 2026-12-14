@@ -836,8 +836,12 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 		ensureToolRequestRefs(resp.Message)
 
 		// Background start actions return an operation rather than a finished
-		// message: skip the tool loop and output schema validation.
+		// message: skip the tool loop and output schema validation, and ensure
+		// an operation is always present when no error is returned.
 		if opts.Background {
+			if resp.Operation == nil {
+				return nil, status.Errorf(status.ErrFailedPrecondition, "background model %q did not return an operation", opts.Model)
+			}
 			return resp, nil
 		}
 
@@ -1834,7 +1838,7 @@ func resolveModel(g *Genkit, name string, arg ModelArg, background bool) (*Model
 	case *BackgroundModel:
 		if v != nil {
 			if !background {
-				return nil, nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: model %q is a background model; pass WithBackground or use GenerateOperation to call it", v.Name())
+				return nil, nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: model %q is a background model; pass WithBackground to call it", v.Name())
 			}
 			return nil, v, nil
 		}
@@ -1848,7 +1852,7 @@ func resolveModel(g *Genkit, name string, arg ModelArg, background bool) (*Model
 	}
 	m := g.LookupModel(name)
 	if m == nil {
-		return nil, nil, status.Errorf(ErrModelNotFound, "GenerateWithRequest: model %q not found; if it is a background model, pass WithBackground or use GenerateOperation", name)
+		return nil, nil, status.Errorf(ErrModelNotFound, "GenerateWithRequest: model %q not found; if it is a background model, pass WithBackground", name)
 	}
 	return m, nil, nil
 }
@@ -1871,8 +1875,13 @@ func descSupportsConstrained(desc action.Desc, hasTools bool) bool {
 		return false
 	}
 
-	constrained, ok := supportsMeta["constrained"].(ConstrainedSupport)
-	if !ok {
+	var constrained ConstrainedSupport
+	switch v := supportsMeta["constrained"].(type) {
+	case ConstrainedSupport:
+		constrained = v
+	case string:
+		constrained = ConstrainedSupport(v)
+	default:
 		return false
 	}
 

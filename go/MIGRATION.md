@@ -73,7 +73,7 @@ rather than package-level functions.
   `*genkit.Genkit`:
   - Generation and embedding: `g.Generate`, `g.GenerateText`,
     `g.GenerateData[Out]`, `g.GenerateStream`, `g.GenerateDataStream[Out]`,
-    `g.GenerateWithRequest`, `g.GenerateOperation`, `g.CheckOperation[Out]`
+    `g.GenerateWithRequest`, `g.CheckOperation[Out]`
     (infers `Out` from `op`; replaces `CheckModelOperation`),
     `g.CancelOperation[Out]`, `g.WaitOperation[Out]`, `g.Embed`.
   - Action definition (`Define*` creates and registers an action and returns
@@ -1093,7 +1093,7 @@ or carried a wire format only Genkit's own tools read.
 | --- | --- |
 | `genkit.Reflection*Params`, `genkit.Reflection*Response` | Unexported. They are the reflection API's wire format. |
 | `ai.ActionMetadata`, `ai.ModelInfo`, `ai.ModelReference`, `ai.PathMetadata`, `ai.TraceMetadata` | Removed. Nothing in Go built or read them. |
-| `ai.GenerateOperation(ctx, r *registry.Registry, ...)` | `g.GenerateOperation(ctx, ...)` |
+| `ai.GenerateOperation(ctx, r *registry.Registry, ...)` | Removed. Call `g.Generate(ctx, ..., genkit.WithBackground())` and read `resp.Operation`. |
 | `ai.DefineGenerateAction(ctx, r)` | Unexported. `genkit.Init` calls it. |
 | `tracing.NewHTTPTelemetryClient(url)` | Unexported. |
 | `ai.OutputFrom[Out](resp) Out` | `resp.OutputAs[Out]() (Out, error)` |
@@ -1111,11 +1111,12 @@ joke, err := resp.OutputAs[Joke]()
 
 ## Explicit background mode and operation lifecycle
 
-Background models are no longer resolved implicitly by `g.Generate`. Pass
-`genkit.WithBackground()` (or call `g.GenerateOperation`, which sets it) to
-resolve a background model; `g.Generate` without `WithBackground()` resolves
-regular models only, so a model ID can be registered as both. Streaming with
-background mode fails fast with `status.ErrInvalidArgument`.
+`GenerateOperation` is removed and background models are no longer resolved
+implicitly by `g.Generate`. Pass `genkit.WithBackground()` to resolve a
+background model and read `resp.Operation`; `g.Generate` without
+`WithBackground()` resolves regular models only, so a model ID can be
+registered as both. Streaming with background mode fails fast with
+`status.ErrInvalidArgument`.
 
 `g.CancelOperation` cancels a background operation (returning
 `status.ErrUnimplemented` when the background action does not support
@@ -1128,9 +1129,9 @@ cancellation, and transient-error retries (`WithWaitRetry`,
 
 `action.Operation.Error` is `*status.Error`, the same as
 `genkit.ModelResponse.Error`. A failed operation keeps its status class through
-`GenerateOperation` and across the wire, so `errors.Is` works on it. The
-`error` interface field could not be decoded from JSON, and a plain error
-encoded as `{}`.
+`Generate` with `WithBackground()` and across the wire, so `errors.Is` works on
+it. The `error` interface field could not be decoded from JSON, and a plain
+error encoded as `{}`.
 
 | v1 | v2 |
 | --- | --- |
@@ -1139,9 +1140,9 @@ encoded as `{}`.
 | `ai.Operation`, `ai.OperationError` | Removed (`ModelResponse.Operation` is `*genkit.ModelOperation`) |
 
 ```go
-op, err := g.GenerateOperation(ctx, genkit.WithModelName(model), genkit.WithPrompt(p))
+resp, err := g.Generate(ctx, genkit.WithModelName(model), genkit.WithPrompt(p), genkit.WithBackground())
 // ...
-if errors.Is(op.Error, status.ErrInvalidArgument) {
+if errors.Is(resp.Operation.Error, status.ErrInvalidArgument) {
 	// The provider rejected the request.
 }
 ```

@@ -27,23 +27,51 @@ import (
 	"genkit.dev/genkit/v2/status"
 )
 
-// fakeWaitClock replaces waitNow and waitSleep for the duration of t so
+// fakeWaitClock replaces waitDeadline and waitSleep for the duration of t so
 // WaitOperation tests run without real wall-clock waits and can inspect every
 // sleep duration.
 type fakeWaitClock struct {
-	now    time.Time
-	sleeps []time.Duration
-	onStep func(d time.Duration)
+	now         time.Time
+	sleeps      []time.Duration
+	onStep      func(d time.Duration)
+	hasDeadline bool
+	deadline    time.Time
+	expire      func()
 }
 
 func installFakeWaitClock(t *testing.T) *fakeWaitClock {
 	t.Helper()
 	c := &fakeWaitClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	origNow, origSleep := waitNow, waitSleep
-	waitNow = func() time.Time { return c.now }
+	origDeadline, origSleep := waitDeadline, waitSleep
+	waitDeadline = func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		dlCtx, cancel := context.WithCancelCause(ctx)
+		c.hasDeadline = true
+		c.deadline = c.now.Add(d)
+		c.expire = func() { cancel(context.DeadlineExceeded) }
+		if d <= 0 {
+			c.expire()
+		}
+		return dlCtx, func() { cancel(nil) }
+	}
 	waitSleep = func(ctx context.Context, d time.Duration) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if c.hasDeadline {
+			rem := c.deadline.Sub(c.now)
+			if rem <= 0 {
+				c.expire()
+				return ctx.Err()
+			}
+			if d >= rem {
+				c.sleeps = append(c.sleeps, rem)
+				c.now = c.deadline
+				c.expire()
+				if c.onStep != nil {
+					c.onStep(rem)
+				}
+				return ctx.Err()
+			}
 		}
 		c.sleeps = append(c.sleeps, d)
 		c.now = c.now.Add(d)
@@ -53,10 +81,19 @@ func installFakeWaitClock(t *testing.T) *fakeWaitClock {
 		return ctx.Err()
 	}
 	t.Cleanup(func() {
-		waitNow = origNow
+		waitDeadline = origDeadline
 		waitSleep = origSleep
 	})
 	return c
+}
+
+func startBackgroundOp(t *testing.T, g *Genkit, modelName string) *ModelOperation {
+	t.Helper()
+	resp, err := g.Generate(context.Background(), WithModelName(modelName), WithPrompt("go"), WithBackground())
+	if err != nil {
+		t.Fatalf("Generate(WithBackground) error = %v", err)
+	}
+	return resp.Operation
 }
 
 func TestWaitOperation(t *testing.T) {
@@ -80,10 +117,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, err := g.GenerateOperation(ctx, WithModelName("test/done"), WithPrompt("go"))
-		if err != nil {
-			t.Fatalf("GenerateOperation() error = %v", err)
-		}
+		op := startBackgroundOp(t, g, "test/done")
 		got, err := g.WaitOperation(ctx, op, WithWaitTimeout(0))
 		if err != nil {
 			t.Fatalf("WaitOperation() error = %v", err)
@@ -117,10 +151,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, err := g.GenerateOperation(ctx, WithModelName("test/poll"), WithPrompt("go"))
-		if err != nil {
-			t.Fatalf("GenerateOperation() error = %v", err)
-		}
+		op := startBackgroundOp(t, g, "test/poll")
 		got, err := g.WaitOperation(ctx, op, WithPollInterval(2*time.Second))
 		if err != nil {
 			t.Fatalf("WaitOperation() error = %v", err)
@@ -155,10 +186,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, err := g.GenerateOperation(ctx, WithModelName("test/op-err"), WithPrompt("go"))
-		if err != nil {
-			t.Fatalf("GenerateOperation() error = %v", err)
-		}
+		op := startBackgroundOp(t, g, "test/op-err")
 		got, err := g.WaitOperation(ctx, op)
 		if !errors.Is(err, status.ErrInvalidArgument) {
 			t.Fatalf("WaitOperation() error = %v, want ErrInvalidArgument", err)
@@ -196,7 +224,7 @@ func TestWaitOperation(t *testing.T) {
 		}
 	})
 
-	t.Run("timeout caps final sleep at deadline and returns latest snapshot", func(t *testing.T) {
+	t.Run("timeout interrupts polling at deadline and returns latest snapshot", func(t *testing.T) {
 		clock := installFakeWaitClock(t)
 		g := MustInit(ctx)
 		var checks int
@@ -210,10 +238,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, err := g.GenerateOperation(ctx, WithModelName("test/slow"), WithPrompt("go"))
-		if err != nil {
-			t.Fatalf("GenerateOperation() error = %v", err)
-		}
+		op := startBackgroundOp(t, g, "test/slow")
 		got, err := g.WaitOperation(ctx, op, WithPollInterval(5*time.Second), WithWaitTimeout(7*time.Second))
 		if !errors.Is(err, status.ErrDeadlineExceeded) {
 			t.Fatalf("WaitOperation() error = %v, want ErrDeadlineExceeded", err)
@@ -221,8 +246,30 @@ func TestWaitOperation(t *testing.T) {
 		if len(clock.sleeps) != 2 || clock.sleeps[0] != 5*time.Second || clock.sleeps[1] != 2*time.Second {
 			t.Errorf("sleeps = %v, want [5s 2s]", clock.sleeps)
 		}
-		if got == nil || got.Metadata["step"] != 2 {
-			t.Errorf("latest snapshot = %+v, want step=2", got)
+		if got == nil || got.Metadata["step"] != 1 {
+			t.Errorf("latest snapshot = %+v, want step=1", got)
+		}
+	})
+
+	t.Run("timeout cancels an in-flight CheckOperation", func(t *testing.T) {
+		g := MustInit(ctx)
+		g.DefineBackgroundModel("test/hanging-check", nil,
+			func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
+				return &ModelOperation{ID: "op-hang", Done: false}, nil
+			},
+			func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+		)
+
+		op := startBackgroundOp(t, g, "test/hanging-check")
+		got, err := g.WaitOperation(ctx, op, WithPollInterval(5*time.Millisecond), WithWaitTimeout(25*time.Millisecond))
+		if !errors.Is(err, status.ErrDeadlineExceeded) {
+			t.Fatalf("WaitOperation() error = %v, want ErrDeadlineExceeded", err)
+		}
+		if got == nil || got.ID != "op-hang" {
+			t.Errorf("latest snapshot = %+v, want op-hang", got)
 		}
 	})
 
@@ -240,7 +287,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, _ := g.GenerateOperation(ctx, WithModelName("test/zero-timeout"), WithPrompt("go"))
+		op := startBackgroundOp(t, g, "test/zero-timeout")
 		got, err := g.WaitOperation(ctx, op, WithWaitTimeout(0))
 		if !errors.Is(err, status.ErrDeadlineExceeded) {
 			t.Fatalf("WaitOperation(timeout=0) error = %v, want ErrDeadlineExceeded", err)
@@ -271,7 +318,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, _ := g.GenerateOperation(ctx, WithModelName("test/cancel-wait"), WithPrompt("go"))
+		op := startBackgroundOp(t, g, "test/cancel-wait")
 		clock.onStep = func(time.Duration) {
 			if checks == 1 {
 				cancel()
@@ -325,7 +372,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, _ := g.GenerateOperation(ctx, WithModelName("test/flaky"), WithPrompt("go"))
+		op := startBackgroundOp(t, g, "test/flaky")
 		got, err := g.WaitOperation(ctx, op,
 			WithPollInterval(time.Second),
 			WithWaitRetry(WaitRetryOptions{
@@ -379,7 +426,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, _ := g.GenerateOperation(ctx, WithModelName("test/down"), WithPrompt("go"))
+		op := startBackgroundOp(t, g, "test/down")
 		got, err := g.WaitOperation(ctx, op,
 			WithPollInterval(time.Second),
 			WithWaitRetry(WaitRetryOptions{MaxRetries: 2, NoJitter: true}),
@@ -409,7 +456,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, _ := g.GenerateOperation(ctx, WithModelName("test/notfound"), WithPrompt("go"))
+		op := startBackgroundOp(t, g, "test/notfound")
 		_, err := g.WaitOperation(ctx, op, WithPollInterval(time.Second))
 		if !errors.Is(err, status.ErrNotFound) {
 			t.Fatalf("error = %v, want ErrNotFound", err)
@@ -433,7 +480,7 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, _ := g.GenerateOperation(ctx, WithModelName("test/noretry"), WithPrompt("go"))
+		op := startBackgroundOp(t, g, "test/noretry")
 		_, err := g.WaitOperation(ctx, op, WithPollInterval(time.Second), WithWaitRetry(WaitRetryOptions{MaxRetries: 5}), WithoutWaitRetry())
 		if !errors.Is(err, status.ErrUnavailable) {
 			t.Fatalf("error = %v, want ErrUnavailable", err)
@@ -464,10 +511,10 @@ func TestWaitOperation(t *testing.T) {
 			},
 		)
 
-		op, _ := g.GenerateOperation(ctx, WithModelName("test/timeout-retry"), WithPrompt("go"))
+		op := startBackgroundOp(t, g, "test/timeout-retry")
 		_, err := g.WaitOperation(ctx, op,
-			WithPollInterval(5*time.Second),
-			WithWaitTimeout(5*time.Second),
+			WithPollInterval(2*time.Second),
+			WithWaitTimeout(3*time.Second),
 			WithWaitRetry(WaitRetryOptions{MaxRetries: 3, NoJitter: true}),
 		)
 		if !errors.Is(err, status.ErrDeadlineExceeded) {

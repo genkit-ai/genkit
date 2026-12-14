@@ -44,9 +44,11 @@ var defaultWaitRetryStatuses = []status.Name{
 	status.Internal,
 }
 
-// Package-level clock and sleep hooks, overridable in tests.
+// Package-level timeout and sleep hooks, overridable in tests.
 var (
-	waitNow   = time.Now
+	waitDeadline = func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		return context.WithTimeout(ctx, d)
+	}
 	waitSleep = func(ctx context.Context, d time.Duration) error {
 		t := time.NewTimer(d)
 		defer t.Stop()
@@ -259,9 +261,11 @@ func (g *Genkit) WaitOperation[Out any](ctx context.Context, op *action.Operatio
 		return op, err
 	}
 
-	var deadline time.Time
+	waitCtx := ctx
 	if hasTimeout {
-		deadline = waitNow().Add(timeout)
+		var cancel context.CancelFunc
+		waitCtx, cancel = waitDeadline(ctx, timeout)
+		defer cancel()
 	}
 
 	failures := 0
@@ -269,25 +273,27 @@ func (g *Genkit) WaitOperation[Out any](ctx context.Context, op *action.Operatio
 	delay := interval
 
 	for !op.Done {
-		sleepDur := delay
-		if hasTimeout {
-			remaining := deadline.Sub(waitNow())
-			if remaining <= 0 {
-				return op, waitDeadlineExceeded(op.ID, timeout, lastErr)
-			}
-			// Cap at the remaining budget so the last check lands on the
-			// deadline instead of giving up a full interval early.
-			sleepDur = min(delay, remaining)
-		}
-
-		if err := waitSleep(ctx, sleepDur); err != nil {
+		if err := ctx.Err(); err != nil {
 			return op, err
 		}
+		if hasTimeout && waitCtx.Err() != nil {
+			return op, waitDeadlineExceeded(op.ID, timeout, lastErr)
+		}
 
-		next, err := g.CheckOperation(ctx, op)
+		if err := waitSleep(waitCtx, delay); err != nil {
+			if ctx.Err() != nil {
+				return op, ctx.Err()
+			}
+			return op, waitDeadlineExceeded(op.ID, timeout, lastErr)
+		}
+
+		next, err := g.CheckOperation(waitCtx, op)
 		if err != nil {
 			if ctx.Err() != nil {
 				return op, ctx.Err()
+			}
+			if hasTimeout && waitCtx.Err() != nil {
+				return op, waitDeadlineExceeded(op.ID, timeout, lastErr)
 			}
 			if failures >= policy.maxRetries || !isRetryableWaitError(err, policy.statuses) {
 				return op, err

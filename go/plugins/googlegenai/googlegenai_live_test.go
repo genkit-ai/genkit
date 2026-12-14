@@ -168,23 +168,17 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 			livetest.Expensive(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 			defer cancel()
-			op, err := g.GenerateOperation(ctx, genkit.WithModel(s.videoRef(s.videoModel)),
-				genkit.WithPrompt("A red ball bouncing on a white floor."))
+			resp, err := g.Generate(ctx,
+				genkit.WithModel(s.videoRef(s.videoModel)),
+				genkit.WithBackground(),
+				genkit.WithPrompt("A red ball bouncing on a white floor."),
+			)
 			if err != nil {
-				t.Fatalf("GenerateOperation() error = %v", err)
+				t.Fatalf("Generate(WithBackground) error = %v", err)
 			}
-			for !op.Done {
-				select {
-				case <-ctx.Done():
-					t.Fatalf("the operation did not finish: %v", ctx.Err())
-				case <-time.After(10 * time.Second):
-				}
-				if op, err = g.CheckOperation(ctx, op); err != nil {
-					t.Fatalf("CheckOperation() error = %v", err)
-				}
-			}
-			if op.Error != nil {
-				t.Fatalf("operation error = %v", op.Error)
+			op, err := g.WaitOperation(ctx, resp.Operation, genkit.WithPollInterval(10*time.Second))
+			if err != nil {
+				t.Fatalf("WaitOperation() error = %v", err)
 			}
 			wantMedia(t, op.Output, "video/")
 		}},
