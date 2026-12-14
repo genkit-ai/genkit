@@ -1489,6 +1489,10 @@ declared schema was in the `originalOutputSchema` metadata key, which is gone.
 The Dev UI shows the declared schema. A `tool.v2` action's output is not
 validated against its output schema.
 
+Tools register only under `/tool.v2/<name>` (no longer under `/tool/<name>`),
+and `LookupTool`, `ListTools`, and dynamic tool resolution use
+`action.TypeToolV2`.
+
 `genkit.WithMetadata` is also a tool option. The metadata is on the tool's action
 and on its `ToolDefinition.Metadata`, where middleware can read it.
 

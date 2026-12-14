@@ -779,17 +779,10 @@ func (g *Genkit) ListFlows() []AnyFlow {
 // sorted by name.
 func (g *Genkit) ListTools() []AnyTool {
 	tools := []AnyTool{}
-	seen := map[string]bool{}
 	for _, desc := range listActions(g) {
-		// A non-multipart tool is registered under both the "tool.v2" and the
-		// legacy "tool" key, so the same name comes up twice.
-		if desc.Type != action.TypeToolV2 && desc.Type != action.TypeTool {
+		if desc.Type != action.TypeToolV2 {
 			continue
 		}
-		if seen[desc.Name] {
-			continue
-		}
-		seen[desc.Name] = true
 		if tool := g.LookupTool(desc.Name); tool != nil {
 			tools = append(tools, tool)
 		}

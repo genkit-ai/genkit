@@ -25,6 +25,7 @@ import (
 	"strings"
 	"testing"
 
+	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/internal/base"
 	"github.com/google/go-cmp/cmp"
 )
@@ -185,6 +186,39 @@ func TestLookupTool(t *testing.T) {
 	}
 	if got := r.LookupTool("nonexistent/tool"); got != nil {
 		t.Errorf("LookupTool(nonexistent) = %v, want nil", got)
+	}
+
+	defineTool(r, "provider/echo", "echoes input", func(ctx context.Context, s string) (string, error) {
+		return s, nil
+	})
+	if r.LookupAction("/tool.v2/provider/echo") == nil {
+		t.Fatal("expected /tool.v2/provider/echo to be registered")
+	}
+	if got := r.LookupAction("/tool/provider/echo"); got != nil {
+		t.Errorf("LookupAction(/tool/provider/echo) = %v, want nil", got)
+	}
+	var toolEntries int
+	for _, a := range r.ListActions() {
+		if a.Name() == "provider/echo" {
+			toolEntries++
+		}
+	}
+	if toolEntries != 1 {
+		t.Errorf("ListActions() has %d entries for provider/echo, want 1", toolEntries)
+	}
+
+	// Legacy "tool" actions are not picked up by LookupTool or ListTools.
+	legacy := action.New(action.TypeTool, "provider/legacy", nil, func(ctx context.Context, s string) (string, error) {
+		return s, nil
+	})
+	registerAction(r, legacy)
+	if got := r.LookupTool("provider/legacy"); got != nil {
+		t.Errorf("LookupTool(provider/legacy) = %v, want nil", got)
+	}
+	for _, tl := range r.ListTools() {
+		if tl.Name() == "provider/legacy" {
+			t.Error("ListTools() returned legacy tool action")
+		}
 	}
 }
 

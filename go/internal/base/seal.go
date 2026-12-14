@@ -31,8 +31,7 @@ type ActionRegistrar interface {
 
 // Registerable is implemented by Genkit primitives that bind to a Genkit
 // instance and register one or more keys (for example, a background action's
-// start, check, and cancel keys, a tool's tool.v2 and tool keys, or an agent's
-// companion actions).
+// start, check, and cancel keys, or an agent's companion actions).
 //
 // Its method is unexported here so registration never appears in public godoc
 // or public interfaces. First-party primitive structs satisfy it by embedding

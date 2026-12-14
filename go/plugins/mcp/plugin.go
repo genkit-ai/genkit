@@ -449,7 +449,7 @@ func (m *MCP) callPluginTool(ctx context.Context, id string, in any, resume *eli
 
 // ResolveAction builds the tool named id from the last listing.
 func (m *MCP) ResolveAction(atype action.Type, id string) action.Any {
-	if atype != action.TypeToolV2 && atype != action.TypeTool {
+	if atype != action.TypeToolV2 {
 		return nil
 	}
 	m.mu.Lock()

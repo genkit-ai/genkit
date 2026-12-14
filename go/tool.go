@@ -626,15 +626,10 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	}
 }
 
-// registerTool registers the tool with g under both "tool.v2" and the legacy
-// "tool" key.
+// registerTool registers the tool with g under "tool.v2".
 func (t *ResumableTool[In, Out, Res]) registerTool(g *Genkit) {
 	t.registry = g.reg
 	registerAction(g, t.action)
-	// Also register under the "tool" key, where the Dev UI and the other
-	// runtimes look for a tool that is not multipart, which no Go tool is.
-	provider, id := action.ParseName(t.action.Name())
-	g.reg.registerAction(action.NewKey(action.TypeTool, provider, id), t.action)
 }
 
 // Desc returns the tool's action descriptor: its name, schemas, and metadata.
@@ -732,7 +727,6 @@ func (e *toolCallError) Error() string {
 func (e *toolCallError) Unwrap() error { return e.err }
 
 // LookupTool looks up the tool in the registry by provided name and returns it.
-// It checks for "tool.v2" first, then falls back to "tool" for legacy compatibility.
 // Since the types are not known at lookup time, it returns a type-erased tool;
 // an interrupt it raised is resolved on the part, with [Part.ToToolRestart] and
 // [Part.ToToolResponse].
@@ -741,17 +735,8 @@ func (g *Genkit) LookupTool(name string) AnyTool {
 		return nil
 	}
 	provider, id := action.ParseName(name)
-
-	// First try tool.v2 (all new tools are registered here)
 	key := action.NewKey(action.TypeToolV2, provider, id)
 	act := g.resolveAction(key)
-
-	// Fall back to tool for legacy compatibility
-	if act == nil {
-		key = action.NewKey(action.TypeTool, provider, id)
-		act = g.resolveAction(key)
-	}
-
 	if act == nil {
 		return nil
 	}

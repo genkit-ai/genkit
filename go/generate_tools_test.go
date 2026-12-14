@@ -333,7 +333,7 @@ func TestMultipartTools(t *testing.T) {
 		}
 	})
 
-	t.Run("regular tool registers as both tool and tool.v2", func(t *testing.T) {
+	t.Run("regular tool registers as tool.v2 only", func(t *testing.T) {
 		r := &Genkit{reg: newRegistry()}
 
 		defineTool(r, "regularTestTool", "a regular tool",
@@ -341,6 +341,13 @@ func TestMultipartTools(t *testing.T) {
 				return input.Value * 2, nil
 			},
 		)
+
+		if r.LookupAction("/tool.v2/regularTestTool") == nil {
+			t.Fatal("expected /tool.v2/regularTestTool to be registered")
+		}
+		if got := r.LookupAction("/tool/regularTestTool"); got != nil {
+			t.Errorf("expected /tool/regularTestTool not to be registered, got %v", got)
+		}
 
 		// Should be found via LookupTool
 		tool := r.LookupTool("regularTestTool")
