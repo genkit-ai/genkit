@@ -313,6 +313,7 @@ export function toAnthropicRequest(
     }
   }
   const {
+    apiKey,
     location,
     // Not in the schema (the model name always comes from the model ref), but
     // still stripped so it isn't forwarded to the API.
