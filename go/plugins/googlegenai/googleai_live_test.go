@@ -27,13 +27,13 @@ import (
 
 func TestGoogleAILive(t *testing.T) {
 	apiKey := livetest.Env(t, "GEMINI_API_KEY", "GOOGLE_API_KEY")
-	g := livetest.Init(t, &googlegenai.GoogleAI{APIKey: apiKey})
+	g := livetest.Init(t, &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: apiKey}})
 
 	const flash = "gemini-3.5-flash"
 	runGenAI(t, g, genaiSuite{
 		Suite: livetest.Suite{
-			Model: googlegenai.ModelRef("googleai/"+flash, nil),
-			ReasoningModel: googlegenai.ModelRef("googleai/"+flash, &genai.GenerateContentConfig{
+			Model: googlegenai.ModelRef(flash, nil),
+			ReasoningModel: googlegenai.ModelRef(flash, &genai.GenerateContentConfig{
 				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
 			}),
 			// Gemini thinks on every request but returns its thought
@@ -41,18 +41,19 @@ func TestGoogleAILive(t *testing.T) {
 			// thought signatures still have to survive every turn.
 			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
 			ToolResponseMedia: true,
-			BadKeyPlugin:      &googlegenai.GoogleAI{APIKey: "invalid"},
+			BadKeyPlugin:      &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: "invalid"}},
 		},
 		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
-			return googlegenai.ModelRef("googleai/"+id, c)
+			return googlegenai.ModelRef(id, c)
 		},
-		flash:       flash,
-		imageModel:  "gemini-3.1-flash-image",
-		speechModel: "gemini-2.5-flash-preview-tts",
+		flash:        flash,
+		imageModel:   "gemini-3.1-flash-image",
+		speechModel:  "gemini-2.5-flash-preview-tts",
+		speechConfig: &genai.GenerateContentConfig{HTTPOptions: &genai.HTTPOptions{APIVersion: "v1beta"}},
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   g.LookupEmbedder("googleai/gemini-embedding-001"),
+		Embedder:   g.LookupEmbedder("googlegenai/gemini-embedding-001"),
 		Dimensions: 3072,
 		Normalized: true,
 	})
@@ -62,21 +63,21 @@ func TestGoogleAILive(t *testing.T) {
 // Interactions API serves.
 func TestGoogleAIInteractionsLive(t *testing.T) {
 	apiKey := livetest.Env(t, "GEMINI_API_KEY", "GOOGLE_API_KEY")
-	g := livetest.Init(t, &googlegenai.GoogleAI{APIKey: apiKey})
+	g := livetest.Init(t, &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: apiKey}})
 
 	const flash = "gemini-3.8-flash"
 	runGenAI(t, g, genaiSuite{
 		Suite: livetest.Suite{
-			Model: googlegenai.ModelRef("googleai/"+flash, nil),
-			ReasoningModel: googlegenai.ModelRef("googleai/"+flash, &genai.GenerateContentConfig{
+			Model: googlegenai.ModelRef(flash, nil),
+			ReasoningModel: googlegenai.ModelRef(flash, &genai.GenerateContentConfig{
 				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
 			}),
 			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
 			ToolResponseMedia: true,
-			BadKeyPlugin:      &googlegenai.GoogleAI{APIKey: "invalid"},
+			BadKeyPlugin:      &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: "invalid"}},
 		},
 		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
-			return googlegenai.ModelRef("googleai/"+id, c)
+			return googlegenai.ModelRef(id, c)
 		},
 		flash: flash,
 	})

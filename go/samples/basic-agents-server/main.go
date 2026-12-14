@@ -118,7 +118,7 @@ var storeKind = flag.String("store", "file", `where "chat" keeps its sessions: "
 
 // model is shared by every agent below, so switching models or thinking levels
 // for the whole sample is a one-line change.
-var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+var model = googlegenai.ModelRef("gemini-flash-latest", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMedium,
 	},
@@ -130,7 +130,7 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	plugins := []genkit.Plugin{&googlegenai.GoogleAI{}}
+	plugins := []genkit.Plugin{&googlegenai.GoogleGenAI{}}
 	if *storeKind == "postgres" {
 		// The PostgreSQL session store shares the pool of the PostgreSQL
 		// plugin, as the plugin's vector store does.

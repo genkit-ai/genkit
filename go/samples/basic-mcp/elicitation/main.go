@@ -97,8 +97,8 @@ func main() {
 
 	// The Google AI plugin reads GEMINI_API_KEY or GOOGLE_API_KEY.
 	g, err := genkit.Init(ctx,
-		genkit.WithPlugins(&googlegenai.GoogleAI{}),
-		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{}),
+		genkit.WithDefaultModelName("googlegenai/gemini-flash-latest"),
 	)
 	if err != nil {
 		log.Fatal(err)

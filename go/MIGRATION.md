@@ -303,13 +303,13 @@ behavior and panics instead.
 g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
 
 // v2
-g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 if err != nil {
 	log.Fatal(err)
 }
 
 // v2, in tests and programs that cannot run without Genkit
-g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 ```
 
 The prompt loaders are consolidated to three methods that return `error` and
@@ -350,7 +350,7 @@ g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
 ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 defer stop()
 
-g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 if err != nil {
 	log.Fatal(err)
 }
@@ -737,7 +737,7 @@ var m ai.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
 action, ok := m.(api.Action)
 
 // v2
-var m *genkit.Model = g.LookupModel("googleai/gemini-flash-latest")
+var m *genkit.Model = g.LookupModel("googlegenai/gemini-flash-latest")
 var act action.Any = m // no assertion needed
 ```
 
@@ -931,7 +931,7 @@ the replacement that the deprecation notice gave.
 | `anthropic.Model`, `(*compat_oai/anthropic.Anthropic).Model`, `(*openai.OpenAI).Model`, `(*compat_oai.OpenAICompatible).Model`, `googlegenai.GoogleAIModel`, `googlegenai.VertexAIModel` | `genkit.WithModelName("provider/id")`, the plugin's `ModelRef`, or `g.LookupModel` |
 | `(*openai.OpenAI).Embedder`, `(*compat_oai.OpenAICompatible).Embedder`, `googlegenai.GoogleAIEmbedder`, `googlegenai.VertexAIEmbedder` | `genkit.WithEmbedderName("provider/id")`, `openai.NewEmbedderRef`, or `g.LookupEmbedder` |
 | `anthropic.IsDefinedModel`, `(*compat_oai.OpenAICompatible).IsDefinedModel`, `IsDefinedEmbedder`, `(*googlegenai.GoogleAI).IsDefinedEmbedder`, `(*googlegenai.VertexAI).IsDefinedEmbedder` | Nothing. Configure capabilities through `Models` and `Embedders`. |
-| `googlegenai.GoogleAIModelRef(id, cfg)`, `googlegenai.VertexAIModelRef(id, cfg)` | `googlegenai.ModelRef("googleai/"+id, cfg)`, `googlegenai.ModelRef("vertexai/"+id, cfg)` |
+| `googlegenai.GoogleAIModelRef(id, cfg)`, `googlegenai.VertexAIModelRef(id, cfg)` | `googlegenai.ModelRef(id, cfg)` |
 | `openai.EmbedderRef` (struct) | `openai.NewEmbedderRef(id, cfg)` |
 | `(*compat_oai.OpenAICompatible).DefineModel(provider, id, opts)` | `NewModel(id, opts)`, which takes the provider from the plugin |
 | `(*compat_oai.OpenAICompatible).DefineEmbedder(provider, id, opts)` | `NewEmbedder(id, opts)` |
@@ -1302,15 +1302,57 @@ g.DefineFlow("getOrder", func(ctx context.Context, in OrderRequest) (*Order, err
 })
 ```
 
+## One `GoogleGenAI` plugin replaces `GoogleAI` and `VertexAI`
+
+`googlegenai.GoogleAI` (provider `"googleai"`) and `googlegenai.VertexAI`
+(provider `"vertexai"`) are replaced by a single `googlegenai.GoogleGenAI`
+plugin under the `"googlegenai"` provider prefix. Model and embedder names stay
+`"googlegenai/<id>"` on both backends. Client configuration delegates directly
+to `google.golang.org/genai.NewClient` via `ClientConfig *genai.ClientConfig`.
+
+```go
+// v1
+g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+// or:
+g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{ProjectID: "my-project", Location: "us-central1"}))
+
+// v2: Gemini Developer API (default, or Vertex AI via GOOGLE_GENAI_USE_ENTERPRISE=true)
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
+
+// v2: explicit Vertex AI via ClientConfig
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{
+	ClientConfig: &genai.ClientConfig{
+		Backend:  genai.BackendEnterprise,
+		Project:  "my-project", // optional: defaults to GOOGLE_CLOUD_PROJECT
+		Location: "global",     // optional: defaults to env, then "global"
+	},
+}))
+```
+
+- Replace `"googleai/<id>"` and `"vertexai/<id>"` model and embedder names
+  (including in `.prompt` files) with `"googlegenai/<id>"`.
+- Move v1 plugin fields (`APIKey`, `ProjectID`, `Location`, `Credentials`,
+  `APIVersion`, `BaseURL`, `Headers`, `HTTPClient`) into
+  `GoogleGenAI.ClientConfig` (`*genai.ClientConfig`).
+- `googlegenai.ModelRef`, `ImageModelRef`, `VideoModelRef`, and `EmbedderRef`
+  accept bare or `"googlegenai/"`-prefixed IDs, matching `anthropic.ModelRef`
+  and `openai.ModelRef`.
+- Calling a model or embedder only served by the other backend (such as Veo,
+  Imagen, tuned endpoints, or non-Gemini embedders on the Developer API; or
+  Gemma on Vertex AI) fails with `NOT_FOUND` before sending a request.
+- `googlegenai.GetModelOptions` and `googlegenai.GetEmbedderOptions` are
+  unexported; override capabilities through `GoogleGenAI.Models` and
+  `GoogleGenAI.Embedders`.
+
 ## Gemini models use the Interactions API
 
-The `googlegenai` plugins serve Gemini models through the
+The `googlegenai` plugin serves Gemini models through the
 [Interactions API](https://ai.google.dev/gemini-api/docs/interactions) on both
 Google AI and Vertex AI. Models the Interactions API does not serve stay on
 generateContent: older models such as `gemini-2.5-flash` and
 `gemini-3.5-flash`, TTS models, Gemma models, tuned Vertex AI endpoints, and
 Gemini image models on Vertex AI. The config type is still
-`genai.GenerateContentConfig`, and model names do not change.
+`genai.GenerateContentConfig`.
 
 The Interactions API cannot express some config fields. A request to an
 Interactions model that sets one fails with `INVALID_ARGUMENT` and names the
@@ -1330,8 +1372,10 @@ implements only that API, set `UseGenerateContent`:
 
 ```go
 // v2
-g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{
-	BaseURL:            "https://my-gateway.example.com",
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{
+	ClientConfig: &genai.ClientConfig{
+		HTTPOptions: genai.HTTPOptions{BaseURL: "https://my-gateway.example.com"},
+	},
 	UseGenerateContent: true,
 }))
 ```

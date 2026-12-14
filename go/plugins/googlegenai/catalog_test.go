@@ -24,6 +24,7 @@ import (
 
 	"genkit.dev/genkit/v2"
 	"genkit.dev/genkit/v2/action"
+	"google.golang.org/genai"
 )
 
 // useFakeADC points Application Default Credentials at a throwaway file.
@@ -73,15 +74,16 @@ func modelLabel(t *testing.T, a action.Any) string {
 // not promise, since resolving a name registers it and a later registration of
 // the same name would panic.
 func TestModelsOverrideReachesResolution(t *testing.T) {
+	t.Setenv("GOOGLE_GENAI_USE_ENTERPRISE", "")
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	const id = "gemini-not-yet-released"
-	ga := &GoogleAI{Models: map[string]genkit.ModelOptions{
+	p := &GoogleGenAI{Models: map[string]genkit.ModelOptions{
 		id: {Label: "Custom Gemini", Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	}}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(p))
 
-	m := g.LookupModel("googleai/" + id)
+	m := g.LookupModel("googlegenai/" + id)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
@@ -92,15 +94,16 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 
 // TestEmbeddersOverrideReachesResolution pins the same for embedders.
 func TestEmbeddersOverrideReachesResolution(t *testing.T) {
+	t.Setenv("GOOGLE_GENAI_USE_ENTERPRISE", "")
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
-	const id = "text-embedding-not-yet-released"
-	ga := &GoogleAI{Embedders: map[string]genkit.EmbedderOptions{
+	const id = "gemini-embedding-not-yet-released"
+	p := &GoogleGenAI{Embedders: map[string]genkit.EmbedderOptions{
 		id: {Label: "Custom Embedder", Dimensions: 256},
 	}}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(p))
 
-	e := g.LookupEmbedder("googleai/" + id)
+	e := g.LookupEmbedder("googlegenai/" + id)
 	if e == nil {
 		t.Fatal("LookupEmbedder() = nil, want the plugin to resolve the embedder")
 	}
@@ -120,15 +123,16 @@ func TestEmbeddersOverrideReachesResolution(t *testing.T) {
 // TestVeoOverrideReachesResolution pins that a background model is described
 // from the same entry, so Veo is not a hole in the config.
 func TestVeoOverrideReachesResolution(t *testing.T) {
+	t.Setenv("GOOGLE_GENAI_USE_ENTERPRISE", "")
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	const id = "veo-not-yet-released"
-	ga := &GoogleAI{Models: map[string]genkit.ModelOptions{
+	p := &GoogleGenAI{Models: map[string]genkit.ModelOptions{
 		id: {Label: "Custom Veo"},
 	}}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(p))
 
-	m := g.LookupBackgroundModel("googleai/" + id)
+	m := g.LookupBackgroundModel("googlegenai/" + id)
 	if m == nil {
 		t.Fatal("LookupBackgroundModel() = nil, want the plugin to resolve the background model")
 	}
@@ -137,21 +141,23 @@ func TestVeoOverrideReachesResolution(t *testing.T) {
 	}
 }
 
-// TestVertexAIOverrideReachesResolution pins that the second backend reads the
-// same config, since the two plugins share every resolution path.
-func TestVertexAIOverrideReachesResolution(t *testing.T) {
+// TestEnterpriseOverrideReachesResolution pins that the Enterprise backend
+// reads the same config, since both backends share every resolution path.
+func TestEnterpriseOverrideReachesResolution(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "test-project")
 	t.Setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
-	// The Vertex backend authenticates with ADC, not an API key.
 	useFakeADC(t)
 
 	const id = "gemini-not-yet-released"
-	v := &VertexAI{Models: map[string]genkit.ModelOptions{
-		id: {Label: "Custom Vertex Gemini"},
-	}}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(v))
+	p := &GoogleGenAI{
+		ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise},
+		Models: map[string]genkit.ModelOptions{
+			id: {Label: "Custom Vertex Gemini"},
+		},
+	}
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(p))
 
-	m := g.LookupModel("vertexai/" + id)
+	m := g.LookupModel("googlegenai/" + id)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
@@ -165,9 +171,9 @@ func TestVertexAIOverrideReachesResolution(t *testing.T) {
 // the model needs to accept a request at all.
 func TestCatalogOverlaysRatherThanReplaces(t *testing.T) {
 	const id = "gemini-flash-latest"
-	base := GetModelOptions(id, googleAIProvider)
+	base := getModelOptions(id, genai.BackendGeminiAPI)
 
-	c := catalog{provider: googleAIProvider, models: map[string]genkit.ModelOptions{
+	c := catalog{backend: genai.BackendGeminiAPI, models: map[string]genkit.ModelOptions{
 		id: {Label: "Custom Gemini"},
 	}}
 	got := c.modelOptions(id)
@@ -187,35 +193,38 @@ func TestCatalogOverlaysRatherThanReplaces(t *testing.T) {
 // nothing, so the fields are additive for every application that ignores them.
 func TestCatalogWithoutOverridesMatchesPlugin(t *testing.T) {
 	const id = "gemini-flash-latest"
-	c := catalog{provider: googleAIProvider}
+	c := catalog{backend: genai.BackendGeminiAPI}
 
-	if got, want := c.modelOptions(id), GetModelOptions(id, googleAIProvider); got.Label != want.Label {
+	if got, want := c.modelOptions(id), getModelOptions(id, genai.BackendGeminiAPI); got.Label != want.Label {
 		t.Errorf("modelOptions(%q).Label = %q, want %q", id, got.Label, want.Label)
 	}
-	const embedder = "text-embedding-004"
-	if got, want := c.embedderOptions(embedder), GetEmbedderOptions(embedder, googleAIProvider); got.Label != want.Label {
+	const embedder = "gemini-embedding-001"
+	if got, want := c.embedderOptions(embedder), getEmbedderOptions(embedder, genai.BackendGeminiAPI); got.Label != want.Label {
 		t.Errorf("embedderOptions(%q).Label = %q, want %q", embedder, got.Label, want.Label)
 	}
 }
 
 // TestOverrideKeysAcceptProviderPrefix pins that both spellings of a model ID
 // reach the same entry. Callers write the prefixed form everywhere else
-// (genkit.WithModelName("googleai/...")), and an ignored key is a silent no-op,
-// the worst way for a config map to fail.
+// (genkit.WithModelName("googlegenai/...")), and an ignored key is a silent
+// no-op, the worst way for a config map to fail.
 func TestOverrideKeysAcceptProviderPrefix(t *testing.T) {
-	for _, key := range []string{"gemini-flash-latest", "googleai/gemini-flash-latest"} {
-		ga := &GoogleAI{Models: map[string]genkit.ModelOptions{key: {Label: "custom"}}}
-		for _, id := range []string{"gemini-flash-latest", "googleai/gemini-flash-latest"} {
-			if got := ga.catalog().modelOptions(id).Label; got != "custom" {
+	for _, key := range []string{"gemini-flash-latest", "googlegenai/gemini-flash-latest"} {
+		p := &GoogleGenAI{Models: map[string]genkit.ModelOptions{key: {Label: "custom"}}}
+		for _, id := range []string{"gemini-flash-latest", "googlegenai/gemini-flash-latest"} {
+			if got := p.catalog().modelOptions(id).Label; got != "custom" {
 				t.Errorf("Models[%q] did not apply to %q: label = %q", key, id, got)
 			}
-			if !ga.catalog().modelOverridden(id) {
+			if !p.catalog().modelOverridden(id) {
 				t.Errorf("Models[%q] not reported as overriding %q", key, id)
 			}
 		}
 	}
-	v := &VertexAI{Embedders: map[string]genkit.EmbedderOptions{"vertexai/text-embedding-005": {Label: "custom"}}}
-	if got := v.catalog().embedderOptions("text-embedding-005").Label; got != "custom" {
+	p := &GoogleGenAI{
+		ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise},
+		Embedders:    map[string]genkit.EmbedderOptions{"googlegenai/text-embedding-005": {Label: "custom"}},
+	}
+	if got := p.catalog().embedderOptions("text-embedding-005").Label; got != "custom" {
 		t.Errorf("prefixed embedder key did not apply: label = %q", got)
 	}
 }

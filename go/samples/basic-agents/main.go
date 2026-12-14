@@ -85,7 +85,7 @@ import (
 // model is the default model shared by every agent in this sample. The pirate,
 // coder, and orchestrator agents reference it directly; the chef and banker
 // agents set the same model in their .prompt frontmatter.
-var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+var model = googlegenai.ModelRef("gemini-flash-latest", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelMedium},
 })
 
@@ -93,7 +93,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}), genkit.WithExperimental())
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -77,10 +77,7 @@ func configToMap(config any) map[string]any {
 // yields the request's own copy; the plugin passes that copy by pointer from
 // here down rather than copying the struct again at every hop.
 func newModel(client *genai.Client, id string, opts genkit.ModelOptions, interactions bool) *genkit.Model {
-	provider := googleAIProvider
-	if client.ClientConfig().Backend == genai.BackendVertexAI {
-		provider = vertexAIProvider
-	}
+	backend := client.ClientConfig().Backend
 
 	mt := ClassifyModel(id)
 	if opts.ConfigSchema == nil {
@@ -97,6 +94,9 @@ func newModel(client *genai.Client, id string, opts genkit.ModelOptions, interac
 	if mt == ModelTypeImagen {
 		return genkit.NewModel(action.NewName(provider, id), &opts,
 			func(ctx context.Context, input *genkit.ModelRequest, config genai.GenerateImagesConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+				if err := checkModelBackend(id, backend); err != nil {
+					return nil, err
+				}
 				return generateImage(ctx, client, id, input, &config, cb)
 			})
 	}
@@ -116,11 +116,14 @@ func newModel(client *genai.Client, id string, opts genkit.ModelOptions, interac
 
 	return genkit.NewModel(action.NewName(provider, id), &opts,
 		func(ctx context.Context, input *genkit.ModelRequest, config genai.GenerateContentConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			if err := checkModelBackend(id, backend); err != nil {
+				return nil, err
+			}
 			// A decision model fails before the media is downloaded. Only
 			// the Gemini API serves decisions, so only its models are
 			// pointed at the plugin that reaches them.
 			if name := modelID(id); isDecisionModel(name) {
-				if provider == googleAIProvider {
+				if backend == genai.BackendGeminiAPI {
 					return nil, status.Errorf(status.ErrInvalidArgument,
 						"%s is a decision model, which generateContent does not serve; register systemonex.GoogleAI() from genkit.dev/genkit/plugins/systemone/exp and use googleai-decisions/%s", id, name)
 				}
@@ -303,9 +306,9 @@ func generate(
 }
 
 // mergeCandidateMetadata folds the metadata of a streamed candidate into dst.
-// Content is accumulated separately by the caller. Citations accumulate
-// across chunks; every other field describes the response as a whole, so the
-// latest chunk that carries a value wins.
+// Content is accumulated separately by the caller. Citations and URL context
+// metadata accumulate across chunks; every other field describes the response
+// as a whole, so the latest chunk that carries a value wins.
 func mergeCandidateMetadata(dst, src *genai.Candidate) {
 	if src.FinishReason != "" {
 		dst.FinishReason = src.FinishReason
@@ -322,11 +325,14 @@ func mergeCandidateMetadata(dst, src *genai.Candidate) {
 	if src.LogprobsResult != nil {
 		dst.LogprobsResult = src.LogprobsResult
 	}
-	if src.GroundingMetadata != nil {
+	if hasGroundingMetadata(src.GroundingMetadata) {
 		dst.GroundingMetadata = src.GroundingMetadata
 	}
-	if src.URLContextMetadata != nil {
-		dst.URLContextMetadata = src.URLContextMetadata
+	if src.URLContextMetadata != nil && len(src.URLContextMetadata.URLMetadata) > 0 {
+		if dst.URLContextMetadata == nil {
+			dst.URLContextMetadata = &genai.URLContextMetadata{}
+		}
+		dst.URLContextMetadata.URLMetadata = append(dst.URLContextMetadata.URLMetadata, src.URLContextMetadata.URLMetadata...)
 	}
 	if len(src.SafetyRatings) > 0 {
 		dst.SafetyRatings = src.SafetyRatings
@@ -337,6 +343,49 @@ func mergeCandidateMetadata(dst, src *genai.Candidate) {
 		}
 		dst.CitationMetadata.Citations = append(dst.CitationMetadata.Citations, src.CitationMetadata.Citations...)
 	}
+}
+
+// hasGroundingMetadata reports whether g carries any populated field. The API
+// sometimes sends an empty {} when a grounding tool was enabled but unused.
+func hasGroundingMetadata(g *genai.GroundingMetadata) bool {
+	if g == nil {
+		return false
+	}
+	return len(g.ImageSearchQueries) > 0 ||
+		len(g.GroundingChunks) > 0 ||
+		len(g.GroundingSupports) > 0 ||
+		g.RetrievalMetadata != nil ||
+		g.SearchEntryPoint != nil ||
+		len(g.WebSearchQueries) > 0 ||
+		g.GoogleMapsWidgetContextToken != "" ||
+		len(g.RetrievalQueries) > 0 ||
+		len(g.SourceFlaggingUris) > 0
+}
+
+// candidateMetadata promotes non-empty grounding, URL context, citation, and
+// safety data from cand onto Message.Metadata so callers do not have to unpack
+// Response.Raw. Returns nil when cand carries none of those fields.
+func candidateMetadata(cand *genai.Candidate) map[string]any {
+	var md map[string]any
+	set := func(key string, val any) {
+		if md == nil {
+			md = make(map[string]any)
+		}
+		md[key] = val
+	}
+	if hasGroundingMetadata(cand.GroundingMetadata) {
+		set("grounding", cand.GroundingMetadata)
+	}
+	if cand.URLContextMetadata != nil && len(cand.URLContextMetadata.URLMetadata) > 0 {
+		set("urlContext", cand.URLContextMetadata)
+	}
+	if cand.CitationMetadata != nil && len(cand.CitationMetadata.Citations) > 0 {
+		set("citations", cand.CitationMetadata.Citations)
+	}
+	if len(cand.SafetyRatings) > 0 {
+		set("safetyRatings", cand.SafetyRatings)
+	}
+	return md
 }
 
 // toGeminiContents converts non-system messages to a slice of
@@ -608,7 +657,7 @@ func translateCandidate(cand *genai.Candidate) (*genkit.ModelResponse, error) {
 	}
 
 	m.FinishMessage = cand.FinishMessage
-	msg := &genkit.Message{}
+	msg := &genkit.Message{Metadata: candidateMetadata(cand)}
 	if cand.Content == nil {
 		// Candidates terminated before producing content (safety blocks and
 		// other early terminations) arrive without Content. Return them as a

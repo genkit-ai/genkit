@@ -317,10 +317,10 @@ const model = "googleai-decisions/gemini-decision-1"
 // heavy one thinks before it answers and costs accordingly, which is what
 // the decision in front of it is for.
 var (
-	liteModel = googlegenai.ModelRef("googleai/gemini-flash-lite-latest", &genai.GenerateContentConfig{
+	liteModel = googlegenai.ModelRef("gemini-flash-lite-latest", &genai.GenerateContentConfig{
 		ThinkingConfig: &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelMinimal},
 	})
-	proModel = googlegenai.ModelRef("googleai/gemini-pro-latest", &genai.GenerateContentConfig{
+	proModel = googlegenai.ModelRef("gemini-pro-latest", &genai.GenerateContentConfig{
 		ThinkingConfig: &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelHigh},
 	})
 )
@@ -333,7 +333,7 @@ func main() {
 	// questions and the answers are the same on any other server that speaks
 	// System One; only the plugin and the model name differ.
 	g, err := genkit.Init(ctx,
-		genkit.WithPlugins(systemonex.GoogleAI(), &googlegenai.GoogleAI{}),
+		genkit.WithPlugins(systemonex.GoogleAI(), &googlegenai.GoogleGenAI{}),
 		genkit.WithPromptFS(promptsFS),
 	)
 	if err != nil {

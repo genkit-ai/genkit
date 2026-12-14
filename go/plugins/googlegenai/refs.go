@@ -4,38 +4,49 @@
 package googlegenai
 
 import (
+	"strings"
+
 	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 	"google.golang.org/genai"
 )
+
+// actionName qualifies id under the "googlegenai" provider prefix, accepting
+// id bare or already prefixed (e.g. "gemini-flash-latest" or
+// "googlegenai/gemini-flash-latest").
+func actionName(id string) string {
+	return action.NewName(provider, strings.TrimPrefix(id, provider+"/"))
+}
 
 // --- Gemini (text generation) ---
 
 // ModelRef creates a ModelRef for a Gemini model.
-// The name should include provider prefix (e.g., "googleai/gemini-flash-latest").
-func ModelRef(name string, config *genai.GenerateContentConfig) genkit.ModelRef {
-	return genkit.NewModelRef(name, config)
+// id may be bare or carry the "googlegenai/" prefix (e.g.
+// "gemini-flash-latest" or "googlegenai/gemini-flash-latest").
+func ModelRef(id string, config *genai.GenerateContentConfig) genkit.ModelRef {
+	return genkit.NewModelRef(actionName(id), config)
 }
 
 // --- Image generation (Imagen) ---
 
-// ImageModelRef creates a ModelRef for an image generation model.
-// The name should include provider prefix (e.g., "googleai/imagen-4.0-generate-001").
-func ImageModelRef(name string, config *genai.GenerateImagesConfig) genkit.ModelRef {
-	return genkit.NewModelRef(name, config)
+// ImageModelRef creates a ModelRef for an Imagen image generation model.
+// id may be bare or carry the "googlegenai/" prefix.
+func ImageModelRef(id string, config *genai.GenerateImagesConfig) genkit.ModelRef {
+	return genkit.NewModelRef(actionName(id), config)
 }
 
 // --- Video generation (Veo) ---
 
-// VideoModelRef creates a ModelRef for a video generation model.
-// The name should include provider prefix (e.g., "vertexai/veo-3.1-generate-001").
-func VideoModelRef(name string, config *genai.GenerateVideosConfig) genkit.ModelRef {
-	return genkit.NewModelRef(name, config)
+// VideoModelRef creates a ModelRef for a Veo video generation model.
+// id may be bare or carry the "googlegenai/" prefix.
+func VideoModelRef(id string, config *genai.GenerateVideosConfig) genkit.ModelRef {
+	return genkit.NewModelRef(actionName(id), config)
 }
 
 // --- Embedders ---
 
 // EmbedderRef creates an EmbedderRef for an embedding model.
-// The name should include provider prefix (e.g., "googleai/text-embedding-004").
-func EmbedderRef(name string, config *genai.EmbedContentConfig) genkit.EmbedderRef {
-	return genkit.NewEmbedderRef(name, config)
+// id may be bare or carry the "googlegenai/" prefix.
+func EmbedderRef(id string, config *genai.EmbedContentConfig) genkit.EmbedderRef {
+	return genkit.NewEmbedderRef(actionName(id), config)
 }

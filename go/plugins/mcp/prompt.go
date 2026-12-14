@@ -102,7 +102,7 @@ func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]str
 // Arguments that are not strings are passed as their JSON encoding.
 //
 //	g.DefinePrompt[map[string]any]("review",
-//		genkit.WithModelName("googleai/gemini-flash-latest"),
+//		genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //		genkit.WithMessagesFn(github.PromptMessages("code_review")),
 //	)
 func (c *Client) PromptMessages(name string) func(context.Context, map[string]any) ([]*genkit.Message, error) {

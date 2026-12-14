@@ -141,8 +141,7 @@ func DeriveProviderName(prefix string) string {
 	switch strings.ToLower(prefix) {
 	case "":
 		return ""
-	case "googleai", "google-genai", "google_genai":
-		// Gemini API (AI Studio), distinct from Vertex AI.
+	case "googlegenai", "googleai", "google-genai", "google_genai":
 		return ProviderGCPGemini
 	case "vertexai", "vertex-ai", "vertex_ai":
 		return ProviderGCPVertexAI

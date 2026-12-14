@@ -175,7 +175,7 @@ type CompressionSummarizer struct {
 //	            DedupeToolResponses:   &middlewarex.CompressionDedupe{},
 //	            TruncateToolResponses: &middlewarex.CompressionToolTruncation{MaxChars: 2000},
 //	            Summarize: &middlewarex.CompressionSummarizer{
-//	                Model: googlegenai.ModelRef("googleai/gemini-flash-lite-latest", nil),
+//	                Model: googlegenai.ModelRef("gemini-flash-lite-latest", nil),
 //	            },
 //	        },
 //	        &middleware.Retry{},

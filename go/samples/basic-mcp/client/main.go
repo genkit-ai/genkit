@@ -98,8 +98,8 @@ func main() {
 	// The Google AI plugin reads GEMINI_API_KEY or GOOGLE_API_KEY.
 	// Closing g stops the MCP server processes started by mcpPlugin.
 	g, err := genkit.Init(ctx,
-		genkit.WithPlugins(&googlegenai.GoogleAI{}, mcpPlugin),
-		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{}, mcpPlugin),
+		genkit.WithDefaultModelName("googlegenai/gemini-flash-latest"),
 	)
 	if err != nil {
 		log.Fatal(err)

@@ -181,6 +181,13 @@ func TestToInteractionRequestOutputAndTools(t *testing.T) {
 			t.Errorf("%s mismatch (-want +got):\n%s", k, diff)
 		}
 	}
+
+	xhigh := requestJSON(t, input, &genai.GenerateContentConfig{
+		ThinkingConfig: &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelXhigh},
+	})
+	if diff := cmp.Diff(map[string]any{"thinking_level": "xhigh"}, xhigh["generation_config"]); diff != "" {
+		t.Errorf("xhigh generation_config mismatch (-want +got):\n%s", diff)
+	}
 }
 
 func TestToInteractionRequestMultipartToolResponse(t *testing.T) {

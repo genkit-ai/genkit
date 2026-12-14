@@ -25,6 +25,7 @@ import (
 
 	"genkit.dev/genkit/plugins/googlegenai"
 	"genkit.dev/genkit/v2"
+	"google.golang.org/genai"
 )
 
 // menuItem is the data model for an item on the menu.
@@ -62,13 +63,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{
+		ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise},
+	}))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer g.Close()
 
-	model := g.LookupModel("vertexai/gemini-flash-latest")
+	model := g.LookupModel("googlegenai/gemini-flash-latest")
 
 	if err := setup01(g, model); err != nil {
 		log.Fatal(err)

@@ -76,7 +76,7 @@ type AskRequest struct {
 
 // model is shared by every flow below, so switching models or thinking levels
 // for the whole sample is a one-line change.
-var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+var model = googlegenai.ModelRef("gemini-flash-latest", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMedium,
 	},
@@ -87,7 +87,7 @@ func main() {
 
 	// Registering the Middleware plugin exposes the built-in middleware
 	// (Skills, Filesystem, Retry, Fallback, ...) to the Dev UI.
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}, &middleware.Middleware{}))
 	if err != nil {
 		log.Fatal(err)
 	}

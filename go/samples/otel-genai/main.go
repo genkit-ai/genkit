@@ -62,7 +62,7 @@ func main() {
 		EmitToolSpans:        true,
 	}))
 
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func main() {
 	// One-shot generate: produces a gen_ai chat span (plus its enclosing
 	// generate span) that you can inspect in Jaeger or the Dev UI. The deferred
 	// shutdown flushes it before exit.
-	resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+	resp, err := g.Generate(ctx, genkit.WithModelName("googlegenai/gemini-flash-latest"),
 		genkit.WithPrompt("Tell me a short, clean joke about OpenTelemetry."))
 	if err != nil {
 		log.Fatalf("failed to generate joke: %v", err)

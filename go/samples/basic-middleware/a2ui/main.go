@@ -83,7 +83,7 @@ func main() {
 	// optional (it surfaces the middleware in the Dev UI); the middleware works
 	// via genkit.WithUse regardless.
 	g, err := genkit.Init(ctx,
-		genkit.WithPlugins(&googlegenai.GoogleAI{}, &a2uix.A2UI{}),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{}, &a2uix.A2UI{}),
 		genkit.WithExperimental(),
 	)
 	if err != nil {
@@ -121,7 +121,7 @@ func main() {
 	// only needs to pass a session id (remoteAgent handles that for it).
 	uiAgent := genkitx.DefineAgent(g, "uiAgent",
 		genkitx.InlinePrompt{
-			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithSystem(`You are a helpful assistant that can render rich UI.
 Prefer rendering an A2UI surface whenever a result is clearer shown than told —
 for example weather, comparisons, lists, forms, or anything interactive. Keep any

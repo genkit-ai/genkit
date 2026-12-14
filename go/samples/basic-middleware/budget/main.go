@@ -76,8 +76,8 @@ func main() {
 	// Registering the experimental Middleware plugin exposes Budget to the
 	// Dev UI.
 	g, err := genkit.Init(ctx,
-		genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}),
-		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{}, &middlewarex.Middleware{}),
+		genkit.WithDefaultModelName("googlegenai/gemini-flash-latest"),
 	)
 	if err != nil {
 		log.Fatal(err)

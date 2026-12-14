@@ -46,7 +46,7 @@ func main() {
 
 	// Initialize Genkit with plugins
 	g, err := genkit.Init(ctx, genkit.WithPlugins(
-		&googlegenai.GoogleAI{},
+		&googlegenai.GoogleGenAI{},
 	))
 	if err != nil {
 		log.Fatal(err)
@@ -70,7 +70,7 @@ func main() {
 			topic = "artificial intelligence"
 		}
 
-		searchResp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+		searchResp, err := g.Generate(ctx, genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithTools(searchTool),
 			genkit.WithConfig(&genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.7),
@@ -94,7 +94,7 @@ func main() {
 			prompt = "Describe what you see in this image"
 		}
 
-		resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+		resp, err := g.Generate(ctx, genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithMessages(
 				genkit.NewUserMessage(
 					genkit.NewTextPart(prompt),
@@ -115,7 +115,7 @@ func main() {
 		results := make(map[string]string)
 
 		for _, topic := range topics {
-			resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+			resp, err := g.Generate(ctx, genkit.WithModelName("googlegenai/gemini-flash-latest"),
 				genkit.WithConfig(&genai.GenerateContentConfig{
 					Temperature: genai.Ptr[float32](0.8),
 				}),

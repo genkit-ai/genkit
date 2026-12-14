@@ -67,7 +67,7 @@ func main() {
 	}
 	defer researcherStdin.Close()
 
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}), genkit.WithExperimental())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func main() {
 
 	orchestrator := genkitx.DefineAgent(g, "orchestrator",
 		genkitx.InlinePrompt{
-			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithSystem("You are a planning assistant. When a question has several parts, " +
 				"give each part to the researcher as its own task, all of them in the background " +
 				"in one turn, then wait for every task and combine the answers into one reply. " +

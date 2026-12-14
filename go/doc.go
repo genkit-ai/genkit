@@ -29,8 +29,8 @@ Initialize Genkit with a plugin and generate text:
 
 	ctx := context.Background()
 	g, err := genkit.Init(ctx,
-		genkit.WithPlugins(&googlegenai.GoogleAI{}),
-		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{}),
+		genkit.WithDefaultModelName("googlegenai/gemini-flash-latest"),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -52,7 +52,7 @@ AI, Anthropic, or Ollama. Reference a model by name with [WithModelName] or
 with a typed ref via [WithModel]:
 
 	resp, err := g.Generate(ctx,
-		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithModelName("googlegenai/gemini-flash-latest"),
 		genkit.WithPrompt("Explain quantum computing in simple terms"),
 	)
 
@@ -364,8 +364,8 @@ compat_oai (OpenAI-compatible APIs), and mcp:
 
 	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(
-			&googlegenai.GoogleAI{},
-			&googlegenai.VertexAI{ProjectID: "my-project"},
+			&googlegenai.GoogleGenAI{},
+			&anthropic.Anthropic{},
 		),
 	)
 

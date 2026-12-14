@@ -27,25 +27,43 @@ import (
 	"google.golang.org/genai"
 )
 
-// TestListActionsVeoByBackend pins that the Gemini API listing offers no Veo
-// action, since that backend no longer serves Veo, while Vertex AI keeps its
-// Veo models.
-func TestListActionsVeoByBackend(t *testing.T) {
+// TestListActionsByBackend pins that ListActions names every action under
+// "googlegenai/" and filters out models and embedders the active backend does
+// not serve.
+func TestListActionsByBackend(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"models":[{"name":"models/veo-3.1-generate-001"},{"name":"models/gemini-flash-latest"}]}`)
+		fmt.Fprint(w, `{"models":[
+			{"name":"models/veo-3.1-generate-001"},
+			{"name":"models/imagen-4.0-generate-001"},
+			{"name":"models/gemma-3-27b-it"},
+			{"name":"models/gemini-flash-latest"},
+			{"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]},
+			{"name":"models/text-embedding-005","supportedGenerationMethods":["embedContent"]}
+		]}`)
 	}))
 	t.Cleanup(srv.Close)
 
 	for _, tc := range []struct {
-		backend  genai.Backend
-		provider string
-		wantVeo  bool
+		name    string
+		backend genai.Backend
+		want    []string
+		absent  []string
 	}{
-		{genai.BackendGeminiAPI, googleAIProvider, false},
-		{genai.BackendVertexAI, vertexAIProvider, true},
+		{
+			name:    "developer",
+			backend: genai.BackendGeminiAPI,
+			want:    []string{"googlegenai/gemini-flash-latest", "googlegenai/gemma-3-27b-it", "googlegenai/gemini-embedding-001"},
+			absent:  []string{"veo-3.1-generate-001", "imagen-4.0-generate-001", "text-embedding-005"},
+		},
+		{
+			name:    "enterprise",
+			backend: genai.BackendVertexAI,
+			want:    []string{"googlegenai/gemini-flash-latest", "googlegenai/veo-3.1-generate-001", "googlegenai/imagen-4.0-generate-001", "googlegenai/gemini-embedding-001", "googlegenai/text-embedding-005"},
+			absent:  []string{"gemma-3-27b-it"},
+		},
 	} {
-		t.Run(tc.provider, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			client, err := genai.NewClient(t.Context(), &genai.ClientConfig{
 				Backend:     tc.backend,
 				APIKey:      "test-key",
@@ -55,7 +73,7 @@ func TestListActionsVeoByBackend(t *testing.T) {
 				t.Fatalf("genai.NewClient: %v", err)
 			}
 
-			descs, err := listActions(t.Context(), client, catalog{provider: tc.provider})
+			descs, err := listActions(t.Context(), client, catalog{backend: tc.backend})
 			if err != nil {
 				t.Fatalf("listActions: %v", err)
 			}
@@ -63,11 +81,15 @@ func TestListActionsVeoByBackend(t *testing.T) {
 			for _, d := range descs {
 				names = append(names, d.Name)
 			}
-			if !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, "gemini-flash-latest") }) {
-				t.Fatalf("listActions() = %v, want the Gemini model listed", names)
+			for _, w := range tc.want {
+				if !slices.Contains(names, w) {
+					t.Errorf("listActions() = %v, missing %q", names, w)
+				}
 			}
-			if gotVeo := slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, "veo") }); gotVeo != tc.wantVeo {
-				t.Errorf("listActions() = %v, Veo listed = %t, want %t", names, gotVeo, tc.wantVeo)
+			for _, a := range tc.absent {
+				if slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, a) }) {
+					t.Errorf("listActions() = %v, unexpectedly includes %q", names, a)
+				}
 			}
 		})
 	}

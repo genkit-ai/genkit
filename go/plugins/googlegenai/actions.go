@@ -9,17 +9,19 @@ import (
 	"strings"
 
 	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
-// ListActions lists all the actions supported by the Google AI plugin.
-func (ga *GoogleAI) ListActions(ctx context.Context) ([]action.Desc, error) {
-	return listActions(ctx, ga.gclient, ga.catalog())
-}
-
-// ListActions lists all the actions supported by the Vertex AI plugin.
-func (v *VertexAI) ListActions(ctx context.Context) ([]action.Desc, error) {
-	return listActions(ctx, v.gclient, v.catalog())
+// ListActions lists all the actions supported by the active backend.
+func (p *GoogleGenAI) ListActions(ctx context.Context) ([]action.Desc, error) {
+	p.mu.Lock()
+	client, initted, c := p.gclient, p.initted, p.catalogLocked()
+	p.mu.Unlock()
+	if !initted {
+		return nil, status.Errorf(status.ErrFailedPrecondition, "GoogleGenAI plugin not initialized")
+	}
+	return listActions(ctx, client, c)
 }
 
 // listActions is the shared implementation for listing actions.
@@ -29,24 +31,30 @@ func listActions(ctx context.Context, client *genai.Client, c catalog) ([]action
 		return nil, err
 	}
 
+	backend := client.ClientConfig().Backend
 	actions := []action.Desc{}
 
-	// Gemini and Imagen models
+	// Gemini and Imagen models, omitting models the active backend does not serve.
 	for _, name := range slices.Concat(models.gemini, models.imagen) {
+		if checkModelBackend(name, backend) != nil {
+			continue
+		}
 		actions = append(actions, newModel(client, name, c.modelOptions(name), c.usesInteractions(name)).Desc())
 	}
 
-	// Veo models (background models). The Gemini API no longer serves Veo, so
-	// a listing from it offers none even while it still names some.
-	if client.ClientConfig().Backend == genai.BackendGeminiAPI {
-		models.veo = nil
-	}
+	// Veo models (background models), Vertex AI only.
 	for _, name := range models.veo {
+		if checkModelBackend(name, backend) != nil {
+			continue
+		}
 		actions = append(actions, newVeoModel(client, name, c.modelOptions(name)).Desc())
 	}
 
-	// Embedders
+	// Embedders, omitting embedders the active backend does not serve.
 	for _, name := range models.embedders {
+		if checkEmbedderBackend(name, backend) != nil {
+			continue
+		}
 		opts := c.embedderOptions(name)
 		actions = append(actions, newEmbedder(client, name, &opts).Desc())
 	}
@@ -55,13 +63,14 @@ func listActions(ctx context.Context, client *genai.Client, c catalog) ([]action
 }
 
 // ResolveAction resolves an action with the given ID.
-func (ga *GoogleAI) ResolveAction(atype action.Type, id string) action.Any {
-	return resolveAction(ga.gclient, ga.catalog(), atype, id)
-}
-
-// ResolveAction resolves an action with the given ID.
-func (v *VertexAI) ResolveAction(atype action.Type, id string) action.Any {
-	return resolveAction(v.gclient, v.catalog(), atype, id)
+func (p *GoogleGenAI) ResolveAction(atype action.Type, id string) action.Any {
+	p.mu.Lock()
+	client, initted, c := p.gclient, p.initted, p.catalogLocked()
+	p.mu.Unlock()
+	if !initted {
+		return nil
+	}
+	return resolveAction(client, c, atype, id)
 }
 
 // resolveAction is the shared implementation for resolving actions.
@@ -98,4 +107,49 @@ func resolveAction(client *genai.Client, c catalog, atype action.Type, id string
 	}
 
 	return nil
+}
+
+// checkModelBackend rejects model families that only the other backend serves
+// with NOT_FOUND before any request is sent.
+func checkModelBackend(id string, backend genai.Backend) error {
+	mt := ClassifyModel(id)
+	bare := modelID(id)
+	if backend != genai.BackendVertexAI {
+		if mt == ModelTypeVeo || mt == ModelTypeImagen || isTunedGeminiName(id) || bare == "lyria-002" {
+			return errEnterpriseOnlyModel(id)
+		}
+		return nil
+	}
+	if strings.HasPrefix(bare, "gemma") || strings.Contains(bare, "-transcribe") || strings.HasPrefix(bare, "antigravity") {
+		return errDeveloperOnlyModel(id)
+	}
+	return nil
+}
+
+// checkEmbedderBackend rejects embedders that only Vertex AI serves when the
+// Gemini Developer API is active. The Gemini Developer API only serves
+// gemini-embedding-* embedders.
+func checkEmbedderBackend(id string, backend genai.Backend) error {
+	if backend != genai.BackendVertexAI && !isDeveloperEmbedder(id) {
+		return status.Errorf(status.ErrNotFound,
+			"%s/%s is only available on Vertex AI; set ClientConfig.Backend to genai.BackendEnterprise (or GOOGLE_GENAI_USE_ENTERPRISE=true)",
+			provider, id)
+	}
+	return nil
+}
+
+func isDeveloperEmbedder(id string) bool {
+	return strings.HasPrefix(modelID(id), "gemini-embedding-")
+}
+
+func errEnterpriseOnlyModel(id string) error {
+	return status.Errorf(status.ErrNotFound,
+		"%s/%s is only available on Vertex AI; set ClientConfig.Backend to genai.BackendEnterprise (or GOOGLE_GENAI_USE_ENTERPRISE=true)",
+		provider, id)
+}
+
+func errDeveloperOnlyModel(id string) error {
+	return status.Errorf(status.ErrNotFound,
+		"%s/%s is only available on the Gemini Developer API; use genai.BackendGeminiAPI (and unset GOOGLE_GENAI_USE_ENTERPRISE)",
+		provider, id)
 }

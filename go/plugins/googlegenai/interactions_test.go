@@ -210,8 +210,8 @@ func TestWrapInteractionsError(t *testing.T) {
 }
 
 func TestUsesInteractions(t *testing.T) {
-	google := catalog{provider: googleAIProvider}
-	vertex := catalog{provider: vertexAIProvider}
+	google := catalog{backend: genai.BackendGeminiAPI}
+	vertex := catalog{backend: genai.BackendVertexAI}
 	tests := []struct {
 		c    catalog
 		id   string
@@ -230,11 +230,11 @@ func TestUsesInteractions(t *testing.T) {
 		{google, "gemini-nano-banana-2.1", true},
 		{vertex, "gemini-nano-banana-2.1", false},
 		{vertex, "endpoints/123", false},
-		{catalog{provider: googleAIProvider, useGenerateContent: true}, "gemini-3.8-flash", false},
+		{catalog{backend: genai.BackendGeminiAPI, useGenerateContent: true}, "gemini-3.8-flash", false},
 	}
 	for _, tc := range tests {
 		if got := tc.c.usesInteractions(tc.id); got != tc.want {
-			t.Errorf("%s usesInteractions(%q) = %v, want %v", tc.c.provider, tc.id, got, tc.want)
+			t.Errorf("%v usesInteractions(%q) = %v, want %v", tc.c.backend, tc.id, got, tc.want)
 		}
 	}
 }
@@ -243,7 +243,7 @@ func TestUsesInteractions(t *testing.T) {
 // since a JSON response format makes the model loop on its tools.
 func TestNewModelInteractionsConstrainedNoTools(t *testing.T) {
 	client := testClient(t)
-	opts := GetModelOptions("gemini-3.8-flash", googleAIProvider)
+	opts := getModelOptions("gemini-3.8-flash", genai.BackendGeminiAPI)
 	supports := func(interactions bool) genkit.ConstrainedSupport {
 		desc := newModel(client, "gemini-3.8-flash", opts, interactions).Desc()
 		m, _ := desc.Metadata["model"].(map[string]any)
@@ -289,5 +289,31 @@ func TestGenerateInteractionLabelsOnGoogleAI(t *testing.T) {
 	_, err = generateInteraction(ctx, client, "gemini-3.8-flash", input, &genai.GenerateContentConfig{Labels: map[string]string{"team": "a"}}, nil)
 	if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "Labels") {
 		t.Errorf("generateInteraction() error = %v, want INVALID_ARGUMENT naming Labels", err)
+	}
+}
+
+func TestFromInteractionTextAnnotations(t *testing.T) {
+	in := decodeInteraction(t, `{
+		"id": "int_ann",
+		"status": "completed",
+		"steps": [{
+			"type": "model_output",
+			"content": [{
+				"type": "text",
+				"text": "Genkit is open source.",
+				"annotations": [{"type": "url_citation", "url": "https://genkit.dev", "title": "Genkit", "start_index": 0, "end_index": 6}]
+			}]
+		}]
+	}`)
+	r, err := fromInteraction(in, typedSteps(in.Steps))
+	if err != nil {
+		t.Fatalf("fromInteraction() error = %v", err)
+	}
+	if len(r.Message.Content) != 1 {
+		t.Fatalf("len(content) = %d, want 1", len(r.Message.Content))
+	}
+	anns, ok := r.Message.Content[0].Metadata["annotations"].([]gi.Annotation)
+	if !ok || len(anns) != 1 || anns[0].URLCitation == nil || anns[0].URLCitation.URL == nil || *anns[0].URLCitation.URL != "https://genkit.dev" {
+		t.Errorf("annotations = %#v, want url_citation for https://genkit.dev", r.Message.Content[0].Metadata["annotations"])
 	}
 }

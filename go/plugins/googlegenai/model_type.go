@@ -22,25 +22,28 @@ const (
 	ModelTypeEmbedder           // Embedding models (*embedding*)
 )
 
-// ClassifyModel determines the model type from its name.
+// ClassifyModel determines the model type from its name, whether bare or
+// resource-qualified (for example, "models/imagen-4.0-generate-001").
 // This is the single source of truth for model type classification.
 func ClassifyModel(name string) ModelType {
+	if isTunedGeminiName(name) {
+		// Vertex tuned Gemini models, addressed either by `endpoints/ID` or a
+		// full `projects/.../endpoints/ID` path. They speak the Gemini
+		// generateContent protocol, so dispatch them as Gemini.
+		return ModelTypeGemini
+	}
+	bare := modelID(name)
 	switch {
-	case strings.HasPrefix(name, "veo"):
+	case strings.HasPrefix(bare, "veo"):
 		return ModelTypeVeo
-	case strings.HasPrefix(name, "imagen"), strings.HasPrefix(name, "image"):
+	case strings.HasPrefix(bare, "imagen"), strings.HasPrefix(bare, "image"):
 		return ModelTypeImagen
-	case strings.Contains(name, "embedding"):
+	case strings.Contains(bare, "embedding"):
 		// Covers: text-embedding-*, embedding-*, textembedding-*,
 		// multimodalembedding, gemini-embedding-*. Checked before the gemini
 		// prefix so gemini-embedding-* classifies as an embedder, not a model.
 		return ModelTypeEmbedder
-	case strings.HasPrefix(name, "gemini"), strings.HasPrefix(name, "gemma"):
-		return ModelTypeGemini
-	case isTunedGeminiName(name):
-		// Vertex tuned Gemini models, addressed either by `endpoints/ID` or a
-		// full `projects/.../endpoints/ID` path. They speak the Gemini
-		// generateContent protocol, so dispatch them as Gemini.
+	case strings.HasPrefix(bare, "gemini"), strings.HasPrefix(bare, "gemma"):
 		return ModelTypeGemini
 	default:
 		return ModelTypeUnknown

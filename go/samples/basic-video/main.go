@@ -82,7 +82,7 @@ const (
 //
 // With no OutputGCSURI in the config, Vertex AI returns the video's bytes in
 // the operation itself, so there is nothing to download afterwards.
-var videoModel = googlegenai.VideoModelRef("vertexai/veo-3.1-fast-generate-001", &genai.GenerateVideosConfig{
+var videoModel = googlegenai.VideoModelRef("veo-3.1-fast-generate-001", &genai.GenerateVideosConfig{
 	NumberOfVideos:  1,
 	AspectRatio:     "16:9",
 	DurationSeconds: genai.Ptr(int32(4)),
@@ -119,7 +119,9 @@ func main() {
 	// The Vertex AI plugin reads the project and location from
 	// GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION, and authenticates with
 	// Application Default Credentials.
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{
+		ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise},
+	}))
 	if err != nil {
 		log.Fatal(err)
 	}

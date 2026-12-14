@@ -24,7 +24,7 @@
 //	g, err := genkit.Init(ctx,
 //		genkit.WithPlugins(
 //			&firebase.Firebase{ProjectId: "my-project"},
-//			&googlegenai.GoogleAI{},
+//			&googlegenai.GoogleGenAI{},
 //		),
 //		genkit.WithExperimental(),
 //	)
@@ -37,7 +37,7 @@
 //
 //	agent := genkitx.DefineAgent(g, "assistant",
 //		genkitx.InlinePrompt{
-//			genkit.WithModelName("googleai/gemini-flash-latest"),
+//			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //			genkit.WithSystem("You are a helpful assistant."),
 //		},
 //		genkitx.WithSessionStore(store),

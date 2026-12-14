@@ -127,7 +127,7 @@ type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 //
 //	capitalPrompt := g.DefinePrompt[GeoInput]("findCapital",
 //		genkit.WithDescription("Finds the capital of a country."),
-//		genkit.WithModelName("googleai/gemini-flash-latest"),
+//		genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //		genkit.WithSystem("You are a helpful geography assistant."),
 //		genkit.WithPrompt("What is the capital of {{country}}?"),
 //	)
@@ -159,7 +159,7 @@ func (g *Genkit) DefinePrompt[In any](name string, opts ...PromptOption) *TextPr
 //	}
 //
 //	capitalPrompt := g.DefineDataPrompt[GeoInput, GeoOutput]("findCapital",
-//		genkit.WithModelName("googleai/gemini-flash-latest"),
+//		genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //		genkit.WithSystem("You are a helpful geography assistant."),
 //		genkit.WithPrompt("What is the capital of {{country}}?"),
 //	)
@@ -1327,7 +1327,7 @@ func registerPromptFallback(g *Genkit, name, shortName string) {
 // Example:
 //
 //	promptSource := `---
-//	model: googleai/gemini-flash-latest
+//	model: googlegenai/gemini-flash-latest
 //	input:
 //	  schema:
 //	    name: string

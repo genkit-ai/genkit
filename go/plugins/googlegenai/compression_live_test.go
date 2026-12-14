@@ -33,6 +33,7 @@ import (
 	middlewarex "genkit.dev/genkit/v2/middleware/exp"
 	"genkit.dev/genkit/v2/tool"
 	gocmp "github.com/google/go-cmp/cmp"
+	"google.golang.org/genai"
 )
 
 // TestContextCompressionLive runs the context compression middleware against
@@ -42,8 +43,8 @@ import (
 // To run: GEMINI_API_KEY=... go test -run TestContextCompressionLive -v
 
 const (
-	liveModel      = "googleai/gemini-3.5-flash"
-	liveSummarizer = "googleai/gemini-3.5-flash-lite"
+	liveModel      = "googlegenai/gemini-3.5-flash"
+	liveSummarizer = "googlegenai/gemini-3.5-flash-lite"
 )
 
 // viewRecorder records the messages each model call receives. Listed after
@@ -119,7 +120,7 @@ func TestContextCompressionLive(t *testing.T) {
 		t.Skip("set GEMINI_API_KEY or GOOGLE_API_KEY to run the live test")
 	}
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: apiKey}}))
 
 	searchReports := g.DefineTool("searchReports", "Searches for report IDs about a topic.",
 		func(ctx context.Context, in struct {
@@ -277,7 +278,7 @@ func TestContextCompressionLive(t *testing.T) {
 	t.Run("agent turns compress across the session", func(t *testing.T) {
 		// An inline middleware cannot ride in a prompt, whose rendered options
 		// must encode as JSON, so the session's messages show the compression.
-		ag := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}), genkit.WithExperimental())
+		ag := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: apiKey}}), genkit.WithExperimental())
 		agent := genkitx.DefineAgent(ag, "notes",
 			genkitx.InlinePrompt{
 				genkit.WithModelName(liveModel),
