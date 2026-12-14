@@ -9,5 +9,5 @@ This document defines module, documentation, and testing conventions for contrib
 
 ## 2. Testing & Verification
 
-- **Unit tests (`tests/*_test.ts`)**: Whenever creating, modifying, fixing, or reviewing unit tests in `js/`, read and follow the `ts-testing` skill (`../.agents/skills/ts-testing/SKILL.md`) first. Check the package's `package.json` `test` script to match its runner (`node:test` vs Vitest) and filename pattern.
+- **Unit tests (`tests/**/*_test.ts`)**: Whenever creating, modifying, fixing, or reviewing unit tests in `js/`, read and follow the `ts-testing` skill (`../.agents/skills/ts-testing/SKILL.md`) first. Check the package's `package.json` `test` script (and `vitest.config.*`, if present) to match its runner (`node:test` vs Vitest) and filename pattern.
 - **Verification**: Run `pnpm build:js` and `pnpm test:js` from the repo root (or `pnpm build` and `pnpm test` in a package directory; rebuild via `pnpm build:js` when editing `genkit`).

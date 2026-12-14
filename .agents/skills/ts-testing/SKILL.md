@@ -20,12 +20,12 @@ description: Guide for writing and reviewing TypeScript tests (*.test.ts and *_t
 ## 2. Workspace Runners & File Layout
 
 > [!IMPORTANT]
-> Always check the target package's `package.json` `test` script first and match its existing runner (`vitest` vs `node:test`) and filename glob (`*.test.ts` vs `*_test.ts`) — mismatched filenames are silently skipped by the runner.
+> Always check the target package's `package.json` `test` script (and `vitest.config.*`, if present) first and match its existing runner (`vitest` vs `node:test`) and filename glob (`*.test.ts` vs `*_test.ts`) — mismatched filenames are silently skipped by the runner.
 
 | Area            | Runner                                                                         | File Layout                                                     | Shared Fixtures                                                                 | Command                  |
 | :-------------- | :----------------------------------------------------------------------------- | :-------------------------------------------------------------- | :------------------------------------------------------------------------------ | :----------------------- |
 | `genkit-tools/` | Vitest                                                                         | `tests/<subpath>/<name>.test.ts` (kebab-case, mirroring `src/`) | `tests/fixtures/<domain>.ts` (nested under `tests/fixtures/<domain>/` if large) | `pnpm test:genkit-tools` |
-| `js/`           | `node:test` (`tsx --test`); Vitest in `compat-oai`, `firebase`, `google-cloud` | `tests/*_test.ts` (`*.test.ts` in Vitest plugins)               | `tests/fixtures/` or local helpers                                              | `pnpm test:js`           |
+| `js/`           | `node:test` (`tsx --test`); Vitest in `compat-oai`, `firebase`, `google-cloud` | `tests/**/*_test.ts` (including Vitest plugins)                 | `tests/fixtures/` or local helpers                                              | `pnpm test:js`           |
 | `scripts/`      | `node:test` (`tsx --test`)                                                     | Co-located `scripts/*_test.ts`                                  | Local helpers                                                                   | `pnpm test:scripts`      |
 
 - **Keep fixtures separate from test suites**: Put reusable builders (with sensible defaults + partial overrides), test helpers, and large fixture constants in dedicated fixture modules rather than embedding verbose inline objects in test files. In `genkit-tools/`, place them in `tests/fixtures/<domain>.ts` (nesting under `tests/fixtures/<domain>/` only if a single domain grows large); in `js/` and `scripts/`, follow the fixture layout in the table above.
