@@ -302,7 +302,7 @@ const ai = genkit({
       async initializer(client) {
         return [
           defineCompatOpenAIModel({
-            name: 'openrouter/z-ai/glm-4.5-air:free',
+            name: 'z-ai/glm-4.5-air:free',
             client,
             modelRef: compatOaiModelRef({
               name: 'openrouter/z-ai/glm-4.5-air:free',

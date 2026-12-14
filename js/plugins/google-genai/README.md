@@ -520,7 +520,7 @@ Deep Research also uses the Interactions API.
 
 The Interactions API is available on the `global` location (and on the `us`
 and `eu` multi-regions with CMEK), and in Express mode. If you don't set a
-location (no `googleGenAI({ enterprise: true, location })`, no `GCLOUD_LOCATION`, no
+location (no `googleGenAI({ enterprise: true, location })`, no `GOOGLE_CLOUD_LOCATION` / `GCLOUD_LOCATION`, no
 `config.location`), these models use `global`. A location you set is used as
 is, and the server returns an error if the model isn't available there. Interactions are stateless
 by default (`store: false`), as with the Gemini Developer API; set `config: { store: true }`
