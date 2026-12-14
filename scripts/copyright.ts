@@ -17,7 +17,7 @@
 import { execSync } from 'child_process';
 import { readFile, writeFile } from 'fs/promises';
 
-interface FormatType {
+export interface FormatType {
   regex: RegExp;
   header?: string;
   body: string;
@@ -25,9 +25,9 @@ interface FormatType {
 }
 
 const FILE_OPTS: { encoding: 'utf-8' } = { encoding: 'utf-8' };
-const FORMAT_TYPES: FormatType[] = [
+export const FORMAT_TYPES: FormatType[] = [
   {
-    regex: /\.((tsx?)|(s?css)|(jsx?))$/,
+    regex: /\.([cm]?[jt]s|[jt]sx|s?css)$/,
     header: '/**',
     body: ' *',
     footer: ' */',
@@ -87,20 +87,24 @@ async function getSourceFilesToUpdate(targetPaths?: string[]) {
   );
 }
 
-function updateContent(content: string, format: FormatType): string {
+export function updateContent(content: string, format: FormatType): string {
   const header = format.header ? `${format.header}\n` : '';
   const body = COPYRIGHT.split('\n')
     .map((l) => format.body + l)
     .join('\n');
   const footer = format.footer ? `\n${format.footer}` : '';
 
-  return `${header}${body}${footer}\n\n${content}`;
+  // A hashbang must remain first; terminate it before inserting the comment.
+  const hashbang = content.match(/^(#!.*)(\r\n|[\r\n\u2028\u2029]|$)/);
+  const prefix = hashbang ? `${hashbang[1]}${hashbang[2] || '\n'}` : '';
+  const source = hashbang ? content.slice(hashbang[0].length) : content;
+
+  return `${prefix}${header}${body}${footer}\n\n${source}`;
 }
 
-console.log('Checking copyright in sources...');
+export async function main(args: string[] = process.argv.slice(2)) {
+  console.log('Checking copyright in sources...');
 
-(async () => {
-  const args = process.argv.slice(2);
   const checkOnly = args.includes('--check');
   const targetPaths = args.filter((arg) => !arg.startsWith('-'));
 
@@ -128,4 +132,8 @@ console.log('Checking copyright in sources...');
     )
   );
   console.log(`Updated copyright headers in ${updated.length} files`);
-})();
+}
+
+if (require.main === module) {
+  main();
+}
