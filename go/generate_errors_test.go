@@ -1018,12 +1018,15 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 		r := newTestRegistry(t)
 		defineFakeModel(t, r, fakeModelConfig{name: "test/plainModel"})
 
+		origMeta := map[string]any{"source": "hook"}
 		partialModel := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
 			return &genkit.Hooks{
 				WrapModel: func(ctx context.Context, p *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 					return &genkit.ModelResponse{
-						Message: genkit.NewModelTextMessage("half an answer"),
-						Usage:   &genkit.GenerationUsage{OutputTokens: 7},
+						Message:  genkit.NewModelTextMessage("half an answer"),
+						Usage:    &genkit.GenerationUsage{OutputTokens: 7},
+						Raw:      map[string]any{"provider": "raw"},
+						Metadata: origMeta,
 					}, errors.New("model died")
 				},
 			}, nil
@@ -1041,6 +1044,16 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 		}
 		if resp.Usage == nil || resp.Usage.OutputTokens != 7 {
 			t.Errorf("Usage = %+v, want the model layer's accounting kept", resp.Usage)
+		}
+		if raw, ok := resp.Raw.(map[string]any); !ok || raw["provider"] != "raw" {
+			t.Errorf("Raw = %#v, want provider raw kept", resp.Raw)
+		}
+		if resp.Metadata["source"] != "hook" {
+			t.Errorf("Metadata = %#v, want hook metadata kept", resp.Metadata)
+		}
+		resp.Metadata["mutated"] = true
+		if _, leaked := origMeta["mutated"]; leaked {
+			t.Errorf("mutating partial Metadata leaked into original map: %v", origMeta)
 		}
 		if resp.FinishReason != genkit.FinishReasonFailed {
 			t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonFailed)

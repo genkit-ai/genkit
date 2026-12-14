@@ -398,8 +398,8 @@ func callerStopped(ctx context.Context, cause error) bool {
 // an unanswered tool request is one no provider will accept back. What the
 // caller gets is therefore a conversation it can re-send.
 //
-// base, when non-nil, supplies the accounting the turn already earned (usage
-// and custom data); it is copied, not mutated, since the model
+// base, when non-nil, supplies the accounting the turn already earned (usage,
+// raw provider data, and metadata); it is copied, not mutated, since the model
 // implementation and hooks may retain the original.
 //
 // The finish reason is [FinishReasonFailed] with the cause as the finish
@@ -413,6 +413,7 @@ func failurePartial(ctx context.Context, base *ModelResponse, req *ModelRequest,
 	p := ModelResponse{}
 	if base != nil {
 		p = *base
+		p.Metadata = maps.Clone(base.Metadata)
 	}
 	p.Message = nil
 	p.FinishReason = FinishReasonFailed

@@ -135,8 +135,7 @@ func toolResultMsg(resps ...*genkit.ToolResponse) *genkit.Message {
 
 // stats returns the compression stats on resp, or nil.
 func stats(resp *genkit.ModelResponse) map[string]any {
-	raw, _ := resp.Raw.(map[string]any)
-	s, _ := raw[compressionKey].(map[string]any)
+	s, _ := resp.Metadata[compressionStatsKey].(map[string]any)
 	return s
 }
 
@@ -2239,6 +2238,45 @@ func TestContextCompressionHonorsJSBoundaryFields(t *testing.T) {
 	want := []string{"user:" + summaryPrefix + "\nJS SUMMARY", "user:u2"}
 	if diff := cmp.Diff(want, texts(ResolveCompressedHistory(history))); diff != "" {
 		t.Errorf("resolved (-want +got):\n%s", diff)
+	}
+}
+
+func TestContextCompressionAttachesStatsToMetadataWithoutMutatingRaw(t *testing.T) {
+	type providerRaw struct{ ID string }
+	wantRaw := &providerRaw{ID: "resp-123"}
+	origMeta := map[string]any{"other": "kept"}
+
+	f := newCCFixture(t, func(int, *genkit.ModelRequest) *genkit.ModelResponse {
+		return &genkit.ModelResponse{
+			Message:  genkit.NewModelTextMessage("ok"),
+			Usage:    &genkit.GenerationUsage{InputTokens: 100},
+			Raw:      wantRaw,
+			Metadata: origMeta,
+		}
+	})
+
+	resp := f.generate(t, &ContextCompression{
+		MaxInputTokens:        100,
+		TruncateToolResponses: &CompressionToolTruncation{MaxChars: 50, PreserveRecent: -1},
+	}, []*genkit.Message{
+		userMsg("question"),
+		toolCallMsg(&genkit.ToolRequest{Name: "search", Input: map[string]any{}}),
+		toolResultMsg(&genkit.ToolResponse{Name: "search", Output: strings.Repeat("X", 500)}),
+		modelMsg("looked"),
+		userMsg("follow up"),
+	})
+
+	if resp.Raw != wantRaw {
+		t.Errorf("Raw = %#v, want %#v untouched", resp.Raw, wantRaw)
+	}
+	if resp.Metadata["other"] != "kept" {
+		t.Errorf("Metadata[other] = %v, want %q", resp.Metadata["other"], "kept")
+	}
+	if _, leaked := origMeta[compressionStatsKey]; leaked {
+		t.Errorf("attachStats mutated caller Metadata map: %v", origMeta)
+	}
+	if s := stats(resp); s["triggered"] != true || s["toolResponsesTruncated"] != 1 {
+		t.Errorf("Metadata[%q] = %v, want triggered with 1 truncated response", compressionStatsKey, s)
 	}
 }
 

@@ -1017,6 +1017,10 @@
         },
         "custom": {},
         "raw": {},
+        "metadata": {
+          "type": "object",
+          "additionalProperties": {}
+        },
         "request": {
           "$ref": "#/$defs/GenerateRequest"
         },
@@ -1351,6 +1355,9 @@
         },
         "raw": {
           "$ref": "#/$defs/GenerateResponse/properties/raw"
+        },
+        "metadata": {
+          "$ref": "#/$defs/GenerateResponse/properties/metadata"
         },
         "request": {
           "$ref": "#/$defs/GenerateResponse/properties/request"

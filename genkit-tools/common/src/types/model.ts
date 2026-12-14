@@ -408,6 +408,13 @@ export const ModelResponseSchema = z.object({
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- legacy schema field retained for backward compatibility
   custom: z.unknown(),
   raw: z.unknown(),
+  /**
+   * Information about this response that doesn't come from the provider,
+   * such as a report from a generate middleware (e.g. the
+   * `contextCompressionStats` of `contextCompression()`), keyed by the
+   * component that sets it.
+   */
+  metadata: z.record(z.string(), z.unknown()).optional(),
   request: GenerateRequestSchema.optional(),
   operation: OperationSchema.optional(),
 });

@@ -428,10 +428,11 @@ func TestContextCompressionLive(t *testing.T) {
 // The compression middleware records its work on message metadata under
 // "contextCompression", the wire contract it shares with JS. These read it.
 const (
-	compressionKey   = "contextCompression"
-	ccInputTokens    = "inputTokens"
-	ccSummary        = "summary"
-	ccSummaryMessage = "summaryMessage"
+	compressionKey      = "contextCompression"
+	compressionStatsKey = "contextCompressionStats"
+	ccInputTokens       = "inputTokens"
+	ccSummary           = "summary"
+	ccSummaryMessage    = "summaryMessage"
 )
 
 // compressionMeta returns the "contextCompression" object of md, or nil.
@@ -460,8 +461,7 @@ func isPinned(m *genkit.Message) bool {
 
 // stats returns the compression stats on resp, or nil.
 func stats(resp *genkit.ModelResponse) map[string]any {
-	raw, _ := resp.Raw.(map[string]any)
-	s, _ := raw[compressionKey].(map[string]any)
+	s, _ := resp.Metadata[compressionStatsKey].(map[string]any)
 	return s
 }
 

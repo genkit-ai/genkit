@@ -321,6 +321,9 @@ type ModelResponse struct {
 	LatencyMs float64 `json:"latencyMs,omitempty"`
 	// Message contains the generated response content.
 	Message *Message `json:"message,omitempty"`
+	// Metadata contains non-provider data attached to this response, such as
+	// middleware reports, keyed by the component that sets it.
+	Metadata map[string]any `json:"metadata,omitempty"`
 	// Operation provides information about a long-running background task if applicable.
 	Operation *ModelOperation `json:"operation,omitempty"`
 	// Raw contains the unprocessed model-specific response data.

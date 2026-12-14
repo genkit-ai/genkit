@@ -169,9 +169,7 @@ func main() {
 			Answer:          resp.Text(),
 			HistoryMessages: len(resp.History()),
 			ModelMessages:   len(lastView),
-		}
-		if raw, ok := resp.Raw.(map[string]any); ok {
-			result.Compression = raw["contextCompression"]
+			Compression:     resp.Metadata["contextCompressionStats"],
 		}
 		return result, nil
 	})

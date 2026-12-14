@@ -308,6 +308,10 @@ packages:
             doc: LatencyMs is the time the request took in milliseconds.
           message:
             doc: Message contains the generated response content.
+          metadata:
+            doc: |-
+              Metadata contains non-provider data attached to this response, such as
+              middleware reports, keyed by the component that sets it.
           operation:
             doc: Operation provides information about a long-running background task if applicable.
           raw:

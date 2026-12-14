@@ -156,7 +156,7 @@ type CompressionSummarizer struct {
 // history instead.
 //
 // The final response carries the stats of the newest compression under
-// Custom["contextCompression"]. The middleware never modifies the messages it
+// Metadata["contextCompressionStats"]. The middleware never modifies the messages it
 // receives, so one history is safe to share between concurrent calls.
 //
 // # Ordering
@@ -259,7 +259,8 @@ func ResolveCompressedHistory(msgs []*genkit.Message) []*genkit.Message {
 // Metadata keys of the "contextCompression" contract, shared with the JS
 // runtime.
 const (
-	compressionKey = "contextCompression"
+	compressionKey      = "contextCompression"
+	compressionStatsKey = "contextCompressionStats"
 
 	ccInputTokens      = "inputTokens"
 	ccSummary          = "summary"
@@ -862,22 +863,17 @@ func requestWith(req *genkit.ModelRequest, msgs []*genkit.Message) *genkit.Model
 	return &updated
 }
 
-// attachStats records stats under Raw["contextCompression"] on resp. A
-// Raw value that is not a map is left alone.
+// attachStats records stats under Metadata["contextCompressionStats"] on resp.
 func attachStats(resp *genkit.ModelResponse, stats map[string]any) {
 	if resp == nil || stats == nil {
 		return
 	}
-	raw, ok := resp.Raw.(map[string]any)
-	if !ok && resp.Raw != nil {
-		return
+	md := maps.Clone(resp.Metadata)
+	if md == nil {
+		md = make(map[string]any, 1)
 	}
-	raw = maps.Clone(raw)
-	if raw == nil {
-		raw = make(map[string]any, 1)
-	}
-	raw[compressionKey] = stats
-	resp.Raw = raw
+	md[compressionStatsKey] = stats
+	resp.Metadata = md
 }
 
 // recordToolEdits returns raw with the compression metadata of each part

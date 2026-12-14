@@ -1321,7 +1321,7 @@ g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{
 
 Responses from Interactions models change shape in two places:
 
-- `ModelResponse.Custom` holds the raw `*interactions.Interaction` (package
+- `ModelResponse.Raw` holds the raw `*interactions.Interaction` (package
   `google.golang.org/genai/interactions/models/interactions`), not
   `map[string]any{"candidates": ..., "promptFeedback": ...}`. Read grounding
   results, such as the Maps widget token, from its `Steps`.
@@ -1377,7 +1377,10 @@ the interaction and continue it on the next turn.
 - **`genkit.GenerationCommonConfig` is removed.** Pass the model provider's
   native config struct (for example `*genai.GenerateContentConfig`,
   `*ollama.GenerateContentConfig`) or a `map[string]any` to `genkit.WithConfig`.
-- **`ModelResponse.Custom` is removed.** Read `ModelResponse.Raw` instead.
+- **`ModelResponse.Custom` is removed.** Read `ModelResponse.Raw` for provider
+  data and `ModelResponse.Metadata` for non-provider data such as middleware
+  reports (for example, `ContextCompression` stats under
+  `Metadata["contextCompressionStats"]`).
 
 ## Experimental packages are named after their import aliases
 
