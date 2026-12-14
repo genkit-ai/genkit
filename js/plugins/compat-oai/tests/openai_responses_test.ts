@@ -1670,7 +1670,7 @@ describe('Responses streaming', () => {
             error: { code: 'server_error', message: 'boom' },
           })
         )
-      )
+      ).then((r) => r.response.throwIfError())
     ).rejects.toThrow(/boom/);
   });
 
@@ -1694,8 +1694,10 @@ describe('Responses streaming', () => {
     const drained = (async () => {
       for await (const chunk of s) chunks.push(chunk.content);
     })();
-    await expect(response).rejects.toThrow(/boom/);
-    await expect(drained).rejects.toThrow(/boom/);
+    await expect(response.then((r) => r.throwIfError())).rejects.toThrow(
+      /boom/
+    );
+    await drained;
     expect(chunks).toEqual([]);
   });
 
@@ -1842,14 +1844,18 @@ describe('Responses streaming', () => {
   });
 
   it('throws when the stream ends without a terminal event', async () => {
-    await expect(stream(sse([textDelta('Hel')], undefined))).rejects.toThrow(
-      expect.objectContaining({ status: 'UNAVAILABLE' })
-    );
+    await expect(
+      stream(sse([textDelta('Hel')], undefined)).then((r) =>
+        r.response.throwIfError()
+      )
+    ).rejects.toThrow(expect.objectContaining({ status: 'UNAVAILABLE' }));
   });
 
   it('throws an SSE error event', async () => {
     await expect(
-      stream([{ type: 'error', code: 'server_error', message: 'stream boom' }])
+      stream([
+        { type: 'error', code: 'server_error', message: 'stream boom' },
+      ]).then((r) => r.response.throwIfError())
     ).rejects.toThrow(/stream boom/);
   });
 
