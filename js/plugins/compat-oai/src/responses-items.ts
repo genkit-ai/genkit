@@ -40,7 +40,7 @@ export interface OpenAIPartMetadata {
    * The API's output item this part was made from, without the part's own
    * content. Opaque: its shape follows the API and may change.
    */
-  item?: OpenAIItemEnvelope;
+  item?: { type: string; id?: string; [key: string]: unknown };
   /** Raw `annotations` (citations) of the `output_text` entry of a text part. */
   annotations?: unknown[];
 }
@@ -209,7 +209,8 @@ export function fromOutputItem(
     }
     case 'reasoning': {
       const summary = (item.summary ?? []) as (Open & { text?: string })[];
-      if (!summary.length) return { parts: [carrierPart(item)] };
+      if (!summary.length)
+        return { parts: [carrierPart({ ...item, summary: [] })] };
       const envelopeBase = without(item, 'summary');
       return {
         parts: summary.map((entry) =>
@@ -380,7 +381,9 @@ function replayKind(part: Part, env: OpenAIItemEnvelope | undefined) {
         isData(part) ||
         part.custom !== undefined) &&
         Array.isArray(env.content) &&
-        env.content.length === 1
+        env.content.length === 1 &&
+        env.content[0] !== null &&
+        typeof env.content[0] === 'object'
         ? 'message'
         : undefined;
     case 'reasoning':
@@ -391,7 +394,7 @@ function replayKind(part: Part, env: OpenAIItemEnvelope | undefined) {
     case 'function_call':
       return part.toolRequest !== undefined ? 'function_call' : undefined;
     case 'image_generation_call':
-      return part.media && typeof env.id === 'string'
+      return part.media && typeof env.id === 'string' && env.id !== ''
         ? 'image_generation_call'
         : undefined;
     default:
@@ -454,14 +457,14 @@ function fromEnvelope(env: OpenAIItemEnvelope, parts: Part[]): Open {
         role: 'assistant',
         content: parts.map((p) => {
           const entry = (envelopeOf(p) as OpenAIMessageEnvelope).content[0];
-          return p.custom !== undefined
-            ? { ...entry }
-            : {
+          return p.text !== undefined || isData(p)
+            ? {
                 ...entry,
                 type: 'output_text',
                 text: textOf(p),
                 annotations: annotationsOf(p),
-              };
+              }
+            : { ...entry };
         }),
       };
     case 'reasoning':

@@ -401,10 +401,12 @@ describe('toModelTurnItems', () => {
     }
   );
 
-  it('does not send a generated image with no item id', () => {
+  it.each([
+    ['no item id', (({ id: _, ...rest }) => rest)(IMAGE)],
+    ['an empty item id', { ...IMAGE, id: '' }],
+  ])('does not send a generated image with %s', (_, image) => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
-    const { id: _, ...noId } = IMAGE;
-    const parts = persisted(partsOf(noId, MESSAGE));
+    const parts = persisted(partsOf(image, MESSAGE));
     expect(parts[0].media?.url).toMatch(/^data:/);
     const items = toModelTurnItems(parts, {
       stateless: false,
@@ -415,6 +417,11 @@ describe('toModelTurnItems', () => {
       expect.stringMatching(/^Not sending media from a model message/)
     );
     warn.mockRestore();
+  });
+
+  it('keeps the encrypted content of a reasoning item with summary: null', () => {
+    const parts = persisted(partsOf({ ...REASONING_0, summary: null }));
+    expect(toModelTurnItems(parts, { stateless: true })).toEqual([REASONING_0]);
   });
 
   it.each([
@@ -539,6 +546,48 @@ describe('toModelTurnItems', () => {
     expect((item.content as { text: string }[])[0].text).toBe('Edited.');
     expect(item.id).toBe('msg_1');
   });
+
+  it('sends the text of a text part that also carries custom', () => {
+    const parts = persisted(partsOf(MESSAGE));
+    parts[0].custom = { tag: 'from-middleware' };
+    expect(toModelTurnItems(parts, { stateless: true })).toEqual([
+      {
+        ...MESSAGE,
+        content: [{ ...(MESSAGE.content as Item[])[0] }],
+      },
+    ]);
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'output_text'],
+  ])(
+    'rebuilds a part whose stored message entry is %s without its id',
+    (_, entry) => {
+      const [item] = toModelTurnItems(
+        [
+          {
+            text: 'Hello.',
+            metadata: {
+              openai: {
+                item: {
+                  type: 'message',
+                  id: 'msg_1',
+                  role: 'assistant',
+                  content: [entry],
+                },
+              },
+            },
+          },
+        ],
+        { stateless: true }
+      ) as unknown as Item[];
+      expect(item).toEqual({
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'Hello.' }],
+      });
+    }
+  );
 
   it('removes exactly the entry of a removed middle part', () => {
     const parts = persisted(partsOf(MESSAGE_3));
