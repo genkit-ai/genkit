@@ -16,20 +16,32 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  aggregateUsage,
   cleanActionName,
   extractSessionIdFromTrace,
+  extractTextFromParts,
+  getModelOutputData,
   getSpanName,
   getSpanStatus,
   getSpanType,
   isAgentSpan,
   isModelSpan,
   isToolSpan,
+  isToolV2Span,
   isTruthyAttr,
+  normalizeParts,
   parseSpanJson,
+  parseSpanObject,
+  parseToolSpanResult,
   shortToolName,
   stackTraceSpans,
 } from '../../src/utils/index.js';
-import { BASE_FLOW_SPAN_ID, MockTrace, makeSpan, makeTrace } from './trace.js';
+import {
+  BASE_FLOW_SPAN_ID,
+  MockTrace,
+  makeSpan,
+  makeTrace,
+} from '../fixtures/trace.js';
 
 const PRUNE_BASELINE_TRACE = makeTrace([
   makeSpan({
@@ -377,6 +389,189 @@ describe('trace utils', () => {
 
     it('returns undefined when no sessionId attribute is present', () => {
       expect(extractSessionIdFromTrace(makeTrace([]))).toBeUndefined();
+    });
+  });
+
+  describe('isToolV2Span', () => {
+    it.each([
+      {
+        name: '/tool.v2/ name prefix',
+        span: { displayName: '/tool.v2/mcp/search' },
+        expected: true,
+      },
+      {
+        name: 'tool.v2 subtype attribute',
+        span: { attributes: { 'genkit:metadata:subtype': 'tool.v2' } },
+        expected: true,
+      },
+      {
+        name: 'v1 tool span',
+        span: { attributes: { 'genkit:metadata:subtype': 'tool' } },
+        expected: false,
+      },
+    ])('classifies $name', ({ span, expected }) => {
+      expect(isToolV2Span(makeSpan(span))).toBe(expected);
+    });
+  });
+
+  describe('parseSpanObject', () => {
+    it.each([
+      { name: 'JSON object string', input: '{"a":1}', expected: { a: 1 } },
+      { name: 'JSON array string', input: '[1,2]', expected: undefined },
+      { name: 'plain string', input: 'hello', expected: undefined },
+      { name: 'undefined', input: undefined, expected: undefined },
+    ])('handles $name', ({ input, expected }) => {
+      expect(parseSpanObject(input)).toEqual(expected);
+    });
+  });
+
+  describe('getModelOutputData', () => {
+    it('falls back to candidates[0] for message, finishReason, and usage', () => {
+      const legacySpan = makeSpan({
+        attributes: {
+          'genkit:output': JSON.stringify({
+            candidates: [
+              {
+                message: { role: 'model', content: [{ text: 'Truncated' }] },
+                finishReason: 'length',
+                usage: { inputTokens: 10, outputTokens: 5 },
+              },
+            ],
+          }),
+        },
+      });
+
+      expect(getModelOutputData(legacySpan)).toEqual({
+        message: { role: 'model', content: [{ text: 'Truncated' }] },
+        finishReason: 'length',
+        usage: { inputTokens: 10, outputTokens: 5 },
+        error: undefined,
+      });
+    });
+
+    it('extracts structured RuntimeError from genkit:output.error', () => {
+      const structuredErrSpan = makeSpan({
+        attributes: {
+          'genkit:output': JSON.stringify({
+            error: {
+              message: 'Quota exceeded',
+              details: { stack: 'Error: Quota exceeded' },
+            },
+          }),
+        },
+      });
+
+      expect(getModelOutputData(structuredErrSpan).error).toEqual({
+        message: 'Quota exceeded',
+        details: { stack: 'Error: Quota exceeded' },
+      });
+    });
+
+    it('falls back to span.status.message when status.code === 2', () => {
+      const statusErrSpan = makeSpan({
+        status: { code: 2, message: 'Deadline exceeded' },
+      });
+
+      expect(getModelOutputData(statusErrSpan).error).toEqual({
+        message: 'Deadline exceeded',
+      });
+    });
+
+    it.each([
+      { name: 'cancelled -> aborted', raw: 'cancelled', expected: 'aborted' },
+      { name: 'undefined -> undefined', raw: undefined, expected: undefined },
+      {
+        name: 'unrecognized -> unknown',
+        raw: 'content_filter',
+        expected: 'unknown',
+      },
+    ])('normalizes finishReason ($name)', ({ raw, expected }) => {
+      const span = makeSpan(
+        raw === undefined
+          ? {}
+          : {
+              attributes: {
+                'genkit:output': JSON.stringify({ finishReason: raw }),
+              },
+            }
+      );
+      expect(getModelOutputData(span).finishReason).toBe(expected);
+    });
+  });
+
+  describe('parseToolSpanResult', () => {
+    it('unwraps MultipartToolResponse envelope on tool.v2 spans', () => {
+      const v2Span = makeSpan({
+        displayName: '/tool.v2/mcp/screenshot',
+        attributes: {
+          'genkit:metadata:subtype': 'tool.v2',
+          'genkit:output': JSON.stringify({
+            output: { width: 800, height: 600 },
+            content: [{ media: { url: 'data:image/png;base64,AAA' } }],
+          }),
+        },
+      });
+
+      expect(parseToolSpanResult(v2Span)).toEqual({
+        output: { width: 800, height: 600 },
+        content: [{ media: { url: 'data:image/png;base64,AAA' } }],
+      });
+    });
+
+    it('returns parsed output directly for v1 tool spans', () => {
+      const v1Span = makeSpan({
+        displayName: '/tool/getWeather',
+        attributes: {
+          'genkit:output': JSON.stringify({ tempF: 62 }),
+        },
+      });
+
+      expect(parseToolSpanResult(v1Span)).toEqual({ output: { tempF: 62 } });
+    });
+  });
+
+  describe('aggregateUsage', () => {
+    it('sums standard and custom counters across steps', () => {
+      expect(
+        aggregateUsage([
+          { inputTokens: 10, outputTokens: 20, custom: { thoughtsTokens: 4 } },
+          undefined,
+          { inputTokens: 5, custom: { thoughtsTokens: 6 } },
+        ])
+      ).toEqual({
+        inputTokens: 15,
+        outputTokens: 20,
+        custom: { thoughtsTokens: 10 },
+      });
+    });
+
+    it('returns undefined when all inputs are undefined', () => {
+      expect(aggregateUsage([undefined])).toBeUndefined();
+    });
+  });
+
+  describe('normalizeParts', () => {
+    it.each([
+      {
+        name: 'plain string',
+        input: 'Hello',
+        expected: [{ text: 'Hello' }],
+      },
+      {
+        name: 'mixed array with null and nested arrays filtered out',
+        input: ['Hello', { text: 'World' }, null, ['nested']],
+        expected: [{ text: 'Hello' }, { text: 'World' }],
+      },
+    ])('normalizes $name', ({ input, expected }) => {
+      expect(normalizeParts(input)).toEqual(expected);
+    });
+  });
+
+  describe('extractTextFromParts', () => {
+    it('joins text parts with newline and trims', () => {
+      expect(
+        extractTextFromParts([{ text: 'Line 1' }, { text: 'Line 2' }])
+      ).toBe('Line 1\nLine 2');
     });
   });
 });

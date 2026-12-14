@@ -124,7 +124,7 @@ type BackgroundActionOptions[In, Out any] struct {
 
 // checkOpName and cancelOpName return the registry names of a background
 // action's lifecycle companions: the action's own name followed by the
-// operation the companion performs, e.g. "googleai/veo-2/check". Both the
+// operation the companion performs, e.g. "vertexai/veo-3.1-generate-001/check". Both the
 // constructor and [LookupBackgroundAction] build the names this way, and
 // tooling that reaches a companion directly (the Dev UI polls and cancels
 // background tasks over the reflection API) expects the same shape.

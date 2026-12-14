@@ -29,6 +29,7 @@ import {
 } from '../../src/vertexai/converters.js';
 import {
   ClientOptions,
+  GlobalClientOptions,
   RegionalClientOptions,
   VeoOperation,
   VeoOperationRequest,
@@ -100,6 +101,52 @@ describe('Vertex AI Veo', () => {
       const ref = model(unknownModelName);
       assert.strictEqual(ref.name, `vertexai/${unknownModelName}`);
       assert.deepStrictEqual(ref.info, GENERIC_MODEL.info);
+    });
+
+    it('names known and unlisted models under the given namespace', () => {
+      for (const name of [Object.keys(KNOWN_MODELS)[0], 'veo-unknown-model']) {
+        const ref = model(name, {}, 'googlegenai');
+        assert.strictEqual(ref.name, `googlegenai/${name}`);
+        assert.strictEqual(ref.configSchema, VeoConfigSchema);
+        assert.deepStrictEqual(ref.info, model(name).info);
+      }
+    });
+
+    it('defines the model under the given namespace', () => {
+      const action = defineModel(
+        'veo-3.1-generate-001',
+        defaultRegionalClientOptions,
+        undefined,
+        'googlegenai'
+      );
+      assert.strictEqual(
+        action.__action.name,
+        'googlegenai/veo-3.1-generate-001'
+      );
+    });
+  });
+
+  describe('VeoConfigSchema', () => {
+    it('accepts every personGeneration value the server knows', () => {
+      for (const personGeneration of [
+        'allow_none',
+        'allow_adult',
+        'allow_all',
+        // Deprecated alias of allow_none, still mapped by the server.
+        'dont_allow',
+      ]) {
+        assert.ok(VeoConfigSchema.safeParse({ personGeneration }).success);
+      }
+    });
+
+    it('accepts values not in the lists (added to the API later)', () => {
+      assert.ok(
+        VeoConfigSchema.safeParse({
+          aspectRatio: '1:1',
+          resolution: '4k',
+          personGeneration: 'allowAll',
+        }).success
+      );
     });
   });
 
@@ -272,6 +319,31 @@ describe('Vertex AI Veo', () => {
         await assert.rejects(
           check(pendingOp),
           /Error fetching from .*fetchPredictOperation.* Not found/
+        );
+      });
+
+      it("polls the operation's own location when the call gives none", async () => {
+        mockFetchResponse({ name: operationId, done: true });
+        // Plugin on global; the operation (started with a us-central1
+        // override) lives in us-central1. Polling global is rejected with
+        // 400 "Operation name does not match the requested endpoint".
+        const globalOptions: GlobalClientOptions = {
+          kind: 'global',
+          location: 'global',
+          projectId: 'test-project',
+          authClient: defaultRegionalClientOptions.authClient,
+        };
+
+        const { check } = captureModelRunner(globalOptions);
+        await check(pendingOp);
+
+        sinon.assert.calledOnce(fetchStub);
+        const url = fetchStub.lastCall.args[0];
+        assert.ok(
+          url.startsWith(
+            'https://us-central1-aiplatform.googleapis.com/v1beta1/projects/test-project/locations/us-central1/'
+          ),
+          url
         );
       });
 

@@ -16,11 +16,11 @@
 
 /**
  * Standalone script that exercises the {@link remoteAgent} client against the
- * agents Express server (see `index.ts`). Validates the client ergonomics end
+ * agents server (see `index.ts`). Validates the client ergonomics end
  * to end over real HTTP.
  *
  * Usage:
- *   1. In one terminal: `pnpm start` (starts the Express server on :8080).
+ *   1. In one terminal: `pnpm start` (starts the server on :8080).
  *   2. In another:      `npx tsx src/remote-client.ts`
  *
  * See `custom-transport-client.ts` for building the same client over a custom
@@ -34,11 +34,9 @@ const BASE = process.env.AGENT_BASE_URL ?? 'http://localhost:8080';
 
 async function main() {
   // ── A server-managed agent (weatherAgent has a FileSessionStore). ────────
-  const weather = remoteAgent({
-    url: `${BASE}/api/weatherAgent`,
-    getSnapshotUrl: `${BASE}/api/weatherAgent/state`,
-    abortUrl: `${BASE}/api/weatherAgent/abort`,
-  });
+  // Companion routes default to `${url}/getSnapshot`, `/waitForSnapshot` and
+  // `/abort`, which is where `genkitRouter().addAgent()` mounts them.
+  const weather = remoteAgent({ url: `${BASE}/api/weatherAgent` });
 
   console.log('\n=== weatherAgent: streaming turn ===');
 

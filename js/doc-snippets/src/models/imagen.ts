@@ -15,7 +15,7 @@
  */
 
 // [START imagen]
-import { vertexAI } from '@genkit-ai/vertexai';
+import { vertexAI } from '@genkit-ai/google-genai';
 import parseDataURL from 'data-urls';
 import { genkit } from 'genkit';
 
@@ -27,9 +27,8 @@ const ai = genkit({
 
 async function main() {
   const { media } = await ai.generate({
-    model: vertexAI.model('imagen-3.0-fast-generate-001'),
+    model: vertexAI.model('gemini-3.1-flash-image'),
     prompt: 'photo of a meal fit for a pirate',
-    output: { format: 'media' },
   });
 
   if (media === null) throw new Error('No media generated.');

@@ -32,6 +32,7 @@ import {
   startDevProcessManager,
   startManager,
 } from '../utils/manager-utils.js';
+import { writeStderr } from '../utils/output.js';
 
 interface TestOptions {
   supports: string;
@@ -151,7 +152,7 @@ const VALIDATORS: Record<
     }
 
     const streamedText = chunks
-      .map((c) => c.content?.find((p: any) => p.text)?.text || '')
+      .map((c) => c.content?.find((p: Part) => p.text)?.text || '')
       .join('');
 
     if (expected && !streamedText.includes(expected)) {
@@ -164,7 +165,7 @@ const VALIDATORS: Record<
     }
 
     const hasTool = chunks.some((c) =>
-      c.content?.some((p: any) => !!p.toolRequest)
+      c.content?.some((p: Part) => !!p.toolRequest)
     );
     if (!hasTool) {
       throw new Error('No tool request found in the streamed chunks');
@@ -180,7 +181,7 @@ const VALIDATORS: Record<
     }
 
     const streamedText = chunks
-      .map((c) => c.content?.find((p: any) => p.text)?.text || '')
+      .map((c) => c.content?.find((p: Part) => p.text)?.text || '')
       .join('');
 
     if (!streamedText.trim()) {
@@ -248,7 +249,7 @@ const VALIDATORS: Record<
       throw new Error(`Response is missing message content`);
     }
 
-    const hasReasoning = content.some((p: any) => !!p.reasoning);
+    const hasReasoning = content.some((p: Part) => !!p.reasoning);
     if (!hasReasoning) {
       throw new Error(`reasoning content not found`);
     }
@@ -517,19 +518,19 @@ async function waitForActions(
       const registeredKeys = new Set(Object.keys(actions));
       const missing = [...requiredKeys].filter((k) => !registeredKeys.has(k));
       if (missing.length === 0) {
-        logger.info(
+        writeStderr(
           `All ${requiredKeys.size} model actions registered. Starting tests.`
         );
         return;
       }
       if (attempt % 10 === 0 && attempt > 0) {
-        logger.info(
+        writeStderr(
           `Waiting for ${missing.length} model action(s) to register: ${missing.join(', ')}...`
         );
       }
     } catch (e) {
       // Actions endpoint not ready yet, keep polling.
-      logger.debug(`Polling for actions failed, will retry: ${e}`);
+      logger.debug(`Polling for actions failed, will retry: ${String(e)}`);
     }
     await new Promise((r) => setTimeout(r, delayMs));
   }
@@ -543,13 +544,13 @@ async function runTest(
   model: string,
   testCase: TestCase
 ): Promise<boolean> {
-  logger.info(`Running test: ${testCase.name}...`);
+  writeStderr(`Running test: ${testCase.name}...`);
   try {
     // Adjust model name if needed (e.g. /model/ prefix)
     const modelKey = model.startsWith('/') ? model : `/model/${model}`;
     const shouldStream = !!testCase.stream;
 
-    const collectedChunks: any[] = [];
+    const collectedChunks: GenerateResponseChunkData[] = [];
 
     const actionResponse = await manager.runAction(
       {
@@ -558,7 +559,7 @@ async function runTest(
       },
       shouldStream
         ? (chunk) => {
-            collectedChunks.push(chunk);
+            collectedChunks.push(chunk as GenerateResponseChunkData);
           }
         : undefined
     );
@@ -576,7 +577,7 @@ async function runTest(
       validator(response, arg, collectedChunks);
     }
 
-    logger.info(`✅ Passed: ${testCase.name}`);
+    writeStderr(`✅ Passed: ${testCase.name}`);
     return true;
   } catch (e) {
     if (e instanceof GenkitToolsError) {
@@ -601,7 +602,7 @@ async function runTestSuite(
 ): Promise<{ passed: number; failed: number }> {
   const supports = suite.supports || (suite.tests ? [] : defaultSupports);
 
-  logger.info(`Testing model: ${suite.model}`);
+  writeStderr(`Testing model: ${suite.model}`);
 
   const promises: Promise<boolean>[] = [];
 
@@ -728,8 +729,8 @@ export const devTestModel = new Command('dev:test-model')
           totalFailed += failed;
         }
 
-        logger.info('--------------------------------------------------');
-        logger.info(
+        writeStderr('--------------------------------------------------');
+        writeStderr(
           `Tests Completed: ${totalPassed} Passed, ${totalFailed} Failed`
         );
 

@@ -33,4 +33,4 @@ export {
   type AsyncProvider,
   type HasRegistry,
   type Schema,
-} from '@genkit-ai/core/registry';
+} from './core/registry.js';

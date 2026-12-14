@@ -189,7 +189,7 @@ describe('otlp-traces', () => {
       },
     ];
 
-    const result = traceDataFromOtlp(otlpPayload as any);
+    const result = traceDataFromOtlp(otlpPayload);
     expect(result).toEqual(expectedTraceData);
   });
 
@@ -254,7 +254,7 @@ describe('otlp-traces', () => {
       },
     ];
 
-    const result = traceDataFromOtlp(otlpPayload as any);
+    const result = traceDataFromOtlp(otlpPayload);
     expect(result).toEqual(expectedTraceData);
   });
 });

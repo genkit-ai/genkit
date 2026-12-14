@@ -14,16 +14,55 @@
  * limitations under the License.
  */
 
+// Types of the generateContent data in message.metadata (grounding,
+// urlContext, citations, safetyRatings).
+export {
+  HarmCategory,
+  HarmProbability,
+  HarmSeverity,
+  type CitationSource,
+  type GoogleDate,
+  type GroundingChunk,
+  type GroundingChunkCustomMetadata,
+  type GroundingChunkImage,
+  type GroundingChunkMaps,
+  type GroundingChunkRetrievedContext,
+  type GroundingChunkReviewSnippet,
+  type GroundingChunkWeb,
+  type GroundingMetadata,
+  type GroundingSupport,
+  type GroundingSupportSegment,
+  type RetrievalMetadata,
+  type SafetyRating,
+  type SearchEntryPoint,
+  type UrlContextMetadata,
+  type UrlMetadata,
+} from './common/types.js';
 export {
   googleAI,
   type EmbeddingConfig,
   type GeminiConfig,
   type GeminiImageConfig,
   type GeminiInteraction,
+  type GeminiTranscribeConfig,
   type GeminiTtsConfig,
   type GeminiVideoConfig,
   type GoogleAIPluginOptions,
   type TextAnnotation,
   type UrlCitation,
 } from './googleai/index.js';
+export {
+  googleGenAI,
+  type GoogleGenAIAutoOptions,
+  type GoogleGenAIDeepResearchConfig,
+  type GoogleGenAIDeveloperOptions,
+  type GoogleGenAIEmbeddingConfig,
+  type GoogleGenAIEnterpriseOptions,
+  type GoogleGenAIGeminiConfig,
+  type GoogleGenAIImageConfig,
+  type GoogleGenAILyriaConfig,
+  type GoogleGenAIPluginOptions,
+  type GoogleGenAITtsConfig,
+  type GoogleGenAIVideoConfig,
+} from './googlegenai/index.js';
 export { vertexAI } from './vertexai/index.js';

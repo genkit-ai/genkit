@@ -35,8 +35,8 @@ export {
   type AgentInit,
   type AgentInput,
   type AgentOutput,
-} from '@genkit-ai/ai';
-export { Session, type Artifact } from '@genkit-ai/ai/session';
+} from './ai/index.js';
+export { Session, type Artifact } from './ai/session.js';
 export {
   AgentError,
   createAgentAPI,
@@ -58,15 +58,15 @@ export {
 
 export type { AgentFinishReason } from './client/types.js';
 
+export * from './common.js';
+export { AsyncTaskQueue, lazy } from './core/async.js';
 export {
   InMemoryStreamManager,
   StreamNotFoundError,
   type ActionStreamInput,
   type ActionStreamSubscriber,
   type StreamManager,
-} from '@genkit-ai/core';
-export { AsyncTaskQueue, lazy } from '@genkit-ai/core/async';
-export * from './common.js';
+} from './core/index.js';
 export {
   CommittedTurnError,
   FileSessionStore,

@@ -53,13 +53,13 @@ interface OtlpSpan {
   endTimeUnixNano: string;
   attributes: OtlpAttribute[];
   droppedAttributesCount: number;
-  events: any[];
+  events: unknown[];
   droppedEventsCount: number;
   status?: {
     code: number;
     message?: string;
   };
-  links: any[];
+  links: unknown[];
   droppedLinksCount: number;
 }
 
@@ -707,16 +707,17 @@ export function decodeOtlpProtobuf(
   return payload;
 }
 
-export function fromOtlpValue(value: OtlpValue): any {
+export function fromOtlpValue(value: OtlpValue): unknown {
   if (!value) return undefined;
   if (value.stringValue !== undefined) return value.stringValue;
   if (value.intValue !== undefined) return value.intValue;
   if (value.boolValue !== undefined) return value.boolValue;
   if (value.doubleValue !== undefined) return value.doubleValue;
-  if (value.arrayValue !== undefined)
+  if (value.arrayValue !== undefined) {
     return (value.arrayValue.values ?? []).map(fromOtlpValue);
+  }
   if (value.kvlistValue !== undefined) {
-    const obj: Record<string, any> = {};
+    const obj: Record<string, unknown> = {};
     for (const kv of value.kvlistValue.values ?? []) {
       const val = fromOtlpValue(kv.value);
       if (val !== undefined) {
@@ -736,7 +737,7 @@ function toMillis(nano: string | undefined): number {
 }
 
 function toSpanData(span: OtlpSpan, scope?: OtlpScopeSpan['scope']): SpanData {
-  const attributes: Record<string, any> = {};
+  const attributes: Record<string, unknown> = {};
   (span.attributes ?? []).forEach((attr) => {
     const val = fromOtlpValue(attr.value);
     if (val !== undefined) {
@@ -821,7 +822,7 @@ function toLogRecordData(
   log: OtlpLogRecord,
   scope?: OtlpScopeLog['scope']
 ): LogRecordData {
-  const attributes: Record<string, any> = {};
+  const attributes: Record<string, unknown> = {};
   if (log.attributes) {
     log.attributes.forEach((attr) => {
       const val = fromOtlpValue(attr.value);
@@ -831,7 +832,7 @@ function toLogRecordData(
     });
   }
 
-  let body: any = undefined;
+  let body: unknown = undefined;
   if (log.body) {
     body = fromOtlpValue(log.body);
   }

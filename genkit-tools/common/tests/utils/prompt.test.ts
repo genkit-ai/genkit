@@ -69,8 +69,8 @@ describe('renderPromptFile', () => {
         role: 'user',
         content: [
           { text: 'Hello' },
-          { reasoning: 'Thinking...' } as any,
-          { toolRequest: { name: 'myTool' } } as any,
+          { reasoning: 'Thinking...' },
+          { toolRequest: { name: 'myTool' } },
         ],
       },
     ];
@@ -96,9 +96,7 @@ describe('renderPromptFile', () => {
     const messages: MessageData[] = [
       {
         role: 'model',
-        content: [
-          { toolResponse: { name: 'myTool', output: 'result' } } as any,
-        ],
+        content: [{ toolResponse: { name: 'myTool', output: 'result' } }],
       },
     ];
 
@@ -119,7 +117,7 @@ describe('renderPromptFile', () => {
     const messages: MessageData[] = [
       {
         role: 'model',
-        content: [{ reasoning: 'Thinking...' } as any],
+        content: [{ reasoning: 'Thinking...' }],
       },
     ];
 
@@ -142,7 +140,7 @@ describe('renderPromptFile', () => {
         role: 'user',
         content: [
           { text: 'Here is data: ' },
-          { data: { foo: 'bar' } } as any,
+          { data: { foo: 'bar' } },
           { text: ' and more text.' },
         ],
       },

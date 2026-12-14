@@ -71,10 +71,11 @@ export function getCommonSchema(
 export function resolveProjectRoot(
   explicitProjectRoot: boolean,
   opts: {
-    [x: string]: any;
+    projectRoot?: string;
+    [x: string]: unknown;
   },
   fallback: string
-): string | { content: any[]; isError: boolean } {
+): string | { content: { type: 'text'; text: string }[]; isError: boolean } {
   if (explicitProjectRoot && !opts?.projectRoot) {
     return {
       content: [

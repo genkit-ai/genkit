@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-import { startFlowServer } from '@genkit-ai/express';
 import { genkit } from 'genkit';
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 
 const ai = genkit({});
 
@@ -29,9 +30,10 @@ export const menuSuggestionFlow = ai.defineFlow(
   }
 );
 
-startFlowServer({
-  flows: [menuSuggestionFlow],
-});
+// Every route needs a contextProvider or an explicit `public: true`.
+const api = genkitRouter().add(menuSuggestionFlow, { public: true });
+
+serve(api); // 0.0.0.0:$PORT, falls back to 3400
 // [END ex01]
 
 // [START ex02]
@@ -43,11 +45,9 @@ export const flowB = ai.defineFlow({ name: 'flowB' }, async (subject) => {
   // ...
 });
 
-startFlowServer({
-  flows: [flowB],
-  port: 4567,
-  cors: {
-    origin: '*',
-  },
+const api2 = genkitRouter({ cors: { allowedOrigins: ['*'] } }).add(flowB, {
+  public: true,
 });
+
+serve(api2, { port: 4567 });
 // [END ex02]

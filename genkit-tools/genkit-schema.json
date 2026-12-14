@@ -814,6 +814,9 @@
         "model": {
           "type": "string"
         },
+        "background": {
+          "type": "boolean"
+        },
         "docs": {
           "type": "array",
           "items": {
@@ -873,6 +876,9 @@
           "additionalProperties": false
         },
         "returnToolRequests": {
+          "type": "boolean"
+        },
+        "failOnToolError": {
           "type": "boolean"
         },
         "maxTurns": {

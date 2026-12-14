@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-import { devLocalVectorstore } from '@genkit-ai/dev-local-vectorstore';
-import { GenkitMetric, genkitEval } from '@genkit-ai/evaluator';
 import { googleAI, vertexAI } from '@genkit-ai/google-genai';
 import {
   fallback,
@@ -24,16 +22,10 @@ import {
   skills,
   toolApproval,
 } from '@genkit-ai/middleware';
-import {
-  VertexAIEvaluationMetricType,
-  vertexAIEvaluation,
-} from '@genkit-ai/vertexai/evaluation';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
 import { logger } from 'genkit/logging';
-import { chroma } from 'genkitx-chromadb';
 import { ollama } from 'genkitx-ollama';
-import { pinecone } from 'genkitx-pinecone';
 import {
   alwaysFail,
   delay,
@@ -44,29 +36,6 @@ import {
 } from './main/middleware.js';
 
 logger.setLogLevel('debug');
-
-// Turn off safety checks for evaluation so that the LLM as an evaluator can
-// respond appropriately to potentially harmful content without error.
-export const PERMISSIVE_SAFETY_SETTINGS: any = {
-  safetySettings: [
-    {
-      category: 'HARM_CATEGORY_HATE_SPEECH',
-      threshold: 'BLOCK_NONE',
-    },
-    {
-      category: 'HARM_CATEGORY_DANGEROUS_CONTENT',
-      threshold: 'BLOCK_NONE',
-    },
-    {
-      category: 'HARM_CATEGORY_HARASSMENT',
-      threshold: 'BLOCK_NONE',
-    },
-    {
-      category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT',
-      threshold: 'BLOCK_NONE',
-    },
-  ],
-};
 
 // a second instance, just for fun
 export const ai2 = genkit({
@@ -97,65 +66,6 @@ export const ai = genkit({
     }),
     vertexModelGarden({
       location: 'us-central1',
-    }),
-    vertexAIEvaluation({
-      location: 'us-central1',
-      metrics: [
-        VertexAIEvaluationMetricType.BLEU,
-        VertexAIEvaluationMetricType.FLUENCY,
-        VertexAIEvaluationMetricType.GROUNDEDNESS,
-        VertexAIEvaluationMetricType.SAFETY,
-        VertexAIEvaluationMetricType.SUMMARIZATION_HELPFULNESS,
-        VertexAIEvaluationMetricType.SUMMARIZATION_QUALITY,
-        VertexAIEvaluationMetricType.SUMMARIZATION_VERBOSITY,
-        {
-          type: VertexAIEvaluationMetricType.ROUGE,
-          metricSpec: {
-            rougeType: 'rougeLsum',
-            useStemmer: true,
-            splitSummaries: true,
-          },
-        },
-      ],
-    }),
-
-    // vector stores
-    chroma([
-      {
-        collectionName: 'chroma-collection',
-        embedder: googleAI.embedder('gemini-embedding-001'),
-        embedderOptions: { taskType: 'RETRIEVAL_DOCUMENT' },
-      },
-    ]),
-    devLocalVectorstore([
-      {
-        indexName: 'naive-index',
-        embedder: googleAI.embedder('gemini-embedding-001'),
-        embedderOptions: { taskType: 'RETRIEVAL_DOCUMENT' },
-      },
-    ]),
-    pinecone([
-      {
-        indexId: 'pinecone-index',
-        embedder: googleAI.embedder('gemini-embedding-001'),
-        embedderOptions: { taskType: 'RETRIEVAL_DOCUMENT' },
-        clientParams: {
-          apiKey: process.env.PINECONE_API_KEY || 'dummy-api-key',
-        },
-      },
-    ]),
-
-    // evaluation
-    genkitEval({
-      judge: googleAI.model('gemini-flash-latest'),
-      judgeConfig: PERMISSIVE_SAFETY_SETTINGS,
-      embedder: googleAI.embedder('gemini-embedding-001'),
-      metrics: [
-        GenkitMetric.ANSWER_ACCURACY,
-        GenkitMetric.ANSWER_RELEVANCY,
-        GenkitMetric.FAITHFULNESS,
-        GenkitMetric.MALICIOUSNESS,
-      ],
     }),
 
     //middleware

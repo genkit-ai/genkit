@@ -15,6 +15,8 @@
  */
 
 import { tellJoke } from '@/genkit/joke';
-import { appRoute } from '@genkit-ai/next';
+import { actionHandler } from 'genkit/http';
 
-export const POST = appRoute(tellJoke);
+// A Next.js route handler is a fetch handler, so the Genkit handler is the
+// export. Public for the demo; pass a contextProvider to require auth.
+export const POST = actionHandler(tellJoke, { public: true });

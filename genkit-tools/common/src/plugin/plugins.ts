@@ -74,14 +74,14 @@ const SEPARATOR = '===========================';
  */
 export function cliCommand(command: string, options?: string): void {
   const commandString = command + (options ? ` ${options}` : '');
-  console.log(`Running ${clc.bold(commandString)}...\n${SEPARATOR}`);
+  process.stderr.write(`Running ${clc.bold(commandString)}...\n${SEPARATOR}\n`);
 
   try {
     execSync(commandString, { stdio: 'inherit', encoding: 'utf8' });
   } catch (e) {
-    console.log(`${SEPARATOR}\n`);
+    process.stderr.write(`${SEPARATOR}\n\n`);
     throw e;
   }
 
-  console.log(`${SEPARATOR}\n`);
+  process.stderr.write(`${SEPARATOR}\n\n`);
 }

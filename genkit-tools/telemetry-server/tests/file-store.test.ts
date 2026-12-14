@@ -14,10 +14,19 @@
  * limitations under the License.
  */
 
-import type { TraceData, TraceQueryFilter } from '@genkit-ai/tools-common';
+import type {
+  LogQueryResponse,
+  TraceData,
+  TraceQueryFilter,
+} from '@genkit-ai/tools-common';
 import { logger } from '@genkit-ai/tools-common/utils';
-import { SpanKind, SpanStatusCode, context, trace } from '@opentelemetry/api';
-import { SeverityNumber } from '@opentelemetry/api-logs';
+import {
+  SeverityNumber,
+  SpanKind,
+  SpanStatusCode,
+  context,
+  trace,
+} from '@opentelemetry/api';
 import {
   ProtobufLogsSerializer,
   ProtobufTraceSerializer,
@@ -45,7 +54,8 @@ import {
   startTelemetryServer,
   stopTelemetryApi,
 } from '../src/index.js';
-import { sleep, span } from './utils.js';
+import type { TraceQueryResponse } from '../src/types.js';
+import { sleep, span } from './fixtures/trace.js';
 
 const TRACE_ID = '1234';
 const TRACE_ID_1 = '1234';
@@ -115,7 +125,7 @@ describe('local-file-store', () => {
       body: JSON.stringify({
         traceId: TRACE_ID,
         spans: { [SPAN_A]: spanA },
-      } as TraceData),
+      }),
     });
     expect(res1.status).toBe(200);
     const res2 = await fetch(`${url}/api/traces`, {
@@ -124,7 +134,7 @@ describe('local-file-store', () => {
       body: JSON.stringify({
         traceId: TRACE_ID,
         spans: { [SPAN_B]: spanB },
-      } as TraceData),
+      }),
     });
     expect(res2.status).toBe(200);
 
@@ -149,7 +159,7 @@ describe('local-file-store', () => {
       body: JSON.stringify({
         traceId: TRACE_ID,
         spans: { [SPAN_A]: spanA },
-      } as TraceData),
+      }),
     });
 
     // Save incomplete span second (stale start event)
@@ -159,7 +169,7 @@ describe('local-file-store', () => {
       body: JSON.stringify({
         traceId: TRACE_ID,
         spans: { [SPAN_A]: spanA_incomplete },
-      } as TraceData),
+      }),
     });
 
     // Verify trace is still complete
@@ -189,7 +199,7 @@ describe('local-file-store', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
 
     const res2 = await fetch(`${url}/api/traces`, {
       method: 'POST',
@@ -240,7 +250,7 @@ describe('local-file-store', () => {
 
     const getResp = await fetch(`${url}/api/traces`);
     expect(getResp.status).toBe(200);
-    const tracesResponse = await getResp.json();
+    const tracesResponse = (await getResp.json()) as TraceQueryResponse;
     expect(tracesResponse.traces).toEqual(wantTraces.reverse());
   });
 
@@ -276,7 +286,7 @@ describe('local-file-store', () => {
       `${url}/api/traces?filter=${encodeURI(JSON.stringify(filter))}`
     );
     expect(getResp.status).toBe(200);
-    const tracesResponse = await getResp.json();
+    const tracesResponse = (await getResp.json()) as TraceQueryResponse;
     expect(tracesResponse.traces).toEqual(wantTraces.reverse());
   });
 
@@ -305,7 +315,7 @@ describe('local-file-store', () => {
 
     const respP1 = await fetch(`${url}/api/traces?limit=${pageSize}`);
     expect(respP1.status).toBe(200);
-    const tracesResponseP1 = await respP1.json();
+    const tracesResponseP1 = (await respP1.json()) as TraceQueryResponse;
     expect(tracesResponseP1.traces).toEqual(
       wantTraces.slice(wantTraces.length - pageSize).reverse()
     );
@@ -315,7 +325,7 @@ describe('local-file-store', () => {
       `${url}/api/traces?limit=${pageSize}&continuationToken=${tracesResponseP1.continuationToken}`
     );
     expect(respP2.status).toBe(200);
-    const tracesResponseP2 = await respP2.json();
+    const tracesResponseP2 = (await respP2.json()) as TraceQueryResponse;
     expect(tracesResponseP2.traces).toEqual(
       wantTraces
         .slice(wantTraces.length - pageSize * 2, wantTraces.length - pageSize)
@@ -450,13 +460,13 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
 
     expect(index.search({ limit: 5 }).data).toEqual([
       {
@@ -494,19 +504,19 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: {
         [SPAN_C]: spanC,
       },
-    } as TraceData);
+    });
 
     expect(
       index.search({
@@ -587,15 +597,15 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanA },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: { [SPAN_B]: spanB },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: { [SPAN_C]: spanC },
-    } as TraceData);
+    });
 
     expect(
       index.search({
@@ -654,19 +664,19 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: {
         [SPAN_C]: spanC,
       },
-    } as TraceData);
+    });
 
     expect(
       index.search({
@@ -705,19 +715,19 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: {
         [SPAN_C]: spanC,
       },
-    } as TraceData);
+    });
 
     // Test array filters (IN)
     expect(
@@ -782,15 +792,15 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanA },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: { [SPAN_B]: spanB },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: { [SPAN_C]: spanC },
-    } as TraceData);
+    });
 
     // Test basic contains (case-insensitive)
     expect(
@@ -850,19 +860,19 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: {
         [SPAN_C]: spanC,
       },
-    } as TraceData);
+    });
 
     expect(
       index
@@ -897,10 +907,10 @@ describe('index', () => {
     span4.startTime = 400;
     span4.endTime = 500;
 
-    index.add({ traceId: 't1', spans: { s1: span1 } } as TraceData);
-    index.add({ traceId: 't2', spans: { s2: span2 } } as TraceData);
-    index.add({ traceId: 't3', spans: { s3: span3 } } as TraceData);
-    index.add({ traceId: 't4', spans: { s4: span4 } } as TraceData);
+    index.add({ traceId: 't1', spans: { s1: span1 } });
+    index.add({ traceId: 't2', spans: { s2: span2 } });
+    index.add({ traceId: 't3', spans: { s3: span3 } });
+    index.add({ traceId: 't4', spans: { s4: span4 } });
 
     // gt: start > 200 -> t3 (300), t4 (400)
     expect(
@@ -967,7 +977,7 @@ describe('index', () => {
         spans: {
           [spanId]: s,
         },
-      } as TraceData);
+      });
     }
 
     const result1 = index.search({ limit: 3 });
@@ -1020,12 +1030,12 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanStart },
-    } as TraceData);
+    });
 
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanEnd },
-    } as TraceData);
+    });
 
     const result = index.search({ limit: 10 });
 
@@ -1061,7 +1071,7 @@ describe('index', () => {
       s.startTime = t.start;
       if (t.end) s.endTime = t.end;
       else delete (s as any).endTime;
-      index.add({ traceId: t.traceId, spans: { span: s } } as TraceData);
+      index.add({ traceId: t.traceId, spans: { span: s } });
     }
 
     // After dedup: TRACE_ID_1 (5000), trace_4 (4000), TRACE_ID_3 (3000), TRACE_ID_2 (2000), trace_5 (1000)
@@ -1091,7 +1101,7 @@ describe('index', () => {
     for (const t of traces) {
       const s = span(t.traceId, 'span', 100, 100);
       s.startTime = t.start;
-      index.add({ traceId: t.traceId, spans: { span: s } } as TraceData);
+      index.add({ traceId: t.traceId, spans: { span: s } });
     }
 
     const result = index.search({ limit: 10 });
@@ -1112,7 +1122,7 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: inProgressSpan },
-    } as TraceData);
+    });
 
     const result = index.search({ limit: 10 });
 
@@ -1132,7 +1142,7 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanStart },
-    } as TraceData);
+    });
 
     // Second: span_end event (with endTime) - same trace, updated
     const spanEnd = span(TRACE_ID_1, SPAN_A, 100, 100);
@@ -1142,7 +1152,7 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanEnd },
-    } as TraceData);
+    });
 
     const result = index.search({ limit: 10 });
 
@@ -1168,11 +1178,11 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: completedSpan },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: { [SPAN_B]: inProgressSpan },
-    } as TraceData);
+    });
 
     const result = index.search({ limit: 10 });
 
@@ -1259,7 +1269,7 @@ describe('otlp-endpoint', () => {
 
     const getResp = await fetch(`${url}/api/traces/${traceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(traceId);
     expect(Object.keys(trace.spans)).toHaveLength(1);
     const span = Object.values(trace.spans)[0] as any;
@@ -1315,7 +1325,7 @@ describe('otlp-endpoint', () => {
 
     const getResp = await fetch(`${url}/api/traces/${traceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(traceId);
     expect(Object.keys(trace.spans)).toHaveLength(2);
     const span1 = trace.spans['childSpanId1'];
@@ -1386,7 +1396,7 @@ describe('otlp-endpoint', () => {
 
     const getResp = await fetch(`${url}/api/traces/${traceIdHex}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(traceIdHex);
     expect(trace.spans[spanIdHex].spanId).toBe(spanIdHex);
     expect(trace.spans[spanIdHex].displayName).toBe('span1');
@@ -1449,7 +1459,7 @@ describe('otlp-endpoint', () => {
 
     const getResp = await fetch(`${url}/api/traces/${traceIdHex}/logs`);
     expect(getResp.status).toBe(200);
-    const { logs } = await getResp.json();
+    const { logs } = (await getResp.json()) as LogQueryResponse;
     expect(logs).toHaveLength(1);
     expect(logs[0].traceId).toBe(traceIdHex);
     expect(logs[0].spanId).toBe(spanIdHex);
@@ -1491,7 +1501,7 @@ describe('otlp-endpoint', () => {
     }
 
     const tracesResp = await fetch(`${url}/api/traces`);
-    const { traces } = await tracesResp.json();
+    const { traces } = (await tracesResp.json()) as TraceQueryResponse;
     expect(traces).toEqual([]);
 
     const jsonRes = await fetch(`${url}/api/otlp/v1/metrics`, {
@@ -1686,7 +1696,7 @@ describe('otlp-endpoint', () => {
       `${url}/api/traces/${rootSpanContext.traceId}`
     );
     expect(getTraceRes.status).toBe(200);
-    const savedTrace = await getTraceRes.json();
+    const savedTrace = (await getTraceRes.json()) as TraceData;
     expect(savedTrace.traceId).toBe(rootSpanContext.traceId);
 
     const savedRoot = savedTrace.spans[rootSpanContext.spanId];
@@ -1722,15 +1732,15 @@ describe('otlp-endpoint', () => {
       `${url}/api/traces/${rootSpanContext.traceId}/logs`
     );
     expect(getLogsRes.status).toBe(200);
-    const { logs } = await getLogsRes.json();
+    const { logs } = (await getLogsRes.json()) as LogQueryResponse;
     expect(logs).toHaveLength(1);
     expect(logs[0].traceId).toBe(childSpanContext.traceId);
     expect(logs[0].spanId).toBe(childSpanContext.spanId);
     expect(logs[0].severityNumber).toBe(SeverityNumber.INFO);
     expect(logs[0].severityText).toBe('INFO');
     expect(logs[0].body).toBe('inference operation details');
-    expect(logs[0].attributes['gen_ai.system']).toBe('google_genai');
-    expect(logs[0].attributes['gen_ai.request.temperature']).toBe(0.5);
+    expect(logs[0].attributes?.['gen_ai.system']).toBe('google_genai');
+    expect(logs[0].attributes?.['gen_ai.request.temperature']).toBe(0.5);
     expect(logs[0].instrumentationLibrary).toEqual({
       name: 'otel-sdk-logger',
       version: '1.2.3',
@@ -1816,7 +1826,7 @@ describe('otlp-endpoint (with parent)', () => {
 
     const getResp = await fetch(`${url}/api/traces/${parentTraceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(parentTraceId);
     expect(Object.keys(trace.spans)).toHaveLength(1);
     const span = Object.values(trace.spans)[0] as any;
@@ -1878,7 +1888,7 @@ describe('otlp-endpoint (with parent)', () => {
 
     const getResp = await fetch(`${url}/api/traces/${parentTraceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(parentTraceId);
     expect(Object.keys(trace.spans)).toHaveLength(2);
     const span1 = trace.spans['childSpanId1'];
@@ -1969,7 +1979,7 @@ describe('otlp-endpoint (with parent)', () => {
 
     const getResp = await fetch(`${url}/api/traces/${parentTraceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(parentTraceId);
     expect(Object.keys(trace.spans)).toHaveLength(2);
     expect(trace.spans['childSpanId1']).toBeTruthy();

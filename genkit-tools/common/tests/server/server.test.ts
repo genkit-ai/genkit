@@ -126,7 +126,7 @@ describe('Tools Server', () => {
     // Collect input chunks in background
     const chunks: any[] = [];
     const collectPromise = (async () => {
-      for await (const chunk of inputStream!) {
+      for await (const chunk of inputStream) {
         chunks.push(chunk);
       }
     })();

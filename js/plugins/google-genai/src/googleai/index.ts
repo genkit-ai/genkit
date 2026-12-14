@@ -19,19 +19,23 @@ import {
   EmbedderReference,
   GenkitError,
   ModelReference,
-  z,
+  type GenkitSchema,
 } from 'genkit';
 import { logger } from 'genkit/logging';
 import {
-  genkitPluginV2,
-  type GenkitPluginV2,
+  genkitPlugin,
+  type GenkitPluginInstance,
   type ResolvableAction,
 } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
-import { extractErrMsg } from '../common/utils.js';
+import { extractErrMsg, warnDeprecatedPlugin } from '../common/utils.js';
 import { listModels } from './client.js';
 import { GoogleAIPluginOptions } from './types.js';
-import { calculateApiKey } from './utils.js';
+import {
+  DEFAULT_NAMESPACE,
+  calculateApiKey,
+  type PluginNamespace,
+} from './utils.js';
 
 // These are namespaced because they all intentionally have
 // functions of the same name with the same arguments.
@@ -53,6 +57,7 @@ export { type EmbeddingConfig } from './embedder.js';
 export {
   type GeminiConfig,
   type GeminiImageConfig,
+  type GeminiTranscribeConfig,
   type GeminiTtsConfig,
   type GeminiVideoConfig,
 } from './gemini.js';
@@ -69,28 +74,37 @@ const VEO_SHUT_DOWN_ERROR = (name: string) =>
     status: 'NOT_FOUND',
     message:
       `Model '${name}' is not available: Veo models on the Gemini API have ` +
-      'been shut down. Use gemini-omni-1.1-flash instead.',
+      'been shut down. Use gemini-omni-1.2-flash instead.',
   });
 
-async function initializer(options?: GoogleAIPluginOptions) {
+// The initializer, resolver and listActions take the namespace so the
+// googleGenAI plugin can register the same models under its own name.
+
+export async function initializer(
+  options?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+) {
   return [
-    ...gemini.listKnownModels(options),
-    ...embedder.listKnownModels(options),
-    ...deepResearch.listKnownModels(options),
-    ...lyria.listKnownModels(options),
-    ...antigravity.listKnownModels(options),
+    ...gemini.listKnownModels(options, namespace),
+    ...embedder.listKnownModels(options, namespace),
+    ...deepResearch.listKnownModels(options, namespace),
+    ...lyria.listKnownModels(options, namespace),
+    ...antigravity.listKnownModels(options, namespace),
   ];
 }
 
-async function resolver(
+export async function resolver(
   actionType: ActionType,
   actionName: string,
-  options: GoogleAIPluginOptions
+  options: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): Promise<ResolvableAction | undefined> {
   switch (actionType) {
     case 'model':
       if (deepResearch.isDeepResearchModelName(actionName)) {
-        // A background model. Do not define it here.
+        // Background-only models: resolved under 'background-model'.
+        // `generate()` without `background: true` reports them not found
+        // (with a hint) instead of defining them as Gemini models.
         return undefined;
       } else if (actionName.startsWith('imagen-')) {
         // Otherwise these would resolve as Gemini models and fail with a
@@ -105,28 +119,29 @@ async function resolver(
       } else if (actionName.startsWith('veo-')) {
         throw VEO_SHUT_DOWN_ERROR(actionName);
       } else if (lyria.isLyriaModelName(actionName)) {
-        return lyria.defineModel(actionName, options);
+        return lyria.defineModel(actionName, options, namespace);
       } else if (antigravity.isAntigravityModelName(actionName)) {
-        return antigravity.defineModel(actionName, options);
+        return antigravity.defineModel(actionName, options, namespace);
       } else {
         // gemini, tts, image, video, gemma, unknown models
-        return gemini.defineModel(actionName, options);
+        return gemini.defineModel(actionName, options, namespace);
       }
     case 'background-model':
       if (actionName.startsWith('veo-')) {
         throw VEO_SHUT_DOWN_ERROR(actionName);
       } else if (deepResearch.isDeepResearchModelName(actionName)) {
-        return deepResearch.defineModel(actionName, options);
+        return deepResearch.defineModel(actionName, options, namespace);
       }
       break; // No default
     case 'embedder':
-      return embedder.defineEmbedder(actionName, options);
+      return embedder.defineEmbedder(actionName, options, namespace);
   }
   return undefined;
 }
 
-async function listActions(
-  options?: GoogleAIPluginOptions
+export async function listActions(
+  options?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): Promise<ActionMetadata[]> {
   // Don't attempt to list models if apiKey is set to false.
   if (options?.apiKey === false) {
@@ -140,11 +155,11 @@ async function listActions(
     });
 
     return [
-      ...gemini.listActions(allModels),
-      ...deepResearch.listActions(allModels),
-      ...lyria.listActions(allModels),
-      ...antigravity.listActions(allModels),
-      ...embedder.listActions(allModels),
+      ...gemini.listActions(allModels, namespace),
+      ...deepResearch.listActions(allModels, namespace),
+      ...lyria.listActions(allModels, namespace),
+      ...antigravity.listActions(allModels, namespace),
+      ...embedder.listActions(allModels, namespace),
     ];
   } catch (e: unknown) {
     logger.error(extractErrMsg(e));
@@ -154,12 +169,15 @@ async function listActions(
 
 /**
  * Google Gemini Developer API plugin.
+ *
+ * @deprecated Use `googleGenAI()`.
  */
 export function googleAIPlugin(
   options?: GoogleAIPluginOptions
-): GenkitPluginV2 {
+): GenkitPluginInstance {
+  warnDeprecatedPlugin('googleAI');
   let listActionsCache: ActionMetadata[];
-  return genkitPluginV2({
+  return genkitPlugin({
     name: 'googleai',
     init: async () => await initializer(options),
     resolve: async (actionType: ActionType, actionName: string) =>
@@ -172,56 +190,47 @@ export function googleAIPlugin(
   });
 }
 
-export type GoogleAIPlugin = {
-  (pluginOptions?: GoogleAIPluginOptions): GenkitPluginV2;
-  model(
-    name: gemini.KnownGemmaModels | (gemini.GemmaModelName & {}),
-    config: gemini.GemmaConfig
-  ): ModelReference<gemini.GemmaConfigSchemaType>;
-  model(
-    name: gemini.KnownTtsModels | (gemini.TTSModelName & {}),
-    config: gemini.GeminiTtsConfig
-  ): ModelReference<gemini.GeminiTtsConfigSchemaType>;
-  model(
-    name: gemini.KnownImageModels | (gemini.ImageModelName & {}),
-    config: gemini.GeminiImageConfig
-  ): ModelReference<gemini.GeminiImageConfigSchemaType>;
-  model(
-    name: gemini.KnownVideoModels | (gemini.VideoModelName & {}),
-    config?: gemini.GeminiVideoConfig
-  ): ModelReference<gemini.GeminiVideoConfigSchemaType>;
-  model(
-    name: gemini.KnownGeminiModels | (gemini.GeminiModelName & {}),
-    config?: gemini.GeminiConfig
-  ): ModelReference<gemini.GeminiConfigSchemaType>;
-  model(
-    name: deepResearch.KnownModels | (deepResearch.DeepResearchModelName & {}),
-    config?: deepResearch.DeepResearchConfig
-  ): ModelReference<deepResearch.DeepResearchConfigSchemaType>;
-  model(
-    name: lyria.KnownModels | (lyria.LyriaModelName & {}),
-    config?: lyria.LyriaConfig
-  ): ModelReference<lyria.LyriaConfigSchemaType>;
-  model(
-    name: antigravity.KnownModels | (antigravity.AntigravityModelName & {}),
-    config?: antigravity.AntigravityConfig
-  ): ModelReference<antigravity.AntigravityConfigSchemaType>;
-  model(name: string, config?: any): ModelReference<z.ZodTypeAny>;
-
-  embedder(
-    name: embedder.KnownModels | (embedder.EmbedderModelName & {}),
-    config?: embedder.EmbeddingConfig
-  ): EmbedderReference<embedder.EmbeddingConfigSchemaType>;
-};
-
-/**
- * Google Gemini Developer API plugin.
- */
-export const googleAI = googleAIPlugin as GoogleAIPlugin;
-(googleAI as any).model = (
-  name: string,
-  config?: any
-): ModelReference<z.ZodTypeAny> => {
+// Overloads give each model family its own config type. The implementation
+// signature is general, so the overloads (not a cast) carry the types.
+function model(
+  name: gemini.KnownGemmaModels | (gemini.GemmaModelName & {}),
+  config: gemini.GemmaConfig
+): ModelReference<gemini.GemmaConfigSchemaType>;
+function model(
+  name: gemini.KnownTtsModels | (gemini.TTSModelName & {}),
+  config: gemini.GeminiTtsConfig
+): ModelReference<gemini.GeminiTtsConfigSchemaType>;
+function model(
+  name: gemini.KnownTranscribeModels | (gemini.TranscribeModelName & {}),
+  config?: gemini.GeminiTranscribeConfig
+): ModelReference<gemini.GeminiTranscribeConfigSchemaType>;
+function model(
+  name: gemini.KnownImageModels | (gemini.ImageModelName & {}),
+  config: gemini.GeminiImageConfig
+): ModelReference<gemini.GeminiImageConfigSchemaType>;
+function model(
+  name: gemini.KnownVideoModels | (gemini.VideoModelName & {}),
+  config?: gemini.GeminiVideoConfig
+): ModelReference<gemini.GeminiVideoConfigSchemaType>;
+function model(
+  name: gemini.KnownGeminiModels | (gemini.GeminiModelName & {}),
+  config?: gemini.GeminiConfig
+): ModelReference<gemini.GeminiConfigSchemaType>;
+function model(
+  name: deepResearch.KnownModels | (deepResearch.DeepResearchModelName & {}),
+  config?: deepResearch.DeepResearchConfig
+): ModelReference<deepResearch.DeepResearchConfigSchemaType>;
+function model(
+  name: lyria.KnownModels | (lyria.LyriaModelName & {}),
+  config?: lyria.LyriaConfig
+): ModelReference<lyria.LyriaConfigSchemaType>;
+function model(
+  name: antigravity.KnownModels | (antigravity.AntigravityModelName & {}),
+  config?: antigravity.AntigravityConfig
+): ModelReference<antigravity.AntigravityConfigSchemaType>;
+function model(name: string, config?: any): ModelReference<GenkitSchema>;
+function model(name: string, config?: any): ModelReference<GenkitSchema> {
+  warnDeprecatedPlugin('googleAI');
   if (deepResearch.isDeepResearchModelName(name)) {
     return deepResearch.model(name, config);
   }
@@ -233,12 +242,26 @@ export const googleAI = googleAIPlugin as GoogleAIPlugin;
   }
   // gemma, tts, image, video, gemini and unknown model families.
   return gemini.model(name, config);
-};
-googleAI.embedder = (
-  name: string,
+}
+
+function embedderRef(
+  name: embedder.KnownModels | (embedder.EmbedderModelName & {}),
   config?: embedder.EmbeddingConfig
-): EmbedderReference<embedder.EmbeddingConfigSchemaType> => {
+): EmbedderReference<embedder.EmbeddingConfigSchemaType> {
+  warnDeprecatedPlugin('googleAI');
   return embedder.model(name, config);
-};
+}
+
+/**
+ * Google Gemini Developer API plugin.
+ *
+ * @deprecated Use `googleGenAI()` (models are named `googlegenai/...`).
+ */
+export const googleAI = Object.assign(googleAIPlugin, {
+  model,
+  embedder: embedderRef,
+});
+
+export type GoogleAIPlugin = typeof googleAI;
 
 export default googleAI;

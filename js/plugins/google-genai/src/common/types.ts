@@ -146,22 +146,29 @@ export declare interface DynamicRetrievalConfig {
 export declare interface GoogleSearchRetrievalTool {
   /** Optional. {@link GoogleSearchRetrieval}. */
   googleSearchRetrieval?: GoogleSearchRetrieval;
-  googleSearch?: GoogleSearchRetrieval;
-  google_search?: {
-    searchTypes?: {
-      webSearch?: {};
-      imageSearch?: {};
-    };
-  };
+  /** Optional. {@link GoogleSearch}. */
+  googleSearch?: GoogleSearch;
 }
 export function isGoogleSearchRetrievalTool(
   tool: Tool
 ): tool is GoogleSearchRetrievalTool {
   return (
     (tool as GoogleSearchRetrievalTool).googleSearchRetrieval !== undefined ||
-    (tool as GoogleSearchRetrievalTool).googleSearch !== undefined ||
-    (tool as GoogleSearchRetrievalTool).google_search !== undefined
+    (tool as GoogleSearchRetrievalTool).googleSearch !== undefined
   );
+}
+
+/**
+ * Google Search grounding (the generateContent `googleSearch` tool). Other
+ * fields (e.g. `timeRangeFilter`, or `excludeDomains` on Gemini Enterprise
+ * Agent Platform) are passed through.
+ */
+export declare interface GoogleSearch {
+  /** The search types to use. Web search is used if not set. */
+  searchTypes?: {
+    webSearch?: {};
+    imageSearch?: {};
+  };
 }
 
 export declare interface UrlContextTool {
@@ -214,23 +221,28 @@ export declare interface GroundingSupport {
    * groundingChunkIndices.
    */
   confidenceScores?: number[];
+  /**
+   * Indices into the candidate's content parts: the rendered parts this
+   * support belongs to.
+   */
+  renderedParts?: number[];
 }
 
 /**
  * Grounding support segment.
+ *
+ * The API docs describe `startIndex` / `endIndex` as bytes into the Part at
+ * `partIndex`. Seen live (Dec 2026, both APIs): `partIndex` isn't sent, and
+ * the offsets are UTF-8 bytes into the answer text (all non-thought text
+ * parts joined, in order). A non-streamed answer is usually one text part; a
+ * streamed one has a part per chunk. `startIndex` is left out when it's 0.
  */
 export declare interface GroundingSupportSegment {
   /** Optional. The index of a Part object within its parent Content object. */
   partIndex?: number;
-  /**
-   * Optional. Start index in the given Part, measured in bytes.
-   * Offset from the start of the Part, inclusive, starting at zero.
-   */
+  /** Optional. Start of the segment (inclusive), in UTF-8 bytes. */
   startIndex?: number;
-  /**
-   * Optional. End index in the given Part, measured in bytes.
-   * Offset from the start of the Part, exclusive, starting at zero.
-   */
+  /** Optional. End of the segment (exclusive), in UTF-8 bytes. */
   endIndex?: number;
   /** Optional. The text corresponding to the segment from the response. */
   text?: string;
@@ -253,19 +265,23 @@ export enum HarmSeverity {
 }
 
 /**
- * Safety rating corresponding to the generated content.
+ * Safety rating corresponding to the generated content. The values come
+ * from the server as sent, so the enum fields also accept values added to
+ * the API later.
  */
 export declare interface SafetyRating {
-  /** The harm category. {@link HarmCategory} */
-  category?: HarmCategory;
-  /** The harm probability. {@link HarmProbability} */
-  probability?: HarmProbability;
+  /** A {@link HarmCategory}, or a category added to the API later. */
+  category?: HarmCategory | (string & {});
+  /** A {@link HarmProbability}, or a value added to the API later. */
+  probability?: HarmProbability | (string & {});
   /** The harm probability score. */
   probabilityScore?: number;
-  /** The harm severity.level {@link HarmSeverity} */
-  severity?: HarmSeverity;
+  /** A {@link HarmSeverity}, or a value added to the API later. */
+  severity?: HarmSeverity | (string & {});
   /** The harm severity score. */
   severityScore?: number;
+  /** Whether the content was blocked because of this rating. */
+  blocked?: boolean;
 }
 
 /**
@@ -493,7 +509,24 @@ export declare interface UsageMetadata {
   trafficType?: string;
 }
 
-export const TaskTypeSchema = z.enum([
+/**
+ * A string field whose known values are listed, but that also accepts any
+ * other string, so values added to the API later work without a plugin
+ * release (the server rejects values it doesn't support).
+ *
+ * The declared return type, with `string & {}` rather than `string`, keeps
+ * the listed values in TypeScript autocomplete (a plain `string` would
+ * absorb them). The schema itself uses z.string(), so its JSON schema is
+ * `{ "type": "string" }` (z.custom would become `{}`, which accepts any
+ * type).
+ */
+export function openEnum<const T extends readonly [string, ...string[]]>(
+  values: T
+): z.ZodType<T[number] | (string & {}), T[number] | (string & {})> {
+  return z.union([z.enum(values), z.string()]);
+}
+
+export const TaskTypeSchema = openEnum([
   'RETRIEVAL_DOCUMENT',
   'RETRIEVAL_QUERY',
   'SEMANTIC_SIMILARITY',
@@ -569,12 +602,17 @@ export declare interface GoogleDate {
 }
 
 /**
- * Source attributions for content.
+ * A source the response recited from (training data recitation).
+ *
+ * The API docs say the offsets are bytes. Seen live (Dec 2026, both APIs):
+ * they are UTF-16 code units (JavaScript string indices) into all returned
+ * text parts joined in order, thought summaries included. The same passage
+ * can be cited more than once, with a growing `endIndex`.
  */
 export declare interface CitationSource {
-  /** Optional. Start index into the content. */
+  /** Optional. Start of the cited passage (inclusive). */
   startIndex?: number;
-  /** Optional. End index into the content. */
+  /** Optional. End of the cited passage (exclusive). */
   endIndex?: number;
   /** Optional. Url reference of the attribution. */
   uri?: string;
@@ -616,28 +654,99 @@ export declare interface GroundingChunkWeb {
   uri?: string;
   /** Optional. Title of the grounding chunk. */
   title?: string;
+  /** Optional. Root domain of the web page, e.g. "example.com". */
+  domain?: string;
 }
 
 /**
- * Grounding chunk from context retrieved by the retrieval tools.
+ * Grounding chunk from image search.
+ */
+export declare interface GroundingChunkImage {
+  /** The web page URI for attribution. */
+  sourceUri?: string;
+  /** The image asset URL. */
+  imageUri?: string;
+  /** The title of the web page that the image is from. */
+  title?: string;
+  /** The root domain of the web page that the image is from. */
+  domain?: string;
+}
+
+/**
+ * User-provided metadata about a retrieved document (file search).
+ */
+export declare interface GroundingChunkCustomMetadata {
+  /** The key of the metadata. */
+  key?: string;
+  /** A string value. */
+  stringValue?: string;
+  /** A list of string values. */
+  stringListValue?: { values?: string[] };
+  /** A numeric value. */
+  numericValue?: number;
+}
+
+/**
+ * Grounding chunk from context retrieved by the retrieval tools (file
+ * search on the Gemini API, RAG / Vertex AI Search on the platform).
  */
 export declare interface GroundingChunkRetrievedContext {
   /** Optional. URI reference of the attribution. */
   uri?: string;
   /** Optional. Title of the attribution. */
   title?: string;
+  /** Optional. Text of the chunk. */
+  text?: string;
+  /** Optional. Name of the file search store with the document. */
+  fileSearchStore?: string;
+  /** Optional. User-provided metadata about the retrieved context. */
+  customMetadata?: GroundingChunkCustomMetadata[];
+  /** Optional. Page number of the retrieved context, if applicable. */
+  pageNumber?: number;
+  /** Optional. Media blob resource name for multimodal file search results. */
+  mediaId?: string;
 }
 
 /**
- * Grounding chunk.
+ * A review snippet used to answer about a place (Google Maps grounding).
+ */
+export declare interface GroundingChunkReviewSnippet {
+  /** The ID of the review snippet. */
+  reviewId?: string;
+  /** A link to the user review on Google Maps. */
+  googleMapsUri?: string;
+  /** Title of the review. */
+  title?: string;
+}
+
+/**
+ * Grounding chunk from Google Maps.
+ */
+export declare interface GroundingChunkMaps {
+  /** URI reference of the place. */
+  uri?: string;
+  /** Title of the place. */
+  title?: string;
+  /** Text description of the place answer. */
+  text?: string;
+  /** The ID of the place. */
+  placeId?: string;
+  /** Sources that provide answers about the features of the place. */
+  placeAnswerSources?: { reviewSnippets?: GroundingChunkReviewSnippet[] };
+}
+
+/**
+ * Grounding chunk. One of the fields is set, depending on the tool.
  */
 export declare interface GroundingChunk {
   /** Optional. Grounding chunk from the web. */
   web?: GroundingChunkWeb;
-  /**
-   * Optional. Grounding chunk from context retrieved by the retrieval tools. (VertexAI only)
-   */
+  /** Optional. Grounding chunk from image search. */
+  image?: GroundingChunkImage;
+  /** Optional. Grounding chunk from context retrieved by the retrieval tools. */
   retrievedContext?: GroundingChunkRetrievedContext;
+  /** Optional. Grounding chunk from Google Maps. */
+  maps?: GroundingChunkMaps;
 }
 
 /**
@@ -670,6 +779,13 @@ export declare interface GroundingMetadata {
   groundingSupports?: GroundingSupport[];
   /** Optional. Web search queries for the following-up web search. */
   webSearchQueries?: string[];
+  /** Optional. Image search queries used for grounding. */
+  imageSearchQueries?: string[];
+  /**
+   * Optional. Google Maps widget context token, for rendering contextual
+   * data with the PlacesContextElement widget (Google Maps grounding).
+   */
+  googleMapsWidgetContextToken?: string;
   /** Optional. Queries executed by the retrieval tools. VertexAI only*/
   retrievalQueries?: string[];
   /**
@@ -744,9 +860,9 @@ export declare interface CodeExecutionResult {
   outcome: Outcome;
   /**
    * Contains stdout when code execution is successful, stderr or other
-   * description otherwise.
+   * description otherwise. Left out when there is no output.
    */
-  output: string;
+  output?: string;
 }
 
 /**
@@ -909,6 +1025,26 @@ export declare interface GenerateContentCandidate {
   logprobsResult?: LogprobsResult;
   /** Search grounding metadata. */
   groundingMetadata?: GroundingMetadata;
+  /** Metadata from the URL context tool. */
+  urlContextMetadata?: UrlContextMetadata;
+}
+
+/**
+ * A URL retrieved by the URL context tool.
+ */
+export declare interface UrlMetadata {
+  /** The retrieved URL. */
+  retrievedUrl?: string;
+  /** Status of the retrieval, e.g. `URL_RETRIEVAL_STATUS_SUCCESS`. */
+  urlRetrievalStatus?: string;
+}
+
+/**
+ * Metadata from the URL context tool.
+ */
+export declare interface UrlContextMetadata {
+  /** The URLs the tool retrieved. */
+  urlMetadata?: UrlMetadata[];
 }
 
 /**
@@ -1030,13 +1166,6 @@ export declare interface Retrieval {
 
   /** Optional. Set to use data source powered by Vertex RAG store. */
   vertexRagStore?: VertexRagStore;
-
-  /**
-   * Optional. Disable using the result from this tool in detecting grounding
-   * attribution. This does not affect how the result is given to the model for
-   * generation.
-   */
-  disableAttribution?: boolean;
 }
 
 /**
@@ -1198,13 +1327,18 @@ export declare interface GenerationConfig {
  * @public
  */
 export declare interface SafetySetting {
-  category: HarmCategory;
-  threshold: HarmBlockThreshold;
+  /** A {@link HarmCategory}, or a category added to the API later. */
+  category: HarmCategory | (string & {});
+  /** A {@link HarmBlockThreshold}, or a threshold added to the API later. */
+  threshold: HarmBlockThreshold | (string & {});
 }
 
 export declare interface FunctionCallingConfig {
-  /** Optional. Function calling mode. */
-  mode?: FunctionCallingMode;
+  /**
+   * Optional. Function calling mode: a {@link FunctionCallingMode}, or a mode
+   * added to the API later.
+   */
+  mode?: FunctionCallingMode | (string & {});
 
   /**
    * Optional. Function names to call. Only set when the Mode is ANY. Function
@@ -1252,8 +1386,8 @@ export declare interface GenerateContentRequest {
   /** Optional.  {@link GenerationConfig}. */
   generationConfig?: GenerationConfig;
   /**
-   * Optional. Vertex AI Only. Custom metadata labels for organizing API calls and managing costs at scale. See
-   * https://cloud.google.com/vertex-ai/generative-ai/docs/multimodal/add-labels-to-api-calls
+   * Optional. Custom metadata labels for organizing API calls and managing
+   * costs (both APIs).
    */
   labels?: Record<string, string>;
   /** Optional. Array of {@link SafetySetting}. */

@@ -970,6 +970,9 @@ class GenerateActionOptions(GenkitModel):
     """Generate options with messages as list[Message] for type-safe use with ai.generate()."""
 
     model: str | None = None
+    # Mirrors the shared schema. Python doesn't read it: model resolution falls
+    # back to background models on its own.
+    background: bool | None = None
     messages: list[Message]
     docs: list[Document] | None = None
     tools: list[str] | None = None
@@ -979,6 +982,8 @@ class GenerateActionOptions(GenkitModel):
     output: GenerateActionOutputConfig | None = None
     resume: Resume | None = None
     return_tool_requests: bool | None = None
+    # Mirrors the shared schema; not yet wired into Python's generate loop.
+    fail_on_tool_error: bool | None = None
     max_turns: float | None = None
     step_name: str | None = None
     use: list[MiddlewareRef] | None = None

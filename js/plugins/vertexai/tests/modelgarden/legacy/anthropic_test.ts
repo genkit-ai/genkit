@@ -25,7 +25,7 @@ import {
   fromAnthropicResponse,
   toAnthropicRequest,
   type AnthropicConfigSchema,
-} from '../../../src/modelgarden/legacy/anthropic';
+} from '../../../src/modelgarden/legacy/anthropic.js';
 
 const MODEL_ID = 'modelid';
 
@@ -122,6 +122,100 @@ describe('toAnthropicRequest', () => {
         ],
       },
     },
+    {
+      should:
+        'should transform tool responses and forward metadata.isError as is_error',
+      input: {
+        messages: [
+          {
+            role: 'user',
+            content: [{ text: 'Look up weather.' }],
+          },
+          {
+            role: 'model',
+            content: [
+              {
+                toolRequest: {
+                  ref: 'toolu_ok',
+                  name: 'getWeather',
+                  input: { city: 'NYC' },
+                },
+              },
+              {
+                toolRequest: {
+                  ref: 'toolu_err',
+                  name: 'getWeather',
+                  input: { city: 'Metropolis' },
+                },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                toolResponse: {
+                  ref: 'toolu_ok',
+                  name: 'getWeather',
+                  output: { temp: 72 },
+                },
+              },
+              {
+                toolResponse: {
+                  ref: 'toolu_err',
+                  name: 'getWeather',
+                  output: { error: 'city not found' },
+                },
+                metadata: { isError: true },
+              },
+            ],
+          },
+        ],
+      },
+      expectedOutput: {
+        max_tokens: 4096,
+        model: MODEL_ID,
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Look up weather.' }],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_ok',
+                name: 'getWeather',
+                input: { city: 'NYC' },
+              },
+              {
+                type: 'tool_use',
+                id: 'toolu_err',
+                name: 'getWeather',
+                input: { city: 'Metropolis' },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_ok',
+                content: '{"temp":72}',
+              },
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_err',
+                content: '{"error":"city not found"}',
+                is_error: true,
+              },
+            ],
+          },
+        ],
+      },
+    },
   ];
   for (const test of testCases) {
     it(test.should, () => {
@@ -173,11 +267,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -260,11 +349,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -304,10 +388,10 @@ describe('fromAnthropicResponse', () => {
   ];
   for (const test of testCases) {
     it(test.should, () => {
-      assert.deepEqual(
-        fromAnthropicResponse(test.input, test.response),
-        test.expectedOutput
-      );
+      assert.deepEqual(fromAnthropicResponse(test.input, test.response), {
+        ...test.expectedOutput,
+        raw: test.response,
+      });
     });
   }
 });

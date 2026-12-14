@@ -20,16 +20,18 @@ import {
   type AgentTransport,
   type SnapshotLookup,
   type WaitForSnapshotOptions,
-} from '@genkit-ai/ai/agent-core';
+} from '../ai/agent-core.js';
 
 import type {
   AgentInit,
   AgentInput,
   AgentOutput,
   AgentStreamChunk,
-} from '@genkit-ai/ai';
-import type { SessionSnapshot } from '@genkit-ai/ai/session';
-import { HttpStatusError, runFlow, streamFlow } from './client.js';
+} from '../ai/index.js';
+import type { SessionSnapshot } from '../ai/session.js';
+import { GenkitError } from '../core/error.js';
+import { runFlow, streamFlow } from './client.js';
+import { isGenkitErrorBody } from './errors.js';
 
 // Re-export the transport-agnostic agent-client surface, including the pieces
 // needed to build an `AgentAPI` over a custom transport (`createAgentAPI`,
@@ -48,11 +50,11 @@ export {
   type DetachedTask,
   type SnapshotLookup,
   type WaitForSnapshotOptions,
-} from '@genkit-ai/ai/agent-core';
+} from '../ai/agent-core.js';
 
 // Re-export the JSON Patch helper so apps can apply a chunk's `customPatch` to
 // their own locally tracked copy of the agent's custom state.
-export { applyPatch, type JsonPatch } from '@genkit-ai/ai/json-patch';
+export { applyPatch, type JsonPatch } from '../ai/json-patch.js';
 
 /**
  * Options for {@link remoteAgent}.
@@ -89,12 +91,13 @@ export interface RemoteAgentOptions {
  * error (an action's NOT_FOUND carries its `status` in a JSON body).
  */
 function isMissingRoute(e: unknown): boolean {
-  if (!(e instanceof HttpStatusError) || e.httpStatus !== 404) return false;
-  try {
-    return typeof JSON.parse(e.body)?.status !== 'string';
-  } catch {
-    return true;
-  }
+  return (
+    e instanceof GenkitError &&
+    e.responseMetadata?.httpStatus === 404 &&
+    // runFlow keeps the raw response body in `detail`.
+    typeof e.detail === 'string' &&
+    !isGenkitErrorBody(e.detail)
+  );
 }
 
 /**
@@ -220,10 +223,10 @@ export function remoteAgentTransport(
           waitRouteMissing = true;
         }
       }
-      throw Object.assign(
-        new Error(`No waitForSnapshot route at ${waitForSnapshotUrl}.`),
-        { status: 'UNIMPLEMENTED' }
-      );
+      throw new GenkitError({
+        status: 'UNIMPLEMENTED',
+        message: `No waitForSnapshot route at ${waitForSnapshotUrl}.`,
+      });
     },
 
     async abort(snapshotId: string) {

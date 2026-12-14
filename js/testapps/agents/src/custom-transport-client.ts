@@ -17,7 +17,7 @@
 /**
  * Standalone script that builds an agent client over a custom
  * {@link AgentTransport} with {@link createAgentAPI}, and runs it against the
- * agents Express server (see `index.ts`).
+ * agents server (see `index.ts`).
  *
  * The transport here still speaks HTTP (via `streamFlow`/`runFlow`) to keep
  * the sample runnable, but the same shape works for anything: WebSocket, a
@@ -25,7 +25,7 @@
  * option (`requestId`), which shows up on `chat`/`send`/`loadChat`/... .
  *
  * Usage:
- *   1. In one terminal: `pnpm start` (starts the Express server on :8080).
+ *   1. In one terminal: `pnpm start` (starts the server on :8080).
  *   2. In another:      `npx tsx src/custom-transport-client.ts`
  */
 

@@ -131,7 +131,147 @@ describe('BetaRunner.toAnthropicMessageContent', () => {
 
     assert.strictEqual(result.type, 'tool_result');
     assert.strictEqual(result.tool_use_id, 'tool-abc');
+    assert.strictEqual(result.is_error, undefined);
     assert.deepStrictEqual(result.content, [{ type: 'text', text: 'done' }]);
+  });
+
+  it('sets is_error on tool_result when metadata.isError is true', () => {
+    const runner = createRunner();
+    const part: Part = {
+      toolResponse: {
+        name: 'do_something',
+        ref: 'tool-err',
+        output: { error: 'boom' },
+      },
+      metadata: { isError: true },
+    };
+
+    const result = (runner as any).toAnthropicMessageContent(part);
+
+    assert.strictEqual(result.type, 'tool_result');
+    assert.strictEqual(result.tool_use_id, 'tool-err');
+    assert.strictEqual(result.is_error, true);
+    assert.deepStrictEqual(result.content, [
+      { type: 'text', text: '{"error":"boom"}' },
+    ]);
+  });
+
+  it('maps tool response content into tool_result blocks', () => {
+    const runner = createRunner();
+    const part: Part = {
+      toolResponse: {
+        name: 'files',
+        ref: 'tool-files',
+        output: { status: 'ok' },
+        content: [
+          { text: 'caption' },
+          {
+            media: {
+              url: 'data:image/png;base64,AAA',
+              contentType: 'image/png',
+            },
+          },
+          { media: { url: 'data:application/pdf;base64,JVBERi0=' } },
+          {
+            media: {
+              url: `data:text/plain;base64,${Buffer.from('hello').toString('base64')}`,
+              contentType: 'text/plain',
+            },
+          },
+          {
+            media: {
+              url: 'data:audio/wav;base64,UklG',
+              contentType: 'audio/wav',
+            },
+          },
+          { resource: { uri: 'demo://resource/1' } },
+        ],
+      },
+    };
+
+    const result = (runner as any).toAnthropicMessageContent(part);
+
+    assert.deepStrictEqual(result.content, [
+      { type: 'text', text: '{"status":"ok"}' },
+      { type: 'text', text: 'caption' },
+      {
+        type: 'image',
+        source: { type: 'base64', data: 'AAA', media_type: 'image/png' },
+      },
+      {
+        type: 'document',
+        source: {
+          type: 'base64',
+          media_type: 'application/pdf',
+          data: 'JVBERi0=',
+        },
+      },
+      { type: 'text', text: 'hello' },
+      {
+        type: 'text',
+        text: '[audio/wav content omitted: not supported by the model]',
+      },
+      { type: 'text', text: 'Resource: demo://resource/1' },
+    ]);
+  });
+
+  it('maps content-only tool responses without an output block', () => {
+    const runner = createRunner();
+    const part: Part = {
+      toolResponse: {
+        name: 'shot',
+        ref: 'tool-shot',
+        content: [
+          {
+            media: {
+              url: 'https://example.com/a.png',
+              contentType: 'image/png',
+            },
+          },
+        ],
+      },
+    };
+
+    const result = (runner as any).toAnthropicMessageContent(part);
+
+    assert.deepStrictEqual(result.content, [
+      {
+        type: 'image',
+        source: { type: 'url', url: 'https://example.com/a.png' },
+      },
+    ]);
+  });
+
+  it('handles untyped remote URLs and malformed PDF data URLs in tool response content', () => {
+    const runner = createRunner();
+    const part: Part = {
+      toolResponse: {
+        name: 'files',
+        ref: 'tool-edge',
+        content: [
+          { media: { url: 'https://example.com/photo.jpg' } },
+          {
+            media: {
+              url: 'data:application/pdf,not-base64',
+              contentType: 'application/pdf',
+            },
+          },
+        ],
+      },
+    };
+
+    const result = (runner as any).toAnthropicMessageContent(part);
+
+    assert.deepStrictEqual(result.content, [
+      {
+        type: 'image',
+        source: { type: 'url', url: 'https://example.com/photo.jpg' },
+      },
+      {
+        type: 'text',
+        text: '[application/pdf content omitted: not supported by the model]',
+      },
+    ]);
   });
 
   it('should handle WEBP image data URLs', () => {
@@ -681,7 +821,6 @@ describe('BetaRunner', () => {
       betas: [
         'files-api-2025-04-14',
         'effort-2025-11-24',
-        'structured-outputs-2025-11-13',
         'task-budgets-2026-03-13',
       ],
     });

@@ -19,8 +19,13 @@ import { GenerateRequest } from 'genkit/model';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as sinon from 'sinon';
 import { GeminiInteraction } from '../../src/common/interaction-types.js';
-import { LyriaConfigSchema, defineModel } from '../../src/googleai/lyria.js';
-import { GoogleAIPluginOptions } from '../../src/googleai/types.js';
+import {
+  LyriaConfigSchema,
+  defineModel,
+  listActions,
+  model,
+} from '../../src/googleai/lyria.js';
+import { GoogleAIPluginOptions, Model } from '../../src/googleai/types.js';
 
 describe('Lyria 3', () => {
   const ORIGINAL_ENV = { ...process.env };
@@ -75,6 +80,113 @@ describe('Lyria 3', () => {
       },
     ],
   };
+
+  describe('namespace', () => {
+    it('names refs googleai/ by default', () => {
+      assert.strictEqual(model('lyria-3.5').name, 'googleai/lyria-3.5');
+    });
+
+    it('names known and unlisted models under the given namespace', () => {
+      for (const name of ['lyria-3.5', 'lyria-9']) {
+        const ref = model(name, {}, 'googlegenai');
+        assert.strictEqual(ref.name, `googlegenai/${name}`);
+        assert.strictEqual(ref.configSchema, LyriaConfigSchema);
+        assert.deepStrictEqual(ref.info, model(name).info);
+      }
+    });
+
+    it('defines the model under the given namespace, sending the bare name', async () => {
+      const lyria = defineModel(
+        'lyria-3.5',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      assert.strictEqual(lyria.__action.name, 'googlegenai/lyria-3.5');
+      mockFetchResponse(mockInteractionResponse);
+      await lyria.run(minimalRequest);
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.strictEqual(body.model, 'lyria-3.5');
+    });
+  });
+
+  describe('Gemini platform API fields', () => {
+    it('refuses location under googlegenai', async () => {
+      const lyria = defineModel(
+        'lyria-3.5',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      await assert.rejects(
+        lyria.run({ ...minimalRequest, config: { location: 'global' } }),
+        {
+          status: 'INVALID_ARGUMENT',
+          message:
+            /config\.location is not supported on the Gemini Developer API\. It needs the Gemini platform API/,
+        }
+      );
+      sinon.assert.notCalled(fetchStub);
+    });
+
+    it('passes fields it does not know through under googlegenai', async () => {
+      const lyria = defineModel(
+        'lyria-3.5',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      mockFetchResponse(mockInteractionResponse);
+      await lyria.run({ ...minimalRequest, config: { seed: 1 } });
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.strictEqual(body.seed, 1);
+    });
+
+    it('passes them through under googleai', async () => {
+      const lyria = defineModel('lyria-3.5', defaultPluginOptions);
+      mockFetchResponse(mockInteractionResponse);
+      await lyria.run({
+        ...minimalRequest,
+        config: { location: 'global', seed: 1 },
+      });
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.strictEqual(body.location, 'global');
+      assert.strictEqual(body.seed, 1);
+    });
+  });
+
+  describe('listActions', () => {
+    it('lists only Lyria models that support generateContent', () => {
+      // As ListModels returns them (Dec 2026).
+      const models: Model[] = [
+        {
+          name: 'models/lyria-3-clip-preview',
+          version: 'lyria-3-clip-preview',
+          displayName: 'Lyria 3 Clip Preview',
+          description: 'Lyria 3 30s model Preview',
+          inputTokenLimit: 1048576,
+          outputTokenLimit: 65536,
+          supportedGenerationMethods: ['generateContent', 'countTokens'],
+          temperature: 1,
+          topP: 0.95,
+          topK: 64,
+          maxTemperature: 2,
+        },
+        {
+          // Streaming only: not callable through this plugin.
+          name: 'models/lyria-realtime-exp',
+          version: 'lyria-realtime-exp',
+          displayName: 'Lyria Realtime Experimental',
+          description: 'Lyria Realtime Experimental',
+          inputTokenLimit: 1048576,
+          outputTokenLimit: 65536,
+          supportedGenerationMethods: ['bidiGenerateMusic'],
+          modelStage: 'UNSTABLE_EXPERIMENTAL',
+        },
+      ];
+      assert.deepStrictEqual(
+        listActions(models).map((a) => a.name),
+        ['googleai/lyria-3-clip-preview']
+      );
+    });
+  });
 
   describe('defineModel', () => {
     it('asks for audio and text by default, as response_format entries', async () => {

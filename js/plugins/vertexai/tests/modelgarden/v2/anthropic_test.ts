@@ -22,7 +22,7 @@ import {
   fromAnthropicResponse,
   toAnthropicRequest,
   type AnthropicConfigSchema,
-} from '../../../src/modelgarden/v2/anthropic';
+} from '../../../src/modelgarden/v2/anthropic.js';
 
 const MODEL_ID = 'modelid';
 
@@ -137,11 +137,74 @@ describe('toAnthropicRequest', () => {
       expectedOutput: {
         max_tokens: 4096,
         model: MODEL_ID,
-        system: 'Talk like a pirate.',
+        system: [{ type: 'text', text: 'Talk like a pirate.' }],
         messages: [
           {
             role: 'user',
             content: [{ type: 'text', text: 'Tell a joke about dogs.' }],
+          },
+        ],
+      },
+    },
+    {
+      should: 'should keep every system text part as its own block',
+      input: {
+        messages: [
+          {
+            role: 'system',
+            content: [
+              { text: 'You are terse.' },
+              { text: '' },
+              { text: 'Output should be in JSON format.' },
+            ],
+          },
+          {
+            role: 'system',
+            content: [{ text: 'Reply in French.' }],
+          },
+          {
+            role: 'user',
+            content: [{ text: 'hi' }],
+          },
+        ],
+      },
+      expectedOutput: {
+        max_tokens: 4096,
+        model: MODEL_ID,
+        system: [
+          { type: 'text', text: 'You are terse.' },
+          { type: 'text', text: 'Output should be in JSON format.' },
+          { type: 'text', text: 'Reply in French.' },
+        ],
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'hi' }],
+          },
+        ],
+      },
+    },
+    {
+      should: 'should omit system when system messages contain only empty text',
+      input: {
+        messages: [
+          {
+            role: 'system',
+            content: [{ text: '' }],
+          },
+          {
+            role: 'user',
+            content: [{ text: 'hi' }],
+          },
+        ],
+      },
+      expectedOutput: {
+        max_tokens: 4096,
+        model: MODEL_ID,
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'hi' }],
           },
         ],
       },
@@ -172,6 +235,100 @@ describe('toAnthropicRequest', () => {
         thinking: { type: 'adaptive', display: 'summarized' },
         output_config: { effort: 'xhigh' },
       } as any,
+    },
+    {
+      should:
+        'should transform tool responses and forward metadata.isError as is_error',
+      input: {
+        messages: [
+          {
+            role: 'user',
+            content: [{ text: 'Look up weather.' }],
+          },
+          {
+            role: 'model',
+            content: [
+              {
+                toolRequest: {
+                  ref: 'toolu_ok',
+                  name: 'getWeather',
+                  input: { city: 'NYC' },
+                },
+              },
+              {
+                toolRequest: {
+                  ref: 'toolu_err',
+                  name: 'getWeather',
+                  input: { city: 'Metropolis' },
+                },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                toolResponse: {
+                  ref: 'toolu_ok',
+                  name: 'getWeather',
+                  output: { temp: 72 },
+                },
+              },
+              {
+                toolResponse: {
+                  ref: 'toolu_err',
+                  name: 'getWeather',
+                  output: { error: 'city not found' },
+                },
+                metadata: { isError: true },
+              },
+            ],
+          },
+        ],
+      },
+      expectedOutput: {
+        max_tokens: 4096,
+        model: MODEL_ID,
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Look up weather.' }],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_ok',
+                name: 'getWeather',
+                input: { city: 'NYC' },
+              },
+              {
+                type: 'tool_use',
+                id: 'toolu_err',
+                name: 'getWeather',
+                input: { city: 'Metropolis' },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_ok',
+                content: '{"temp":72}',
+              },
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_err',
+                content: '{"error":"city not found"}',
+                is_error: true,
+              },
+            ],
+          },
+        ],
+      },
     },
     {
       should:
@@ -222,6 +379,22 @@ describe('toAnthropicRequest', () => {
       );
     });
   }
+
+  it('should reject non text system parts', () => {
+    assert.throws(
+      () =>
+        toAnthropicRequest(MODEL_ID, {
+          messages: [
+            {
+              role: 'system',
+              content: [{ media: { url: 'https://example.com/a.png' } }],
+            },
+            { role: 'user', content: [{ text: 'hi' }] },
+          ],
+        }),
+      /Only text context is supported for system messages/
+    );
+  });
 });
 
 describe('fromAnthropicResponse', () => {
@@ -264,11 +437,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -335,11 +503,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -433,11 +596,6 @@ describe('fromAnthropicResponse', () => {
         },
       },
       expectedOutput: {
-        custom: {
-          id: 'msg_vrtx_123',
-          model: 'claude-opus-4-7',
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -541,11 +699,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',

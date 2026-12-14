@@ -207,7 +207,7 @@ func TestVeoConfigSchema(t *testing.T) {
 	t.Parallel()
 	client := testClient(t)
 
-	desc := newVeoModel(client, veo31GeneratePreview, GetModelOptions(veo31GeneratePreview, googleAIProvider)).Desc()
+	desc := newVeoModel(client, veo31Generate001, GetModelOptions(veo31Generate001, vertexAIProvider)).Desc()
 	assertAdvertises(t, "veo", desc.Metadata["model"].(map[string]any)["customOptions"], veoConfigSchema)
 	if err := validateConfig(t, desc.InputSchema, map[string]any{"aspectRatio": "16:9", "durationSeconds": 5}); err != nil {
 		t.Errorf("video config rejected at the action boundary: %v", err)

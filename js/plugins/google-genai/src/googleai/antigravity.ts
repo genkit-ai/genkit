@@ -17,6 +17,7 @@
 import { ActionMetadata, modelActionMetadata, z } from 'genkit';
 import { ModelAction, ModelInfo, ModelReference, modelRef } from 'genkit/model';
 import { model as pluginModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import {
   ensureToolIds,
   fromInteractionSync,
@@ -27,6 +28,7 @@ import {
   withBasicUsageStats,
 } from '../common/interaction-converters.js';
 import { InteractionTool } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { isKnownKey } from '../common/utils.js';
 import { createInteraction } from './client.js';
 import {
@@ -36,6 +38,7 @@ import {
   Model,
 } from './types.js';
 import {
+  DEFAULT_NAMESPACE,
   calculateApiKey,
   calculateRequestOptions,
   checkApiKey,
@@ -43,6 +46,7 @@ import {
   extractVersion,
   modelName,
   removeClientOptionOverrides,
+  type PluginNamespace,
 } from './utils.js';
 
 export const AntigravityConfigSchema = z
@@ -74,26 +78,20 @@ export const AntigravityConfigSchema = z
       )
       .optional(),
     environment: z
-      .union([z.string(), z.record(z.unknown())])
+      .union([z.string(), z.record(z.string(), z.unknown())])
       .describe('The environment configuration for the sandbox.')
       .optional(),
     responseModalities: z
-      .array(z.enum(['TEXT', 'IMAGE']))
+      .array(openEnum(['TEXT', 'IMAGE']))
       .describe('The modalities to be used in response.')
       .optional(),
-    model: z
-      .union([
-        z.enum([
-          'gemini-4-argon',
-          'gemini-3.8-flash',
-          'gemini-3.6-flash',
-          'gemini-3.5-flash-lite',
-        ]),
-        // Allows newer models. `string & {}` (rather than z.string()) keeps
-        // the listed names in TypeScript autocomplete: a plain `string` in the
-        // union would absorb the literals.
-        z.custom<string & {}>((val) => typeof val === 'string'),
-      ])
+    // Allows newer models too.
+    model: openEnum([
+      'gemini-4-argon',
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+    ])
       .describe(
         'The Gemini model the agent runs on. The server picks a default ' +
           'if not set.'
@@ -103,7 +101,7 @@ export const AntigravityConfigSchema = z
   .passthrough();
 
 export type AntigravityConfigSchemaType = typeof AntigravityConfigSchema;
-export type AntigravityConfig = z.infer<AntigravityConfigSchemaType>;
+export type AntigravityConfig = InferOutput<AntigravityConfigSchemaType>;
 
 type ConfigSchemaType = AntigravityConfigSchemaType;
 
@@ -112,21 +110,20 @@ function commonRef(
   info?: ModelInfo,
   configSchema: ConfigSchemaType = AntigravityConfigSchema
 ): ModelReference<ConfigSchemaType> {
+  // `model()` re-creates known refs under the requested namespace.
   return modelRef({
-    name: `googleai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
-    info:
-      info ??
-      ({
-        supports: {
-          multiturn: true,
-          media: true,
-          tools: true,
-          toolChoice: false,
-          systemRole: false,
-          output: ['text'],
-        },
-      } as ModelInfo),
+    info: info ?? {
+      supports: {
+        multiturn: true,
+        media: true,
+        tools: true,
+        toolChoice: false,
+        systemRole: false,
+        output: ['text'],
+      },
+    },
   });
 }
 
@@ -147,48 +144,66 @@ export function isAntigravityModelName(
 
 export function model(
   version: string,
-  config: AntigravityConfig = {}
+  config: AntigravityConfig = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, KNOWN_MODELS)) {
-    return KNOWN_MODELS[name].withConfig(config);
+    const known = KNOWN_MODELS[name];
+    return modelRef({
+      name: `${namespace}/${name}`,
+      config,
+      configSchema: known.configSchema,
+      info: known.info,
+    });
   }
 
   return modelRef({
-    name: `googleai/${name}`,
+    name: `${namespace}/${name}`,
     config,
     configSchema: AntigravityConfigSchema,
     info: { ...GENERIC_MODEL.info },
   });
 }
 
-export function listActions(models: Model[]): ActionMetadata[] {
-  return models
-    .filter((m) => isAntigravityModelName(modelName(m.name)))
-    .filter((m) => !m.description || !m.description.includes('deprecated'))
-    .map((m) => {
-      const ref = model(m.name);
-      return modelActionMetadata({
-        name: ref.name,
-        info: ref.info,
-        configSchema: ref.configSchema,
-      });
-    });
+export function listActions(
+  models: Model[],
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+): ActionMetadata[] {
+  return (
+    models
+      .filter((m) => isAntigravityModelName(modelName(m.name)))
+      // Every callable Antigravity model lists generateContent.
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .filter((m) => !m.description || !m.description.includes('deprecated'))
+      .map((m) => {
+        const ref = model(m.name, {}, namespace);
+        return modelActionMetadata({
+          name: ref.name,
+          info: ref.info,
+          configSchema: ref.configSchema,
+        });
+      })
+  );
 }
 
-export function listKnownModels(options?: GoogleAIPluginOptions) {
+export function listKnownModels(
+  options?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+) {
   return Object.keys(KNOWN_MODELS).map((name: string) =>
-    defineModel(name, options)
+    defineModel(name, options, namespace)
   );
 }
 
 export function defineModel(
   name: string,
-  pluginOptions?: GoogleAIPluginOptions
+  pluginOptions?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelAction<AntigravityConfigSchemaType> {
   checkApiKey(pluginOptions?.apiKey);
-  const ref = model(name);
+  const ref = model(name, {}, namespace);
   const clientOptions: ClientOptions = {
     apiVersion: pluginOptions?.apiVersion,
     baseUrl: pluginOptions?.baseUrl,

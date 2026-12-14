@@ -17,8 +17,8 @@
 import * as assert from 'assert';
 import { GenerateRequest, modelRef } from 'genkit/model';
 import { describe, it } from 'node:test';
-import { LlamaConfigSchema } from '../../../src/modelgarden/v2/llama';
-import { toRequestBody } from '../../../src/modelgarden/v2/openai_compatibility';
+import { LlamaConfigSchema } from '../../../src/modelgarden/v2/llama.js';
+import { toRequestBody } from '../../../src/modelgarden/v2/openai_compatibility.js';
 
 const fakeModel = modelRef({
   name: 'vertex-model-garden/meta/llama-4-maverick-17b-128e-instruct-maas',
@@ -85,11 +85,32 @@ describe('Llama request conversion', () => {
         type: 'function',
         function: {
           name: 'my_tool',
+          description: 'a tool',
           parameters: {
             type: 'object',
             properties: { foo: { type: 'string' } },
           },
         },
+      },
+    ]);
+  });
+
+  it('should omit an empty tool description', () => {
+    const genkitRequest: GenerateRequest<typeof LlamaConfigSchema> = {
+      messages: [{ role: 'user', content: [{ text: 'Hello' }] }],
+      tools: [
+        {
+          name: 'my_tool',
+          description: ' ',
+          inputSchema: { type: 'object' },
+        },
+      ],
+    };
+    const openAIRequest = toRequestBody(fakeModel, genkitRequest);
+    assert.deepStrictEqual(openAIRequest.tools, [
+      {
+        type: 'function',
+        function: { name: 'my_tool', parameters: { type: 'object' } },
       },
     ]);
   });
@@ -145,5 +166,35 @@ describe('Llama request conversion', () => {
         content: '{"results":["cat1.jpg","cat2.jpg"]}',
       },
     ]);
+  });
+
+  it('should keep zero and false config values and drop unset ones', () => {
+    const genkitRequest: GenerateRequest<typeof LlamaConfigSchema> = {
+      messages: [{ role: 'user', content: [{ text: 'Hello' }] }],
+      config: {
+        temperature: 0,
+        topP: 0,
+        maxOutputTokens: 0,
+        frequencyPenalty: 0,
+        presencePenalty: 0,
+        seed: 0,
+        topLogProbs: 0,
+        logProbs: false,
+        stopSequences: [],
+      },
+    };
+    const openAIRequest = toRequestBody(fakeModel, genkitRequest);
+    assert.deepStrictEqual(openAIRequest, {
+      model: 'meta/llama-4-maverick-17b-128e-instruct-maas',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
+      temperature: 0,
+      top_p: 0,
+      max_tokens: 0,
+      frequency_penalty: 0,
+      presence_penalty: 0,
+      seed: 0,
+      top_logprobs: 0,
+      logprobs: false,
+    });
   });
 });

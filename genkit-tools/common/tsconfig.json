@@ -1,9 +1,10 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "lib",
+    "noEmit": true,
+    "rootDir": ".",
     "typeRoots": ["./node_modules/@types"],
-    "rootDir": "src"
+    "types": ["node"]
   },
-  "include": ["src"]
+  "include": ["src", "tests"]
 }

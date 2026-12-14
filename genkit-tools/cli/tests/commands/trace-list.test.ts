@@ -30,6 +30,7 @@ import {
 } from 'vitest';
 import { traceList } from '../../src/commands/trace-list.js';
 import { runWithManager } from '../../src/utils/manager-utils.js';
+import * as output from '../../src/utils/output.js';
 
 vi.mock('@genkit-ai/tools-common/utils');
 vi.mock('../../src/utils/manager-utils.js');
@@ -59,13 +60,15 @@ describe('trace:list command', () => {
       }
     );
 
-    vi.spyOn(logger, 'info').mockImplementation((() => {}) as any);
-    vi.spyOn(logger, 'error').mockImplementation((() => {}) as any);
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(logger, 'info').mockImplementation(() => {});
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
   });
 
   afterEach(() => {
     process.exitCode = undefined;
+    vi.restoreAllMocks();
   });
 
   it('should list traces with default limit', async () => {
@@ -100,11 +103,15 @@ describe('trace:list command', () => {
         neq: { 'genkitx:ignore-trace': ['true'] },
       },
     });
-    expect(console.log).toHaveBeenCalledWith('Found 1 trace:\n');
-    expect(console.log).toHaveBeenCalledWith('ID:       trace-1');
-    expect(console.log).toHaveBeenCalledWith('Status:   success');
-    expect(console.log).toHaveBeenCalledWith('Input:    my input string');
-    expect(console.log).toHaveBeenCalledWith('Output:   my output string');
+    expect(output.writeStderr).toHaveBeenCalledWith('Found 1 trace:\n');
+    expect(output.writeStdout).toHaveBeenCalledWith('ID:       trace-1');
+    expect(output.writeStdout).toHaveBeenCalledWith('Status:   success');
+    expect(output.writeStdout).toHaveBeenCalledWith(
+      'Input:    my input string'
+    );
+    expect(output.writeStdout).toHaveBeenCalledWith(
+      'Output:   my output string'
+    );
   });
 
   it('should list traces with filters and custom limit', async () => {
@@ -173,19 +180,19 @@ describe('trace:list command', () => {
         neq: { 'genkitx:ignore-trace': ['true'] },
       },
     });
-    expect(console.log).toHaveBeenCalledWith(
+    expect(output.writeStderr).toHaveBeenCalledWith(
       '\nTo get the next page, use: --continuation-token next-page-token'
     );
   });
 
-  it('should log info when no traces are found', async () => {
+  it('should write to stderr when no traces are found', async () => {
     mockManager.listTraces.mockResolvedValue({
       traces: [],
     });
 
     await traceList.parseAsync(['node', 'trace:list']);
 
-    expect(logger.info).toHaveBeenCalledWith('No traces found.');
+    expect(output.writeStderr).toHaveBeenCalledWith('No traces found.');
   });
 
   it('should handle and log errors', async () => {

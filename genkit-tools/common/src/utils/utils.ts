@@ -201,49 +201,6 @@ export async function checkServerHealth(
   return true;
 }
 
-/**
- * Waits until the server is healthy or the timeout is reached.
- */
-export async function waitUntilHealthy(
-  url: string,
-  maxTimeout = 10000
-): Promise<boolean> {
-  const startTime = Date.now();
-  while (Date.now() - startTime < maxTimeout) {
-    try {
-      const response = await fetch(`${url}/api/__health`);
-      if (response.status === 200) {
-        return true;
-      }
-    } catch {
-      // Ignore errors and continue retrying
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  return false;
-}
-
-/**
- * Waits until the server becomes unresponsive or the timeout is reached.
- */
-export async function waitUntilUnresponsive(
-  url: string,
-  maxTimeout = 10000
-): Promise<boolean> {
-  const startTime = Date.now();
-  while (Date.now() - startTime < maxTimeout) {
-    try {
-      await fetch(`${url}/api/__health`);
-    } catch (error) {
-      if (isConnectionRefusedError(error)) {
-        return true;
-      }
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  return false;
-}
-
 export async function retriable<T>(
   fn: () => Promise<T>,
   opts: { maxRetries?: number; delayMs?: number }
@@ -268,11 +225,18 @@ export async function retriable<T>(
 }
 
 /**
+ * Type guard that checks whether a value is a non-null, non-array object record.
+ */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
  * Checks if the provided data is a valid dev tools server state file.
  */
-export function isValidDevToolsInfo(data: any): data is DevToolsInfo {
+export function isValidDevToolsInfo(data: unknown): data is DevToolsInfo {
   return (
-    typeof data === 'object' &&
+    isRecord(data) &&
     typeof data.url === 'string' &&
     typeof data.timestamp === 'string'
   );
@@ -285,10 +249,10 @@ export async function writeToolsInfoFile(url: string, projectRoot: string) {
   const serversDir = await findServersDir(projectRoot);
   const toolsJsonPath = path.join(serversDir, `tools-${process.pid}.json`);
   try {
-    const serverInfo = {
+    const serverInfo: DevToolsInfo = {
       url,
       timestamp: new Date().toISOString(),
-    } as DevToolsInfo;
+    };
     await fs.mkdir(serversDir, { recursive: true });
     await fs.writeFile(toolsJsonPath, JSON.stringify(serverInfo, null, 2));
     logger.debug(`Tools Info file written: ${toolsJsonPath}`);
@@ -310,7 +274,7 @@ export async function removeToolsInfoFile(
     await fs.unlink(filePath);
     logger.debug(`Removed unhealthy toolsInfo file ${fileName} from manager.`);
   } catch (error) {
-    logger.debug(`Failed to delete toolsInfo file: ${error}`);
+    logger.debug(`Failed to delete toolsInfo file: ${String(error)}`);
   }
 }
 
@@ -319,9 +283,9 @@ export async function removeToolsInfoFile(
  * by replacing inline data with summary placeholders, unless `keepBase64` is true.
  */
 export function sanitizeBase64DataUrls(
-  val: any,
+  val: unknown,
   keepBase64: boolean = false
-): any {
+): unknown {
   if (typeof val === 'string') {
     if (!keepBase64) {
       const result = val.replace(
@@ -353,7 +317,7 @@ export function sanitizeBase64DataUrls(
     return val.map((item) => sanitizeBase64DataUrls(item, keepBase64));
   }
   if (val && typeof val === 'object') {
-    const res: Record<string, any> = {};
+    const res: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(val)) {
       res[k] = sanitizeBase64DataUrls(v, keepBase64);
     }
@@ -366,9 +330,9 @@ export function sanitizeBase64DataUrls(
  * Safely parses stringified JSON payloads if valid JSON, then sanitizes base64 data URLs.
  */
 export function parseAndSanitizeJson(
-  val: any,
+  val: unknown,
   keepBase64: boolean = false
-): any {
+): unknown {
   if (typeof val === 'string') {
     const trimmed = val.trim();
     if (

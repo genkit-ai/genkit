@@ -490,6 +490,7 @@ class GenerateActionOptionsData(GenkitModel):
         alias_generator=to_camel, extra='forbid', validate_by_name=True, validate_by_alias=True
     )
     model: str | None = None
+    background: bool | None = None
     docs: list[DocumentData] | None = None
     tools: list[str] | None = None
     resources: list[str] | None = None
@@ -498,6 +499,7 @@ class GenerateActionOptionsData(GenkitModel):
     output: GenerateActionOutputConfig | None = None
     resume: Resume | None = None
     return_tool_requests: bool | None = None
+    fail_on_tool_error: bool | None = None
     max_turns: float | None = None
     step_name: str | None = None
     use: list[MiddlewareRef] | None = None

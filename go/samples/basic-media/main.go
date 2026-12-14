@@ -12,22 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// This sample demonstrates media: reading a picture, making one, and making a
-// video from one.
+// This sample demonstrates media: reading a picture and making one.
 //
 //   - describeFlow sends a picture and gets words back.
 //   - editFlow sends a picture and an instruction and gets a square one back.
 //   - generateFlow sends only words and gets a picture back.
-//   - animateFlow sends a picture and gets a video back, a while later.
 //
-// The first three call an image-capable text model, where only the request and
-// what the response may contain change between them. animateFlow calls a
-// background model instead: video generation is too slow to answer in one
-// request, so it starts an operation and polls until it finishes, streaming a
-// chunk on every check.
+// All three call an image-capable text model, where only the request and what
+// the response may contain change between them. For video, see basic-video.
 //
 // A picture attaches either by reference to a file in the Files API, which pays
-// off for anything large or reused, or inline as a data: URI. Both appear here.
+// off for anything large or reused, or inline as a data: URI. The flows here use
+// the Files API; basic-video inlines its picture.
 //
 // Run it:
 //
@@ -49,25 +45,14 @@
 //	curl -X POST http://localhost:8080/generateFlow \
 //	  -H "Content-Type: application/json" \
 //	  -d '{"data": {"description": "a red panda reading a book in a library"}}' | jq '.result.images | length'
-//
-// Watch the video operation report in while it runs. The video comes back
-// inline, so ask jq for the path it was also written to and open that instead:
-//
-//	curl -N -X POST 'http://localhost:8080/animateFlow?stream=true' \
-//	  -H "Content-Type: application/json" \
-//	  -d '{"data": {"motion": "a slow drone push toward the ridge as clouds drift past"}}' \
-//	  | grep '"result"' | sed 's/^data: //' | jq -r '.result.path'
 package main
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strings"
-	"time"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core"
@@ -84,8 +69,6 @@ import (
 const (
 	imagePath = "mountain.jpg"
 	imageType = "image/jpeg"
-	videoPath = "mountain.mp4"
-	videoType = "video/mp4"
 )
 
 // model reads pictures and answers with words.
@@ -118,22 +101,6 @@ var editModel = googlegenai.ModelRef("googleai/gemini-3.1-flash-image", &genai.G
 	},
 })
 
-// videoModel answers over minutes rather than in one response, so it is a
-// background model: the request starts an operation and the flow polls it.
-// VideoModelRef is the constructor carrying Veo's config type, as ModelRef
-// carries a Gemini model's and ImageModelRef carries Imagen's.
-//
-// Veo is on both backends under different names: Google AI serves the preview
-// ids, Vertex AI the stable ones (vertexai/veo-3.1-fast-generate-001).
-var videoModel = googlegenai.VideoModelRef("googleai/veo-3.1-fast-generate-preview", &genai.GenerateVideosConfig{
-	NumberOfVideos:  1,
-	AspectRatio:     "16:9",
-	DurationSeconds: genai.Ptr(int32(4)),
-})
-
-// pollInterval is how often the video flow asks whether the operation is done.
-const pollInterval = 5 * time.Second
-
 // A struct rather than a bare string lets each field carry a jsonschema
 // default, so the Dev UI pre-fills its form and the flows run without typing
 // anything. The default is form fill only: a field without omitempty is
@@ -153,27 +120,7 @@ type (
 	DrawRequest struct {
 		Description string `json:"description" jsonschema:"default=a red panda reading a book in a library" jsonschema_description:"What to draw"`
 	}
-
-	// AnimateRequest says how the picture should move.
-	AnimateRequest struct {
-		Motion string `json:"motion" jsonschema:"default=a slow drone push toward the ridge as clouds drift past" jsonschema_description:"How the picture should move"`
-	}
 )
-
-// Progress is one polling update, streamed while the video is generated so a
-// caller sees the wait rather than a silent connection.
-type Progress struct {
-	Elapsed string `json:"elapsed"`
-	Done    bool   `json:"done"`
-}
-
-// Video is what the video flow returns once the operation finishes. The video
-// travels inline as a data: URI, which is what gives the Dev UI a player, and is
-// written to disk as well since that copy is the usable one from a terminal.
-type Video struct {
-	Video string `json:"video"`
-	Path  string `json:"path"`
-}
 
 // Image is what the drawing flows return: what the model said, plus the
 // images it drew as renderable data: URIs. Caption is often empty, since a
@@ -201,7 +148,6 @@ func main() {
 	DefineDescribe(g, client)
 	DefineEdit(g, client)
 	DefineGenerate(g)
-	DefineAnimate(g, client)
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
@@ -283,113 +229,6 @@ func DefineGenerate(g *genkit.Genkit) {
 			return image(resp), nil
 		},
 	)
-}
-
-// DefineAnimate turns the picture into a video. Video generation runs far longer
-// than a request should wait, so the model is a background one: GenerateOperation
-// starts the work and returns a handle, and CheckModelOperation asks whether it
-// has finished.
-//
-// Polling in a streaming flow is what makes the wait visible: each check sends a
-// chunk, so a caller watching the stream sees progress instead of a stalled
-// request. The loop is the whole pattern, and any long-running model uses it.
-func DefineAnimate(g *genkit.Genkit, client *genai.Client) {
-	genkit.DefineStreamingFlow(g, "animateFlow",
-		func(ctx context.Context, input AnimateRequest, sendChunk core.StreamCallback[Progress]) (*Video, error) {
-			// Veo reads the first frame from the bytes it is given, so the
-			// picture is inlined rather than uploaded: a Files API URI would
-			// arrive as the URL's own characters instead of as an image.
-			image, err := readImage(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			op, err := genkit.GenerateOperation(ctx, g,
-				ai.WithModel(videoModel),
-				ai.WithPromptParts(
-					ai.NewTextPart(input.Motion),
-					ai.NewMediaPart(imageType, image),
-				),
-			)
-			if err != nil {
-				return nil, fmt.Errorf("could not start the video: %w", err)
-			}
-
-			op, err = awaitVideo(ctx, g, op, sendChunk)
-			if err != nil {
-				return nil, err
-			}
-			// A finished operation still reports how it finished.
-			if op.Error != nil {
-				return nil, fmt.Errorf("could not generate the video: %w", op.Error)
-			}
-
-			uri := op.Output.Media()
-			if uri == "" {
-				return nil, status.Errorf(status.ErrInternal, "the operation finished with no video")
-			}
-			data, err := downloadVideo(ctx, client, uri)
-			if err != nil {
-				return nil, err
-			}
-			if err := os.WriteFile(videoPath, data, 0o644); err != nil {
-				return nil, status.Errorf(status.ErrInternal, "could not write %s: %w", videoPath, err)
-			}
-			return &Video{
-				Video: fmt.Sprintf("data:%s;base64,%s", videoType, base64.StdEncoding.EncodeToString(data)),
-				Path:  videoPath,
-			}, nil
-		},
-	)
-}
-
-// awaitVideo polls until the operation finishes, streaming a chunk on every
-// check. The wait is one span with the checks nested inside it, so a trace shows
-// how long the model took and how many times it was asked.
-func awaitVideo(ctx context.Context, g *genkit.Genkit, op *ai.ModelOperation, sendChunk core.StreamCallback[Progress]) (*ai.ModelOperation, error) {
-	return genkit.RunWithContext(ctx, "await-video", func(ctx context.Context) (*ai.ModelOperation, error) {
-		start := time.Now()
-		for !op.Done {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(pollInterval):
-			}
-			var err error
-			if op, err = genkit.CheckModelOperation(ctx, g, op); err != nil {
-				return nil, fmt.Errorf("could not check the video: %w", err)
-			}
-			sendChunk(ctx, Progress{
-				Elapsed: time.Since(start).Round(time.Second).String(),
-				Done:    op.Done,
-			})
-		}
-		return op, nil
-	})
-}
-
-// readImage reads the sample picture and inlines it as a data: URI, the other
-// way to attach media alongside a Files API reference.
-func readImage(ctx context.Context) (string, error) {
-	return genkit.RunWithContext(ctx, "read-image", func(context.Context) (string, error) {
-		data, err := os.ReadFile(imagePath)
-		if err != nil {
-			return "", status.Errorf(status.ErrInternal, "could not read %s: %w", imagePath, err)
-		}
-		return fmt.Sprintf("data:%s;base64,%s", imageType, base64.StdEncoding.EncodeToString(data)), nil
-	})
-}
-
-// downloadVideo fetches the finished video. The plugin's client authenticates
-// the download, so the generated URI needs no API key appended.
-func downloadVideo(ctx context.Context, client *genai.Client, uri string) ([]byte, error) {
-	return genkit.RunWithContext(ctx, "download-video", func(ctx context.Context) ([]byte, error) {
-		data, err := client.Files.Download(ctx, genai.NewDownloadURIFromVideo(&genai.Video{URI: uri}), nil)
-		if err != nil {
-			return nil, status.Errorf(status.ErrInternal, "could not download the video: %w", err)
-		}
-		return data, nil
-	})
 }
 
 // uploadImage puts the sample picture in the Files API and returns the file,

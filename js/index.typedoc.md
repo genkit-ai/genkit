@@ -37,44 +37,36 @@ console.log(text);
 
 This reference documents the following packages:
 
-| Package                                                                               | Description                                                              |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| **[genkit](modules/genkit.html)**                                                     | Core framework — generation, flows, tools, prompts, streaming, and more. |
-| **[@genkit-ai/google-genai](modules/_genkit-ai_google-genai.html)**                   | Google AI (Gemini) model plugin.                                         |
-| **[@genkit-ai/vertexai](modules/_genkit-ai_vertexai.html)**                           | Vertex AI model plugin.                                                  |
-| **[@genkit-ai/firebase](modules/_genkit-ai_firebase.html)**                           | Firebase integration (auth, Firestore, Cloud Functions).                 |
-| **[@genkit-ai/express](modules/_genkit-ai_express.html)**                             | Serve flows as Express endpoints.                                        |
-| **[@genkit-ai/google-cloud](modules/_genkit-ai_google-cloud.html)**                   | Google Cloud monitoring and telemetry.                                   |
-| **[@genkit-ai/next](modules/_genkit-ai_next.html)**                                   | Next.js integration.                                                     |
-| **[@genkit-ai/checks](modules/_genkit-ai_checks.html)**                               | Google Checks safety evaluation plugin.                                  |
-| **[@genkit-ai/dev-local-vectorstore](modules/_genkit-ai_dev-local-vectorstore.html)** | Local vector store for development.                                      |
-| **[@genkit-ai/evaluators](modules/_genkit-ai_evaluator.html)**                        | Built-in evaluators for testing AI output quality.                       |
-| **[@genkit-ai/ollama](modules/genkitx-ollama.html)**                                  | Ollama local model plugin.                                               |
-| **[@genkit-ai/chroma](modules/genkitx-chromadb.html)**                                | ChromaDB vector store plugin.                                            |
-| **[@genkit-ai/pinecone](modules/genkitx-pinecone.html)**                              | Pinecone vector store plugin.                                            |
-| **[@genkit-ai/mcp](modules/_genkit-ai_mcp.html)**                                     | Model Context Protocol (MCP) plugin.                                     |
-| **[@genkit-ai/anthropic](modules/_genkit-ai_anthropic.html)**                         | Anthropic (Claude) model plugin.                                         |
-| **[@genkit-ai/compat-oai](modules/_genkit-ai_compat-oai.html)**                       | OpenAI-compatible model plugin.                                          |
-| **[@genkit-ai/fetch](modules/_genkit-ai_fetch.html)**                                 | HTTP fetch utilities for plugins.                                        |
-| **[@genkit-ai/middleware](modules/_genkit-ai_middleware.html)**                       | Model middleware plugin (retry, caching, etc.).                          |
-| **[@genkit-ai/a2ui](modules/_genkit-ai_a2ui.html)**                                   | A2UI (Agent-to-UI) streaming generative UI plugin.                       |
+| Package                                                             | Description                                                              |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| **[genkit](modules/genkit.html)**                                   | Core framework — generation, flows, tools, prompts, streaming, and more. |
+| **[@genkit-ai/google-genai](modules/_genkit-ai_google-genai.html)** | Google AI (Gemini) model plugin.                                         |
+| **[@genkit-ai/vertexai](modules/_genkit-ai_vertexai.html)**         | Vertex AI Model Garden plugin.                                           |
+| **[@genkit-ai/firebase](modules/_genkit-ai_firebase.html)**         | Firebase integration (auth, Firestore, Cloud Functions).                 |
+| **[@genkit-ai/google-cloud](modules/_genkit-ai_google-cloud.html)** | Google Cloud monitoring and telemetry.                                   |
+| **[@genkit-ai/ollama](modules/genkitx-ollama.html)**                | Ollama local model plugin.                                               |
+| **[@genkit-ai/mcp](modules/_genkit-ai_mcp.html)**                   | Model Context Protocol (MCP) plugin.                                     |
+| **[@genkit-ai/anthropic](modules/_genkit-ai_anthropic.html)**       | Anthropic (Claude) model plugin.                                         |
+| **[@genkit-ai/compat-oai](modules/_genkit-ai_compat-oai.html)**     | OpenAI-compatible model plugin.                                          |
+| **[@genkit-ai/middleware](modules/_genkit-ai_middleware.html)**     | Model middleware plugin (retry, caching, etc.).                          |
+| **[@genkit-ai/a2ui](modules/_genkit-ai_a2ui.html)**                 | A2UI (Agent-to-UI) streaming generative UI plugin.                       |
 
 The `genkit` package also provides subpath imports for specific functionality:
 
-| Import                    | Purpose                                                                             |
-| ------------------------- | ----------------------------------------------------------------------------------- |
-| `genkit`                  | Main entry — `Genkit` class, `generate`, `defineFlow`, `defineTool`, schemas, types |
-| `genkit/beta`             | Beta features including interrupts (`defineInterrupt`)                              |
-| `genkit/beta/client`      | Client-side helpers (`runFlow`, `streamFlow`)                                       |
-| `genkit/model/middleware` | Model middleware (`retry`, `fallback`, `augmentWithContext`, etc.)                  |
-| `genkit/plugin`           | Plugin authoring utilities (`model`, `embedder`, `retriever`, etc.)                 |
-| `genkit/model`            | Model types and helpers                                                             |
-| `genkit/embedder`         | Embedder types                                                                      |
-| `genkit/retriever`        | Retriever and indexer types                                                         |
-| `genkit/reranker`         | Reranker types                                                                      |
-| `genkit/evaluator`        | Evaluator types                                                                     |
-| `genkit/tool`             | Tool types                                                                          |
-| `genkit/schema`           | Schema utilities                                                                    |
+| Import               | Purpose                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `genkit`             | Main entry — `Genkit` class, `generate`, `defineFlow`, `defineTool`, schemas, types                             |
+| `genkit/beta`        | Beta features including interrupts (`defineInterrupt`)                                                          |
+| `genkit/beta/client` | Client-side helpers (`runFlow`, `streamFlow`)                                                                   |
+| `genkit/http`        | Serve actions over HTTP, fetch-native (`actionHandler`, `genkitRouter`)                                         |
+| `genkit/beta/http`   | `genkit/http` plus `addAgent` for serving agents                                                                |
+| `genkit/http/node`   | Node bridge for `genkit/http` (`serve`, `toNodeHandler`)                                                        |
+| `genkit/middleware`  | Generate middleware (`retry`, `foldToolResponseContent`, `simulateConstrainedGeneration`, `generateMiddleware`) |
+| `genkit/plugin`      | Plugin authoring utilities (`model`, `embedder`, etc.)                                                          |
+| `genkit/model`       | Model types and helpers                                                                                         |
+| `genkit/embedder`    | Embedder types                                                                                                  |
+| `genkit/tool`        | Tool types                                                                                                      |
+| `genkit/schema`      | Schema utilities                                                                                                |
 
 ## Key Features
 
@@ -289,10 +281,18 @@ export const recipeFlow = ai.defineFlow(
 Serve flows as an API:
 
 ```ts
-import { startFlowServer } from '@genkit-ai/express'; // npm i @genkit-ai/express
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 
-startFlowServer({ flows: [recipeFlow] });
+// Every route needs a contextProvider (for auth) or an explicit public: true.
+const api = genkitRouter().add(recipeFlow, { public: true });
+
+await serve(api); // 0.0.0.0:$PORT, falls back to 3400
 ```
+
+The handlers are fetch-native (`Request` in, `Response` out), so they also plug
+into Next.js route handlers, Hono, Bun, Deno and Workers as is
+(`export const POST = api.fetch`), and into Express via `toNodeHandler(api)`.
 
 Access from the client:
 
@@ -300,7 +300,7 @@ Access from the client:
 import { streamFlow } from 'genkit/beta/client';
 
 const { stream } = streamFlow({
-  url: 'http://localhost:3500/recipeFlow',
+  url: 'http://localhost:3400/recipeFlow',
   input: { ingredient: 'avocado' },
 });
 
@@ -311,10 +311,10 @@ for await (const chunk of stream) {
 
 ### Middleware
 
-Add common functionality to your AI requests with middleware (available in `genkit/model/middleware` and `@genkit-ai/middleware`):
+Add common functionality to your AI requests with middleware from `@genkit-ai/middleware`:
 
 ```ts
-import { retry } from 'genkit/model/middleware';
+import { retry } from '@genkit-ai/middleware';
 
 const { text } = await ai.generate({
   model: googleAI.model('gemini-flash-latest'),

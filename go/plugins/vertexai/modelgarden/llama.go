@@ -19,12 +19,14 @@ package modelgarden
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core/api"
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"github.com/firebase/genkit/go/plugins/internal"
 	"github.com/openai/openai-go/option"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -85,10 +87,7 @@ func (l *Llama) Init(ctx context.Context) []api.Action {
 	)
 
 	l.oai.Provider = provider
-	l.oai.Opts = []option.RequestOption{
-		option.WithBaseURL(baseURL),
-		option.WithHTTPClient(httpClient),
-	}
+	l.oai.Opts = openAIClientOptions(baseURL, httpClient)
 
 	var actions []api.Action
 	actions = append(actions, l.oai.Init(ctx)...)
@@ -119,4 +118,15 @@ func (l *Llama) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, error
 		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
 	}
 	return l.oai.NewModel(name, *opts), nil
+}
+
+// openAIClientOptions builds the openai-go request options shared by Vertex AI
+// Model Garden plugins backed by compat_oai, including Genkit's
+// X-Goog-Api-Client attribution header.
+func openAIClientOptions(baseURL string, httpClient *http.Client) []option.RequestOption {
+	return []option.RequestOption{
+		option.WithBaseURL(baseURL),
+		option.WithHTTPClient(httpClient),
+		option.WithHeader(internal.XGoogAPIClientHeader, internal.GoogleAPIClientHeader()),
+	}
 }
