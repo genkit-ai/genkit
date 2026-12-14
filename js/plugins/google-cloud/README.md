@@ -40,12 +40,12 @@ OpenTelemetry exporter such as `@google-cloud/opentelemetry-cloud-trace-exporter
 
 ```typescript
 import { modelArmor } from '@genkit-ai/google-cloud/model-armor';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit } from 'genkit';
 
 const ai = genkit({
   plugins: [
-    googleAI(),
+    googleGenAI(),
     // Optional: configures the Model Armor client.
     modelArmor.plugin({
       clientOptions: {
@@ -56,7 +56,7 @@ const ai = genkit({
 });
 
 const response = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'your prompt here',
   use: [
     modelArmor({
@@ -125,6 +125,12 @@ const myAgent = ai.defineAgent({
 *   `collection`: The collection where snapshot documents are stored. Defaults to `"genkit-sessions"`. Two companion collections are derived from it: `"<collection>-pointers"` (one pointer document per session) and `"<collection>-shards"` (the sharded checkpoint state).
 *   `checkpointInterval`: Number of turns between full-state checkpoints. Defaults to `25`. Lower it (e.g. `10`) for small-state, read-heavy sessions; raise it (e.g. `50`-`100`) for large per-turn state retained for a long time.
 *   `shardSize`: Maximum size in bytes of a single shard / diff document. Defaults to `512 KiB`. Any diff exceeding this is promoted to a sharded checkpoint so no document approaches the 1 MiB limit.
+
+## Migrating from 1.x to 2.x
+
+- **Telemetry removed:** `enableGoogleCloudTelemetry()` was removed. Use [`@genkit-ai/otel`](https://www.npmjs.com/package/@genkit-ai/otel) with your OpenTelemetry SDK and Cloud Trace exporter.
+- **Model Armor middleware:** `modelArmor` is now generate middleware (`use: [modelArmor({ templateName, ... })]`) with optional app-level client setup via `modelArmor.plugin(...)`.
+- Requires Genkit 2.x, Node.js 22.12+, and ESM.
 
 ## Reference
 

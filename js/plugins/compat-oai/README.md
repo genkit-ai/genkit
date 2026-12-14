@@ -28,7 +28,7 @@ This plugin also supports OpenAI models, and custom models from other model prov
 
 Notes on the OpenAI models:
 
-- Models with an announced shutdown date, and aliases that resolve to such a snapshot (for example `gpt-4o`), have `stage: 'deprecated'` in their model reference info (`openAI.model('gpt-4o').info.stage`). A dated snapshot id (for example `gpt-5-2025-08-07`) gets the stage and capabilities of its alias. The Dev UI and `generate` do not surface the stage for registered models yet ([#7221](https://github.com/genkit-ai/genkit/issues/7221)). Move to a current model before the shutdown date.
+- Models with an announced shutdown date, and aliases that resolve to such a snapshot (for example `gpt-4o`), have `stage: 'deprecated'` in their model reference info (`openAI.model('gpt-4o').info.stage`). A dated snapshot id (for example `gpt-5-2025-08-07`) gets the stage and capabilities of its alias. Move to a current model before the shutdown date.
 - `gpt-5.4` and later, except the no-tools models below, take function tools on Chat Completions only at `reasoning_effort: 'none'`. `gpt-5.4*` and `gpt-5.5` default to `none`. The others do not, so set `reasoning_effort: 'none'` in the config when you pass tools.
 - `gpt-6-astra` and `gpt-6.1-sol` do not support function tools on Chat Completions.
 - `gpt-5-search-api` does not support function tools or media input.
@@ -122,10 +122,10 @@ console.log(response.text);
 ### Text Embeddings
 
 ```typescript
-import { textEmbeddingAda002 } from '@genkit-ai/compat-oai';
+import { openAI } from '@genkit-ai/compat-oai/openai';
 
 const embedding = await ai.embed({
-  embedder: textEmbeddingAda002,
+  embedder: openAI.embedder('text-embedding-3-small'),
   content: 'Hello world',
 });
 
@@ -263,13 +263,19 @@ text only.
 
 ### Custom models & other Cloud providers
 
+Use `openAICompatible` from `@genkit-ai/compat-oai` to connect to any OpenAI-compatible endpoint. Without a custom `resolver`, any model under the plugin's namespace (for example `'openrouter/z-ai/glm-4.5-air:free'`) is resolved dynamically. Pass an `initializer` to pre-register models with custom `ModelInfo` or config schemas:
+
 ```typescript
 import { genkit, z } from 'genkit';
-import { ModelInfo } from 'genkit/model';
-import openAI from '@genkit-ai/compat-oai';
+import type { ModelInfo } from 'genkit/model';
+import {
+  compatOaiModelRef,
+  defineCompatOpenAIModel,
+  openAICompatible,
+} from '@genkit-ai/compat-oai';
 
 const modelInfo: ModelInfo = {
-  label: 'Claude - Claude 3.7 Sonnet',
+  label: 'OpenRouter - GLM 4.5 Air',
   supports: {
     multiturn: true,
     tools: true,
@@ -278,10 +284,10 @@ const modelInfo: ModelInfo = {
     output: ['json', 'text'],
   },
 };
+
 // Only list config the model actually supports. `z.looseObject` forwards any
 // other keys to the Chat Completions request body as-is.
 const schema = z.looseObject({
-  version: z.string().optional(),
   temperature: z.number().min(0).max(1).optional(),
   topP: z.number().optional(),
   stopSequences: z.array(z.string()).optional(),
@@ -289,12 +295,23 @@ const schema = z.looseObject({
 
 const ai = genkit({
   plugins: [
-    openAI({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-      baseURL: 'https://api.anthropic.com/v1/',
-      models: [
-        { name: 'claude-3-7-sonnet', info: modelInfo, configSchema: schema },
-      ],
+    openAICompatible({
+      name: 'openrouter',
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: 'https://openrouter.ai/api/v1',
+      async initializer(client) {
+        return [
+          defineCompatOpenAIModel({
+            name: 'openrouter/z-ai/glm-4.5-air:free',
+            client,
+            modelRef: compatOaiModelRef({
+              name: 'openrouter/z-ai/glm-4.5-air:free',
+              info: modelInfo,
+              configSchema: schema,
+            }),
+          }),
+        ];
+      },
     }),
   ],
 });
@@ -308,15 +325,18 @@ export const customModelFlow = ai.defineFlow(
   async (subject) => {
     const llmResponse = await ai.generate({
       prompt: `tell me a joke about ${subject}`,
-      model: 'openai/claude-3-7-sonnet',
-      config: {
-        version: 'claude-3-7-sonnet-20250219',
-      },
+      model: compatOaiModelRef({ name: 'openrouter/z-ai/glm-4.5-air:free' }),
     });
     return llmResponse.text;
   }
 );
 ```
+
+## Migrating from 1.x to 2.x
+
+- Requires Genkit 2.x, Node.js 22.12+, and ESM (`"type": "module"`).
+- Raw provider payloads are on `response.raw` instead of `response.custom`.
+- Use subpath imports for built-in providers: `@genkit-ai/compat-oai/openai`, `@genkit-ai/compat-oai/xai`, `@genkit-ai/compat-oai/deepseek`, and `@genkit-ai/compat-oai/mistral`.
 
 ## Contributing
 

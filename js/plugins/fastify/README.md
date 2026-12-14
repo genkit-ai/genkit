@@ -24,17 +24,17 @@ npm i @genkit-ai/fastify
 
 ```ts
 import { fastifyHandler } from '@genkit-ai/fastify';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import Fastify from 'fastify';
 import { genkit, z } from 'genkit';
 
-const ai = genkit({ plugins: [googleAI()] });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 const storyFlow = ai.defineFlow(
   { name: 'story', inputSchema: z.string(), streamSchema: z.string() },
   async (topic, { sendChunk }) => {
     const { stream, response } = ai.generateStream({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       prompt: `Write a short story about ${topic}`,
     });
     for await (const chunk of stream) sendChunk(chunk.text);
@@ -122,6 +122,12 @@ app.post(
 - Headers set by hooks (for example `@fastify/cors`) are kept on both regular and streaming responses.
 - Streaming responses take over the socket (`reply.hijack()`) so headers reach the client before the first chunk; `onSend` / `onResponse` hooks don't run for them.
 - A client disconnect aborts the action.
+
+## Migrating to Genkit 2.x
+
+- `genkitFastify` and `withFlowOptions` were removed. Mount a single action with `fastifyHandler(flow, { contextProvider })` (or `{ public: true }`), or mount multiple flows and agents with `fastifyHandler(genkitRouter(...))`.
+- Every route requires an explicit `contextProvider` or `public: true`.
+- Requires Genkit 2.x, Fastify 5, Node.js 22.12+, and ESM.
 
 The sources for this package are in the main [Genkit](https://github.com/genkit-ai/genkit) repo. Please file issues and pull requests against that repo.
 

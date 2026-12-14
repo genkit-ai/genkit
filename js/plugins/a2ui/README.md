@@ -15,7 +15,7 @@ transport-agnostic, JSON-based streaming UI protocol, to Genkit agents.
 
 An A2UI-enabled agent can stream more than prose. It streams rich, interactive UI
 **surfaces** (cards, lists, forms, buttons) that a client renders incrementally
-as the model responds. The whole server-side integration is a single model
+as the model responds. The whole server-side integration is a single generate
 middleware: add `a2ui()` to an agent's `use` array and nothing else changes.
 
 > Status: experimental.
@@ -52,14 +52,14 @@ Add `a2ui()` to your agent's `use` array. That is the entire server-side setup.
 
 ```ts
 import { genkit } from 'genkit/beta';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { a2ui } from '@genkit-ai/a2ui';
 
-const ai = genkit({ plugins: [googleAI()] });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 export const uiAgent = ai.defineAgent({
   name: 'uiAgent',
-  model: 'googleai/gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   system: 'You help users. Render UI when it is clearer than prose.',
   use: [a2ui()], // <- A2UI support (defaults to the bundled 'basic' catalog)
 });
@@ -252,7 +252,7 @@ Once registered, reference the lookup id in your `a2ui()` options:
 ```ts
 export const uiAgent = ai.defineAgent({
   name: 'uiAgent',
-  model: 'googleai/gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   use: [a2ui({ catalog: 'my-catalog' })],
 });
 ```
@@ -285,7 +285,7 @@ image URL, or Markdown that a renderer turns into HTML. To keep that safe:
   model can be echoed back through an action's `context`.
 
 If you need server-side control over props (for example, allow-listing image
-hosts), add your own model middleware after `a2ui()` to inspect and rewrite the
+hosts), add your own generate middleware after `a2ui()` to inspect and rewrite the
 emitted a2ui parts.
 
 ## How it works

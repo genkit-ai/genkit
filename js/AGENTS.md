@@ -5,7 +5,7 @@ This document defines module, documentation, and testing conventions for contrib
 ## 1. Imports & Documentation
 
 - **Relative imports**: Use explicit `.js` extensions on all relative file imports in source files (e.g., `from './foo.js'`).
-- **JSDocs & examples**: Document exported SDK members with JSDoc comments (`CONTRIBUTING.md`). In JSDoc `@example` blocks, READMEs, and samples, use `@genkit-ai/google-genai` (e.g., `googleAI.model('gemini-flash-latest')` or current models in `js/plugins/google-genai/src/googleai/gemini.ts`) rather than the legacy `@genkit-ai/googleai` package or deprecated model IDs.
+- **JSDocs & examples**: Document exported SDK members with JSDoc comments (`CONTRIBUTING.md`). In JSDoc `@example` blocks, READMEs, and samples, use `@genkit-ai/google-genai` (e.g., `googleGenAI.model('gemini-flash-latest')` or current models in `js/plugins/google-genai/src/googleai/gemini.ts`, and `googleGenAI({ enterprise: true })` for Vertex / Gemini Enterprise Agent Platform) rather than the legacy `@genkit-ai/googleai` package, the deprecated `googleAI`/`vertexAI` aliases, or deprecated model IDs.
 
 ## 2. Testing & Verification
 

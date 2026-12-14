@@ -253,62 +253,11 @@ export const jokeFlow = ai.defineFlow(
 );
 ```
 
-### Direct model usage (without Genkit instance)
-
-The plugin supports Genkit Plugin API v2, which allows you to use models
-directly without initializing the full Genkit framework:
-
-```typescript
-import { anthropic } from "@genkit-ai/anthropic";
-
-// Create a model reference directly
-const claude = anthropic.model("claude-sonnet-5-5");
-
-// Use the model directly
-const response = await claude({
-  messages: [
-    {
-      role: "user",
-      content: [{ text: "Tell me a joke." }],
-    },
-  ],
-});
-
-console.log(response);
-```
-
-You can also create model references using the plugin's `model()` method:
-
-```typescript
-import { anthropic } from "@genkit-ai/anthropic";
-
-// Create model references
-const claudeHaiku = anthropic.model("claude-haiku-5-5");
-const claudeSonnet = anthropic.model("claude-sonnet-5-5");
-const claudeOpus = anthropic.model("claude-opus-5-5");
-
-// Use the model reference directly
-const response = await claudeSonnet({
-  messages: [
-    {
-      role: "user",
-      content: [{ text: "Hello!" }],
-    },
-  ],
-});
-```
-
-This approach is useful for:
-
-- Framework developers who need raw model access
-- Testing models in isolation
-- Using Genkit models in non-Genkit applications
-
 ## Acknowledgements
 
 This plugin builds on the community work published as
 [`genkitx-anthropic`](https://github.com/BloomLabsInc/genkit-plugins/blob/main/plugins/anthropic/README.md)
-by Bloom Labs Inc. Their Apache 2.0–licensed implementation provided the
+by Bloom Labs Inc. Their Apache 2.0-licensed implementation provided the
 foundation for this maintained package.
 
 

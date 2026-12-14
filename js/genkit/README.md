@@ -14,31 +14,34 @@ Genkit is a framework for building AI-powered applications. It provides open sou
 
 ## Quick Start
 
+> **Requirements:** Genkit 2.x requires **Node.js 22.12+** and is **ESM-only** (`"type": "module"` in `package.json`). `zod` (`^4.2.0`) is a peer dependency (Genkit also accepts any [Standard Schema](https://standardschema.dev/) library).
+
 Install the following Genkit dependencies to use Genkit in your project:
 
 - `genkit` - Genkit core capabilities.
-- A model plugin, e.g. `@genkit-ai/google-genai` for Google AI Gemini models.
+- `zod` - Schema validation (peer dependency, v4).
+- A model plugin, e.g. `@genkit-ai/google-genai` for Google Gemini models.
 
 ```posix-terminal
-npm install genkit @genkit-ai/google-genai
+npm install genkit zod @genkit-ai/google-genai
 ```
 
 Set up your API key:
 
 ```posix-terminal
-export GOOGLE_API_KEY=your-api-key
+export GEMINI_API_KEY=your-api-key
 ```
 
 Make your first request:
 
 ```ts
 import { genkit } from 'genkit';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 
-const ai = genkit({ plugins: [googleAI()] });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 const { text } = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Why is Genkit awesome?',
 });
 
@@ -49,13 +52,13 @@ console.log(text);
 
 ### Structured Output
 
-Generate strongly-typed, schema-validated output using Zod schemas:
+Generate strongly-typed, schema-validated output using Zod v4 (or any Standard Schema library):
 
 ```ts
 import { genkit, z } from 'genkit';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 
-const ai = genkit({ plugins: [googleAI()] });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 const RecipeSchema = z.object({
   title: z.string(),
@@ -64,7 +67,7 @@ const RecipeSchema = z.object({
 });
 
 const { output } = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Invent a new pasta recipe',
   output: { schema: RecipeSchema },
 });
@@ -78,7 +81,7 @@ Stream responses in real time with `generateStream`:
 
 ```ts
 const { response, stream } = ai.generateStream({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Write a short story about a robot',
 });
 
@@ -106,7 +109,7 @@ const getWeather = ai.defineTool(
 );
 
 const { text } = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'What should I wear in Tokyo today?',
   tools: [getWeather],
 });
@@ -116,7 +119,7 @@ Once the request has resolved, a failed generation resolves with the failure on 
 
 ```ts
 const opts = {
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   tools: [getWeather],
 };
 let res = await ai.generate({
@@ -135,7 +138,7 @@ If you would rather throw on failure, call `throwIfError()`:
 ```ts
 const { text } = (
   await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: 'What should I wear in Tokyo today?',
     tools: [getWeather],
   })
@@ -169,7 +172,7 @@ const confirmAction = ai.defineInterrupt({
 });
 
 let response = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Book a table for 2 at 7pm tonight',
   tools: [confirmAction],
 });
@@ -181,7 +184,7 @@ if (response.interrupts.length) {
 
   // Resume with the user's response (bypasses tool execution)
   response = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     messages: response.messages,
     tools: [confirmAction],
     resume: {
@@ -213,7 +216,7 @@ const sendEmail = ai.defineTool(
 );
 
 let response = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Send a hello email to alice@example.com',
   tools: [sendEmail],
 });
@@ -222,7 +225,7 @@ if (response.interrupts.length) {
   const interrupt = response.interrupts[0];
   // Restart re-executes the tool, this time with resumed=true
   response = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     messages: response.messages,
     tools: [sendEmail],
     resume: { restart: [sendEmail.restart(interrupt)] },
@@ -237,7 +240,7 @@ import { toolApproval } from '@genkit-ai/middleware';
 import { restartTool } from 'genkit';
 
 let response = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Send a hello email to alice@example.com',
   tools: [sendEmail, readInbox],
   use: [toolApproval({ approved: ['readInbox'] })], // sendEmail not approved
@@ -246,7 +249,7 @@ let response = await ai.generate({
 // sendEmail was interrupted - get user approval, then restart
 if (response.interrupts.length) {
   response = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     messages: response.messages,
     tools: [sendEmail, readInbox],
     resume: {
@@ -265,7 +268,7 @@ Manage prompts as code with embedded schemas, model configuration, and Handlebar
 
 ```
 ---
-model: googleai/gemini-flash-latest
+model: googlegenai/gemini-flash-latest
 input:
   schema:
     topic: string
@@ -288,11 +291,11 @@ Build strongly typed, fully observable workflows that can be served as APIs and 
 
 ```ts
 import { genkit, z } from 'genkit';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 
 const ai = genkit({
-  plugins: [googleAI()],
-  model: googleAI.model('gemini-flash-latest'),
+  plugins: [googleGenAI()],
+  model: googleGenAI.model('gemini-flash-latest'),
 });
 
 const RecipeSchema = z.object({
@@ -361,9 +364,12 @@ Agents are stateful, multi-turn conversations built on top of prompts and tools.
 
 ```ts
 import { genkit, z, FileSessionStore } from 'genkit/beta';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 
-const ai = genkit({ plugins: [googleAI()] });
+const ai = genkit({
+  plugins: [googleGenAI()],
+  model: googleGenAI.model('gemini-flash-latest'),
+});
 
 const getWeather = ai.defineTool(
   {
@@ -440,11 +446,15 @@ Learn more in the [Agents documentation](https://genkit.dev/docs/js/agents/overv
 
 ## Middleware
 
-The [`@genkit-ai/middleware`](https://www.npmjs.com/package/@genkit-ai/middleware) package provides ready-made middleware to add common functionality to your AI requests:
+Core generate middleware (`retry`, `foldToolResponseContent`, `simulateConstrainedGeneration`) and the `generateMiddleware` authoring helper live in `genkit/middleware`.
 
-- **`retry`** - Automatically retry failed requests with exponential backoff.
+The [`@genkit-ai/middleware`](https://www.npmjs.com/package/@genkit-ai/middleware) package provides additional ready-made middleware for model execution, tools, and agentic workflows:
+
+- **`retry`** - Automatically retry failed requests with exponential backoff (also exported from `genkit/middleware`).
 - **`fallback`** - Fall back to alternative models on specific error statuses.
+- **`downloadRequestMedia`** - Download HTTP(S) media URLs inline before sending them to models that require inline media.
 - **`toolApproval`** - Restrict tool execution to an approved list, interrupting unapproved calls for review.
+- **`contextCompression`** - Compress long conversation histories via truncation, deduplication, and summarization.
 - **`filesystem`** - Give the model sandboxed read/write access to a directory on the filesystem.
 - **`skills`** - Scan for skill definitions and inject them as available tools.
 - **`agents`** - Delegate to sub-agents by exposing each as a dedicated delegation tool.
@@ -455,10 +465,10 @@ npm install @genkit-ai/middleware
 ```
 
 ```ts
-import { retry } from '@genkit-ai/middleware';
+import { retry } from 'genkit/middleware';
 
 const { text } = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Why is Genkit awesome?',
   use: [
     retry({
@@ -482,23 +492,44 @@ The Developer UI lets you visually test flows, inspect traces, and experiment wi
 
 ## Plugins
 
-Genkit supports a growing ecosystem of plugins for model providers, vector stores, and more:
+Genkit supports a growing ecosystem of plugins for model providers, frameworks, middleware, and observability:
 
 | Category | Plugins |
 |---|---|
-| **Models** | `@genkit-ai/google-genai`, `@genkit-ai/vertexai`, `@genkit-ai/compat-oai`, `genkitx-anthropic`, `genkitx-ollama` |
-| **Deployment** | `@genkit-ai/fastify`, `@genkit-ai/firebase`, `@genkit-ai/cloud-run` |
-| **Monitoring** | `@genkit-ai/google-cloud` |
+| **Models** | `@genkit-ai/google-genai`, `@genkit-ai/vertexai` (Model Garden), `@genkit-ai/compat-oai`, `@genkit-ai/anthropic`, `genkitx-ollama` |
+| **HTTP & Cloud** | Built-in `genkit/http`, `@genkit-ai/fastify`, `@genkit-ai/firebase` |
+| **Middleware & UI** | `@genkit-ai/middleware`, `@genkit-ai/a2ui`, `@genkit-ai/vercel-ai` |
+| **Protocols** | `@genkit-ai/mcp` |
+| **Observability & Safety** | `@genkit-ai/otel`, `@genkit-ai/google-cloud` |
 
 Browse all plugins: [npmjs.com/search?q=keywords:genkit-plugin](https://www.npmjs.com/search?q=keywords:genkit-plugin)
 
 ## Deployment
 
-Genkit flows can be deployed anywhere Node.js runs:
+Genkit flows and agents can be deployed anywhere Node.js or Fetch-standard runtimes run:
 
-- **Express** - [Deploy to Node.js](https://genkit.dev/docs/js/deployment/any-platform/)
-- **Firebase** - [Deploy to Firebase](https://genkit.dev/docs/js/deployment/firebase/)
-- **Cloud Run** - [Deploy to Cloud Run](https://genkit.dev/docs/js/deployment/cloud-run/)
+- **Fetch / Node / Express / Next.js** - Built-in `genkit/http` (`genkitRouter`, `actionHandler`) and `genkit/http/node` (`serve`, `toNodeHandler`). See [Deploy to Node.js](https://genkit.dev/docs/js/deployment/any-platform/).
+- **Fastify** - `@genkit-ai/fastify` (`fastifyHandler`).
+- **Firebase** - [Deploy to Firebase](https://genkit.dev/docs/js/deployment/firebase/).
+- **Cloud Run** - [Deploy to Cloud Run](https://genkit.dev/docs/js/deployment/cloud-run/).
+
+## Migrating from 1.x to 2.x
+
+Key breaking changes when upgrading from Genkit 1.x:
+
+- **Node.js 22.12+ and ESM-only:** All Genkit JS packages now require Node.js 22.12 or later and ship ES modules only (no CommonJS builds).
+- **Zod v4 peer dependency & Standard Schema:** `zod` (`^4.2.0`) is now a peer dependency of `genkit`, so install `zod` alongside `genkit` (`npm install genkit zod`). Schemas also accept any [Standard Schema](https://standardschema.dev/) library, and actions parse inputs and outputs through the schema.
+- **Consolidated `genkit` package:** `@genkit-ai/core` and `@genkit-ai/ai` have been merged into `genkit`. Replace `@genkit-ai/core/*` and `@genkit-ai/ai/*` imports with `genkit` and its subpaths (`genkit/model`, `genkit/plugin`, `genkit/registry`, `genkit/middleware`, `genkit/tracing`, `genkit/context`, `genkit/http`, `genkit/schema`, `genkit/tool`).
+- **Unified `googleGenAI` plugin:** In `@genkit-ai/google-genai`, use `googleGenAI()` (or `googleGenAI({ enterprise: true })` for Gemini Enterprise Agent Platform / Vertex AI). `googleAI()` and `vertexAI()` remain available as deprecated aliases.
+- **Options-only `generate` / `generateStream`:** String shorthand (`ai.generate('hello')`) was removed; always pass an options object (`ai.generate({ prompt: 'hello' })`).
+- **Generation errors returned on response:** Failed generations resolve with `res.error` and `res.finishReason` (`'failed'`, `'aborted'`, or `'blocked'`) instead of throwing. Call `(await ai.generate(...)).throwIfError()` for throw-on-error behavior.
+- **Tool errors soft-fail by default:** Errors thrown by tools during generation are caught and returned to the model as tool error responses so the model can recover. Pass `failOnToolError: true` on `generate` to fail the turn with `finishReason: 'failed'` instead.
+- **Response fields:** `response.custom` was replaced by `response.raw`, and `response.metadata` was added.
+- **Background models & operation handles:** Long-running models require explicit `background: true` on `ai.generate(...)` and return an `OperationHandle` with `.wait()`, `.check()`, `.cancel()`, and `ai.operation(saved)` for cross-process resumption.
+- **Built-in HTTP handlers:** `@genkit-ai/express` and `@genkit-ai/next` were removed. Use `genkit/http` (`actionHandler`, `genkitRouter`), `genkit/http/node` (`serve`, `toNodeHandler`), and `genkit/beta/http` (`addAgent`). Routes require a `contextProvider` or explicit `public: true`.
+- **OpenTelemetry via `@genkit-ai/otel`:** OpenTelemetry was removed from core, and `enableFirebaseTelemetry()` / `enableGoogleCloudTelemetry()` were removed. Configure your OTel SDK and call `configureInstrumentation(new GenAiInstrumentation())` from `genkit/tracing` and `@genkit-ai/otel`.
+- **Unified generate middleware & plugin API:** Use `generateMiddleware` from `genkit/middleware` (legacy `ModelMiddleware` and action-level middleware were removed) and `genkitPlugin({ name, init, resolve, list, middleware })` from `genkit/plugin`.
+- **Removed legacy APIs:** Retrievers, indexers, rerankers, vector store plugins, evaluators, `docs` / `augmentWithContext`, `ExecutablePrompt.asTool()`, `genkitx-langchain`, and the old `Chat` API (use `defineAgent` from `genkit/beta`) were removed. Flow functions now receive a plain `{ sendChunk, context, ... }` argument object instead of a callable side-channel function.
 
 ## Next Steps
 
