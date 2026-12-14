@@ -734,7 +734,7 @@ describe('generate', () => {
     it('resolves every tool response alongside top level resources', async () => {
       await generate(registry, {
         model: 'linkModel',
-        tools: ['linkTool'],
+        returnToolRequests: true,
         messages: [
           {
             role: 'user',
