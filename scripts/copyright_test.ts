@@ -189,7 +189,12 @@ describe('CLI integration', () => {
     assert.equal(update.status, 0, update.stderr);
     assert.equal(readFileSync(join(dir, 'unrelated.js'), 'utf8'), SAMPLE_BODY);
     for (const filename of targets) {
+      assert.equal(
+        readFileSync(join(dir, filename), 'utf8'),
+        `#!/usr/bin/env node\n${EXPECTED_JS_HEADER}\n\n${SAMPLE_BODY}`
+      );
       const executed = run(process.execPath, [filename], dir);
+      assert.equal(executed.status, 0, executed.stderr);
       assert.equal(executed.stdout.trim(), 'fixture', executed.stderr);
     }
   });
