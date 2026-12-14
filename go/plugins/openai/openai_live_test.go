@@ -51,7 +51,7 @@ func TestOpenAILive(t *testing.T) {
 	modelName := requireEnvValue("OPENAI_MODEL", "gpt-4.1")
 
 	t.Run("text generation", func(t *testing.T) {
-		m := openaiPlugin.Model(g, modelName)
+		m := openaiPlugin.ModelRef(modelName, nil)
 		resp, err := g.Generate(ctx,
 			genkit.WithModel(m),
 			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Say ARR exactly once and be short."))),
@@ -65,7 +65,7 @@ func TestOpenAILive(t *testing.T) {
 	})
 
 	t.Run("streaming", func(t *testing.T) {
-		m := openaiPlugin.Model(g, modelName)
+		m := openaiPlugin.ModelRef(modelName, nil)
 		streamed := ""
 		final, err := g.Generate(ctx,
 			genkit.WithModel(m),
@@ -87,7 +87,7 @@ func TestOpenAILive(t *testing.T) {
 	})
 
 	t.Run("structured output", func(t *testing.T) {
-		m := openaiPlugin.Model(g, modelName)
+		m := openaiPlugin.ModelRef(modelName, nil)
 		resp, err := g.Generate(ctx,
 			genkit.WithModel(m),
 			genkit.WithPrompt("Which country was Napoleon emperor of?"),
@@ -106,7 +106,7 @@ func TestOpenAILive(t *testing.T) {
 	})
 
 	t.Run("tools", func(t *testing.T) {
-		m := openaiPlugin.Model(g, modelName)
+		m := openaiPlugin.ModelRef(modelName, nil)
 		weatherTool := g.DefineTool(
 			"weather",
 			"Returns the weather for the given location",
@@ -131,7 +131,7 @@ func TestOpenAILive(t *testing.T) {
 	})
 
 	t.Run("previous response id", func(t *testing.T) {
-		m := openaiPlugin.Model(g, modelName)
+		m := openaiPlugin.ModelRef(modelName, nil)
 		first, err := g.Generate(ctx,
 			genkit.WithModel(m),
 			genkit.WithPrompt("Reply with exactly: first"),

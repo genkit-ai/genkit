@@ -24,6 +24,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 
 	oa "github.com/openai/openai-go"
 	"github.com/openai/openai-go/packages/param"
@@ -32,6 +33,7 @@ import (
 	"genkit.dev/genkit/v2"
 	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/schema"
+	"genkit.dev/genkit/v2/status"
 	"github.com/invopop/jsonschema"
 )
 
@@ -57,21 +59,15 @@ func newStreamState() *streamState {
 	}
 }
 
+// DefineModel creates an unregistered model named provider/name served by
+// client.
 func DefineModel(client oa.Client, provider, name string, info genkit.ModelOptions) *genkit.Model {
-	configSchema := info.ConfigSchema
-	if configSchema == nil {
-		configSchema = ConfigSchema(responses.ResponseNewParams{})
+	meta := info
+	if meta.ConfigSchema == nil {
+		meta.ConfigSchema = defaultConfigSchema()
 	}
 
-	meta := &genkit.ModelOptions{
-		Label:        info.Label,
-		Supports:     info.Supports,
-		Versions:     info.Versions,
-		ConfigSchema: configSchema,
-		Stage:        info.Stage,
-	}
-
-	return genkit.NewModel(action.NewName(provider, name), meta, func(
+	return genkit.NewModel(action.NewName(provider, name), &meta, func(
 		ctx context.Context,
 		input *genkit.ModelRequest,
 		_ responses.ResponseNewParams,
@@ -116,14 +112,17 @@ func Generate(
 ) (*genkit.ModelResponse, error) {
 	req, err := toOpenAIRequest(input)
 	if err != nil {
-		return nil, fmt.Errorf("unable to generate openai request: %w", err)
+		return nil, status.Errorf(status.ErrInvalidArgument, "openai: building the request: %w", err)
 	}
 	req.Model = model
 
 	if cb == nil {
 		resp, err := client.Responses.New(ctx, *req)
 		if err != nil {
-			return nil, err
+			return nil, WrapAPIError(err)
+		}
+		if resp.Status == responses.ResponseStatusFailed {
+			return nil, failedResponseError(resp)
 		}
 		out, err := toGenkitResponse(resp)
 		if err != nil {
@@ -134,7 +133,7 @@ func Generate(
 	}
 
 	stream := client.Responses.NewStreaming(ctx, *req)
-	var final *responses.Response
+	defer stream.Close()
 	state := newStreamState()
 
 	for stream.Next() {
@@ -142,39 +141,26 @@ func Generate(
 		if err := handleStreamEvent(ctx, state, event, cb); err != nil {
 			return nil, err
 		}
+		var final *responses.Response
 		switch v := event.AsAny().(type) {
 		case responses.ResponseCompletedEvent:
 			final = &v.Response
-			out, err := toGenkitResponse(final)
-			if err != nil {
-				return nil, err
-			}
-			out.Request = input
-			return out, nil
 		case responses.ResponseIncompleteEvent:
 			final = &v.Response
+		case responses.ResponseFailedEvent:
+			return nil, failedResponseError(&v.Response)
+		}
+		if final != nil {
 			out, err := toGenkitResponse(final)
 			if err != nil {
 				return nil, err
 			}
 			out.Request = input
 			return out, nil
-		case responses.ResponseFailedEvent:
-			return nil, fmt.Errorf("openai response failed: %s", v.Response.RawJSON())
-		case responses.ResponseErrorEvent:
-			return nil, fmt.Errorf("openai stream error: %s", v.Message)
 		}
 	}
-	if stream.Err() != nil {
-		return nil, stream.Err()
-	}
-	if final != nil {
-		out, err := toGenkitResponse(final)
-		if err != nil {
-			return nil, err
-		}
-		out.Request = input
-		return out, nil
+	if err := stream.Err(); err != nil {
+		return nil, WrapAPIError(err)
 	}
 	return nil, errors.New("openai stream completed without final response")
 }
@@ -338,7 +324,7 @@ func handleStreamEvent(
 			})
 		}
 	case responses.ResponseErrorEvent:
-		return fmt.Errorf("openai stream error: %s", v.Message)
+		return responseError(v.Code, v.Message)
 	}
 	return nil
 }
@@ -787,3 +773,57 @@ func mapToParams(m map[string]any) (responses.ResponseNewParams, error) {
 	err = json.Unmarshal(b, &p)
 	return p, err
 }
+
+// WrapAPIError classifies an error the OpenAI SDK returned for an HTTP
+// response by the status the server reported, so retry and fallback
+// middleware can tell a rate limit from a rejected request. Other errors,
+// such as transport failures, pass through unclassified.
+func WrapAPIError(err error) error {
+	var apiErr *oa.Error
+	if err == nil || !errors.As(err, &apiErr) {
+		return err
+	}
+	return status.Errorf(status.Base(status.FromHTTPCode(apiErr.StatusCode)), "%w", err)
+}
+
+// responseError classifies a failure the API reported inside a response or a
+// stream rather than as an HTTP error.
+func responseError(code, message string) error {
+	sentinel := status.ErrUnknown
+	switch code {
+	case "rate_limit_exceeded":
+		sentinel = status.ErrResourceExhausted
+	case "server_error", "vector_store_timeout":
+		sentinel = status.ErrUnavailable
+	case "invalid_prompt", "invalid_image", "invalid_image_format", "invalid_base64_image",
+		"invalid_image_url", "image_too_large", "image_too_small", "image_parse_error",
+		"image_content_policy_violation", "invalid_image_mode", "image_file_too_large",
+		"unsupported_image_media_type", "empty_image_file", "failed_to_download_image",
+		"image_file_not_found":
+		sentinel = status.ErrInvalidArgument
+	}
+	if message == "" {
+		message = "the response failed without error details"
+	}
+	if code == "" {
+		return status.Errorf(sentinel, "openai: %s", message)
+	}
+	return status.Errorf(sentinel, "openai: %s: %s", code, message)
+}
+
+// failedResponseError is the error for a response whose status is failed,
+// the same whether it streamed or not.
+func failedResponseError(resp *responses.Response) error {
+	msg := resp.Error.Message
+	if msg == "" && resp.ID != "" {
+		msg = "response " + resp.ID + " failed without error details"
+	}
+	return responseError(string(resp.Error.Code), msg)
+}
+
+// defaultConfigSchema is the schema of [responses.ResponseNewParams],
+// reflected once and shared by every model: reflecting it is expensive and
+// the result is read-only.
+var defaultConfigSchema = sync.OnceValue(func() map[string]any {
+	return ConfigSchema(responses.ResponseNewParams{})
+})

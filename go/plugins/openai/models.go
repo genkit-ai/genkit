@@ -20,6 +20,7 @@ import (
 	"context"
 	"strings"
 
+	oai "genkit.dev/genkit/plugins/openai/internal/responses"
 	"genkit.dev/genkit/v2"
 	oa "github.com/openai/openai-go"
 )
@@ -48,7 +49,7 @@ func listModels(ctx context.Context, client *oa.Client) ([]string, error) {
 		}
 	}
 	if err := iter.Err(); err != nil {
-		return nil, err
+		return nil, oai.WrapAPIError(err)
 	}
 	return models, nil
 }
@@ -63,6 +64,13 @@ func isGenerativeModel(name string) bool {
 		"image",
 		"transcribe",
 		"realtime",
+		"-search", // search-preview models; not "deep-research"
+		"audio",
+		"sora",
+		// Legacy completions models; the Responses API doesn't serve them.
+		"babbage",
+		"davinci",
+		"instruct",
 	}
 	for _, part := range nonGenerative {
 		if strings.Contains(name, part) {
