@@ -279,12 +279,21 @@ export function toLyriaPredictRequest(
 function toLyriaInstances(
   request: GenerateRequest<LyriaConfigSchemaType>
 ): LyriaInstance[] {
-  let config = { ...request.config };
-  delete config.sampleCount; // Sample count goes in parameters, the rest go in instances
+  const {
+    // Goes in parameters.
+    sampleCount: _sampleCount,
+    // Applied to the client options (calculateRequestOptions).
+    apiKey: _apiKey,
+    apiVersion: _apiVersion,
+    location: _location,
+    // The rest (negativePrompt, seed and fields the plugin doesn't know)
+    // goes in the instance as given.
+    ...rest
+  } = request.config ?? {};
   return [
     {
       prompt: extractText(request),
-      ...config,
+      ...rest,
     },
   ];
 }

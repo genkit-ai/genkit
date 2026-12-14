@@ -1249,8 +1249,11 @@ ai.defineFlow('lyria-music-generation', async (_) => {
 ai.defineFlow('lyria-3-music-generation', async () => {
   const response = await ai.generate({
     model: googleGenAI.model('lyria-3-clip-preview'),
+    // An original instrumental piece: lyrics and well-known styles are more
+    // likely to be blocked as recitation.
     prompt:
-      'Create a 30-second cheerful acoustic folk song with guitar and harmonica.',
+      'An original, calm instrumental piece with marimba, soft synth pads ' +
+      'and light hand percussion.',
   });
 
   return response;

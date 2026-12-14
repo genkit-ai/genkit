@@ -383,6 +383,24 @@ describe('Vertex AI Converters', () => {
         parameters: { sampleCount: 3 },
       });
     });
+
+    it('keeps client options out of the instance and other fields in it', () => {
+      const request: GenerateRequest<typeof LyriaConfigSchema> = {
+        ...baseRequest,
+        config: {
+          location: 'global',
+          apiKey: 'key',
+          apiVersion: 'v1beta1',
+          seed: 1,
+          newField: 'x',
+        },
+      };
+      const result = toLyriaPredictRequest(request);
+      assert.deepStrictEqual(result, {
+        instances: [{ prompt: 'A happy song', seed: 1, newField: 'x' }],
+        parameters: { sampleCount: 1 },
+      });
+    });
   });
 
   describe('fromLyriaResponse', () => {
