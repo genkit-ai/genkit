@@ -91,6 +91,9 @@ const (
 
 // GenerateActionOptions holds configuration for a generate action request.
 type GenerateActionOptions struct {
+	// Background, when true, resolves Model as a background model; the response
+	// carries an operation instead of a message.
+	Background bool `json:"background,omitempty"`
 	// Config contains configuration parameters for the generation request.
 	Config any `json:"config,omitempty"`
 	// Docs provides retrieved documents to be used as context for this generation.

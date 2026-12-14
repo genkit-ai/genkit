@@ -14,16 +14,15 @@
  * limitations under the License.
  */
 
-import type { MessageData } from '@genkit-ai/ai';
-import type { BaseEvalDataPoint } from '@genkit-ai/ai/evaluator';
-import type { DefineModelOptions, ModelAction } from '@genkit-ai/ai/model';
-import type { StreamingCallback } from '@genkit-ai/core';
-import type { Genkit } from '../src/genkit';
+import type { MessageData } from '../src/ai/index.js';
+import type { DefineModelOptions, ModelAction } from '../src/ai/model.js';
+import type { StreamingCallback } from '../src/core/index.js';
+import type { Genkit } from '../src/genkit.js';
 import type {
   GenerateRequest,
   GenerateResponseChunkData,
   GenerateResponseData,
-} from '../src/model';
+} from '../src/model.js';
 
 export function defineEchoModel(
   ai: Genkit,
@@ -34,10 +33,10 @@ export function defineEchoModel(
       name: 'echoModel',
       ...options,
     },
-    async (request, sendChunk) => {
+    async (request, { streamingRequested, sendChunk }) => {
       (model as any).__test__lastRequest = request;
-      (model as any).__test__lastStreamingCallback = sendChunk;
-      if (sendChunk) {
+      (model as any).__test__lastStreamingRequested = streamingRequested;
+      if (streamingRequested) {
         await runAsync(() => {
           sendChunk({
             content: [
@@ -94,27 +93,6 @@ export function defineEchoModel(
   return model;
 }
 
-export function bonknessEvaluator(ai: Genkit) {
-  return ai.defineEvaluator(
-    {
-      name: 'bonkness',
-      displayName: 'Bonkness',
-      definition: 'Judges whether a statement is bonk',
-    },
-    async (datapoint: BaseEvalDataPoint) => {
-      return {
-        testCaseId: datapoint.testCaseId,
-        evaluation: {
-          score: 'Much bonk',
-          details: {
-            reasoning: 'Because I said so!',
-          },
-        },
-      };
-    }
-  );
-}
-
 export async function runAsync<O>(fn: () => O): Promise<O> {
   return new Promise((resolve) => {
     setTimeout(() => resolve(fn()), 0);
@@ -154,9 +132,12 @@ export function defineProgrammableModel(ai: Genkit): ProgrammableModel {
         tools: true,
       },
     },
-    async (request, sendChunk) => {
+    async (request, { streamingRequested, sendChunk }) => {
       pm.lastRequest = JSON.parse(JSON.stringify(request));
-      return pm.handleResponse(request, sendChunk);
+      return pm.handleResponse(
+        request,
+        streamingRequested ? sendChunk : undefined
+      );
     }
   ) as ProgrammableModel;
 

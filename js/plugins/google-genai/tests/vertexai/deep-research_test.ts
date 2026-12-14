@@ -37,7 +37,7 @@ const MODEL_NAME = 'deep-research-preview-04-2026';
 describe('Vertex AI Deep Research', () => {
   let fetchStub: sinon.SinonStub;
   let globalOptions: GlobalClientOptions;
-  let defaultedOptions: RegionalClientOptions;
+  let regionalOptions: RegionalClientOptions;
 
   beforeEach(() => {
     fetchStub = sinon.stub(global, 'fetch');
@@ -49,10 +49,9 @@ describe('Vertex AI Deep Research', () => {
       projectId: 'test-project',
       authClient: authMock,
     };
-    defaultedOptions = {
+    regionalOptions = {
       kind: 'regional',
       location: 'us-central1',
-      locationDefaulted: true,
       projectId: 'test-project',
       authClient: authMock,
     };
@@ -101,13 +100,9 @@ describe('Vertex AI Deep Research', () => {
   };
 
   describe('model()', () => {
-    it('returns a known model with long-running support', () => {
+    it('returns a known model', () => {
       const ref = model(MODEL_NAME);
       assert.strictEqual(ref.name, `vertexai/${MODEL_NAME}`);
-      // `longRunning` isn't in the ModelInfo type, so check it with `in`.
-      const supports = ref.info?.supports;
-      assert.ok(supports && 'longRunning' in supports);
-      assert.strictEqual(supports.longRunning, true);
       assert.ok(Object.keys(TEST_ONLY.KNOWN_MODELS).includes(MODEL_NAME));
     });
 
@@ -116,12 +111,37 @@ describe('Vertex AI Deep Research', () => {
       assert.strictEqual(ref.name, 'vertexai/deep-research-preview-12-2026');
       assert.deepStrictEqual(ref.info, TEST_ONLY.GENERIC_MODEL.info);
     });
+
+    it('names known and unlisted models under the given namespace', () => {
+      for (const name of [MODEL_NAME, 'deep-research-preview-12-2026']) {
+        const ref = model(name, {}, 'googlegenai');
+        assert.strictEqual(ref.name, `googlegenai/${name}`);
+        assert.strictEqual(ref.configSchema, DeepResearchConfigSchema);
+        assert.deepStrictEqual(ref.info, model(name).info);
+      }
+    });
+
+    it('sends the bare agent name under another namespace', async () => {
+      mockFetchResponse(inProgress);
+      const deepResearch = defineModel(
+        MODEL_NAME,
+        globalOptions,
+        undefined,
+        'googlegenai'
+      );
+      assert.strictEqual(
+        deepResearch.__action.name,
+        `googlegenai/${MODEL_NAME}`
+      );
+      await deepResearch.start(request);
+      assert.strictEqual(lastBody().agent, MODEL_NAME);
+    });
   });
 
   describe('start', () => {
     it('sends a background agent request to the global location', async () => {
       mockFetchResponse(inProgress);
-      const op = await defineModel(MODEL_NAME, defaultedOptions).start(request);
+      const op = await defineModel(MODEL_NAME, globalOptions).start(request);
 
       assert.strictEqual(
         fetchStub.lastCall.args[0],
@@ -148,8 +168,7 @@ describe('Vertex AI Deep Research', () => {
 
     it('keeps a chosen regional location', async () => {
       mockFetchResponse(inProgress);
-      const { locationDefaulted: _, ...chosen } = defaultedOptions;
-      await defineModel(MODEL_NAME, chosen).start(request);
+      await defineModel(MODEL_NAME, regionalOptions).start(request);
       assert.ok(
         fetchStub.lastCall.args[0].startsWith(
           'https://us-central1-aiplatform.googleapis.com/'
@@ -252,10 +271,49 @@ describe('Vertex AI Deep Research', () => {
     });
   });
 
+  describe('Gemini Developer API fields', () => {
+    it('sends previousInteractionId and collaborativePlanning in their API places', async () => {
+      mockFetchResponse(inProgress);
+      await defineModel(MODEL_NAME, globalOptions).start({
+        ...request,
+        config: {
+          previousInteractionId: 'ChA4ZmYz',
+          collaborativePlanning: true,
+        },
+      });
+      const body = lastBody();
+      assert.strictEqual(body.previous_interaction_id, 'ChA4ZmYz');
+      assert.strictEqual(body.agent_config.collaborative_planning, true);
+      assert.strictEqual(body.previousInteractionId, undefined);
+      assert.strictEqual(body.collaborativePlanning, undefined);
+    });
+
+    it('refuses baseUrl under googlegenai', async () => {
+      const action = defineModel(
+        MODEL_NAME,
+        globalOptions,
+        undefined,
+        'googlegenai'
+      );
+      await assert.rejects(
+        action.start({
+          ...request,
+          config: { baseUrl: 'https://example.com' },
+        }),
+        {
+          status: 'INVALID_ARGUMENT',
+          message:
+            /config\.baseUrl is not supported on the Gemini platform API/,
+        }
+      );
+      sinon.assert.notCalled(fetchStub);
+    });
+  });
+
   describe('check and cancel', () => {
     it('polls the interaction on the global location', async () => {
       mockFetchResponse(completed);
-      const op = await defineModel(MODEL_NAME, defaultedOptions).check({
+      const op = await defineModel(MODEL_NAME, globalOptions).check({
         id: 'v1_abc123',
       });
 

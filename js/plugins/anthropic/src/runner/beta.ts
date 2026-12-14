@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { BetaMessageStream } from '@anthropic-ai/sdk/lib/BetaMessageStream.js';
+import { BetaMessageStream } from '@anthropic-ai/sdk/lib/BetaMessageStream';
 import type {
   BetaContentBlock,
   BetaImageBlockParam,
@@ -86,37 +86,8 @@ const BETA_APIS = [
   // 'skills-2025-10-02',
   'effort-2025-11-24',
   // 'advanced-tool-use-2025-11-20',
-  'structured-outputs-2025-11-13',
   'task-budgets-2026-03-13',
 ];
-
-/**
- * Transforms a JSON schema to be compatible with Anthropic's structured output requirements.
- * Anthropic requires `additionalProperties: false` on all object types.
- * @see https://docs.anthropic.com/en/docs/build-with-claude/structured-outputs#json-schema-limitations
- */
-function toAnthropicSchema(
-  schema: Record<string, unknown>
-): Record<string, unknown> {
-  const out = structuredClone(schema);
-
-  // Remove $schema if present
-  delete out.$schema;
-
-  // Add additionalProperties: false to objects
-  if (out.type === 'object') {
-    out.additionalProperties = false;
-  }
-
-  // Recursively process nested objects
-  for (const key in out) {
-    if (typeof out[key] === 'object' && out[key] !== null) {
-      out[key] = toAnthropicSchema(out[key] as Record<string, unknown>);
-    }
-  }
-
-  return out;
-}
 
 interface BetaRunnerTypes extends RunnerTypes {
   Message: BetaMessage;
@@ -126,7 +97,8 @@ interface BetaRunnerTypes extends RunnerTypes {
   StreamingRequestBody: BetaMessageCreateParamsStreaming;
   Tool: BetaTool;
   MessageParam: BetaMessageParam;
-  ToolResponseContent: BetaTextBlockParam | BetaImageBlockParam;
+  ToolResponseContent:
+    BetaTextBlockParam | BetaImageBlockParam | BetaRequestDocumentBlock;
   ContentBlockParam:
     | BetaTextBlockParam
     | BetaImageBlockParam
@@ -274,7 +246,7 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       const betaResult: BetaToolResultBlockParam = {
         type: 'tool_result',
         tool_use_id: part.toolResponse.ref,
-        content: [this.toAnthropicToolResponseContent(part)],
+        content: this.toAnthropicToolResultContent(part),
       };
       return betaResult;
     }
@@ -344,16 +316,18 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       metadata: request.config?.metadata,
       tools: request.tools?.map((tool) => this.toAnthropicTool(tool)),
       thinking: thinkingConfig,
-      output_format: this.isStructuredOutputEnabled(request)
-        ? {
-            type: 'json_schema',
-            schema: toAnthropicSchema(request.output!.schema!),
-          }
-        : undefined,
       betas: Array.isArray(request.config?.betas)
         ? [...(request.config?.betas ?? [])]
         : [...BETA_APIS],
       ...restConfig,
+      // After `restConfig` so they aren't overwritten; see toAnthropicOutputConfig.
+      output_format: this.isStructuredOutputEnabled(request)
+        ? undefined
+        : restConfig.output_format,
+      output_config: this.toAnthropicOutputConfig(
+        request,
+        restConfig.output_format !== undefined ? ['config.output_format'] : []
+      ),
     } as BetaMessageCreateParamsNonStreaming;
 
     return removeUndefinedProperties(body);
@@ -404,16 +378,18 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       metadata: request.config?.metadata,
       tools: request.tools?.map((tool) => this.toAnthropicTool(tool)),
       thinking: thinkingConfig,
-      output_format: this.isStructuredOutputEnabled(request)
-        ? {
-            type: 'json_schema',
-            schema: toAnthropicSchema(request.output!.schema!),
-          }
-        : undefined,
       betas: Array.isArray(request.config?.betas)
         ? [...(request.config?.betas ?? [])]
         : [...BETA_APIS],
       ...restConfig,
+      // After `restConfig` so they aren't overwritten; see toAnthropicOutputConfig.
+      output_format: this.isStructuredOutputEnabled(request)
+        ? undefined
+        : restConfig.output_format,
+      output_config: this.toAnthropicOutputConfig(
+        request,
+        restConfig.output_format !== undefined ? ['config.output_format'] : []
+      ),
     } as BetaMessageCreateParamsStreaming;
 
     return removeUndefinedProperties(body);
@@ -437,7 +413,6 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
         inputTokens: message.usage.input_tokens,
         outputTokens: message.usage.output_tokens,
       },
-      custom: message,
       raw: message,
     };
   }
@@ -528,15 +503,5 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       default:
         return 'other';
     }
-  }
-
-  private isStructuredOutputEnabled(
-    request: GenerateRequest<typeof AnthropicConfigSchema>
-  ): boolean {
-    return !!(
-      request.output?.schema &&
-      request.output.constrained &&
-      request.output.format === 'json'
-    );
   }
 }

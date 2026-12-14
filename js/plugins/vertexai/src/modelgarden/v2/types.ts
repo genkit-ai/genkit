@@ -17,13 +17,6 @@
 import type { ModelReference } from 'genkit';
 import type { CommonPluginOptions } from '../../common/types.js';
 
-/**
- * Evaluation metric config. Use `metricSpec` to define the behavior of the metric.
- * The value of `metricSpec` will be included in the request to the API. See the API documentation
- * for details on the possible values of `metricSpec` for each metric.
- * https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/evaluation#parameter-list
- */
-
 /** Options specific to Model Garden configuration */
 export interface ModelGardenOptions {
   models?: ModelReference<any>[];
@@ -31,5 +24,4 @@ export interface ModelGardenOptions {
 }
 
 export interface PluginOptions
-  extends CommonPluginOptions,
-    ModelGardenOptions {}
+  extends CommonPluginOptions, ModelGardenOptions {}

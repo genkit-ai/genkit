@@ -41,11 +41,6 @@ import {
   ImagenPrediction,
 } from '../../src/vertexai/types.js';
 
-// Helper function to escape special characters for use in a RegExp
-function escapeRegExp(string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // $& means the whole matched string
-}
-
 describe('Vertex AI Imagen', () => {
   describe('KNOWN_IMAGEN_MODELS', () => {
     it('should contain non-zero number of models', () => {
@@ -95,6 +90,31 @@ describe('Vertex AI Imagen', () => {
       const ref = model(modelName);
       assert.strictEqual(ref.name, `vertexai/${modelName}`);
       assert.strictEqual(ref.configSchema, ImagenTryOnConfigSchema);
+    });
+
+    it('names known and unlisted models under the given namespace', () => {
+      const known = model('virtual-try-on-001', {}, 'googlegenai');
+      assert.strictEqual(known.name, 'googlegenai/virtual-try-on-001');
+      assert.strictEqual(known.configSchema, ImagenTryOnConfigSchema);
+      assert.deepStrictEqual(known.info, model('virtual-try-on-001').info);
+
+      const unknown = model('imagen-unknown-model', {}, 'googlegenai');
+      assert.strictEqual(unknown.name, 'googlegenai/imagen-unknown-model');
+      assert.strictEqual(unknown.configSchema, ImagenConfigSchema);
+      assert.deepStrictEqual(unknown.info, TEST_ONLY.GENERIC_MODEL.info);
+    });
+
+    it('defines the model under the given namespace', () => {
+      const action = defineModel(
+        'virtual-try-on-001',
+        { kind: 'express', apiKey: 'test-key' },
+        undefined,
+        'googlegenai'
+      );
+      assert.strictEqual(
+        action.__action.name,
+        'googlegenai/virtual-try-on-001'
+      );
     });
   });
 
@@ -237,7 +257,7 @@ describe('Vertex AI Imagen', () => {
           ...getBasicUsageStats(request.messages, expectedCandidates as any),
           custom: { generations: 2 },
         });
-        assert.deepStrictEqual(result.result.custom, mockResponse);
+        assert.deepStrictEqual(result.result.raw, mockResponse);
       });
 
       it(`should throw an error if model returns no predictions for ${clientOptions.kind}`, async () => {

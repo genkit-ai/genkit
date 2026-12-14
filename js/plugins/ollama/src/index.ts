@@ -20,7 +20,6 @@ import {
   z,
   type ActionMetadata,
   type EmbedderReference,
-  type Genkit,
   type ModelReference,
   type Role,
   type ToolRequest,
@@ -29,8 +28,6 @@ import {
 } from 'genkit';
 import { logger } from 'genkit/logging';
 import {
-  GenerationCommonConfigDescriptions,
-  GenerationCommonConfigSchema,
   getBasicUsageStats,
   modelRef,
   type GenerateRequest,
@@ -39,9 +36,14 @@ import {
   type ModelInfo,
   type ToolDefinition,
 } from 'genkit/model';
-import { genkitPlugin, type GenkitPlugin } from 'genkit/plugin';
+import {
+  // Aliased: `model` is the ModelDefinition parameter name in ollamaModel().
+  model as createModel,
+  genkitPlugin,
+  type GenkitPluginInstance,
+} from 'genkit/plugin';
 import type { ActionType } from 'genkit/registry';
-import { defineOllamaEmbedder } from './embeddings.js';
+import { ollamaEmbedder } from './embeddings.js';
 import type {
   ApiType,
   ListLocalModelsResponse,
@@ -57,7 +59,7 @@ import type {
 export type { OllamaPluginParams };
 
 export type OllamaPlugin = {
-  (params?: OllamaPluginParams): GenkitPlugin;
+  (params?: OllamaPluginParams): GenkitPluginInstance;
 
   model(
     name: string,
@@ -83,26 +85,23 @@ const GENERIC_MODEL_INFO = {
 
 const DEFAULT_OLLAMA_SERVER_ADDRESS = 'http://localhost:11434';
 
-async function initializer(
-  ai: Genkit,
-  serverAddress: string,
-  params?: OllamaPluginParams
-) {
-  params?.models?.map((model) =>
-    defineOllamaModel(ai, model, serverAddress, params?.requestHeaders)
-  );
-  params?.embedders?.map((model) =>
-    defineOllamaEmbedder(ai, {
-      name: model.name,
-      modelName: model.name,
-      dimensions: model.dimensions,
-      options: params!,
-    })
-  );
+function initActions(serverAddress: string, params?: OllamaPluginParams) {
+  return [
+    ...(params?.models ?? []).map((model) =>
+      ollamaModel(model, serverAddress, params?.requestHeaders)
+    ),
+    ...(params?.embedders ?? []).map((model) =>
+      ollamaEmbedder({
+        name: model.name,
+        modelName: model.name,
+        dimensions: model.dimensions,
+        options: params!,
+      })
+    ),
+  ];
 }
 
 function resolveAction(
-  ai: Genkit,
   actionType: ActionType,
   actionName: string,
   serverAddress: string,
@@ -110,8 +109,7 @@ function resolveAction(
 ) {
   // We can only dynamically resolve models, for embedders user must provide dimensions.
   if (actionType === 'model') {
-    defineOllamaModel(
-      ai,
+    return ollamaModel(
       {
         name: actionName,
       },
@@ -119,6 +117,7 @@ function resolveAction(
       requestHeaders
     );
   }
+  return undefined;
 }
 
 async function listActions(
@@ -132,14 +131,14 @@ async function listActions(
       ?.filter((m) => m.model && !m.model.includes('embed'))
       .map((m) =>
         modelActionMetadata({
-          name: `ollama/${m.model}`,
+          name: m.model,
           info: GENERIC_MODEL_INFO,
         })
       ) || []
   );
 }
 
-function ollamaPlugin(params?: OllamaPluginParams): GenkitPlugin {
+function ollamaPlugin(params?: OllamaPluginParams): GenkitPluginInstance {
   if (!params) {
     params = {};
   }
@@ -147,22 +146,18 @@ function ollamaPlugin(params?: OllamaPluginParams): GenkitPlugin {
     params.serverAddress = DEFAULT_OLLAMA_SERVER_ADDRESS;
   }
   const serverAddress = params.serverAddress;
-  return genkitPlugin(
-    'ollama',
-    async (ai: Genkit) => {
-      await initializer(ai, serverAddress, params);
-    },
-    async (ai, actionType, actionName) => {
+  return genkitPlugin({
+    name: 'ollama',
+    init: () => initActions(serverAddress, params),
+    resolve: (actionType, actionName) =>
       resolveAction(
-        ai,
         actionType,
         actionName,
         serverAddress,
         params?.requestHeaders
-      );
-    },
-    async () => await listActions(serverAddress, params?.requestHeaders)
-  );
+      ),
+    list: () => listActions(serverAddress, params?.requestHeaders),
+  });
 }
 
 async function listLocalModels(
@@ -190,22 +185,28 @@ async function listLocalModels(
 
 /**
  * Please refer to: https://github.com/ollama/ollama/blob/main/docs/modelfile.md
- * for further information.
+ * for further information. Unknown keys are forwarded as-is to the Ollama
+ * `options` object.
  */
-export const OllamaConfigSchema = GenerationCommonConfigSchema.extend({
+export const OllamaConfigSchema = z.looseObject({
   temperature: z
     .number()
     .min(0.0)
     .max(1.0)
     .describe(
-      GenerationCommonConfigDescriptions.temperature +
-        ' The default value is 0.8.'
+      'Controls the degree of randomness in token selection. A lower value is ' +
+        'good for a more predictable response. A higher value leads to more ' +
+        'diverse or unexpected results. The default value is 0.8.'
     )
+    .optional(),
+  maxOutputTokens: z
+    .number()
+    .describe('The maximum number of tokens to include in the response.')
     .optional(),
   topK: z
     .number()
     .describe(
-      GenerationCommonConfigDescriptions.topK + ' The default value is 40.'
+      'The maximum number of tokens to consider when sampling. The default value is 40.'
     )
     .optional(),
   topP: z
@@ -213,20 +214,28 @@ export const OllamaConfigSchema = GenerationCommonConfigSchema.extend({
     .min(0)
     .max(1.0)
     .describe(
-      GenerationCommonConfigDescriptions.topP + ' The default value is 0.9.'
+      'Decides how many possible words to consider. A higher value means ' +
+        'that the model looks at more possible words, even the less likely ' +
+        'ones, which makes the generated text more diverse. The default value is 0.9.'
+    )
+    .optional(),
+  stopSequences: z
+    .array(z.string())
+    .max(5)
+    .describe(
+      'Set of character sequences (up to 5) that will stop output generation.'
     )
     .optional(),
 });
 
-function defineOllamaModel(
-  ai: Genkit,
+function ollamaModel(
   model: ModelDefinition,
   serverAddress: string,
   requestHeaders?: RequestHeaders
 ) {
-  return ai.defineModel(
+  return createModel(
     {
-      name: `ollama/${model.name}`,
+      name: model.name,
       label: `Ollama - ${model.name}`,
       configSchema: OllamaConfigSchema,
       supports: {
@@ -235,7 +244,7 @@ function defineOllamaModel(
         tools: model.supports?.tools,
       },
     },
-    async (input, streamingCallback) => {
+    async (input, { streamingRequested, sendChunk }) => {
       const { topP, topK, stopSequences, maxOutputTokens, ...rest } =
         input.config as any;
       const options: Record<string, any> = { ...rest };
@@ -257,7 +266,7 @@ function defineOllamaModel(
         input,
         options,
         type,
-        !!streamingCallback
+        streamingRequested
       );
       logger.debug(request, `ollama request (${type})`);
 
@@ -298,7 +307,7 @@ function defineOllamaModel(
 
       let message: MessageData;
 
-      if (streamingCallback) {
+      if (streamingRequested) {
         const reader = res.body.getReader();
         const textDecoder = new TextDecoder();
         let textResponse = '';
@@ -307,7 +316,7 @@ function defineOllamaModel(
             const chunkText = textDecoder.decode(chunk);
             const json = JSON.parse(chunkText);
             const message = parseMessage(json, type);
-            streamingCallback({
+            sendChunk({
               index: 0,
               content: message.content,
             });
@@ -384,13 +393,11 @@ async function getHeaders(
 ): Promise<Record<string, string> | void> {
   return requestHeaders
     ? typeof requestHeaders === 'function'
-      ? await requestHeaders(
-          {
-            serverAddress,
-            model,
-          },
-          input
-        )
+      ? await requestHeaders({
+          serverAddress,
+          model,
+          modelRequest: input,
+        })
       : requestHeaders
     : {};
 }
@@ -437,16 +444,43 @@ function toOllamaRequest(
         }
       });
       if (toolResponses.length > 0) {
+        // Tool messages only carry text: text content is appended to the
+        // output, images are sent in a user message right after the tool
+        // messages, anything else becomes a text note.
+        const toolImages: string[] = [];
         toolResponses.forEach((t) => {
+          const text: string[] =
+            t.output === undefined
+              ? []
+              : [
+                  typeof t.output === 'string'
+                    ? t.output
+                    : JSON.stringify(t.output),
+                ];
+          for (const p of t.content ?? []) {
+            const image = p.media && toOllamaImage(p.media);
+            if (p.text !== undefined) text.push(p.text);
+            else if (image) toolImages.push(image);
+            else if (p.resource) text.push(`Resource: ${p.resource.uri}`);
+            else if (p.media) {
+              text.push(
+                `[${mediaContentType(p.media) || 'media'} content omitted: not supported by the model]`
+              );
+            } else text.push(JSON.stringify(p.data ?? p));
+          }
           messages.push({
             role,
-            content:
-              typeof t.output === 'string'
-                ? t.output
-                : JSON.stringify(t.output),
+            content: text.join('\n\n'),
             tool_name: t.name,
           });
         });
+        if (toolImages.length > 0) {
+          messages.push({
+            role: 'user',
+            content: 'Images returned by the tool calls above:',
+            images: toolImages,
+          });
+        }
       } else {
         messages.push({
           role: role,
@@ -465,6 +499,22 @@ function toOllamaRequest(
     request.system = getSystemMessage(input);
   }
   return request;
+}
+
+/**
+ * The base64 data of an inline image (Ollama takes images as bare base64), or
+ * undefined for anything else.
+ */
+function toOllamaImage(media: { url: string; contentType?: string }) {
+  if (!media.url.startsWith('data:')) return undefined;
+  if (!mediaContentType(media).startsWith('image/')) return undefined;
+  return media.url.substring(media.url.indexOf(',') + 1);
+}
+
+/** A media part's content type, from `contentType` or its data URL. */
+function mediaContentType(media: { url: string; contentType?: string }) {
+  if (media.contentType) return media.contentType;
+  return media.url.match(/^data:([^;,]+)/)?.[1] ?? '';
 }
 
 function toOllamaRole(role: string) {

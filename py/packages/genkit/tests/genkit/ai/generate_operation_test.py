@@ -37,7 +37,7 @@ Test Coverage
 └────────────────────────────────────────┴────────────────────────────────────┘
 
 Cross-Language Parity:
-    - JavaScript: js/ai/src/generate.ts (generateOperation function)
+    - JavaScript: js/genkit/src/ai/generate.ts (generateOperation function)
 
 Note:
     This is a beta feature matching the JS implementation. Only models that

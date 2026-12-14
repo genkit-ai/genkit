@@ -18,9 +18,10 @@
 import type {
   GenerateRequest,
   GenerateResponseData,
+  GenkitSchema,
   ModelReference,
 } from 'genkit';
-import { GenerationCommonConfigSchema, Message, modelRef, z } from 'genkit';
+import { Message, modelRef, z } from 'genkit';
 import type { ModelAction, ModelInfo } from 'genkit/model';
 import { model } from 'genkit/plugin';
 import OpenAI from 'openai';
@@ -46,9 +47,15 @@ export const TRANSLATION_MODEL_INFO: ModelInfo = {
   },
 };
 
-export const TranslationConfigSchema = GenerationCommonConfigSchema.pick({
-  temperature: true,
-}).extend({
+export const TranslationConfigSchema = z.looseObject({
+  temperature: z
+    .number()
+    .describe(
+      'Controls the degree of randomness in token selection. A lower value is ' +
+        'good for a more predictable response. A higher value leads to more ' +
+        'diverse or unexpected results.'
+    )
+    .optional(),
   response_format: z
     .enum(['json', 'text', 'srt', 'verbose_json', 'vtt'])
     .optional(),
@@ -156,7 +163,7 @@ export function translationToGenerateResponse(
  * @returns the created {@link ModelAction}
  */
 export function defineCompatOpenAITranslationModel<
-  CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(params: {
   name: string;
   client: OpenAI;
@@ -198,7 +205,7 @@ export function defineCompatOpenAITranslationModel<
 /** Translation ModelRef helper, with reasonable defaults for
  * OpenAI-compatible providers */
 export function compatOaiTranslationModelRef<
-  CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(params: {
   name: string;
   info?: ModelInfo;
@@ -215,7 +222,10 @@ export function compatOaiTranslationModelRef<
   } = params;
   return modelRef({
     name,
-    configSchema: configSchema || (TranslationConfigSchema as any),
+    // When configSchema is omitted, CustomOptions is its default (untyped), so the
+    // common schema is a valid stand-in.
+    configSchema:
+      configSchema ?? (TranslationConfigSchema as unknown as CustomOptions),
     info,
     config,
     namespace,

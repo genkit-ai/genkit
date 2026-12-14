@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import type { Server } from '@modelcontextprotocol/sdk/server/index.js' with { 'resolution-mode': 'import' };
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js' with { 'resolution-mode': 'import' };
+import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type {
   CallToolRequest,
   CallToolResult,
@@ -29,7 +29,7 @@ import type {
   Prompt,
   PromptMessage,
   Tool,
-} from '@modelcontextprotocol/sdk/types.js' with { 'resolution-mode': 'import' };
+} from '@modelcontextprotocol/sdk/types.js';
 import {
   ListResourceTemplatesRequest,
   ListResourcesRequest,
@@ -89,9 +89,8 @@ export class GenkitMcpServer {
    */
   async setup(): Promise<void> {
     if (this.actionsResolved) return;
-    const { Server } = await import(
-      '@modelcontextprotocol/sdk/server/index.js'
-    );
+    const { Server } =
+      await import('@modelcontextprotocol/sdk/server/index.js');
 
     this.server = new Server(
       { name: this.options.name, version: this.options.version || '1.0.0' },
@@ -149,7 +148,7 @@ export class GenkitMcpServer {
     const promptList: PromptAction[] = [];
     const resourceList: ResourceAction[] = [];
     for (const k in allActions) {
-      if (k.startsWith('/tool/')) {
+      if (k.startsWith('/tool.v2/')) {
         toolList.push(allActions[k] as ToolAction);
       } else if (k.startsWith('/prompt/')) {
         promptList.push(allActions[k] as PromptAction);
@@ -176,7 +175,15 @@ export class GenkitMcpServer {
         const def = toToolDefinition(t);
         return {
           name: def.name,
-          inputSchema: (def.inputSchema as any) || { type: 'object' },
+          // Tools without an input schema (z.void()) describe `{}`; MCP
+          // requires an object schema.
+          inputSchema: (def.inputSchema?.type
+            ? def.inputSchema
+            : { ...def.inputSchema, type: 'object' }) as Tool['inputSchema'],
+          // MCP output schemas must describe an object (structuredContent).
+          ...(def.outputSchema?.type === 'object'
+            ? { outputSchema: def.outputSchema as Tool['outputSchema'] }
+            : {}),
           description: def.description,
           _meta: t.__action.metadata?.mcp?._meta,
         };
@@ -202,15 +209,8 @@ export class GenkitMcpServer {
         status: 'NOT_FOUND',
         message: `Tried to call tool '${req.params.name}' but it could not be found.`,
       });
-    const result = await tool(req.params.arguments);
-    return {
-      content: [
-        {
-          type: 'text',
-          text: typeof result === 'string' ? result : JSON.stringify(result),
-        },
-      ],
-    };
+    const { output, content } = await tool(req.params.arguments);
+    return toCallToolResult(req.params.name, output, content);
   }
 
   /**
@@ -339,9 +339,8 @@ export class GenkitMcpServer {
    */
   async start(transport?: Transport) {
     if (!transport) {
-      const { StdioServerTransport } = await import(
-        '@modelcontextprotocol/sdk/server/stdio.js'
-      );
+      const { StdioServerTransport } =
+        await import('@modelcontextprotocol/sdk/server/stdio.js');
       transport = new StdioServerTransport();
     }
     await this.setup();
@@ -428,6 +427,101 @@ function toMcpPromptMessage(messageData: MessageData): PromptMessage {
   } else {
     return { ...common, content: { type: 'text', text: message.text } };
   }
+}
+
+/**
+ * Converts a tool response to an MCP CallToolResult. `output` is sent as
+ * serialized JSON text (and as `structuredContent` when it's an object, as the
+ * MCP spec recommends), `content` parts as content blocks.
+ */
+function toCallToolResult(
+  toolName: string,
+  output: unknown,
+  content: Part[] | undefined
+): CallToolResult {
+  const blocks: CallToolResult['content'] = [];
+  if (output !== undefined) {
+    blocks.push({
+      type: 'text',
+      text: typeof output === 'string' ? output : JSON.stringify(output),
+    });
+  }
+  content?.forEach((p, i) => blocks.push(toMcpContentBlock(toolName, p, i)));
+  const structured =
+    typeof output === 'object' && output !== null && !Array.isArray(output);
+  return {
+    content: blocks,
+    ...(structured
+      ? { structuredContent: output as Record<string, unknown> }
+      : {}),
+  };
+}
+
+/** Converts a tool response content part to an MCP content block. */
+function toMcpContentBlock(
+  toolName: string,
+  part: Part,
+  index: number
+): CallToolResult['content'][number] {
+  if (part.text !== undefined) {
+    return { type: 'text', text: part.text };
+  }
+  if (part.media) {
+    const { url } = part.media;
+    if (!url.startsWith('data:')) {
+      return {
+        type: 'resource_link',
+        uri: url,
+        name: url,
+        ...(part.media.contentType ? { mimeType: part.media.contentType } : {}),
+      };
+    }
+    // data:[<mime>][;base64],<data>; MCP wants base64 either way.
+    const match = url.match(/^data:([^;,]*)((?:;[^;,]*)*),(.*)$/s);
+    const mimeType =
+      part.media.contentType || match?.[1] || 'application/octet-stream';
+    const payload = match?.[3] ?? '';
+    const data = match?.[2].includes(';base64')
+      ? payload
+      : bytesToBase64(new TextEncoder().encode(safeDecode(payload)));
+    if (mimeType.startsWith('image/')) return { type: 'image', mimeType, data };
+    if (mimeType.startsWith('audio/')) return { type: 'audio', mimeType, data };
+    // Other inline media (pdf, video, ...) has no dedicated MCP block type.
+    return {
+      type: 'resource',
+      resource: {
+        uri: `genkit://tool/${toolName}/content/${index}`,
+        mimeType,
+        blob: data,
+      },
+    };
+  }
+  if (part.resource) {
+    return {
+      type: 'resource_link',
+      uri: part.resource.uri,
+      name: part.resource.uri,
+    };
+  }
+  // Anything else (data, custom, ...) is sent as JSON text.
+  return { type: 'text', text: JSON.stringify(part.data ?? part) };
+}
+
+/** Percent-decodes a data URL payload, keeping it as is when malformed. */
+function safeDecode(payload: string): string {
+  try {
+    return decodeURIComponent(payload);
+  } catch {
+    return payload;
+  }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
 }
 
 /**

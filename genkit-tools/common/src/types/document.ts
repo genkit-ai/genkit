@@ -17,10 +17,10 @@ import z from 'zod';
 import { MediaPartSchema, TextPartSchema } from './parts.js';
 
 //
-// IMPORTANT: Keep this file in sync with genkit/ai/src/document.ts!
+// IMPORTANT: Keep this file in sync with js/genkit/src/ai/document.ts!
 //
 
-// Disclaimer: genkit/js/ai/document.ts defines the following schema, type pair
+// Disclaimer: js/genkit/src/ai/document.ts defines the following schema, type pair
 // as PartSchema and Part, respectively. genkit-tools cannot retain those names
 // due to it clashing with similar schema in model.ts, and genkit-tools
 // exporting all types at root. We use a different name here and updated

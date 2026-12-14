@@ -1,6 +1,6 @@
 {
   "name": "@genkit-ai/fastify",
-  "description": "Genkit AI framework plugin for Fastify server",
+  "description": "Serve Genkit flows, models and agents from Fastify",
   "keywords": [
     "genkit",
     "genkit-plugin",
@@ -9,14 +9,17 @@
     "genai",
     "generative-ai"
   ],
-  "version": "0.7.0",
-  "type": "commonjs",
+  "version": "0.8.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
-    "check": "tsc",
-    "compile": "tsup-node",
+    "check": "tsc --noEmit",
+    "compile": "tsc",
     "build:clean": "rimraf ./lib",
-    "build": "pnpm build:clean && pnpm check && pnpm compile",
-    "build:watch": "tsup-node --watch",
+    "build": "rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
     "test": "node --import tsx --test tests/*_test.ts",
     "test:watch": "node --import tsx --watch --test tests/*_test.ts"
   },
@@ -29,25 +32,25 @@
   "license": "Apache-2.0",
   "peerDependencies": {
     "genkit": "workspace:^",
-    "fastify": "^4.0.0 || ^5.0.0"
+    "fastify": "^5.0.0"
   },
   "devDependencies": {
-    "get-port": "^5.1.0",
-    "fastify": "^5.0.0",
-    "@types/node": "^20.11.16",
+    "fastify": "^5.12.8",
+    "@types/node": "catalog:",
     "genkit": "workspace:*",
-    "rimraf": "^6.0.1",
-    "tsup": "^8.3.5",
-    "tsx": "^4.19.2",
-    "typescript": "^5.9.3"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
+  "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",
-      "import": "./lib/index.mjs",
-      "require": "./lib/index.js",
       "default": "./lib/index.js"
     }
-  }
+  },
+  "files": [
+    "lib"
+  ]
 }

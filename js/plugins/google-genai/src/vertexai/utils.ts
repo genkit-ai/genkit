@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-import { GenkitError, z, type ActionContext } from 'genkit';
+import { GenkitError, type ActionContext } from 'genkit';
 import { GoogleAuth } from 'google-auth-library';
+import { type PluginNamespace } from '../common/utils.js';
 import {
   isMultiRegionalLocation,
   type ClientOptions,
@@ -35,7 +36,15 @@ export {
   extractText,
   extractVersion,
   modelName,
+  type PluginNamespace,
 } from '../common/utils.js';
+
+/**
+ * Namespace of the vertexAI plugin's actions (`vertexai/<model>`). Model and
+ * embedder functions take the namespace as a parameter so another plugin
+ * can register the same models under its own name.
+ */
+export const DEFAULT_NAMESPACE: PluginNamespace = 'vertexai';
 
 const CLOUD_PLATFORM_OAUTH_SCOPE =
   'https://www.googleapis.com/auth/cloud-platform';
@@ -43,7 +52,10 @@ const CLOUD_PLATFORM_OAUTH_SCOPE =
 function parseFirebaseProjectId(): string | undefined {
   if (!process.env.FIREBASE_CONFIG) return undefined;
   try {
-    return JSON.parse(process.env.FIREBASE_CONFIG).projectId as string;
+    const projectId: unknown = JSON.parse(
+      process.env.FIREBASE_CONFIG
+    ).projectId;
+    return typeof projectId === 'string' ? projectId : undefined;
   } catch {
     return undefined;
   }
@@ -89,22 +101,13 @@ export async function getDerivedOptions(
     return projectIdPromise;
   };
 
-  // Figure out the type of preferred options if possible
-  // The order of the if statements is important.
-  if (options?.location == 'global') {
-    return await getGlobalDerivedOptions(
-      await getAuthClientInternal(),
-      await getProjectIdInternal(),
-      options
-    );
-  } else if (isMultiRegionalLocation(options?.location)) {
-    return await getMultiRegionalDerivedOptions(
-      await getAuthClientInternal(),
-      await getProjectIdInternal(),
-      options
-    );
-  } else if (options?.location) {
-    return await getRegionalDerivedOptions(
+  // The order is important: a location, project or auth in the plugin
+  // options wins over express mode (an API key); the environment doesn't.
+  // Without a location, the one from the environment, else `global`: every
+  // model family is served there.
+  if (options?.location || options?.projectId || options?.googleAuth) {
+    return await getLocationDerivedOptions(
+      options.location || getLocationFromEnv() || 'global',
       await getAuthClientInternal(),
       await getProjectIdInternal(),
       options
@@ -114,38 +117,15 @@ export async function getDerivedOptions(
     return getExpressDerivedOptions(options);
   }
 
-  // If we got here then we're relying on environment variables.
-  // Try multi-regional first, it's very narrowly defined location
   try {
-    const multiRegionalOptions = await getMultiRegionalDerivedOptions(
+    return await getLocationDerivedOptions(
+      getLocationFromEnv() || 'global',
       await getAuthClientInternal(),
       await getProjectIdInternal(),
       options
     );
-    return multiRegionalOptions;
   } catch (e: unknown) {
-    /* no-op - try regional next */
-  }
-  // Try regional second, it's the most common usage.
-  try {
-    const regionalOptions = await getRegionalDerivedOptions(
-      await getAuthClientInternal(),
-      await getProjectIdInternal(),
-      options
-    );
-    return regionalOptions;
-  } catch (e: unknown) {
-    /* no-op - try global next */
-  }
-  try {
-    const globalOptions = await getGlobalDerivedOptions(
-      await getAuthClientInternal(),
-      await getProjectIdInternal(),
-      options
-    );
-    return globalOptions;
-  } catch (e: unknown) {
-    /* no-op - try express last */
+    /* no-op (no project) - try express last */
   }
   try {
     const expressOptions = getExpressDerivedOptions(options);
@@ -161,6 +141,44 @@ export async function getDerivedOptions(
     message:
       'Unable to determine client options. Please set either apiKey or projectId and location',
   });
+}
+
+/**
+ * The project from the environment: `GOOGLE_CLOUD_PROJECT` (the name
+ * @google/genai and the Google Cloud docs use), then the older
+ * `GCLOUD_PROJECT`.
+ */
+function getProjectIdFromEnv(): string | undefined {
+  return process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
+}
+
+/**
+ * The location from the environment: `GOOGLE_CLOUD_LOCATION`, then the
+ * older `GCLOUD_LOCATION`.
+ */
+function getLocationFromEnv(): string | undefined {
+  return process.env.GOOGLE_CLOUD_LOCATION || process.env.GCLOUD_LOCATION;
+}
+
+/** Client options for a location: global, a multi-region or a region. */
+async function getLocationDerivedOptions(
+  location: string,
+  authClient: GoogleAuth,
+  projectId: string,
+  options?: VertexPluginOptions
+): Promise<ClientOptions> {
+  if (location === 'global') {
+    return getGlobalDerivedOptions(authClient, projectId, options);
+  }
+  if (isMultiRegionalLocation(location)) {
+    return getMultiRegionalDerivedOptions(
+      location,
+      authClient,
+      projectId,
+      options
+    );
+  }
+  return getRegionalDerivedOptions(location, authClient, projectId, options);
 }
 
 async function getGlobalDerivedOptions(
@@ -207,9 +225,7 @@ async function getAuthClient(
   let authOptions = options?.googleAuth;
   let authClient: GoogleAuth;
   const providedProjectId =
-    options?.projectId ||
-    process.env.GCLOUD_PROJECT ||
-    parseFirebaseProjectId();
+    options?.projectId || getProjectIdFromEnv() || parseFirebaseProjectId();
   if (process.env.GCLOUD_SERVICE_ACCOUNT_CREDS) {
     const serviceAccountCreds = JSON.parse(
       process.env.GCLOUD_SERVICE_ACCOUNT_CREDS
@@ -237,34 +253,22 @@ async function getProjectId(
 ): Promise<string> {
   const projectId =
     options?.projectId ||
-    process.env.GCLOUD_PROJECT ||
+    getProjectIdFromEnv() ||
     (await authClient.getProjectId());
   if (!projectId) {
     throw new Error(
-      `VertexAI Plugin is missing the 'project' configuration. Please set the 'GCLOUD_PROJECT' environment variable or explicitly pass 'project' into genkit config.`
+      `The Gemini platform API is missing the 'project' configuration. Please set the 'GOOGLE_CLOUD_PROJECT' environment variable or pass 'projectId' in the plugin options.`
     );
   }
   return projectId;
 }
 
 async function getMultiRegionalDerivedOptions(
+  location: MultiRegionalClientOptions['location'],
   authClient: GoogleAuth,
   projectId: string,
   options?: VertexPluginOptions
 ): Promise<MultiRegionalClientOptions> {
-  const location = options?.location || process.env.GCLOUD_LOCATION;
-
-  if (!location) {
-    throw new Error(
-      `VertexAI Plugin is missing the 'location' configuration. Please set the 'GCLOUD_LOCATION' environment variable or explicitly pass 'location' into genkit config.`
-    );
-  }
-  if (!isMultiRegionalLocation(location)) {
-    throw new Error(
-      `Tried to set multi regional location to an invalid region: ${location}`
-    );
-  }
-
   const clientOpt: MultiRegionalClientOptions = {
     kind: 'multi-regional',
     location,
@@ -282,21 +286,11 @@ async function getMultiRegionalDerivedOptions(
 }
 
 async function getRegionalDerivedOptions(
+  location: string,
   authClient: GoogleAuth,
   projectId: string,
   options?: VertexPluginOptions
 ): Promise<RegionalClientOptions> {
-  // TODO(V2): Default to 'global' for every model. For now only models on
-  // the Interactions API (only on global and the us/eu multi-regions) use
-  // global when the location is defaulted (see `locationDefaulted`).
-  const chosenLocation = options?.location || process.env.GCLOUD_LOCATION;
-  const location = chosenLocation || 'us-central1';
-  if (!location) {
-    throw new Error(
-      `VertexAI Plugin is missing the 'location' configuration. Please set the 'GCLOUD_LOCATION' environment variable or explicitly pass 'location' into genkit config.`
-    );
-  }
-
   const clientOpt: RegionalClientOptions = {
     kind: 'regional',
     location,
@@ -304,9 +298,6 @@ async function getRegionalDerivedOptions(
     authClient,
     experimental_debugTraces: options?.experimental_debugTraces,
   };
-  if (!chosenLocation) {
-    clientOpt.locationDefaulted = true;
-  }
   if (options?.apiKey) {
     clientOpt.apiKey = options.apiKey;
   }
@@ -316,34 +307,17 @@ async function getRegionalDerivedOptions(
   return clientOpt;
 }
 
-/**
- * Client options for an Interactions API request. The Interactions API is
- * only on the global location (and the us/eu multi-regions), so when the
- * location is the built-in default (`us-central1`, nothing chosen) the
- * request goes to `global`. A chosen location is used as is.
- */
-export function toInteractionsClientOptions(
-  clientOptions: ClientOptions
-): ClientOptions {
-  if (clientOptions.kind === 'regional' && clientOptions.locationDefaulted) {
-    const {
-      locationDefaulted: _,
-      kind: _kind,
-      location: _location,
-      ...rest
-    } = clientOptions;
-    const globalOptions: GlobalClientOptions = {
-      ...rest,
-      kind: 'global',
-      location: 'global',
-    };
-    return globalOptions;
-  }
-  return clientOptions;
-}
-
 export type RequestClientOptions = ClientOptions & {
   signal: AbortSignal;
+};
+
+/**
+ * Client option overrides that may be carried in a model request config.
+ * Other config fields are allowed and ignored; `location`/`apiKey` are
+ * validated at runtime.
+ */
+type RequestConfigOverrides = Record<string, unknown> & {
+  apiVersion?: ClientOptions['apiVersion'];
 };
 
 /**
@@ -353,29 +327,21 @@ export type RequestClientOptions = ClientOptions & {
  * @param clientOptions The client options
  * @param reqConfig The request config
  */
-export function calculateRequestOptions<T extends z.ZodObject<any, any, any>>(
+export function calculateRequestOptions(
   clientOptions: RequestClientOptions,
-  reqConfig?: z.infer<T>
+  reqConfig?: RequestConfigOverrides
 ): RequestClientOptions;
-export function calculateRequestOptions<T extends z.ZodObject<any, any, any>>(
+export function calculateRequestOptions(
   clientOptions: ClientOptions,
-  reqConfig?: z.infer<T>
+  reqConfig?: RequestConfigOverrides
 ): ClientOptions;
-export function calculateRequestOptions<T extends z.ZodObject<any, any, any>>(
+export function calculateRequestOptions(
   clientOptions: RequestClientOptions | ClientOptions,
-  reqConfig?: z.infer<T>
+  reqConfig?: RequestConfigOverrides
 ): RequestClientOptions | ClientOptions {
   let newOptions = { ...clientOptions };
   if (reqConfig?.apiVersion) {
     newOptions.apiVersion = reqConfig.apiVersion;
-  }
-  // A location set in the request is chosen, even if it equals the default.
-  if (
-    reqConfig?.location &&
-    typeof reqConfig.location == 'string' &&
-    newOptions.kind == 'regional'
-  ) {
-    delete newOptions.locationDefaulted;
   }
   if (
     reqConfig?.location &&
@@ -420,7 +386,8 @@ export function calculateRequestOptions<T extends z.ZodObject<any, any, any>>(
  * All other overrides (e.g. `location`, `apiVersion`) are read from
  * `context.config`, which is where `checkOperation`/`cancelOperation` fold
  * their top-level `config` option. This lets callers write
- * `ai.checkOperation(op, { config: { location } })`.
+ * `operation.check({ config: { location } })`. Operation handles returned by
+ * `generate()` already pass the original call's context and config.
  *
  * All context-derived values take precedence over whatever is already in
  * `clientOptions`.

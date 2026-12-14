@@ -350,7 +350,7 @@ ai.defineFlow('photo-move', async (_, { sendChunk }) => {
   const startingImage = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.1-flash'),
+    model: googleAI.model('gemini-omni-1.2-flash'),
     prompt: [
       {
         text: 'Use this image as the starting frame and make the subject in the photo move.',

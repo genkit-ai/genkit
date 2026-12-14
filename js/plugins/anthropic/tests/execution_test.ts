@@ -363,42 +363,6 @@ describe('Model Execution Integration Tests', () => {
     assert.ok(response, 'Response should be returned');
   });
 
-  test('should resolve model with anthropic prefix', async () => {
-    const mockClient = createMockAnthropicClient({
-      messageResponse: createMockAnthropicMessage({
-        text: 'Response',
-      }),
-    });
-
-    const plugin = anthropic({
-      apiKey: 'test-key',
-      [__testClient]: mockClient,
-    } as PluginOptions);
-
-    // Verify plugin has resolve method
-    assert.ok(plugin.resolve, 'Plugin should have resolve method');
-
-    // Resolve with prefix
-    const modelAction = plugin.resolve(
-      'model',
-      'anthropic/claude-3-5-haiku-20241022'
-    ) as ModelAction;
-    assert.ok(modelAction, 'Model should be resolved with prefix');
-
-    const response = await modelAction(
-      {
-        messages: [{ role: 'user', content: [{ text: 'Hi' }] }],
-      },
-      {
-        streamingRequested: false,
-        sendChunk: mock.fn(),
-        abortSignal: new AbortController().signal,
-      } as Parameters<typeof modelAction>[1]
-    );
-
-    assert.ok(response, 'Response should be returned');
-  });
-
   test('should handle unknown model names', async () => {
     const mockClient = createMockAnthropicClient({
       messageResponse: createMockAnthropicMessage({

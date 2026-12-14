@@ -19,6 +19,9 @@ name: Build CLI Binaries
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
@@ -44,22 +47,20 @@ jobs:
     
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
       
       - name: Setup pnpm
-        uses: pnpm/action-setup@v3
-        with:
-          version: 10.11.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'pnpm'
       
       - name: Install root dependencies
@@ -97,7 +98,7 @@ jobs:
           fi
       
       - name: Upload binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: genkit-${{ matrix.target }}
           path: genkit-tools/cli/dist/bin/genkit-${{ matrix.target }}${{ steps.binary.outputs.ext }}
@@ -133,7 +134,7 @@ jobs:
           fi
       
       - name: Download binary artifact
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: genkit-${{ matrix.target }}
           path: ./
@@ -158,105 +159,10 @@ jobs:
         env:
           STEPS_BINARY_OUTPUTS_EXT: ${{ steps.binary.outputs.ext }}
       
-      - name: Verify UI commands exist
+      - name: Verify start command exists
         shell: bash
         run: |
-          echo "Verifying UI commands are available"
-          ./genkit-${{ matrix.target }}${STEPS_BINARY_OUTPUTS_EXT} ui:start --help
-          ./genkit-${{ matrix.target }}${STEPS_BINARY_OUTPUTS_EXT} ui:stop --help
+          echo "Verifying genkit start command is available"
+          ./genkit-${{ matrix.target }}${STEPS_BINARY_OUTPUTS_EXT} start --help
         env:
           STEPS_BINARY_OUTPUTS_EXT: ${{ steps.binary.outputs.ext }}
-      
-      - name: Test UI start functionality (Unix only)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          echo "Testing genkit ui:start"
-          
-          # Start UI in background, piping any prompts to accept them
-          (echo "" | ./genkit-${{ matrix.target }} ui:start 2>&1 | tee ui_output.log) &
-          UI_PID=$!
-          
-          # Give it time to start
-          sleep 5
-          
-          # Check if it started successfully by looking for the expected output
-          if grep -q "Genkit Developer UI started at:" ui_output.log 2>/dev/null; then
-            echo "✓ UI started successfully"
-            cat ui_output.log
-            
-            # Try to stop it gracefully
-            echo "Testing genkit ui:stop"
-            ./genkit-${{ matrix.target }} ui:stop || true
-            
-            # Give it time to stop
-            sleep 2
-          else
-            echo "UI output:"
-            cat ui_output.log 2>/dev/null || echo "No output captured"
-            
-            # Check if process is still running
-            if ps -p $UI_PID > /dev/null 2>&1; then
-              echo "Process is running but didn't produce expected output"
-              kill $UI_PID 2>/dev/null || true
-            else
-              echo "Process exited (might be due to cookie prompt or missing project)"
-            fi
-          fi
-          
-          # Clean up any remaining processes
-          pkill -f "genkit.*ui:start" 2>/dev/null || true
-      
-      - name: Test UI start functionality (Windows only)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Write-Host "Testing genkit ui:start"
-          
-          # Create empty input file first for redirecting stdin
-          "" | Out-File -FilePath ".\empty.txt"
-          
-          # Start UI in background, redirecting input to handle prompts
-          $process = Start-Process -FilePath ".\genkit-${{ matrix.target }}.exe" `
-            -ArgumentList "ui:start" `
-            -RedirectStandardInput ".\empty.txt" `
-            -RedirectStandardOutput ".\ui_output.log" `
-            -RedirectStandardError ".\ui_error.log" `
-            -PassThru `
-            -NoNewWindow
-          
-          # Give it time to start
-          Start-Sleep -Seconds 5
-          
-          # Read the output
-          $output = Get-Content ".\ui_output.log" -ErrorAction SilentlyContinue
-          $errorOutput = Get-Content ".\ui_error.log" -ErrorAction SilentlyContinue
-          
-          if ($output -match "Genkit Developer UI started at:") {
-            Write-Host "✓ UI started successfully"
-            Write-Host "Output:"
-            $output | Write-Host
-            
-            # Try to stop it gracefully
-            Write-Host "Testing genkit ui:stop"
-            & ".\genkit-${{ matrix.target }}.exe" ui:stop
-            
-            Start-Sleep -Seconds 2
-          } else {
-            Write-Host "UI did not start as expected"
-            Write-Host "Output:"
-            $output | Write-Host
-            Write-Host "Error:"
-            $errorOutput | Write-Host
-            
-            # Check if process is still running
-            if (-not $process.HasExited) {
-              Write-Host "Process is still running, terminating..."
-              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            } else {
-              Write-Host "Process exited (might be due to cookie prompt or missing project)"
-            }
-          }
-          
-          # Clean up any remaining genkit processes
-          Get-Process | Where-Object { $_.ProcessName -match "genkit" } | Stop-Process -Force -ErrorAction SilentlyContinue

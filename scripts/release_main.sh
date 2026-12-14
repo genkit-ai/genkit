@@ -41,28 +41,16 @@ REGISTRY="https://wombat-dressing-room.appspot.com"
 # JS SDK and plugin packages to publish, relative to the repo root.
 # Add new packages here.
 JS_PACKAGES=(
-  js/core
-  js/ai
   js/genkit
-  js/plugins/chroma
-  js/plugins/dev-local-vectorstore
   js/plugins/firebase
   js/plugins/google-cloud
   js/plugins/ollama
-  js/plugins/pinecone
   js/plugins/vertexai
-  js/plugins/evaluators
-  js/plugins/langchain
-  js/plugins/checks
   js/plugins/mcp
-  js/plugins/express
-  js/plugins/next
-  js/plugins/cloud-sql-pg
   js/plugins/compat-oai
   js/plugins/google-genai
   js/plugins/anthropic
   js/plugins/fastify
-  js/plugins/fetch
   js/plugins/middleware
   js/plugins/vercel-ai
   js/plugins/a2ui

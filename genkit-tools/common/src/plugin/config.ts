@@ -14,54 +14,15 @@
  * limitations under the License.
  */
 
-import * as clc from 'colorette';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as process from 'process';
 import { pathToFileURL } from 'url';
 import { z } from 'zod';
-import { TraceDataSchema } from '../types/trace.js';
+import { logger } from '../utils/logger.js';
 import { ToolPluginSchema } from './plugins.js';
 
 const CONFIG_NAME = 'genkit-tools.conf.js';
-export const EVAL_FIELDS = ['input', 'output', 'context'] as const;
-export type EvalField = (typeof EVAL_FIELDS)[number];
-
-const InputSelectorSchema = z.object({
-  inputOf: z.string(),
-});
-export type InputStepSelector = z.infer<typeof InputSelectorSchema>;
-
-const OutputSelectorSchema = z.object({
-  outputOf: z.string(),
-});
-export type OutputStepSelector = z.infer<typeof OutputSelectorSchema>;
-
-const StepSelectorSchema = z.union([InputSelectorSchema, OutputSelectorSchema]);
-export type StepSelector = z.infer<typeof StepSelectorSchema>;
-
-const EvaluationExtractorSchema = z.record(
-  z.enum(EVAL_FIELDS),
-  z.union([
-    z.string(), // specify the displayName (default to output)
-    StepSelectorSchema, //, {inputOf: 'my-step-name'}
-    z.function().args(TraceDataSchema).returns(z.any()), // custom trace extractor
-  ])
-);
-export type EvaluationExtractor = z.infer<typeof EvaluationExtractorSchema>;
-
-export function isEvalField(input: string): input is EvalField {
-  const foundField = EVAL_FIELDS.some((v) => v === input);
-  return !!foundField;
-}
-
-const EvaluatorConfig = z.object({
-  actionRef: z
-    .string()
-    .describe('specify which flow this config is for')
-    .optional(),
-  extractors: EvaluationExtractorSchema,
-});
 
 const ToolsConfigSchema = z
   .object({
@@ -71,7 +32,6 @@ const ToolsConfigSchema = z
         cmd: z.string().optional(),
       })
       .optional(),
-    evaluators: z.array(EvaluatorConfig).optional(),
     runner: z
       .object({
         mode: z.enum(['default', 'harness']).default('default'),
@@ -96,6 +56,30 @@ export async function findToolsConfig(): Promise<ToolsConfig | null> {
   return cachedConfig;
 }
 
+export function parseToolsConfig(rawConfig: unknown): ToolsConfig | null {
+  let configToParse = rawConfig;
+  if (
+    rawConfig &&
+    typeof rawConfig === 'object' &&
+    !Array.isArray(rawConfig) &&
+    'evaluators' in rawConfig
+  ) {
+    logger.warn(
+      `The 'evaluators' field in ${CONFIG_NAME} is no longer supported and will be ignored. Please remove it from your configuration.`
+    );
+    const { evaluators: _, ...rest } = rawConfig as Record<string, unknown>;
+    configToParse = rest;
+  }
+
+  const result = ToolsConfigSchema.safeParse(configToParse);
+  if (result.success) {
+    return result.data;
+  }
+
+  logger.warn(`Malformed tools schema:\n${result.error.toString()}`);
+  return null;
+}
+
 async function findToolsConfigInternal(): Promise<ToolsConfig | null> {
   let current = process.cwd();
   while (path.resolve(current, '..') !== current) {
@@ -104,16 +88,7 @@ async function findToolsConfigInternal(): Promise<ToolsConfig | null> {
       const config = (await import(pathToFileURL(configPath).href)) as {
         default: unknown;
       };
-      const result = ToolsConfigSchema.safeParse(config.default);
-      if (result.success) {
-        return result.data;
-      }
-
-      console.warn(
-        `${clc.bold(clc.yellow('Warning:'))} ` +
-          `Malformed tools schema:\n${result.error.toString()}`
-      );
-      return null;
+      return parseToolsConfig(config.default);
     }
     current = path.resolve(current, '..');
   }

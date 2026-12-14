@@ -82,7 +82,7 @@ describe('fallback', () => {
     assert.strictEqual(result.text, 'fallback success');
   });
 
-  it('should throw after all fallbacks fail', async () => {
+  it('should report error after all fallbacks fail', async () => {
     let requestCount = 0;
     const ai = genkit({});
     const pm = ai.defineModel({ name: 'programmableModel' }, async (req) => {
@@ -96,18 +96,18 @@ describe('fallback', () => {
       throw new GenkitError({ status: 'UNAVAILABLE', message: 'test2' });
     });
 
-    await assert.rejects(
-      ai.generate({
-        model: pm,
-        prompt: 'test',
-        use: [
-          fallback({
-            models: [{ name: 'programmableModelFallback' }],
-          }),
-        ],
-      }),
-      /UNAVAILABLE: test2/
-    );
+    const res = await ai.generate({
+      model: pm,
+      prompt: 'test',
+      use: [
+        fallback({
+          models: [{ name: 'programmableModelFallback' }],
+        }),
+      ],
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.strictEqual(res.error?.status, 'UNAVAILABLE');
+    assert.strictEqual(res.error?.message, 'test2');
 
     assert.strictEqual(requestCount, 1);
     assert.strictEqual(pmFallbackRequestCount, 1);
@@ -129,19 +129,19 @@ describe('fallback', () => {
       };
     });
 
-    await assert.rejects(
-      ai.generate({
-        model: pm,
-        prompt: 'test',
-        use: [
-          fallback({
-            models: [{ name: 'programmableModelFallback' }],
-            statuses: ['RESOURCE_EXHAUSTED'],
-          }),
-        ],
-      }),
-      /INVALID_ARGUMENT: test/
-    );
+    const res = await ai.generate({
+      model: pm,
+      prompt: 'test',
+      use: [
+        fallback({
+          models: [{ name: 'programmableModelFallback' }],
+          statuses: ['RESOURCE_EXHAUSTED'],
+        }),
+      ],
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.strictEqual(res.error?.status, 'INVALID_ARGUMENT');
+    assert.strictEqual(res.error?.message, 'test');
 
     assert.strictEqual(requestCount, 1);
     assert.strictEqual(pmFallbackRequestCount, 0);

@@ -22,6 +22,7 @@ import {
   type EmbedderReference,
 } from 'genkit/embedder';
 import { embedder as pluginEmbedder } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import { toGeminiMessage } from '../common/converters.js';
 import { isKnownKey, warnDroppedConfigField } from '../common/utils.js';
 import { embedContent, embedPredict } from './client.js';
@@ -36,7 +37,13 @@ import {
   isMultimodalEmbeddingPrediction,
   isObject,
 } from './types.js';
-import { checkModelName, extractVersion } from './utils.js';
+import {
+  DEFAULT_NAMESPACE,
+  calculateRequestOptions,
+  checkModelName,
+  extractVersion,
+  type PluginNamespace,
+} from './utils.js';
 
 export const EmbeddingConfigSchema = z
   .object({
@@ -65,7 +72,7 @@ export const EmbeddingConfigSchema = z
   })
   .passthrough();
 export type EmbeddingConfigSchemaType = typeof EmbeddingConfigSchema;
-export type EmbeddingConfig = z.infer<EmbeddingConfigSchemaType>;
+export type EmbeddingConfig = InferOutput<EmbeddingConfigSchemaType>;
 
 // for commonRef
 type ConfigSchemaType = EmbeddingConfigSchemaType;
@@ -75,8 +82,9 @@ function commonRef(
   info?: EmbedderInfo,
   configSchema: ConfigSchemaType = EmbeddingConfigSchema
 ): EmbedderReference<ConfigSchemaType> {
+  // `model()` re-creates known refs under the requested namespace.
   return embedderRef({
-    name: `vertexai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
     info: info ?? {
       dimensions: 768,
@@ -157,14 +165,15 @@ export function isEmbedderName(value: string): value is EmbedderModelName {
 
 export function model(
   version: string,
-  config: EmbeddingConfig = {}
+  config: EmbeddingConfig = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): EmbedderReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, ALL_MODELS)) {
     const known = ALL_MODELS[name];
     return embedderRef({
-      name: known.name,
+      name: `${namespace}/${name}`,
       info: known.info,
       configSchema: known.configSchema,
       config,
@@ -174,7 +183,7 @@ export function model(
   if (config.multimodal) {
     // Generic multimodal embedder format
     return embedderRef({
-      name: `vertexai/${name}`,
+      name: `${namespace}/${name}`,
       configSchema: EmbeddingConfigSchema,
       config,
       info: {
@@ -184,7 +193,7 @@ export function model(
   }
   // Generic text-only embedder format
   return embedderRef({
-    name: `vertexai/${name}`,
+    name: `${namespace}/${name}`,
     configSchema: EmbeddingConfigSchema,
     config,
     info: {
@@ -195,10 +204,11 @@ export function model(
 
 export function listKnownModels(
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ) {
   return Object.keys(ALL_MODELS).map((name) =>
-    defineEmbedder(name, clientOptions, pluginOptions)
+    defineEmbedder(name, clientOptions, pluginOptions, namespace)
   );
 }
 
@@ -237,9 +247,10 @@ async function embedWithEmbedContent(
 export function defineEmbedder(
   name: string,
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): EmbedderAction<any> {
-  const ref = model(name);
+  const ref = model(name, {}, namespace);
 
   return pluginEmbedder(
     {
@@ -249,13 +260,16 @@ export function defineEmbedder(
     },
     async (request) => {
       const modelVersion = extractVersion(ref);
+      // A `location` in the options (or the ref's config) overrides the
+      // plugin's.
+      const clientOpt = calculateRequestOptions(clientOptions, request.options);
       if (usesEmbedContent(modelVersion)) {
         return {
           embeddings: await embedWithEmbedContent(
             modelVersion,
             request.input,
             request.options,
-            clientOptions
+            clientOpt
           ),
         };
       }
@@ -272,7 +286,7 @@ export function defineEmbedder(
       const response = await embedPredict(
         modelVersion,
         embedPredictRequest,
-        clientOptions
+        clientOpt
       );
 
       return {
@@ -387,11 +401,10 @@ function toEmbeddingResult(prediction: EmbeddingPrediction): EmbeddingResult[] {
     if (prediction.videoEmbeddings?.length) {
       for (const ve of prediction.videoEmbeddings) {
         if (ve.embedding?.length) {
-          const { embedding, ...metadata } = ve;
-          (metadata as Record<string, unknown>).embedType = 'videoEmbedding';
+          const { embedding, ...rest } = ve;
           const videoResult: EmbeddingResult = {
             embedding,
-            metadata,
+            metadata: { ...rest, embedType: 'videoEmbedding' },
           };
           eArray.push(videoResult);
         }

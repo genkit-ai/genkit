@@ -22,7 +22,7 @@ import {
   fromAnthropicResponse,
   toAnthropicRequest,
   type AnthropicConfigSchema,
-} from '../../../src/modelgarden/v2/anthropic';
+} from '../../../src/modelgarden/v2/anthropic.js';
 
 const MODEL_ID = 'modelid';
 
@@ -137,11 +137,74 @@ describe('toAnthropicRequest', () => {
       expectedOutput: {
         max_tokens: 4096,
         model: MODEL_ID,
-        system: 'Talk like a pirate.',
+        system: [{ type: 'text', text: 'Talk like a pirate.' }],
         messages: [
           {
             role: 'user',
             content: [{ type: 'text', text: 'Tell a joke about dogs.' }],
+          },
+        ],
+      },
+    },
+    {
+      should: 'should keep every system text part as its own block',
+      input: {
+        messages: [
+          {
+            role: 'system',
+            content: [
+              { text: 'You are terse.' },
+              { text: '' },
+              { text: 'Output should be in JSON format.' },
+            ],
+          },
+          {
+            role: 'system',
+            content: [{ text: 'Reply in French.' }],
+          },
+          {
+            role: 'user',
+            content: [{ text: 'hi' }],
+          },
+        ],
+      },
+      expectedOutput: {
+        max_tokens: 4096,
+        model: MODEL_ID,
+        system: [
+          { type: 'text', text: 'You are terse.' },
+          { type: 'text', text: 'Output should be in JSON format.' },
+          { type: 'text', text: 'Reply in French.' },
+        ],
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'hi' }],
+          },
+        ],
+      },
+    },
+    {
+      should: 'should omit system when system messages contain only empty text',
+      input: {
+        messages: [
+          {
+            role: 'system',
+            content: [{ text: '' }],
+          },
+          {
+            role: 'user',
+            content: [{ text: 'hi' }],
+          },
+        ],
+      },
+      expectedOutput: {
+        max_tokens: 4096,
+        model: MODEL_ID,
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'hi' }],
           },
         ],
       },
@@ -222,6 +285,22 @@ describe('toAnthropicRequest', () => {
       );
     });
   }
+
+  it('should reject non text system parts', () => {
+    assert.throws(
+      () =>
+        toAnthropicRequest(MODEL_ID, {
+          messages: [
+            {
+              role: 'system',
+              content: [{ media: { url: 'https://example.com/a.png' } }],
+            },
+            { role: 'user', content: [{ text: 'hi' }] },
+          ],
+        }),
+      /Only text context is supported for system messages/
+    );
+  });
 });
 
 describe('fromAnthropicResponse', () => {
@@ -264,11 +343,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -335,11 +409,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -433,11 +502,6 @@ describe('fromAnthropicResponse', () => {
         },
       },
       expectedOutput: {
-        custom: {
-          id: 'msg_vrtx_123',
-          model: 'claude-opus-4-7',
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -541,11 +605,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',

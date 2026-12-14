@@ -212,9 +212,10 @@ class HttpAgentTransport(AgentTransport[StateT]):
         """Runs a single turn over HTTP using a streaming POST request."""
         client = _agent_client()
 
-        # Callable/flow envelope used by expressHandler and FastAPI/Flask/Django
-        # handlers: {"data": <AgentInput>, "init": <AgentInit>}. Streaming is
-        # negotiated with Accept only (not ?stream=true).
+        # Callable/flow envelope used by Genkit JS (`genkit/http`) and
+        # FastAPI/Flask/Django handlers: {"data": <AgentInput>, "init":
+        # <AgentInit>}. Streaming is negotiated with Accept only (not
+        # ?stream=true).
         payload: dict[str, Any] = {
             'data': agent_input.model_dump(by_alias=True, exclude_none=True),
             'init': init.model_dump(by_alias=True, exclude_none=True),

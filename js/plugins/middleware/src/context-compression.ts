@@ -15,8 +15,9 @@
  */
 
 import {
-  generateMiddleware,
+  GenerationAbortedError,
   ModelReferenceSchema,
+  generateMiddleware,
   z,
   type ActionContext,
   type GenerateMiddleware,
@@ -404,8 +405,7 @@ function sanitizeUntrustedUserMessages(messages: MessageData[]): {
 
     const hasLegacyKey = 'compressedHistory' in meta;
     const ccMeta = meta.contextCompression as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const hasBoundaryField =
       ccMeta !== undefined && COMPACTION_BOUNDARY_KEYS.some((k) => k in ccMeta);
 
@@ -441,8 +441,7 @@ function withoutRawOutputFlag(target: {
 }): Record<string, unknown> | undefined {
   if (!target.metadata) return undefined;
   const ccMeta = target.metadata.contextCompression as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (!ccMeta || !('rawOutput' in ccMeta)) return target.metadata;
   const { rawOutput: _raw, ...restCc } = ccMeta;
   return {
@@ -454,8 +453,7 @@ function withoutRawOutputFlag(target: {
 function materializeToolPart(part: Part): Part {
   if (!part.toolResponse) return part;
   const ccMeta = part.metadata?.contextCompression as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (!ccMeta || !ccMeta.rawOutput) return part;
 
   if (ccMeta.deduplicated) {
@@ -522,8 +520,7 @@ function resolveCompressedHistoryWithIndices(messages: MessageData[]): {
       continue;
     }
     const ccMeta = messages[i]?.metadata?.contextCompression as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     if (ccMeta && typeof ccMeta.summary === 'string') {
       boundaryIndex = i;
       break;
@@ -942,8 +939,7 @@ function hasCompressionFlag(
     | 'summaryMessage'
 ): boolean {
   const ccMeta = target.metadata?.contextCompression as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   return Boolean(ccMeta?.[flag]);
 }
 
@@ -1122,8 +1118,7 @@ function lastReportedInputTokens(messages: MessageData[]): number | undefined {
     const msg = messages[i];
     if (!msg || msg.role !== 'model') continue;
     const ccMeta = msg.metadata?.contextCompression as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     if (typeof ccMeta?.inputTokens === 'number' && ccMeta.inputTokens > 0) {
       return ccMeta.inputTokens;
     }
@@ -1844,16 +1839,18 @@ export const contextCompression: GenerateMiddleware<
             ? summaryModelRef
             : summaryModelRef.name;
 
-        const response = await ai.generate({
-          model: resolvedSummaryModel,
-          config: {
-            maxOutputTokens: DEFAULT_SUMMARIZE_MAX_OUTPUT_TOKENS,
-            ...refConfig,
-          },
-          prompt,
-          abortSignal: ctx?.abortSignal,
-          ...(ctx?.context !== undefined ? { context: ctx.context } : {}),
-        });
+        const response = (
+          await ai.generate({
+            model: resolvedSummaryModel,
+            config: {
+              maxOutputTokens: DEFAULT_SUMMARIZE_MAX_OUTPUT_TOKENS,
+              ...refConfig,
+            },
+            prompt,
+            abortSignal: ctx?.abortSignal,
+            ...(ctx?.context !== undefined ? { context: ctx.context } : {}),
+          })
+        ).throwIfError();
 
         const finishReason = response.finishReason;
         if (finishReason && finishReason !== 'stop') {
@@ -1878,9 +1875,12 @@ export const contextCompression: GenerateMiddleware<
           tailMessages: toKeep,
         };
       } catch (e: unknown) {
+        // Rethrow only real cancellation. The loop also classifies the
+        // summarizer's own timeout as aborted, which should still fall back.
+        const cause = e instanceof GenerationAbortedError ? e.cause : e;
         if (
           ctx?.abortSignal?.aborted ||
-          (e instanceof Error && e.name === 'AbortError')
+          (cause instanceof Error && cause.name === 'AbortError')
         ) {
           throw e;
         }
@@ -2042,9 +2042,9 @@ export const contextCompression: GenerateMiddleware<
           if (isTopLevel && latestCompressionMeta) {
             return {
               ...response,
-              custom: {
-                ...((response.custom as Record<string, unknown>) ?? {}),
-                contextCompression: latestCompressionMeta,
+              metadata: {
+                ...response.metadata,
+                contextCompressionStats: latestCompressionMeta,
               },
             };
           }
@@ -2331,8 +2331,7 @@ export const contextCompression: GenerateMiddleware<
             prevBoundary >= 0
               ? ((
                   rawMessages[prevBoundary]?.metadata?.contextCompression as
-                    | Record<string, unknown>
-                    | undefined
+                    Record<string, unknown> | undefined
                 )?.summary as string | undefined)
               : undefined;
           const activeSummary = hasSummaryMsg
@@ -2353,8 +2352,7 @@ export const contextCompression: GenerateMiddleware<
                   return rawPart;
                 }
                 const editedCc = editedPart.metadata?.contextCompression as
-                  | Record<string, unknown>
-                  | undefined;
+                  Record<string, unknown> | undefined;
                 if (!editedCc) return rawPart;
                 partChanged = true;
                 return {
@@ -2419,9 +2417,9 @@ export const contextCompression: GenerateMiddleware<
         if (isTopLevel && latestCompressionMeta) {
           return {
             ...response,
-            custom: {
-              ...((response.custom as Record<string, unknown>) ?? {}),
-              contextCompression: latestCompressionMeta,
+            metadata: {
+              ...response.metadata,
+              contextCompressionStats: latestCompressionMeta,
             },
           };
         }
