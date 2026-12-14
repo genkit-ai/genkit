@@ -14,11 +14,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package openai
+package responses
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,11 +29,9 @@ import (
 	"github.com/openai/openai-go/packages/param"
 	"github.com/openai/openai-go/responses"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/internal/base"
-	pluginjsonschema "github.com/firebase/genkit/go/plugins/internal/jsonschema"
-	"github.com/firebase/genkit/go/plugins/internal/uri"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/schema"
 	"github.com/invopop/jsonschema"
 )
 
@@ -60,13 +57,13 @@ func newStreamState() *streamState {
 	}
 }
 
-func DefineModel(client oa.Client, provider, name string, info ai.ModelOptions) ai.Model {
+func DefineModel(client oa.Client, provider, name string, info genkit.ModelOptions) *genkit.Model {
 	configSchema := info.ConfigSchema
 	if configSchema == nil {
 		configSchema = ConfigSchema(responses.ResponseNewParams{})
 	}
 
-	meta := &ai.ModelOptions{
+	meta := &genkit.ModelOptions{
 		Label:        info.Label,
 		Supports:     info.Supports,
 		Versions:     info.Versions,
@@ -74,11 +71,14 @@ func DefineModel(client oa.Client, provider, name string, info ai.ModelOptions) 
 		Stage:        info.Stage,
 	}
 
-	return ai.NewModel(api.NewName(provider, name), meta, func(
+	return genkit.NewModel(action.NewName(provider, name), meta, func(
 		ctx context.Context,
-		input *ai.ModelRequest,
-		cb func(context.Context, *ai.ModelResponseChunk) error,
-	) (*ai.ModelResponse, error) {
+		input *genkit.ModelRequest,
+		_ responses.ResponseNewParams,
+		cb genkit.ModelStreamCallback,
+	) (*genkit.ModelResponse, error) {
+		// The framework has already decoded and validated the config into
+		// input.Config, which Generate reads.
 		return Generate(ctx, client, name, input, cb)
 	})
 }
@@ -104,16 +104,16 @@ func ConfigSchema(config any) map[string]any {
 		}
 		return nil
 	}
-	return base.SchemaAsMap(r.Reflect(config))
+	return schemaAsMap(r.Reflect(config))
 }
 
 func Generate(
 	ctx context.Context,
 	client oa.Client,
 	model string,
-	input *ai.ModelRequest,
-	cb func(context.Context, *ai.ModelResponseChunk) error,
-) (*ai.ModelResponse, error) {
+	input *genkit.ModelRequest,
+	cb func(context.Context, *genkit.ModelResponseChunk) error,
+) (*genkit.ModelResponse, error) {
 	req, err := toOpenAIRequest(input)
 	if err != nil {
 		return nil, fmt.Errorf("unable to generate openai request: %w", err)
@@ -183,7 +183,7 @@ func handleStreamEvent(
 	ctx context.Context,
 	state *streamState,
 	event responses.ResponseStreamEventUnion,
-	cb func(context.Context, *ai.ModelResponseChunk) error,
+	cb func(context.Context, *genkit.ModelResponseChunk) error,
 ) error {
 	switch v := event.AsAny().(type) {
 	case responses.ResponseTextDeltaEvent:
@@ -191,9 +191,9 @@ func handleStreamEvent(
 			return nil
 		}
 		state.emittedText[contentKey(v.ItemID, v.ContentIndex)] = true
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewTextPart(v.Delta)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewTextPart(v.Delta)},
 		})
 	case responses.ResponseTextDoneEvent:
 		if v.Text == "" {
@@ -203,18 +203,18 @@ func handleStreamEvent(
 		if state.emittedText[key] {
 			return nil
 		}
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewTextPart(v.Text)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewTextPart(v.Text)},
 		})
 	case responses.ResponseRefusalDeltaEvent:
 		if v.Delta == "" {
 			return nil
 		}
 		state.emittedRefusals[contentKey(v.ItemID, v.ContentIndex)] = true
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewTextPart(v.Delta)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewTextPart(v.Delta)},
 		})
 	case responses.ResponseRefusalDoneEvent:
 		if v.Refusal == "" {
@@ -224,9 +224,9 @@ func handleStreamEvent(
 		if state.emittedRefusals[key] {
 			return nil
 		}
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewTextPart(v.Refusal)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewTextPart(v.Refusal)},
 		})
 	case responses.ResponseReasoningDeltaEvent:
 		text := normalizeReasoningDelta(v.Delta)
@@ -234,9 +234,9 @@ func handleStreamEvent(
 			return nil
 		}
 		state.emittedReasoning[contentKey(v.ItemID, v.ContentIndex)] = true
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewReasoningPart(text, nil)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewReasoningPart(text, nil)},
 		})
 	case responses.ResponseReasoningDoneEvent:
 		if v.Text == "" {
@@ -246,18 +246,18 @@ func handleStreamEvent(
 		if state.emittedReasoning[key] {
 			return nil
 		}
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewReasoningPart(v.Text, nil)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewReasoningPart(v.Text, nil)},
 		})
 	case responses.ResponseReasoningSummaryTextDeltaEvent:
 		if v.Delta == "" {
 			return nil
 		}
 		state.emittedReasoning[summaryKey(v.ItemID, v.SummaryIndex)] = true
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewReasoningPart(v.Delta, nil)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewReasoningPart(v.Delta, nil)},
 		})
 	case responses.ResponseReasoningSummaryTextDoneEvent:
 		if v.Text == "" {
@@ -267,9 +267,9 @@ func handleStreamEvent(
 		if state.emittedReasoning[key] {
 			return nil
 		}
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewReasoningPart(v.Text, nil)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewReasoningPart(v.Text, nil)},
 		})
 	case responses.ResponseReasoningSummaryDoneEvent:
 		if v.Text == "" {
@@ -279,9 +279,9 @@ func handleStreamEvent(
 		if state.emittedReasoning[key] {
 			return nil
 		}
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewReasoningPart(v.Text, nil)},
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewReasoningPart(v.Text, nil)},
 		})
 	case responses.ResponseOutputItemAddedEvent:
 		if tool, ok := v.Item.AsAny().(responses.ResponseFunctionToolCall); ok {
@@ -306,9 +306,9 @@ func handleStreamEvent(
 		}
 		args := decodeJSONArg(v.Arguments)
 		state.emittedToolCalls[v.ItemID] = true
-		return cb(ctx, &ai.ModelResponseChunk{
-			Role: ai.RoleModel,
-			Content: []*ai.Part{ai.NewToolRequestPart(&ai.ToolRequest{
+		return cb(ctx, &genkit.ModelResponseChunk{
+			Role: genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
 				Ref:   firstNonEmpty(state.functionCallIDs[v.ItemID], v.ItemID),
 				Name:  name,
 				Input: args,
@@ -328,9 +328,9 @@ func handleStreamEvent(
 			if ref != "" {
 				state.emittedToolCalls[ref] = true
 			}
-			return cb(ctx, &ai.ModelResponseChunk{
-				Role: ai.RoleModel,
-				Content: []*ai.Part{ai.NewToolRequestPart(&ai.ToolRequest{
+			return cb(ctx, &genkit.ModelResponseChunk{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
 					Ref:   firstNonEmpty(tool.CallID, tool.ID),
 					Name:  tool.Name,
 					Input: args,
@@ -343,7 +343,7 @@ func handleStreamEvent(
 	return nil
 }
 
-func toOpenAIRequest(input *ai.ModelRequest) (*responses.ResponseNewParams, error) {
+func toOpenAIRequest(input *genkit.ModelRequest) (*responses.ResponseNewParams, error) {
 	req, err := configFromRequest(input)
 	if err != nil {
 		return nil, err
@@ -373,7 +373,7 @@ func toOpenAIRequest(input *ai.ModelRequest) (*responses.ResponseNewParams, erro
 			Format: responses.ResponseFormatTextConfigUnionParam{
 				OfJSONSchema: &responses.ResponseFormatTextJSONSchemaConfigParam{
 					Name:        "structured_output",
-					Schema:      pluginjsonschema.EnforceStrict(input.Output.Schema),
+					Schema:      schema.Strict(input.Output.Schema),
 					Strict:      oa.Bool(input.Output.Constrained),
 					Description: oa.String("Structured output generated by Genkit."),
 				},
@@ -384,7 +384,7 @@ func toOpenAIRequest(input *ai.ModelRequest) (*responses.ResponseNewParams, erro
 	return req, nil
 }
 
-func configFromRequest(input *ai.ModelRequest) (*responses.ResponseNewParams, error) {
+func configFromRequest(input *genkit.ModelRequest) (*responses.ResponseNewParams, error) {
 	var result responses.ResponseNewParams
 
 	switch config := input.Config.(type) {
@@ -394,7 +394,7 @@ func configFromRequest(input *ai.ModelRequest) (*responses.ResponseNewParams, er
 		result = *config
 	case map[string]any:
 		var err error
-		result, err = base.MapToStruct[responses.ResponseNewParams](config)
+		result, err = mapToParams(config)
 		if err != nil {
 			return nil, err
 		}
@@ -405,7 +405,7 @@ func configFromRequest(input *ai.ModelRequest) (*responses.ResponseNewParams, er
 	return &result, nil
 }
 
-func toOpenAIInput(messages []*ai.Message) (responses.ResponseInputParam, error) {
+func toOpenAIInput(messages []*genkit.Message) (responses.ResponseInputParam, error) {
 	items := responses.ResponseInputParam{}
 
 	for _, message := range messages {
@@ -414,7 +414,7 @@ func toOpenAIInput(messages []*ai.Message) (responses.ResponseInputParam, error)
 		}
 
 		switch message.Role {
-		case ai.RoleSystem:
+		case genkit.RoleSystem:
 			parts, err := toOpenAIMessageContent(message.Content)
 			if err != nil {
 				return nil, err
@@ -425,7 +425,7 @@ func toOpenAIInput(messages []*ai.Message) (responses.ResponseInputParam, error)
 					Role:    "system",
 				},
 			})
-		case ai.RoleUser:
+		case genkit.RoleUser:
 			parts, err := toOpenAIMessageContent(message.Content)
 			if err != nil {
 				return nil, err
@@ -436,13 +436,13 @@ func toOpenAIInput(messages []*ai.Message) (responses.ResponseInputParam, error)
 					Role:    "user",
 				},
 			})
-		case ai.RoleModel:
+		case genkit.RoleModel:
 			outputItems, err := toOpenAIModelHistoryItems(message.Content)
 			if err != nil {
 				return nil, err
 			}
 			items = append(items, outputItems...)
-		case ai.RoleTool:
+		case genkit.RoleTool:
 			for _, part := range message.Content {
 				if !part.IsToolResponse() || part.ToolResponse == nil {
 					return nil, fmt.Errorf("unsupported tool message part: %+v", part)
@@ -467,7 +467,7 @@ func toOpenAIInput(messages []*ai.Message) (responses.ResponseInputParam, error)
 	return items, nil
 }
 
-func toOpenAIMessageContent(parts []*ai.Part) (responses.ResponseInputMessageContentListParam, error) {
+func toOpenAIMessageContent(parts []*genkit.Part) (responses.ResponseInputMessageContentListParam, error) {
 	out := responses.ResponseInputMessageContentListParam{}
 
 	for _, part := range parts {
@@ -479,13 +479,11 @@ func toOpenAIMessageContent(parts []*ai.Part) (responses.ResponseInputMessageCon
 				},
 			})
 		case part.IsMedia():
-			contentType, data, err := uri.Data(part)
-			if err != nil {
-				return nil, fmt.Errorf("unable to parse media part: %w", err)
-			}
+			// A media part holds a data: URL or an http(s) URL; the Responses
+			// API takes either as the image URL.
 			imageURL := part.Text
-			if imageURL == "" && len(data) > 0 {
-				imageURL = fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(data))
+			if imageURL == "" {
+				return nil, errors.New("media part has no URL")
 			}
 			out = append(out, responses.ResponseInputContentUnionParam{
 				OfInputImage: &responses.ResponseInputImageParam{
@@ -496,7 +494,7 @@ func toOpenAIMessageContent(parts []*ai.Part) (responses.ResponseInputMessageCon
 		case part.IsData():
 			out = append(out, responses.ResponseInputContentUnionParam{
 				OfInputFile: &responses.ResponseInputFileParam{
-					FileData: oa.String(part.Text),
+					FileData: oa.String(part.DataString()),
 					Filename: oa.String("input.txt"),
 				},
 			})
@@ -508,7 +506,7 @@ func toOpenAIMessageContent(parts []*ai.Part) (responses.ResponseInputMessageCon
 	return out, nil
 }
 
-func toOpenAIModelHistoryItems(parts []*ai.Part) ([]responses.ResponseInputItemUnionParam, error) {
+func toOpenAIModelHistoryItems(parts []*genkit.Part) ([]responses.ResponseInputItemUnionParam, error) {
 	items := make([]responses.ResponseInputItemUnionParam, 0)
 	textContent := make([]responses.ResponseOutputMessageContentUnionParam, 0)
 	flushText := func() {
@@ -593,7 +591,7 @@ func toOpenAIModelHistoryItems(parts []*ai.Part) ([]responses.ResponseInputItemU
 	return items, nil
 }
 
-func toOpenAITools(tools []*ai.ToolDefinition) ([]responses.ToolUnionParam, error) {
+func toOpenAITools(tools []*genkit.ToolDefinition) ([]responses.ToolUnionParam, error) {
 	resp := make([]responses.ToolUnionParam, 0, len(tools))
 	regex := regexp.MustCompile(toolNameRegex)
 	for _, t := range tools {
@@ -612,7 +610,7 @@ func toOpenAITools(tools []*ai.ToolDefinition) ([]responses.ToolUnionParam, erro
 			strict = v
 		}
 		if strict {
-			inputSchema = pluginjsonschema.EnforceStrict(inputSchema)
+			inputSchema = schema.Strict(inputSchema)
 		}
 		resp = append(resp, responses.ToolUnionParam{
 			OfFunction: &responses.FunctionToolParam{
@@ -626,13 +624,13 @@ func toOpenAITools(tools []*ai.ToolDefinition) ([]responses.ToolUnionParam, erro
 	return resp, nil
 }
 
-func toOpenAIToolChoice(choice ai.ToolChoice) responses.ResponseNewParamsToolChoiceUnion {
+func toOpenAIToolChoice(choice genkit.ToolChoice) responses.ResponseNewParamsToolChoiceUnion {
 	switch choice {
-	case ai.ToolChoiceRequired:
+	case genkit.ToolChoiceRequired:
 		return responses.ResponseNewParamsToolChoiceUnion{
 			OfToolChoiceMode: param.NewOpt(responses.ToolChoiceOptionsRequired),
 		}
-	case ai.ToolChoiceNone:
+	case genkit.ToolChoiceNone:
 		return responses.ResponseNewParamsToolChoiceUnion{
 			OfToolChoiceMode: param.NewOpt(responses.ToolChoiceOptionsNone),
 		}
@@ -643,10 +641,10 @@ func toOpenAIToolChoice(choice ai.ToolChoice) responses.ResponseNewParamsToolCho
 	}
 }
 
-func toGenkitResponse(resp *responses.Response) (*ai.ModelResponse, error) {
-	r := &ai.ModelResponse{
+func toGenkitResponse(resp *responses.Response) (*genkit.ModelResponse, error) {
+	r := &genkit.ModelResponse{
 		Raw: resp.RawJSON(),
-		Usage: &ai.GenerationUsage{
+		Usage: &genkit.GenerationUsage{
 			InputTokens:         int(resp.Usage.InputTokens),
 			OutputTokens:        int(resp.Usage.OutputTokens),
 			TotalTokens:         int(resp.Usage.TotalTokens),
@@ -657,38 +655,38 @@ func toGenkitResponse(resp *responses.Response) (*ai.ModelResponse, error) {
 
 	switch resp.Status {
 	case responses.ResponseStatusCompleted:
-		r.FinishReason = ai.FinishReasonStop
+		r.FinishReason = genkit.FinishReasonStop
 	case responses.ResponseStatusIncomplete:
 		switch resp.IncompleteDetails.Reason {
 		case "max_output_tokens":
-			r.FinishReason = ai.FinishReasonLength
+			r.FinishReason = genkit.FinishReasonLength
 		case "content_filter":
-			r.FinishReason = ai.FinishReasonBlocked
+			r.FinishReason = genkit.FinishReasonBlocked
 		default:
-			r.FinishReason = ai.FinishReasonOther
+			r.FinishReason = genkit.FinishReasonOther
 		}
 	case responses.ResponseStatusFailed:
-		r.FinishReason = ai.FinishReasonOther
+		r.FinishReason = genkit.FinishReasonOther
 	case responses.ResponseStatusCancelled:
-		r.FinishReason = ai.FinishReasonInterrupted
+		r.FinishReason = genkit.FinishReasonInterrupted
 	default:
-		r.FinishReason = ai.FinishReasonUnknown
+		r.FinishReason = genkit.FinishReasonUnknown
 	}
 
-	msg := &ai.Message{Role: ai.RoleModel}
+	msg := &genkit.Message{Role: genkit.RoleModel}
 	for _, item := range resp.Output {
 		switch v := item.AsAny().(type) {
 		case responses.ResponseOutputMessage:
 			for _, content := range v.Content {
 				switch c := content.AsAny().(type) {
 				case responses.ResponseOutputText:
-					msg.Content = append(msg.Content, ai.NewTextPart(c.Text))
+					msg.Content = append(msg.Content, genkit.NewTextPart(c.Text))
 				case responses.ResponseOutputRefusal:
-					msg.Content = append(msg.Content, ai.NewTextPart(c.Refusal))
+					msg.Content = append(msg.Content, genkit.NewTextPart(c.Refusal))
 				}
 			}
 		case responses.ResponseFunctionToolCall:
-			msg.Content = append(msg.Content, ai.NewToolRequestPart(&ai.ToolRequest{
+			msg.Content = append(msg.Content, genkit.NewToolRequestPart(&genkit.ToolRequest{
 				Ref:   firstNonEmpty(v.CallID, v.ID),
 				Name:  v.Name,
 				Input: decodeJSONArg(v.Arguments),
@@ -699,7 +697,10 @@ func toGenkitResponse(resp *responses.Response) (*ai.ModelResponse, error) {
 				text = append(text, s.Text)
 			}
 			if len(text) > 0 {
-				part := ai.NewReasoningPart(strings.Join(text, "\n"), nil)
+				part := genkit.NewReasoningPart(strings.Join(text, "\n"), nil)
+				if part.Metadata == nil {
+					part.Metadata = map[string]any{}
+				}
 				if v.ID != "" {
 					part.Metadata["id"] = v.ID
 				}
@@ -761,4 +762,28 @@ func contentKey(itemID string, index int64) string {
 
 func summaryKey(itemID string, index int64) string {
 	return fmt.Sprintf("%s:summary:%d", itemID, index)
+}
+
+// schemaAsMap converts a reflected JSON schema to the map form Genkit uses.
+func schemaAsMap(s *jsonschema.Schema) map[string]any {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(fmt.Sprintf("marshaling config schema: %v", err))
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		panic(fmt.Sprintf("unmarshaling config schema: %v", err))
+	}
+	return m
+}
+
+// mapToParams decodes a JSON-shaped config into the SDK's request params.
+func mapToParams(m map[string]any) (responses.ResponseNewParams, error) {
+	var p responses.ResponseNewParams
+	b, err := json.Marshal(m)
+	if err != nil {
+		return p, err
+	}
+	err = json.Unmarshal(b, &p)
+	return p, err
 }

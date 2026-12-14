@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package openai
+package responses
 
 import (
 	"context"
@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
+	"genkit.dev/genkit/v2"
 	"github.com/google/go-cmp/cmp"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/responses"
@@ -38,13 +38,13 @@ func TestOpenAIConfig(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		req         *ai.ModelRequest
+		req         *genkit.ModelRequest
 		expected    *responses.ResponseNewParams
 		expectedErr string
 	}{
 		{
 			name: "Input is responses.ResponseNewParams struct",
-			req: &ai.ModelRequest{
+			req: &genkit.ModelRequest{
 				Config: responses.ResponseNewParams{
 					MaxOutputTokens:    openai.Int(128),
 					PreviousResponseID: openai.String("resp_123"),
@@ -54,7 +54,7 @@ func TestOpenAIConfig(t *testing.T) {
 		},
 		{
 			name: "Input is *responses.ResponseNewParams struct",
-			req: &ai.ModelRequest{
+			req: &genkit.ModelRequest{
 				Config: &responses.ResponseNewParams{
 					MaxOutputTokens:    openai.Int(128),
 					PreviousResponseID: openai.String("resp_123"),
@@ -64,7 +64,7 @@ func TestOpenAIConfig(t *testing.T) {
 		},
 		{
 			name: "Input is map[string]any",
-			req: &ai.ModelRequest{
+			req: &genkit.ModelRequest{
 				Config: map[string]any{
 					"max_output_tokens":    128,
 					"previous_response_id": "resp_123",
@@ -74,12 +74,12 @@ func TestOpenAIConfig(t *testing.T) {
 		},
 		{
 			name:     "Input is nil",
-			req:      &ai.ModelRequest{},
+			req:      &genkit.ModelRequest{},
 			expected: &emptyConfig,
 		},
 		{
 			name:        "Input is unexpected type",
-			req:         &ai.ModelRequest{Config: 123},
+			req:         &genkit.ModelRequest{Config: 123},
 			expectedErr: "unexpected config type: int",
 		},
 	}
@@ -100,13 +100,13 @@ func TestOpenAIConfig(t *testing.T) {
 func TestToOpenAITools(t *testing.T) {
 	tests := []struct {
 		name        string
-		tools       []*ai.ToolDefinition
+		tools       []*genkit.ToolDefinition
 		check       func(t *testing.T, got []responses.ToolUnionParam)
 		expectedErr string
 	}{
 		{
 			name: "valid tool",
-			tools: []*ai.ToolDefinition{{
+			tools: []*genkit.ToolDefinition{{
 				Name:        "weather",
 				Description: "get weather",
 			}},
@@ -125,7 +125,7 @@ func TestToOpenAITools(t *testing.T) {
 		},
 		{
 			name: "tool with strict opt-out",
-			tools: []*ai.ToolDefinition{{
+			tools: []*genkit.ToolDefinition{{
 				Name:        "loose",
 				Description: "loose tool",
 				InputSchema: map[string]any{
@@ -153,12 +153,12 @@ func TestToOpenAITools(t *testing.T) {
 		},
 		{
 			name:        "empty tool name",
-			tools:       []*ai.ToolDefinition{{Description: "missing name"}},
+			tools:       []*genkit.ToolDefinition{{Description: "missing name"}},
 			expectedErr: "tool name is required",
 		},
 		{
 			name: "invalid tool name",
-			tools: []*ai.ToolDefinition{{
+			tools: []*genkit.ToolDefinition{{
 				Name:        "weather.tool",
 				Description: "invalid name",
 			}},
@@ -182,16 +182,16 @@ func TestToOpenAITools(t *testing.T) {
 func TestToOpenAIRequest(t *testing.T) {
 	tests := []struct {
 		name        string
-		req         *ai.ModelRequest
+		req         *genkit.ModelRequest
 		expectedErr string
 		check       func(t *testing.T, got *responses.ResponseNewParams)
 	}{
 		{
 			name: "simple request",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{{
-					Role:    ai.RoleUser,
-					Content: []*ai.Part{ai.NewTextPart("hello")},
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{{
+					Role:    genkit.RoleUser,
+					Content: []*genkit.Part{genkit.NewTextPart("hello")},
 				}},
 			},
 			check: func(t *testing.T, got *responses.ResponseNewParams) {
@@ -215,15 +215,15 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "with system prompt and previous response id",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role:    ai.RoleSystem,
-						Content: []*ai.Part{ai.NewTextPart("system prompt")},
+						Role:    genkit.RoleSystem,
+						Content: []*genkit.Part{genkit.NewTextPart("system prompt")},
 					},
 					{
-						Role:    ai.RoleUser,
-						Content: []*ai.Part{ai.NewTextPart("hello")},
+						Role:    genkit.RoleUser,
+						Content: []*genkit.Part{genkit.NewTextPart("hello")},
 					},
 				},
 				Config: map[string]any{
@@ -244,13 +244,13 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "with tool choice required",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{{
-					Role:    ai.RoleUser,
-					Content: []*ai.Part{ai.NewTextPart("hello")},
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{{
+					Role:    genkit.RoleUser,
+					Content: []*genkit.Part{genkit.NewTextPart("hello")},
 				}},
-				ToolChoice: ai.ToolChoiceRequired,
-				Tools: []*ai.ToolDefinition{{
+				ToolChoice: genkit.ToolChoiceRequired,
+				Tools: []*genkit.ToolDefinition{{
 					Name:        "weather",
 					Description: "get weather",
 				}},
@@ -266,13 +266,13 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "with model history tool request and reasoning",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleModel,
-						Content: []*ai.Part{
-							ai.NewReasoningPart("thinking", nil),
-							ai.NewToolRequestPart(&ai.ToolRequest{
+						Role: genkit.RoleModel,
+						Content: []*genkit.Part{
+							genkit.NewReasoningPart("thinking", nil),
+							genkit.NewToolRequestPart(&genkit.ToolRequest{
 								Ref:   "call_123",
 								Name:  "weather",
 								Input: map[string]any{"location": "Paris"},
@@ -304,25 +304,26 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "with data input and interleaved model history",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
-							ai.NewDataPart("raw data"),
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
+							genkit.NewDataPart("raw data"),
 						},
 					},
 					{
-						Role: ai.RoleModel,
-						Content: []*ai.Part{
-							ai.NewTextPart("before tool"),
-							ai.NewToolResponsePart(&ai.ToolResponse{
+						Role: genkit.RoleModel,
+						Content: []*genkit.Part{
+							genkit.NewTextPart("before tool"),
+							genkit.NewToolResponsePart(&genkit.ToolResponse{
 								Ref:    "call_456",
 								Output: map[string]any{"ok": true},
 							}),
-							ai.NewTextPart("after tool"),
-							func() *ai.Part {
-								part := ai.NewReasoningPart("chain", nil)
+							genkit.NewTextPart("after tool"),
+							func() *genkit.Part {
+								part := genkit.NewReasoningPart("chain", nil)
+								part.Metadata = map[string]any{}
 								part.Metadata["id"] = "rs_1"
 								part.Metadata["encrypted_content"] = "enc"
 								return part
@@ -379,11 +380,11 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "tool role response status is completed",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{{
-					Role: ai.RoleTool,
-					Content: []*ai.Part{
-						ai.NewToolResponsePart(&ai.ToolResponse{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{{
+					Role: genkit.RoleTool,
+					Content: []*genkit.Part{
+						genkit.NewToolResponsePart(&genkit.ToolResponse{
 							Ref:    "call_tool",
 							Output: "ok",
 						}),
@@ -402,12 +403,12 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "user message rejects tool request part",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
-							ai.NewToolRequestPart(&ai.ToolRequest{
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
+							genkit.NewToolRequestPart(&genkit.ToolRequest{
 								Ref:   "call_1",
 								Name:  "weather",
 								Input: map[string]any{"location": "Paris"},
@@ -420,12 +421,12 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "tool role rejects non tool response part",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleTool,
-						Content: []*ai.Part{
-							ai.NewTextPart("bad"),
+						Role: genkit.RoleTool,
+						Content: []*genkit.Part{
+							genkit.NewTextPart("bad"),
 						},
 					},
 				},
@@ -434,12 +435,12 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "tool role marshal error includes call id",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleTool,
-						Content: []*ai.Part{
-							ai.NewToolResponsePart(&ai.ToolResponse{
+						Role: genkit.RoleTool,
+						Content: []*genkit.Part{
+							genkit.NewToolResponsePart(&genkit.ToolResponse{
 								Ref:    "call_bad",
 								Output: func() {},
 							}),
@@ -451,13 +452,13 @@ func TestToOpenAIRequest(t *testing.T) {
 		},
 		{
 			name: "model history rejects custom part",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleModel,
-						Content: []*ai.Part{
-							ai.NewTextPart("before"),
-							ai.NewCustomPart(map[string]any{"type": "custom"}),
+						Role: genkit.RoleModel,
+						Content: []*genkit.Part{
+							genkit.NewTextPart("before"),
+							genkit.NewCustomPart(map[string]any{"type": "custom"}),
 						},
 					},
 				},
@@ -488,12 +489,12 @@ func TestToOpenAIRequest_StructuredOutput(t *testing.T) {
 		"required": []string{"answer"},
 	}
 
-	req := &ai.ModelRequest{
-		Messages: []*ai.Message{{
-			Role:    ai.RoleUser,
-			Content: []*ai.Part{ai.NewTextPart("hello")},
+	req := &genkit.ModelRequest{
+		Messages: []*genkit.Message{{
+			Role:    genkit.RoleUser,
+			Content: []*genkit.Part{genkit.NewTextPart("hello")},
 		}},
-		Output: &ai.ModelOutputConfig{
+		Output: &genkit.ModelOutputConfig{
 			Format:      "json",
 			Schema:      schema,
 			Constrained: true,
@@ -527,8 +528,8 @@ func TestHandleStreamEvent(t *testing.T) {
 	t.Run("text delta", func(t *testing.T) {
 		state := newStreamState()
 		event := mustStreamEvent(t, `{"type":"response.output_text.delta","content_index":0,"delta":"hello","item_id":"msg_1","output_index":0,"sequence_number":1}`)
-		var got []*ai.ModelResponseChunk
-		err := handleStreamEvent(ctx, state, event, func(_ context.Context, c *ai.ModelResponseChunk) error {
+		var got []*genkit.ModelResponseChunk
+		err := handleStreamEvent(ctx, state, event, func(_ context.Context, c *genkit.ModelResponseChunk) error {
 			got = append(got, c)
 			return nil
 		})
@@ -544,7 +545,7 @@ func TestHandleStreamEvent(t *testing.T) {
 		state := newStreamState()
 		event := mustStreamEvent(t, `{"type":"response.refusal.delta","content_index":0,"delta":"blocked","item_id":"msg_1","output_index":0,"sequence_number":1}`)
 		var text string
-		err := handleStreamEvent(ctx, state, event, func(_ context.Context, c *ai.ModelResponseChunk) error {
+		err := handleStreamEvent(ctx, state, event, func(_ context.Context, c *genkit.ModelResponseChunk) error {
 			text += c.Text()
 			return nil
 		})
@@ -560,7 +561,7 @@ func TestHandleStreamEvent(t *testing.T) {
 		state := newStreamState()
 		event := mustStreamEvent(t, `{"type":"response.reasoning_summary.done","item_id":"rs_1","output_index":0,"sequence_number":1,"summary_index":0,"text":"think"}`)
 		var reasoning string
-		err := handleStreamEvent(ctx, state, event, func(_ context.Context, c *ai.ModelResponseChunk) error {
+		err := handleStreamEvent(ctx, state, event, func(_ context.Context, c *genkit.ModelResponseChunk) error {
 			reasoning += c.Content[0].Text
 			return nil
 		})
@@ -575,13 +576,13 @@ func TestHandleStreamEvent(t *testing.T) {
 	t.Run("function call via item added and arguments done", func(t *testing.T) {
 		state := newStreamState()
 		added := mustStreamEvent(t, `{"type":"response.output_item.added","output_index":0,"sequence_number":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"weather","arguments":"","status":"in_progress"}}`)
-		if err := handleStreamEvent(ctx, state, added, func(_ context.Context, _ *ai.ModelResponseChunk) error { return nil }); err != nil {
+		if err := handleStreamEvent(ctx, state, added, func(_ context.Context, _ *genkit.ModelResponseChunk) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 
 		done := mustStreamEvent(t, `{"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":0,"sequence_number":2,"arguments":"{\"location\":\"Paris\"}"}`)
-		var got *ai.ToolRequest
-		err := handleStreamEvent(ctx, state, done, func(_ context.Context, c *ai.ModelResponseChunk) error {
+		var got *genkit.ToolRequest
+		err := handleStreamEvent(ctx, state, done, func(_ context.Context, c *genkit.ModelResponseChunk) error {
 			got = c.Content[0].ToolRequest
 			return nil
 		})
@@ -603,14 +604,14 @@ func TestHandleStreamEvent(t *testing.T) {
 	t.Run("function call is emitted only once", func(t *testing.T) {
 		state := newStreamState()
 		added := mustStreamEvent(t, `{"type":"response.output_item.added","output_index":0,"sequence_number":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"weather","arguments":"","status":"in_progress"}}`)
-		if err := handleStreamEvent(ctx, state, added, func(_ context.Context, _ *ai.ModelResponseChunk) error { return nil }); err != nil {
+		if err := handleStreamEvent(ctx, state, added, func(_ context.Context, _ *genkit.ModelResponseChunk) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		doneArgs := mustStreamEvent(t, `{"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":0,"sequence_number":2,"arguments":"{\"location\":\"Paris\"}"}`)
 		outputDone := mustStreamEvent(t, `{"type":"response.output_item.done","output_index":0,"sequence_number":3,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"weather","arguments":"{\"location\":\"Paris\"}","status":"completed"}}`)
 
 		calls := 0
-		cb := func(_ context.Context, _ *ai.ModelResponseChunk) error {
+		cb := func(_ context.Context, _ *genkit.ModelResponseChunk) error {
 			calls++
 			return nil
 		}
@@ -628,7 +629,7 @@ func TestHandleStreamEvent(t *testing.T) {
 	t.Run("stream error event returns error", func(t *testing.T) {
 		state := newStreamState()
 		event := mustStreamEvent(t, `{"type":"error","code":"bad_request","message":"boom","param":"model","sequence_number":1}`)
-		err := handleStreamEvent(ctx, state, event, func(_ context.Context, _ *ai.ModelResponseChunk) error { return nil })
+		err := handleStreamEvent(ctx, state, event, func(_ context.Context, _ *genkit.ModelResponseChunk) error { return nil })
 		if err == nil || !strings.Contains(err.Error(), "boom") {
 			t.Fatalf("expected stream error, got %v", err)
 		}
@@ -639,7 +640,7 @@ func TestHandleStreamEvent(t *testing.T) {
 		delta := mustStreamEvent(t, `{"type":"response.output_text.delta","content_index":0,"delta":"hel","item_id":"msg_1","output_index":0,"sequence_number":1}`)
 		done := mustStreamEvent(t, `{"type":"response.output_text.done","content_index":0,"text":"hello","item_id":"msg_1","output_index":0,"sequence_number":2}`)
 		calls := 0
-		cb := func(_ context.Context, _ *ai.ModelResponseChunk) error {
+		cb := func(_ context.Context, _ *genkit.ModelResponseChunk) error {
 			calls++
 			return nil
 		}
@@ -659,7 +660,7 @@ func TestHandleStreamEvent(t *testing.T) {
 		delta := mustStreamEvent(t, `{"type":"response.reasoning_summary_text.delta","item_id":"rs_1","output_index":0,"sequence_number":1,"summary_index":0,"delta":"rea"}`)
 		done := mustStreamEvent(t, `{"type":"response.reasoning_summary_text.done","item_id":"rs_1","output_index":0,"sequence_number":2,"summary_index":0,"text":"reason"}`)
 		calls := 0
-		cb := func(_ context.Context, _ *ai.ModelResponseChunk) error {
+		cb := func(_ context.Context, _ *genkit.ModelResponseChunk) error {
 			calls++
 			return nil
 		}
@@ -699,7 +700,7 @@ func TestToGenkitResponse(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.FinishReason != ai.FinishReasonBlocked {
+		if got.FinishReason != genkit.FinishReasonBlocked {
 			t.Fatalf("expected blocked finish reason, got %q", got.FinishReason)
 		}
 		if got.Usage == nil || got.Usage.CachedContentTokens != 3 || got.Usage.ThoughtsTokens != 2 || got.Usage.TotalTokens != 15 {

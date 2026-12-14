@@ -18,8 +18,8 @@ package openai
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"sync"
 	"time"
@@ -28,10 +28,9 @@ import (
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/responses"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	oai "github.com/firebase/genkit/go/plugins/internal/openai"
+	oai "genkit.dev/genkit/plugins/openai/internal/responses"
+	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
 )
 
 const (
@@ -58,15 +57,12 @@ func (o *OpenAI) Name() string {
 }
 
 // Init initializes the OpenAI plugin.
-func (o *OpenAI) Init(ctx context.Context) []api.Action {
-	if o == nil {
-		o = &OpenAI{}
-	}
+func (o *OpenAI) Init(ctx context.Context) ([]action.Any, error) {
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("openai: plugin already initialized")
 	}
 
 	apiKey := o.APIKey
@@ -74,7 +70,7 @@ func (o *OpenAI) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("OPENAI_API_KEY")
 	}
 	if apiKey == "" {
-		panic("OpenAI requires setting OPENAI_API_KEY in the environment")
+		return nil, errors.New("openai: set OPENAI_API_KEY in the environment or APIKey on the plugin")
 	}
 
 	opts := []option.RequestOption{option.WithAPIKey(apiKey)}
@@ -91,56 +87,50 @@ func (o *OpenAI) Init(ctx context.Context) []api.Action {
 
 	o.client = oa.NewClient(opts...)
 	o.initted = true
-	return []api.Action{}
+	return nil, nil
 }
 
-// DefineModel defines an unknown model with the given name.
-// The second argument describes the capability of the model.
-// Use [IsDefinedModel] to determine if a model is already defined.
-// After [Init] is called, only the known models are defined.
-func (o *OpenAI) DefineModel(g *genkit.Genkit, name string, opts *ai.ModelOptions) (ai.Model, error) {
-	return oai.DefineModel(o.client, provider, name, *opts), nil
+// NewModel creates an unregistered model with the given name, described by
+// opts. Register it with [genkit.Genkit.RegisterActions]. Models the API
+// lists are resolved on first use without this.
+func (o *OpenAI) NewModel(name string, opts genkit.ModelOptions) *genkit.Model {
+	return oai.DefineModel(o.client, provider, name, opts)
 }
 
 // ListActions lists all actions supported by the OpenAI plugin.
-func (o *OpenAI) ListActions(ctx context.Context) []api.ActionDesc {
-	actions := []api.ActionDesc{}
-
+func (o *OpenAI) ListActions(ctx context.Context) ([]action.Desc, error) {
 	models, err := o.getModels(ctx)
 	if err != nil {
-		slog.Error("unable to list openai models from OpenAI API", "error", err)
-		return nil
+		return nil, fmt.Errorf("openai: listing models: %w", err)
 	}
 
+	actions := make([]action.Desc, 0, len(models))
 	for _, name := range models {
-		model := newModel(o.client, name, name, defaultOpenAIOpts)
-		if actionDef, ok := model.(api.Action); ok {
-			actions = append(actions, actionDef.Desc())
-		}
+		actions = append(actions, newModel(o.client, name, name, defaultOpenAIOpts).Desc())
 	}
-	return actions
+	return actions, nil
 }
 
 // Model returns a previously registered model.
-func Model(g *genkit.Genkit, name string) ai.Model {
-	return genkit.LookupModel(g, api.NewName(provider, name))
+func Model(g *genkit.Genkit, name string) *genkit.Model {
+	return g.LookupModel(action.NewName(provider, name))
 }
 
 // IsDefinedModel returns whether a model is already defined.
 func IsDefinedModel(g *genkit.Genkit, name string) bool {
-	return genkit.LookupModel(g, api.NewName(provider, name)) != nil
+	return g.LookupModel(action.NewName(provider, name)) != nil
 }
 
 // ResolveAction resolves an action with the given name.
-func (o *OpenAI) ResolveAction(atype api.ActionType, id string) api.Action {
+func (o *OpenAI) ResolveAction(atype action.Type, id string) action.Any {
 	switch atype {
-	case api.ActionTypeModel:
-		return newModel(o.client, id, id, ai.ModelOptions{
+	case action.TypeModel:
+		return newModel(o.client, id, id, genkit.ModelOptions{
 			Label:    fmt.Sprintf("%s - %s", openAILabelPrefix, id),
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 			Versions: []string{},
 			Supports: defaultOpenAIOpts.Supports,
-		}).(api.Action)
+		})
 	}
 	return nil
 }
@@ -165,10 +155,10 @@ func (o *OpenAI) getModels(ctx context.Context) ([]string, error) {
 }
 
 // newModel creates a model without registering it.
-func newModel(client oa.Client, name, apiModelName string, opts ai.ModelOptions) ai.Model {
+func newModel(client oa.Client, name, apiModelName string, opts genkit.ModelOptions) *genkit.Model {
 	config := &responses.ResponseNewParams{}
 
-	meta := &ai.ModelOptions{
+	meta := &genkit.ModelOptions{
 		Label:        opts.Label,
 		Supports:     opts.Supports,
 		Versions:     opts.Versions,
@@ -183,11 +173,12 @@ func newModel(client oa.Client, name, apiModelName string, opts ai.ModelOptions)
 
 	fn := func(
 		ctx context.Context,
-		input *ai.ModelRequest,
-		cb func(context.Context, *ai.ModelResponseChunk) error,
-	) (*ai.ModelResponse, error) {
+		input *genkit.ModelRequest,
+		_ responses.ResponseNewParams,
+		cb genkit.ModelStreamCallback,
+	) (*genkit.ModelResponse, error) {
 		return oai.Generate(ctx, client, targetModel, input, cb)
 	}
 
-	return ai.NewModel(api.NewName(provider, name), meta, fn)
+	return genkit.NewModel(action.NewName(provider, name), meta, fn)
 }

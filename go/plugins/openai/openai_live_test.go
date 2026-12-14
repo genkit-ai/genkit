@@ -25,9 +25,8 @@ import (
 	"github.com/openai/openai-go"
 	oresp "github.com/openai/openai-go/responses"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	openaiPlugin "github.com/firebase/genkit/go/plugins/openai"
+	openaiPlugin "genkit.dev/genkit/plugins/openai"
+	"genkit.dev/genkit/v2"
 )
 
 func TestOpenAILive(t *testing.T) {
@@ -44,15 +43,18 @@ func TestOpenAILive(t *testing.T) {
 	if baseURL, ok := os.LookupEnv("OPENAI_BASE_URL"); ok {
 		plugin.BaseURL = baseURL
 	}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	modelName := requireEnvValue("OPENAI_MODEL", "gpt-4.1")
 
 	t.Run("text generation", func(t *testing.T) {
 		m := openaiPlugin.Model(g, modelName)
-		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Say ARR exactly once and be short."))),
+		resp, err := g.Generate(ctx,
+			genkit.WithModel(m),
+			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Say ARR exactly once and be short."))),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -65,10 +67,10 @@ func TestOpenAILive(t *testing.T) {
 	t.Run("streaming", func(t *testing.T) {
 		m := openaiPlugin.Model(g, modelName)
 		streamed := ""
-		final, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("Tell me a short story about a frog."),
-			ai.WithStreaming(func(ctx context.Context, c *ai.ModelResponseChunk) error {
+		final, err := g.Generate(ctx,
+			genkit.WithModel(m),
+			genkit.WithPrompt("Tell me a short story about a frog."),
+			genkit.WithStreaming(func(ctx context.Context, c *genkit.ModelResponseChunk) error {
 				streamed += c.Text()
 				return nil
 			}),
@@ -86,16 +88,16 @@ func TestOpenAILive(t *testing.T) {
 
 	t.Run("structured output", func(t *testing.T) {
 		m := openaiPlugin.Model(g, modelName)
-		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("Which country was Napoleon emperor of?"),
-			ai.WithOutputType(outFormat{}),
+		resp, err := g.Generate(ctx,
+			genkit.WithModel(m),
+			genkit.WithPrompt("Which country was Napoleon emperor of?"),
+			genkit.WithOutputType(outFormat{}),
 		)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var ans outFormat
-		if err := resp.Output(&ans); err != nil {
+		ans, err := resp.OutputAs[outFormat]()
+		if err != nil {
 			t.Fatal(err)
 		}
 		if ans.Country == "" {
@@ -105,21 +107,20 @@ func TestOpenAILive(t *testing.T) {
 
 	t.Run("tools", func(t *testing.T) {
 		m := openaiPlugin.Model(g, modelName)
-		weatherTool := genkit.DefineTool(
-			g,
+		weatherTool := g.DefineTool(
 			"weather",
 			"Returns the weather for the given location",
-			func(ctx *ai.ToolContext, input struct {
+			func(ctx context.Context, input struct {
 				Location string `json:"location"`
 			}) (string, error) {
 				return "sunny", nil
 			},
 		)
 
-		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("What is the weather in San Francisco?"),
-			ai.WithTools(weatherTool),
+		resp, err := g.Generate(ctx,
+			genkit.WithModel(m),
+			genkit.WithPrompt("What is the weather in San Francisco?"),
+			genkit.WithTools(weatherTool),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -131,9 +132,9 @@ func TestOpenAILive(t *testing.T) {
 
 	t.Run("previous response id", func(t *testing.T) {
 		m := openaiPlugin.Model(g, modelName)
-		first, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("Reply with exactly: first"),
+		first, err := g.Generate(ctx,
+			genkit.WithModel(m),
+			genkit.WithPrompt("Reply with exactly: first"),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -152,12 +153,12 @@ func TestOpenAILive(t *testing.T) {
 			t.Skip("response id unavailable")
 		}
 
-		second, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithConfig(&oresp.ResponseNewParams{
+		second, err := g.Generate(ctx,
+			genkit.WithModel(m),
+			genkit.WithConfig(&oresp.ResponseNewParams{
 				PreviousResponseID: openai.String(req.ID),
 			}),
-			ai.WithPrompt("Now reply with exactly: second"),
+			genkit.WithPrompt("Now reply with exactly: second"),
 		)
 		if err != nil {
 			t.Fatal(err)

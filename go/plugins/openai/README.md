@@ -25,18 +25,20 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/openai"
+	"genkit.dev/genkit/plugins/openai"
+	"genkit.dev/genkit/v2"
 )
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&openai.OpenAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&openai.OpenAI{}))
+	if err != nil {
+		panic(err)
+	}
 
-	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("openai/gpt-4.1"),
-		ai.WithPrompt("Write a short sentence about artificial intelligence."),
+	resp, err := g.Generate(ctx,
+		genkit.WithModelName("openai/gpt-4.1"),
+		genkit.WithPrompt("Write a short sentence about artificial intelligence."),
 	)
 	if err != nil {
 		panic(err)
@@ -45,7 +47,7 @@ func main() {
 }
 ```
 
-Use `ai.WithConfig` with `responses.ResponseNewParams` for OpenAI-specific
+Use `genkit.WithConfig` with `responses.ResponseNewParams` for OpenAI-specific
 generation options.
 
 ## OpenAI Compatible Plugin
@@ -58,7 +60,7 @@ OpenAI-compatible Chat Completions provider, use `plugins/compat_oai/openai`.
 Unit tests do not require an API key:
 
 ```bash
-go test ./plugins/openai ./plugins/internal/openai
+cd plugins/openai && go test ./...
 ```
 
 Live tests require `OPENAI_API_KEY`:

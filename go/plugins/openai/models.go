@@ -20,21 +20,21 @@ import (
 	"context"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
+	"genkit.dev/genkit/v2"
 	oa "github.com/openai/openai-go"
 )
 
-var defaultOpenAIOpts = ai.ModelOptions{
-	Supports: &ai.ModelSupports{
+var defaultOpenAIOpts = genkit.ModelOptions{
+	Supports: &genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		ToolChoice:  true,
 		SystemRole:  true,
 		Media:       true,
-		Constrained: ai.ConstrainedSupportAll,
+		Constrained: genkit.ConstrainedSupportAll,
 	},
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // listModels returns model names that can be used for generation.

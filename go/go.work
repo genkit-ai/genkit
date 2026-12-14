@@ -12,6 +12,7 @@ use (
 	./plugins/googlegenai
 	./plugins/internal
 	./plugins/mcp
+	./plugins/openai
 	./plugins/ollama
 	./plugins/otelgenai
 	./plugins/postgresql
