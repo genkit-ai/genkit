@@ -53,6 +53,7 @@ describe('agent view command', () => {
     agentView.args = [];
     agentView.setOptionValue('json', undefined);
     agentView.setOptionValue('fields', undefined);
+    agentView.setOptionValue('full', undefined);
     agentView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
@@ -173,6 +174,47 @@ describe('agent view command', () => {
         waitForActionKeys: ['/agent/supportAgent'],
         auth: undefined,
       }
+    );
+  });
+
+  it('deduplicates metadata.agent and omits oversized schemas in default --json output', async () => {
+    const largeSchema = {
+      type: 'object',
+      properties: {
+        messages: { type: 'array', description: 'x'.repeat(5000) },
+      },
+    };
+    mockManager.listActions.mockResolvedValue({
+      '/agent/supportAgent': {
+        ...makeAgentAction(
+          'supportAgent',
+          {
+            stateManagement: 'server',
+            abortable: true,
+            stateSchema: { type: 'object' },
+          },
+          { metadata: { custom: 'value' } }
+        ),
+        inputSchema: largeSchema,
+      },
+    });
+
+    await agentView.parseAsync(['node', 'view', 'supportAgent', '--json']);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        {
+          key: '/agent/supportAgent',
+          type: 'agent',
+          name: 'supportAgent',
+          metadata: { custom: 'value' },
+          stateManagement: 'server',
+          abortable: true,
+          stateSchema: { type: 'object' },
+        },
+        undefined,
+        2
+      )
     );
   });
 });

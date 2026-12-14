@@ -18,25 +18,24 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
-  addRuntimeCommandOptions,
+  addActionViewOptions,
   formatActionDetail,
+  formatSchemaSection,
   parseRuntimeCommandArgs,
   type ActionDetailSection,
-  type RuntimeCommandOptions,
+  type ActionViewOptions,
 } from '../../utils/action-cli.js';
 import {
+  compactViewJson,
   findActionByKey,
+  omitMetadataKeys,
   resolveActionKey,
   toActionDetail,
 } from '../../utils/actions.js';
 import { extractAgentMetadata } from '../../utils/agent-metadata.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
-import {
-  addJsonOutputOption,
-  writeJsonOutput,
-  type JsonOutputOptions,
-} from '../../utils/output-format.js';
+import { writeJsonOutput } from '../../utils/output-format.js';
 import { writeStdout } from '../../utils/output.js';
 
 export const AGENT_VIEW_JSON_FIELDS = [
@@ -52,17 +51,22 @@ export const AGENT_VIEW_JSON_FIELDS = [
   'metadata',
 ] as const;
 
-export type AgentViewOptions = JsonOutputOptions & RuntimeCommandOptions;
+export type AgentViewOptions = ActionViewOptions;
+
+const AGENT_VIEW_SCHEMA_FIELDS = [
+  'stateSchema',
+  'inputSchema',
+  'outputSchema',
+  'metadata',
+] as const;
 
 /** Command to inspect a registered agent's metadata, capabilities, and state schema. */
-export const agentView = addRuntimeCommandOptions(
-  addJsonOutputOption(
-    new Command('view')
-      .usage('[flags] <name> [-- <command...>]')
-      .description('View metadata and state schema for a registered agent')
-      .argument('<name>', 'Name of the agent to inspect'),
-    AGENT_VIEW_JSON_FIELDS
-  )
+export const agentView = addActionViewOptions(
+  new Command('view')
+    .usage('[flags] <name> [-- <command...>]')
+    .description('View metadata and state schema for a registered agent')
+    .argument('<name>', 'Name of the agent to inspect'),
+  AGENT_VIEW_JSON_FIELDS
 )
   .addHelpText(
     'after',
@@ -92,19 +96,31 @@ export const agentView = addRuntimeCommandOptions(
 
         const detail = toActionDetail(action);
         const meta = extractAgentMetadata(action);
+        const remainingMetadata = omitMetadataKeys(detail.metadata, ['agent']);
+        const displayDetail = {
+          ...detail,
+          metadata: remainingMetadata,
+        };
+        if (remainingMetadata === undefined) {
+          delete displayDetail.metadata;
+        }
 
         if (options.json) {
           writeJsonOutput(
-            {
-              ...detail,
-              ...(meta.stateManagement
-                ? { stateManagement: meta.stateManagement }
-                : {}),
-              ...(meta.abortable !== undefined
-                ? { abortable: meta.abortable }
-                : {}),
-              ...(meta.stateSchema ? { stateSchema: meta.stateSchema } : {}),
-            },
+            compactViewJson(
+              {
+                ...displayDetail,
+                ...(meta.stateManagement
+                  ? { stateManagement: meta.stateManagement }
+                  : {}),
+                ...(meta.abortable !== undefined
+                  ? { abortable: meta.abortable }
+                  : {}),
+                ...(meta.stateSchema ? { stateSchema: meta.stateSchema } : {}),
+              },
+              AGENT_VIEW_SCHEMA_FIELDS,
+              options
+            ),
             options
           );
           return;
@@ -121,27 +137,21 @@ export const agentView = addRuntimeCommandOptions(
           });
         }
         if (meta.stateSchema) {
-          extraSections.push({
-            label: 'State Schema',
-            value: JSON.stringify(meta.stateSchema, undefined, 2),
-            multiline: true,
-          });
+          extraSections.push(
+            formatSchemaSection(
+              'State Schema',
+              'stateSchema',
+              meta.stateSchema,
+              { full: options.full }
+            )
+          );
         }
 
-        const remainingMetadata = detail.metadata
-          ? Object.fromEntries(
-              Object.entries(detail.metadata).filter(([k]) => k !== 'agent')
-            )
-          : undefined;
-        const displayDetail = {
-          ...detail,
-          metadata:
-            remainingMetadata && Object.keys(remainingMetadata).length > 0
-              ? remainingMetadata
-              : undefined,
-        };
-
-        writeStdout(formatActionDetail(displayDetail, extraSections));
+        writeStdout(
+          formatActionDetail(displayDetail, extraSections, {
+            full: options.full,
+          })
+        );
       },
       {
         runtimeCommand,

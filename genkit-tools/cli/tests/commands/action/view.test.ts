@@ -53,6 +53,7 @@ describe('action view command', () => {
     actionView.args = [];
     actionView.setOptionValue('json', undefined);
     actionView.setOptionValue('fields', undefined);
+    actionView.setOptionValue('full', undefined);
     actionView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
@@ -226,5 +227,66 @@ describe('action view command', () => {
       ])
     ).rejects.toThrow(/Unknown JSON field: unknownField/);
     expect(runWithManager).not.toHaveBeenCalled();
+  });
+
+  it('omits oversized schemas by default and includes them with --full or explicit --fields', async () => {
+    const largeSchema = {
+      type: 'object',
+      properties: {
+        messages: { type: 'array', description: 'x'.repeat(5000) },
+      },
+    };
+    mockManager.listActions.mockResolvedValue({
+      '/model/demo': makeAction({
+        key: '/model/demo',
+        name: 'demo',
+        inputSchema: largeSchema,
+      }),
+    });
+
+    await actionView.parseAsync(['node', 'view', '/model/demo', '--json']);
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        { key: '/model/demo', type: 'model', name: 'demo' },
+        undefined,
+        2
+      )
+    );
+  });
+
+  it('includes oversized schemas when --full is passed', async () => {
+    const largeSchema = {
+      type: 'object',
+      properties: {
+        messages: { type: 'array', description: 'x'.repeat(5000) },
+      },
+    };
+    mockManager.listActions.mockResolvedValue({
+      '/model/demo': makeAction({
+        key: '/model/demo',
+        name: 'demo',
+        inputSchema: largeSchema,
+      }),
+    });
+
+    await actionView.parseAsync([
+      'node',
+      'view',
+      '/model/demo',
+      '--json',
+      '--full',
+    ]);
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        {
+          key: '/model/demo',
+          type: 'model',
+          name: 'demo',
+          inputSchema: largeSchema,
+        },
+        undefined,
+        2
+      )
+    );
   });
 });

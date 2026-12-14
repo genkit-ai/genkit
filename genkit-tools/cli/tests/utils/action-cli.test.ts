@@ -122,6 +122,34 @@ describe('action-cli', () => {
         ].join('\n')
       );
     });
+
+    it('summarizes oversized schemas by default and prints them in full when full=true', () => {
+      const largeSchema = {
+        type: 'object',
+        properties: {
+          messages: { type: 'array', description: 'x'.repeat(200) },
+        },
+      };
+      const detail = {
+        key: '/model/demo',
+        type: 'model',
+        name: 'demo',
+        inputSchema: largeSchema,
+      };
+
+      const compact = formatActionDetail(detail, [], { maxSchemaBytes: 100 });
+      expect(compact).toContain(
+        '<omitted: 0.3 KB — properties: messages; use --full or --json --fields inputSchema>'
+      );
+      expect(compact).not.toContain('x'.repeat(50));
+
+      const full = formatActionDetail(detail, [], {
+        full: true,
+        maxSchemaBytes: 100,
+      });
+      expect(full).toContain('x'.repeat(50));
+      expect(full).not.toContain('<omitted:');
+    });
   });
 
   describe('parseRuntimeCommandArgs', () => {

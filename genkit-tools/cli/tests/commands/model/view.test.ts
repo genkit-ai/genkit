@@ -54,6 +54,7 @@ describe('model view command', () => {
     modelView.args = [];
     modelView.setOptionValue('json', undefined);
     modelView.setOptionValue('fields', undefined);
+    modelView.setOptionValue('full', undefined);
     modelView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
@@ -284,6 +285,52 @@ describe('model view command', () => {
         ],
         auth: undefined,
       }
+    );
+  });
+
+  it('deduplicates metadata.model and omits oversized schemas in default --json output', async () => {
+    const largeSchema = {
+      type: 'object',
+      properties: {
+        messages: { type: 'array', description: 'x'.repeat(5000) },
+      },
+    };
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': {
+        ...makeModelAction(
+          'googleai/gemini-4-hydrogen',
+          {
+            label: 'Gemini 4 Hydrogen',
+            supports: { multiturn: true },
+            customOptions: { type: 'object' },
+          },
+          { metadata: { custom: 'value' } }
+        ),
+        inputSchema: largeSchema,
+      },
+    });
+
+    await modelView.parseAsync([
+      'node',
+      'view',
+      'googleai/gemini-4-hydrogen',
+      '--json',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        {
+          key: '/model/googleai/gemini-4-hydrogen',
+          type: 'model',
+          name: 'googleai/gemini-4-hydrogen',
+          metadata: { custom: 'value' },
+          label: 'Gemini 4 Hydrogen',
+          supports: { multiturn: true },
+          configSchema: { type: 'object' },
+        },
+        undefined,
+        2
+      )
     );
   });
 });
