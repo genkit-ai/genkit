@@ -61,18 +61,19 @@ export function parseTransport(
   });
 }
 
-const OPENAI_HOSTS: ReadonlySet<string> = new Set([
-  'api.openai.com',
-  'eu.api.openai.com',
-  'us.api.openai.com',
-]);
-
-/** Whether an OpenAI client base URL points at OpenAI's own API host. */
+/**
+ * Whether an OpenAI client base URL points at OpenAI's own API host:
+ * `api.openai.com` or a regional `*.api.openai.com` host, over HTTPS on the
+ * default port.
+ */
 export function isOpenAIHost(baseURL: string): boolean {
   try {
     const url = new URL(baseURL);
+    const host = url.hostname;
     return (
-      url.protocol === 'https:' && !url.port && OPENAI_HOSTS.has(url.hostname)
+      url.protocol === 'https:' &&
+      !url.port &&
+      (host === 'api.openai.com' || host.endsWith('.api.openai.com'))
     );
   } catch {
     return false;
