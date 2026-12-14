@@ -695,8 +695,8 @@ if err != nil {
     log.Fatal(err)
 }
 
-// Poll for completion
-op, err = g.CheckOperation(ctx, op)
+// Wait for completion (or poll manually with g.CheckOperation)
+op, err = g.WaitOperation(ctx, op, genkit.WithWaitTimeout(10*time.Minute))
 ```
 
 #### Image-to-Video

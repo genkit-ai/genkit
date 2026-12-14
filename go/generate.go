@@ -500,6 +500,12 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 	ctx = withGenkit(ctx, g)
 	ctx = withoutToolCall(ctx)
 
+	// Reject streaming + background before any resolution so an invalid
+	// combination fails fast whether or not the model exists.
+	if opts.Background && cb != nil {
+		return nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: background generation does not support streaming")
+	}
+
 	if opts.Model == "" {
 		if defaultModel, ok := g.reg.lookupValue(base.DefaultModelKey).(ModelArg); ok && !base.IsNil(defaultModel) && defaultModel.Name() != "" {
 			opts.Model = defaultModel.Name()
@@ -516,9 +522,9 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 		}
 	}
 
-	m, bm := resolveModel(g, opts.Model, model)
-	if m == nil && bm == nil {
-		return nil, status.Errorf(ErrModelNotFound, "GenerateWithRequest: model %q not found", opts.Model)
+	m, bm, err := resolveModel(g, opts.Model, model, opts.Background)
+	if err != nil {
+		return nil, err
 	}
 
 	useRefs := opts.Use
@@ -619,8 +625,14 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 
 		// Native constrained output is enabled only when the user has
 		// requested it, the model supports it, and there's a JSON schema.
+		var modelDesc action.Desc
+		if bm != nil {
+			modelDesc = bm.Desc()
+		} else if m != nil {
+			modelDesc = m.Desc()
+		}
 		outputCfg.Constrained = opts.Output.JSONSchema != nil &&
-			opts.Output.Constrained && outputCfg.Constrained && m.supportsConstrained(len(toolDefs) > 0)
+			opts.Output.Constrained && outputCfg.Constrained && descSupportsConstrained(modelDesc, len(toolDefs) > 0)
 
 		// Add schema instructions to prompt when not using native constraints.
 		// Under a native constraint only the json format goes without its
@@ -657,9 +669,6 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 
 	var fn modelFunc
 	if bm != nil {
-		if cb != nil {
-			logger.Warn(ctx, "background model does not support streaming, ignoring stream callback", "model", bm.Name())
-		}
 		fn = bareToolNames()(backgroundModelToModelFn(bm.Start))
 	} else {
 		fn = fillRequest()(bareToolNames()(m.Generate))
@@ -826,8 +835,9 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 		// Ensure all tool requests have unique refs for matching during resume.
 		ensureToolRequestRefs(resp.Message)
 
-		// If this is a long-running operation response, return it immediately without further processing
-		if bm != nil && resp.Operation != nil {
+		// Background start actions return an operation rather than a finished
+		// message: skip the tool loop and output schema validation.
+		if opts.Background {
 			return resp, nil
 		}
 
@@ -942,6 +952,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 		"format", outputCfg.Format,
 		"constrained", outputCfg.Constrained,
 		"streaming", cb != nil,
+		"background", opts.Background,
 	}
 	if len(mws) > 0 {
 		resolvedArgs = append(resolvedArgs, "middleware", middlewareNames(mws))
@@ -1302,6 +1313,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *T
 // Model and Configuration:
 //   - [WithModel]: Specify the model (accepts a [Model], [BackgroundModel], or [ModelRef])
 //   - [WithModelName]: Specify model by name (e.g. "googleai/gemini-flash-latest")
+//   - [WithBackground]: Resolve the model as a [BackgroundModel] and start a background operation
 //   - [WithConfig]: Set provider-specific generation parameters
 //
 // Prompting (nothing is templated here; use [Genkit.DefinePrompt] for templates and
@@ -1372,6 +1384,10 @@ func (g *Genkit) Generate(ctx context.Context, opts ...GenerateOption) (*ModelRe
 			continue
 		}
 		opt.applyGenerate(genOpts)
+	}
+
+	if genOpts.Background && genOpts.Stream != nil {
+		return nil, status.Errorf(status.ErrInvalidArgument, "Generate: background generation does not support streaming")
 	}
 
 	if genOpts.OutputSchema != nil {
@@ -1454,6 +1470,7 @@ func (g *Genkit) Generate(ctx context.Context, opts ...GenerateOption) (*ModelRe
 
 	actionOpts := &GenerateActionRequest{
 		Model:              modelName,
+		Background:         genOpts.Background,
 		Messages:           messages,
 		Tools:              toolNames,
 		Resources:          resourceNames,
@@ -1800,32 +1817,46 @@ func (m *Model) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamC
 	return m.action.Run(ctx, req, cb)
 }
 
-// resolveModel returns the model or background model that serves name. arg is
-// used as is when it is a model value, so a model made with [NewModel]
-// runs without being registered, and in preference to a registered model of
-// the same name; any other arg (a [ModelRef], a nil model value, or none) is
-// resolved by name.
-func resolveModel(g *Genkit, name string, arg ModelArg) (*Model, *BackgroundModel) {
+// resolveModel returns the model or background model that serves name for the
+// requested mode. Exactly one of regular or background is resolved: the same
+// model name may be registered as both, and background chooses between them.
+// A direct *Model or *BackgroundModel value must match background, or it is
+// rejected with [status.ErrInvalidArgument].
+func resolveModel(g *Genkit, name string, arg ModelArg, background bool) (*Model, *BackgroundModel, error) {
 	switch v := arg.(type) {
 	case *Model:
 		if v != nil {
-			return v, nil
+			if background {
+				return nil, nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: model %q is not a background model; drop WithBackground to call it", v.Name())
+			}
+			return v, nil, nil
 		}
 	case *BackgroundModel:
 		if v != nil {
-			return nil, v
+			if !background {
+				return nil, nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: model %q is a background model; pass WithBackground or use GenerateOperation to call it", v.Name())
+			}
+			return nil, v, nil
 		}
 	}
-	return g.LookupModel(name), g.LookupBackgroundModel(name)
+	if background {
+		bm := g.LookupBackgroundModel(name)
+		if bm == nil {
+			return nil, nil, status.Errorf(ErrModelNotFound, "GenerateWithRequest: background model %q not found; if it is a regular model, drop WithBackground", name)
+		}
+		return nil, bm, nil
+	}
+	m := g.LookupModel(name)
+	if m == nil {
+		return nil, nil, status.Errorf(ErrModelNotFound, "GenerateWithRequest: model %q not found; if it is a background model, pass WithBackground or use GenerateOperation", name)
+	}
+	return m, nil, nil
 }
 
-// supportsConstrained returns whether the model supports constrained output.
-func (m *Model) supportsConstrained(hasTools bool) bool {
-	if m == nil {
-		return false
-	}
-
-	metadata := m.Desc().Metadata
+// descSupportsConstrained returns whether the model described by desc supports
+// constrained output.
+func descSupportsConstrained(desc action.Desc, hasTools bool) bool {
+	metadata := desc.Metadata
 	if metadata == nil {
 		return false
 	}

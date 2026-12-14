@@ -117,8 +117,8 @@ func TestBackgroundActionLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Start error: %v", err)
 		}
-		if _, err := ba.Cancel(context.Background(), op); err == nil {
-			t.Error("expected error for unsupported cancel, got nil")
+		if _, err := ba.Cancel(context.Background(), op); !errors.Is(err, status.ErrUnimplemented) {
+			t.Errorf("Cancel() error = %v, want %v", err, status.ErrUnimplemented)
 		}
 	})
 	t.Run("nil operation return does not panic", func(t *testing.T) {
@@ -193,6 +193,79 @@ func TestCheckOperation(t *testing.T) {
 		wrongOut := &action.Operation[int]{ID: op.ID, Action: ba.Desc().Key}
 		if _, err := r.CheckOperation(context.Background(), wrongOut); !errors.Is(err, status.ErrInvalidArgument) {
 			t.Errorf("CheckOperation(mismatched output type) error = %v, want %v", err, status.ErrInvalidArgument)
+		}
+	})
+}
+
+func TestCancelOperation(t *testing.T) {
+	r := genkit.MustInit(context.Background())
+	ba := defineBackgroundAction(r, "test/cancelop", action.TypeCustom, nil,
+		func(ctx context.Context, input string) (*action.Operation[string], error) {
+			return &action.Operation[string]{ID: "cancel-op", Metadata: map[string]any{}}, nil
+		},
+		func(ctx context.Context, op *action.Operation[string]) (*action.Operation[string], error) {
+			return op, nil
+		},
+		func(ctx context.Context, op *action.Operation[string]) (*action.Operation[string], error) {
+			return &action.Operation[string]{ID: op.ID, Done: true, Output: "cancelled", Metadata: map[string]any{"cancelled": true}}, nil
+		},
+	)
+	noCancel := defineBackgroundAction(r, "test/nocancelop", action.TypeCustom, nil,
+		func(ctx context.Context, input string) (*action.Operation[string], error) {
+			return &action.Operation[string]{ID: "nocancel-op", Metadata: map[string]any{}}, nil
+		},
+		func(ctx context.Context, op *action.Operation[string]) (*action.Operation[string], error) {
+			return op, nil
+		},
+		nil,
+	)
+	nonBg := action.New(action.TypeCustom, "test/plain-cancel", nil, func(ctx context.Context, in string) (string, error) {
+		return in, nil
+	})
+	r.RegisterActions(nonBg)
+
+	op, err := ba.Start(context.Background(), "input")
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+	cancelled, err := r.CancelOperation(context.Background(), op)
+	if err != nil {
+		t.Fatalf("CancelOperation error: %v", err)
+	}
+	if !cancelled.Done || cancelled.Output != "cancelled" {
+		t.Errorf("unexpected cancelled op: %+v", cancelled)
+	}
+
+	t.Run("unsupported cancel returns UNIMPLEMENTED", func(t *testing.T) {
+		ncOp, err := noCancel.Start(context.Background(), "input")
+		if err != nil {
+			t.Fatalf("Start error: %v", err)
+		}
+		if _, err := r.CancelOperation(context.Background(), ncOp); !errors.Is(err, status.ErrUnimplemented) {
+			t.Errorf("CancelOperation(no cancel) error = %v, want %v", err, status.ErrUnimplemented)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		op   *action.Operation[string]
+	}{
+		{"nil operation", nil},
+		{"empty action", &action.Operation[string]{ID: "op-1"}},
+		{"unknown action", &action.Operation[string]{ID: "op-1", Action: action.KeyFromName(action.TypeCustom, "test/nonexistent")}},
+		{"non-background action", &action.Operation[string]{ID: "op-1", Action: nonBg.Desc().Key}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := r.CancelOperation(context.Background(), tc.op); !errors.Is(err, status.ErrInvalidArgument) {
+				t.Errorf("CancelOperation(%s) error = %v, want %v", tc.name, err, status.ErrInvalidArgument)
+			}
+		})
+	}
+
+	t.Run("mismatched output type", func(t *testing.T) {
+		wrongOut := &action.Operation[int]{ID: op.ID, Action: ba.Desc().Key}
+		if _, err := r.CancelOperation(context.Background(), wrongOut); !errors.Is(err, status.ErrInvalidArgument) {
+			t.Errorf("CancelOperation(mismatched output type) error = %v, want %v", err, status.ErrInvalidArgument)
 		}
 	})
 }

@@ -19,6 +19,7 @@ package genkit
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/internal/base"
@@ -87,7 +88,7 @@ func (b *BackgroundModel) Check(ctx context.Context, op *ModelOperation) (*Model
 	return b.action.Check(ctx, op)
 }
 
-// Cancel cancels a running background operation. It fails with UNAVAILABLE if
+// Cancel cancels a running background operation. It fails with UNIMPLEMENTED if
 // the model does not support cancellation; see
 // [BackgroundModel.SupportsCancel].
 func (b *BackgroundModel) Cancel(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
@@ -242,10 +243,13 @@ func NewBackgroundModel[Config any](
 }
 
 // GenerateOperation starts a long-running background model generation using
-// [GenerateOption] arguments and returns a [ModelOperation]. Poll the returned
-// operation with [Genkit.CheckOperation] until Done is true.
+// [GenerateOption] arguments and returns a [ModelOperation]. It is shorthand
+// for [Genkit.Generate] with [WithBackground], extracting the returned
+// operation. Poll it with [Genkit.CheckOperation], wait for completion with
+// [Genkit.WaitOperation], or request cancellation with [Genkit.CancelOperation].
 //
-// GenerateOperation accepts the same options as [Genkit.Generate].
+// GenerateOperation accepts the same options as [Genkit.Generate], except
+// [WithStreaming], which fails with [status.ErrInvalidArgument].
 //
 // Example:
 //
@@ -256,19 +260,14 @@ func NewBackgroundModel[Config any](
 //	if err != nil {
 //		log.Fatal(err)
 //	}
-//	for !op.Done {
-//		time.Sleep(5 * time.Second)
-//		op, err = g.CheckOperation(ctx, op)
-//		if err != nil {
-//			log.Fatal(err)
-//		}
-//	}
-//	if op.Error != nil {
-//		log.Fatal(op.Error)
+//	op, err = g.WaitOperation(ctx, op, genkit.WithWaitTimeout(10*time.Minute))
+//	if err != nil {
+//		log.Fatal(err)
 //	}
 //	fmt.Println(op.Output.Media())
 func (g *Genkit) GenerateOperation(ctx context.Context, opts ...GenerateOption) (*ModelOperation, error) {
-	resp, err := g.Generate(ctx, opts...)
+	allOpts := append(slices.Clone(opts), WithBackground())
+	resp, err := g.Generate(ctx, allOpts...)
 	if err != nil {
 		return nil, err
 	}

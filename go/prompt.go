@@ -562,6 +562,10 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 		actionOpts.FailOnToolError = *execOpts.FailOnToolError
 	}
 
+	if execOpts.Background {
+		actionOpts.Background = true
+	}
+
 	// Render reports the prompt's tools by name. Where the prompt was
 	// defined in this process, use the tool values it was defined with, so
 	// that an unregistered tool or a toolset still resolves; a prompt
@@ -909,6 +913,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 
 	return &GenerateActionRequest{
 		Model:              modelName,
+		Background:         p.opts.Background,
 		Config:             config,
 		ToolChoice:         p.opts.ToolChoice,
 		MaxTurns:           intVal(p.opts.MaxTurns),

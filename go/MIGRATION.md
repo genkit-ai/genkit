@@ -74,7 +74,8 @@ rather than package-level functions.
   - Generation and embedding: `g.Generate`, `g.GenerateText`,
     `g.GenerateData[Out]`, `g.GenerateStream`, `g.GenerateDataStream[Out]`,
     `g.GenerateWithRequest`, `g.GenerateOperation`, `g.CheckOperation[Out]`
-    (infers `Out` from `op`; replaces `CheckModelOperation`), `g.Embed`.
+    (infers `Out` from `op`; replaces `CheckModelOperation`),
+    `g.CancelOperation[Out]`, `g.WaitOperation[Out]`, `g.Embed`.
   - Action definition (`Define*` creates and registers an action and returns
     its handle): `g.DefineFlow`, `g.DefineStreamingFlow`, `g.DefineTool`,
     `g.DefineResumableTool`, `g.DefineModel`, `g.DefineBackgroundModel`,
@@ -1107,6 +1108,21 @@ joke := ai.OutputFrom[Joke](resp)
 // v2
 joke, err := resp.OutputAs[Joke]()
 ```
+
+## Explicit background mode and operation lifecycle
+
+Background models are no longer resolved implicitly by `g.Generate`. Pass
+`genkit.WithBackground()` (or call `g.GenerateOperation`, which sets it) to
+resolve a background model; `g.Generate` without `WithBackground()` resolves
+regular models only, so a model ID can be registered as both. Streaming with
+background mode fails fast with `status.ErrInvalidArgument`.
+
+`g.CancelOperation` cancels a background operation (returning
+`status.ErrUnimplemented` when the background action does not support
+cancellation), and `g.WaitOperation` polls until completion with configurable
+polling interval (`WithPollInterval`), timeout (`WithWaitTimeout`), context
+cancellation, and transient-error retries (`WithWaitRetry`,
+`WithoutWaitRetry`).
 
 ## Operation errors are `*status.Error`
 

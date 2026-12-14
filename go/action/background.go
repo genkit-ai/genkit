@@ -83,11 +83,11 @@ func (b *Background[In, Out]) Check(ctx context.Context, op *Operation[Out]) (*O
 	return b.check.Run(ctx, op, nil)
 }
 
-// Cancel attempts to cancel a background operation. It returns an error if the
-// background action does not support cancellation.
+// Cancel attempts to cancel a background operation. It returns an error with
+// status UNIMPLEMENTED if the background action does not support cancellation.
 func (b *Background[In, Out]) Cancel(ctx context.Context, op *Operation[Out]) (*Operation[Out], error) {
 	if !b.SupportsCancel() {
-		return nil, status.Errorf(status.ErrUnavailable, "action %q does not support canceling operations", b.Name())
+		return nil, status.Errorf(status.ErrUnimplemented, "action %q does not support canceling operations", b.Name())
 	}
 
 	return b.cancel.Run(ctx, op, nil)
