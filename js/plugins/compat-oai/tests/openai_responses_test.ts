@@ -752,10 +752,12 @@ describe('openAI plugin with Responses-only models', () => {
     const { fetch, requests } = fakeFetch();
     const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
     await expect(
-      ai.generate({
-        model: openAI.model('o3-pro'),
-        prompt: [{ media: { url: 'data:audio/wav;base64,QUJD' } }],
-      })
+      ai
+        .generate({
+          model: openAI.model('o3-pro'),
+          prompt: [{ media: { url: 'data:audio/wav;base64,QUJD' } }],
+        })
+        .then((r) => r.throwIfError())
     ).rejects.toMatchObject({ status: 'INVALID_ARGUMENT' });
     expect(requests).toEqual([]);
   });
@@ -851,11 +853,13 @@ describe('openAI plugin with Responses-only models', () => {
     const { fetch, requests } = fakeFetch();
     const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
     await expect(
-      ai.generate({
-        model: 'openai/o3-pro',
-        prompt: 'hi',
-        config: { transport: 'Responses' },
-      })
+      ai
+        .generate({
+          model: 'openai/o3-pro',
+          prompt: 'hi',
+          config: { transport: 'Responses' },
+        })
+        .then((r) => r.throwIfError())
     ).rejects.toThrow(expect.objectContaining({ status: 'INVALID_ARGUMENT' }));
     expect(requests).toEqual([]);
   });
@@ -927,7 +931,9 @@ describe('openAI plugin with Responses-only models', () => {
       );
     const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
     await expect(
-      ai.generate({ model: openAI.model('o3-pro'), prompt: 'hi' })
+      ai
+        .generate({ model: openAI.model('o3-pro'), prompt: 'hi' })
+        .then((r) => r.throwIfError())
     ).rejects.toThrow(expect.objectContaining({ status: 'INVALID_ARGUMENT' }));
   });
 });
@@ -951,11 +957,13 @@ describe('Chat Completions transport key', () => {
       const { fetch, requests } = fakeFetch();
       const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
       await expect(
-        ai.generate({
-          model: openAI.model('gpt-5'),
-          prompt: 'hi',
-          config: { transport } as Record<string, unknown>,
-        })
+        ai
+          .generate({
+            model: openAI.model('gpt-5'),
+            prompt: 'hi',
+            config: { transport } as Record<string, unknown>,
+          })
+          .then((r) => r.throwIfError())
       ).rejects.toThrow(
         expect.objectContaining({ status: 'INVALID_ARGUMENT' })
       );
