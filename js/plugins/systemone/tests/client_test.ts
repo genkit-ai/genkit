@@ -206,6 +206,23 @@ describe('client', () => {
     server.failures = [];
   });
 
+  it('sends nothing when the caller has already given up', async () => {
+    let calls = 0;
+    const c = new Client({
+      fetch: async () => {
+        calls++;
+        return new Response('{}');
+      },
+      baseUrl: 'http://unused',
+      endpoint: { name: 'test', path: '', modelsPath: '' },
+    });
+    await assert.rejects(
+      c.decide('jev', request, { signal: AbortSignal.abort() }),
+      (e: GenkitError) => e.status === 'CANCELLED'
+    );
+    assert.strictEqual(calls, 0);
+  });
+
   it('fails once on a body past 8 MiB', async () => {
     let calls = 0;
     const big = new Client({

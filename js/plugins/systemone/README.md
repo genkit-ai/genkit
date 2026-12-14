@@ -62,11 +62,13 @@ const Triage = z.object({
 
 const ai = genkit({ plugins: [systemOne.typeSafe()] }); // TYPESAFE_API_KEY
 
-const { output } = await ai.generate({
-  model: 'typesafe/jev-1.13.0',
-  prompt: ticket,
-  output: { schema: Triage },
-}).then((r) => r.throwIfError());
+const { output } = await ai
+  .generate({
+    model: 'typesafe/jev-1.13.0',
+    prompt: ticket,
+    output: { schema: Triage },
+  })
+  .then((r) => r.throwIfError());
 if ((output!.department.confidence ?? 0) < 0.6) {
   // the caller owns thresholds
   return escalate(ticket);
@@ -92,12 +94,12 @@ token counters.
 
 ## Question types
 
-| Field                  | Question                                       | Answer fields                                                                   |
-| ---------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- |
-| `choice(criteria)`     | pick one of the keys of `criteria`             | `choice`, `probabilities` per option, `confidence`                              |
-| `score(levels)`        | rate on `levels`, lowest first                 | `score` (expected level, fractional), `probabilities`, `confidence`, `legend`   |
-| `noul()`               | is this true?                                  | `noul`, the probability; near 0.5 means "could not tell"                        |
-| `noul({ yes, no })`    | is this true, where `yes` and `no` say what each side means | as `noul()`                                                        |
+| Field               | Question                                                    | Answer fields                                                                 |
+| ------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `choice(criteria)`  | pick one of the keys of `criteria`                          | `choice`, `probabilities` per option, `confidence`                            |
+| `score(levels)`     | rate on `levels`, lowest first                              | `score` (expected level, fractional), `probabilities`, `confidence`, `legend` |
+| `noul()`            | is this true?                                               | `noul`, the probability; near 0.5 means "could not tell"                      |
+| `noul({ yes, no })` | is this true, where `yes` and `no` say what each side means | as `noul()`                                                                   |
 
 `ranked(answer)` lists a choice's options from most to least likely, and
 `margin(answer)` is the probability gap between the top two, which is how
@@ -147,12 +149,17 @@ enum values are the options of one choice question, the system message is the
 question, and the output is the option.
 
 ```ts
-const { output: team } = await ai.generate({
-  model: 'typesafe/jev-1.13.0',
-  system: 'Which team should handle this ticket?',
-  prompt: ticket,
-  output: { format: 'enum', schema: z.enum(['billing', 'technical', 'sales']) },
-}).then((r) => r.throwIfError());
+const { output: team } = await ai
+  .generate({
+    model: 'typesafe/jev-1.13.0',
+    system: 'Which team should handle this ticket?',
+    prompt: ticket,
+    output: {
+      format: 'enum',
+      schema: z.enum(['billing', 'technical', 'sales']),
+    },
+  })
+  .then((r) => r.throwIfError());
 ```
 
 What the enum format does not give is criteria per option or a probability per
@@ -169,25 +176,30 @@ them into the output schema, and the answers come back as a record of
 ```ts
 import { systemOne, type Answer } from '@genkit-ai/systemone';
 
-const response = await ai.generate({
-  model: 'typesafe/jev-1.13.0',
-  prompt: request,
-  output: {
-    jsonSchema: systemOne.schema({
-      tool: {
-        type: 'choice',
-        instructions: 'Which tool serves the request?',
-        options: tools.map((t) => ({ name: t.name, criteria: t.description })),
-      },
-      personal: {
-        type: 'noul',
-        instructions: "Does the request involve the user's own data?",
-        yes: "Names the user's files, mail, or calendar",
-        no: 'Asks about the world at large',
-      },
-    }),
-  },
-}).then((r) => r.throwIfError());
+const response = await ai
+  .generate({
+    model: 'typesafe/jev-1.13.0',
+    prompt: request,
+    output: {
+      jsonSchema: systemOne.schema({
+        tool: {
+          type: 'choice',
+          instructions: 'Which tool serves the request?',
+          options: tools.map((t) => ({
+            name: t.name,
+            criteria: t.description,
+          })),
+        },
+        personal: {
+          type: 'noul',
+          instructions: "Does the request involve the user's own data?",
+          yes: "Names the user's files, mail, or calendar",
+          no: 'Asks about the world at large',
+        },
+      }),
+    },
+  })
+  .then((r) => r.throwIfError());
 const { tool } = response.output as Record<string, Answer>;
 if ((tool.confidence ?? 0) >= 0.8) {
   return run(tool.choice!);
@@ -281,12 +293,12 @@ Models are named by the server they are reached through: the plugin's
 `provider`, then the ID the server uses, so a model a server adds later works
 on the day it ships.
 
-| Constructor                       | Models                                                                                                                                                                 | Key                    | Notes                                                                                                                       |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `systemOne.typeSafe()`            | `typesafe/jev-1.13.0`, `typesafe/jev-latest`                                                                                                                           | `TYPESAFE_API_KEY`     | `TYPESAFE_BASE_URL` is read too; lists models; text only                                                                    |
-| `systemOne.openRouter()`          | `openrouter-decisions/liquid/d1`, `openrouter-decisions/typesafe/jev-1.13`, `openrouter-decisions/~typesafe/jev-latest`                                                | `OPENROUTER_API_KEY`   | alpha Decisions API; lists OpenRouter's decision models; cost in `usage.custom.cost`; text only                            |
-| `systemOne.ollama()`              | `ollama-decisions/clef`                                                                                                                                                | none needed; an `apiKey`, if given, is sent as a bearer token (for a proxy) | `http://localhost:11434` unless `baseUrl` is set; images as raw base64; a request needs text                               |
-| `systemOne.workersAI(accountId)`  | `cloudflare-decisions/@cf/cloudflare/clef`, `cloudflare-decisions/@cf/cloudflare/clef-flash`, `cloudflare-decisions/@cf/cloudflare/clef-omni`, `cloudflare-decisions/typesafe/jev` | `CLOUDFLARE_API_TOKEN` | `CLOUDFLARE_ACCOUNT_ID` when `accountId` is unset; Clef models read images, Clef-omni audio and video too; a long state is truncated; no versions to pin |
+| Constructor                      | Models                                                                                                                                                                             | Key                                                                         | Notes                                                                                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `systemOne.typeSafe()`           | `typesafe/jev-1.13.0`, `typesafe/jev-latest`                                                                                                                                       | `TYPESAFE_API_KEY`                                                          | `TYPESAFE_BASE_URL` is read too; lists models; text only                                                                                                 |
+| `systemOne.openRouter()`         | `openrouter-decisions/liquid/d1`, `openrouter-decisions/typesafe/jev-1.13`, `openrouter-decisions/~typesafe/jev-latest`                                                            | `OPENROUTER_API_KEY`                                                        | alpha Decisions API; lists OpenRouter's decision models; cost in `usage.custom.cost`; text only                                                          |
+| `systemOne.ollama()`             | `ollama-decisions/clef`                                                                                                                                                            | none needed; an `apiKey`, if given, is sent as a bearer token (for a proxy) | `http://localhost:11434` unless `baseUrl` is set; images as raw base64; a request needs text                                                             |
+| `systemOne.workersAI(accountId)` | `cloudflare-decisions/@cf/cloudflare/clef`, `cloudflare-decisions/@cf/cloudflare/clef-flash`, `cloudflare-decisions/@cf/cloudflare/clef-omni`, `cloudflare-decisions/typesafe/jev` | `CLOUDFLARE_API_TOKEN`                                                      | `CLOUDFLARE_ACCOUNT_ID` when `accountId` is unset; Clef models read images, Clef-omni audio and video too; a long state is truncated; no versions to pin |
 
 A gateway serves several vendors' models under one key, so one plugin reaches
 all of them. OpenRouter's is named `openrouter-decisions` so that a plugin for

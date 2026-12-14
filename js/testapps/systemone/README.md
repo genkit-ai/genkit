@@ -13,14 +13,14 @@ the answer is yes.
 
 ## Flows
 
-| Flow | What it shows |
-| ---- | ------------- |
-| `triageFlow` | Three questions about one ticket in a single call, routed in code behind a confidence gate |
-| `triagePromptFlow` | The same decision from a prompt file (`prompts/triage.prompt`) that renders the state as JSON |
-| `screenFlow` | A yes/no battery over a message, reduced to pass, review, or block |
-| `rankFlow` | Scores every passage of a shortlist against a query, one call per passage, and orders them |
-| `teamFlow` | The built-in `enum` output format: the system message is the question, the values are the options |
-| `toolFlow` | A choice whose options (the tools on hand) are only known at run time |
+| Flow               | What it shows                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| `triageFlow`       | Three questions about one ticket in a single call, routed in code behind a confidence gate        |
+| `triagePromptFlow` | The same decision from a prompt file (`prompts/triage.prompt`) that renders the state as JSON     |
+| `screenFlow`       | A yes/no battery over a message, reduced to pass, review, or block                                |
+| `rankFlow`         | Scores every passage of a shortlist against a query, one call per passage, and orders them        |
+| `teamFlow`         | The built-in `enum` output format: the system message is the question, the values are the options |
+| `toolFlow`         | A choice whose options (the tools on hand) are only known at run time                             |
 
 ## Running
 

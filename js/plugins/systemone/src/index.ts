@@ -44,11 +44,13 @@
  *
  * const ai = genkit({ plugins: [systemOne.typeSafe()] }); // TYPESAFE_API_KEY
  *
- * const { output } = await ai.generate({
- *   model: 'typesafe/jev-1.13.0',
- *   prompt: ticket,
- *   output: { schema: Triage },
- * });
+ * const { output } = (
+ *   await ai.generate({
+ *     model: 'typesafe/jev-1.13.0',
+ *     prompt: ticket,
+ *     output: { schema: Triage },
+ *   })
+ * ).throwIfError();
  * if ((output!.department.confidence ?? 0) < 0.6) {
  *   // route to a human
  * }

@@ -48,7 +48,7 @@ const ticket = 'I was charged twice and need it fixed today.';
 
 /**
  * Genkit reports a failed generation in the response's error rather than
- * throwing; this throws it, for the tests that expect a refusal.
+ * throwing; this throws it, so a test fails on it or reads the refusal.
  */
 const thrown = (response: GenerateResponse) => response.throwIfError();
 const savedEnv = { ...process.env };
@@ -74,11 +74,13 @@ describe('systemOne', () => {
   it('answers a decision schema through generate', async () => {
     server.usage = { input_tokens: 40, output_tokens: 3, cost: 0.0002 };
     const ai = genkit({ plugins: [typeSafe()] });
-    const response = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    const response = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then(thrown);
     const out = response.output!;
     // The answers are typed by the schema: a choice is one of its options.
     const department: 'billing' | 'technical' | 'other' = out.department.choice;
@@ -126,16 +128,18 @@ describe('systemOne', () => {
 
   it('puts a system message in front of every question, never in the state', async () => {
     const ai = genkit({ plugins: [typeSafe()] });
-    await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      system: 'The state is a support ticket.',
-      messages: [
-        { role: 'user', content: [{ text: 'It broke.' }] },
-        { role: 'model', content: [{ text: 'Which part?' }] },
-      ],
-      prompt: 'The login page.',
-      output: { schema: z.object({ urgent: noul().describe('Urgent?') }) },
-    });
+    await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        system: 'The state is a support ticket.',
+        messages: [
+          { role: 'user', content: [{ text: 'It broke.' }] },
+          { role: 'model', content: [{ text: 'Which part?' }] },
+        ],
+        prompt: 'The login page.',
+        output: { schema: z.object({ urgent: noul().describe('Urgent?') }) },
+      })
+      .then(thrown);
     const sent = server.bodies.at(-1);
     assert.strictEqual(
       sent.questions.urgent.instructions,
@@ -150,15 +154,17 @@ describe('systemOne', () => {
 
   it('answers the enum format as one choice', async () => {
     const ai = genkit({ plugins: [typeSafe()] });
-    const response = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      system: 'Which team should handle this ticket?',
-      prompt: ticket,
-      output: {
-        format: 'enum',
-        schema: z.enum(['technical', 'billing', 'sales']),
-      },
-    });
+    const response = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        system: 'Which team should handle this ticket?',
+        prompt: ticket,
+        output: {
+          format: 'enum',
+          schema: z.enum(['technical', 'billing', 'sales']),
+        },
+      })
+      .then(thrown);
     assert.strictEqual(response.output, 'billing');
     const sent = server.bodies.at(-1);
     assert.strictEqual(sent.state, ticket);
@@ -177,28 +183,30 @@ describe('systemOne', () => {
 
   it('answers runtime questions', async () => {
     const ai = genkit({ plugins: [typeSafe()] });
-    const response = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: 'Book a table for two.',
-      output: {
-        jsonSchema: systemOne.schema({
-          tool: {
-            type: 'choice',
-            instructions: 'Which tool serves the request?',
-            options: [
-              { name: 'search', criteria: 'Looks things up' },
-              { name: 'booking', criteria: 'Makes reservations' },
-            ],
-          },
-          personal: {
-            type: 'noul',
-            instructions: "Does the request involve the user's own data?",
-            yes: "Names the user's files, mail, or calendar",
-            no: 'Asks about the world at large',
-          },
-        }),
-      },
-    });
+    const response = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: 'Book a table for two.',
+        output: {
+          jsonSchema: systemOne.schema({
+            tool: {
+              type: 'choice',
+              instructions: 'Which tool serves the request?',
+              options: [
+                { name: 'search', criteria: 'Looks things up' },
+                { name: 'booking', criteria: 'Makes reservations' },
+              ],
+            },
+            personal: {
+              type: 'noul',
+              instructions: "Does the request involve the user's own data?",
+              yes: "Names the user's files, mail, or calendar",
+              no: 'Asks about the world at large',
+            },
+          }),
+        },
+      })
+      .then(thrown);
     const answers = response.output as Record<string, Answer>;
     assert.strictEqual(answers.tool.choice, 'booking');
     assert.strictEqual(answers.personal.noul, 0.93);
@@ -224,11 +232,13 @@ describe('systemOne', () => {
   it('takes a config through modelRef', async () => {
     const ts = typeSafe();
     const ai = genkit({ plugins: [ts] });
-    await ai.generate({
-      model: ts.modelRef('typesafe/jev-1.13.0', { stateJSON: true }),
-      prompt: '{"ticket": "Down", "id": 12345678901234567890}',
-      output: { schema: z.object({ u: noul().describe('Urgent?') }) },
-    });
+    await ai
+      .generate({
+        model: ts.modelRef('typesafe/jev-1.13.0', { stateJSON: true }),
+        prompt: '{"ticket": "Down", "id": 12345678901234567890}',
+        output: { schema: z.object({ u: noul().describe('Urgent?') }) },
+      })
+      .then(thrown);
     assert.ok(
       server.rawBodies
         .at(-1)!
@@ -239,12 +249,14 @@ describe('systemOne', () => {
   it('merges extra fields but not over the request', async () => {
     const ai = genkit({ plugins: [typeSafe()] });
     const urgent = z.object({ u: noul().describe('Urgent?') });
-    await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      config: { extra: { session_id: 's-1' } },
-      output: { schema: urgent },
-    });
+    await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        config: { extra: { session_id: 's-1' } },
+        output: { schema: urgent },
+      })
+      .then(thrown);
     assert.strictEqual(server.bodies.at(-1).session_id, 's-1');
     await assert.rejects(
       ai
@@ -266,57 +278,61 @@ describe('systemOne', () => {
       async () => 'x'
     );
     const urgent = z.object({ u: noul().describe('Urgent?') });
-    const cases: [string, Promise<unknown>, RegExp][] = [
+    const cases: [string, () => Promise<unknown>, RegExp][] = [
       [
         'no output schema',
-        ai
-          .generate({ model: 'typesafe/jev-1.13.0', prompt: ticket })
-          .then(thrown),
+        () =>
+          ai
+            .generate({ model: 'typesafe/jev-1.13.0', prompt: ticket })
+            .then(thrown),
         /answers questions encoded in an output schema/,
       ],
       [
         'plain output schema',
-        ai
-          .generate({
-            model: 'typesafe/jev-1.13.0',
-            prompt: ticket,
-            output: {
-              schema: z.object({ team: z.string().describe('Team?') }),
-            },
-          })
-          .then(thrown),
+        () =>
+          ai
+            .generate({
+              model: 'typesafe/jev-1.13.0',
+              prompt: ticket,
+              output: {
+                schema: z.object({ team: z.string().describe('Team?') }),
+              },
+            })
+            .then(thrown),
         /field "team" is not a question/,
       ],
       [
         'tools',
-        ai
-          .generate({
-            model: 'typesafe/jev-1.13.0',
-            prompt: ticket,
-            tools: [tool],
-            output: { schema: urgent },
-          })
-          .then(thrown),
+        () =>
+          ai
+            .generate({
+              model: 'typesafe/jev-1.13.0',
+              prompt: ticket,
+              tools: [tool],
+              output: { schema: urgent },
+            })
+            .then(thrown),
         /calls no tools/,
       ],
       [
         'media',
-        ai
-          .generate({
-            model: 'typesafe/jev-1.13.0',
-            prompt: [
-              { text: ticket },
-              { media: { url: 'data:image/png;base64,AA' } },
-            ],
-            output: { schema: urgent },
-          })
-          .then(thrown),
+        () =>
+          ai
+            .generate({
+              model: 'typesafe/jev-1.13.0',
+              prompt: [
+                { text: ticket },
+                { media: { url: 'data:image/png;base64,AA' } },
+              ],
+              output: { schema: urgent },
+            })
+            .then(thrown),
         /reads no image\/png media/,
       ],
     ];
     const before = server.bodies.length;
     for (const [name, call, message] of cases) {
-      await assert.rejects(call, message, name);
+      await assert.rejects(call(), message, name);
     }
     assert.strictEqual(server.bodies.length, before, 'nothing was sent');
   });
@@ -326,11 +342,13 @@ describe('systemOne', () => {
       frustration: { score: -1e-17, confidence: 0.9, probabilities: {} },
     };
     const ai = genkit({ plugins: [typeSafe()] });
-    const { output } = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    const { output } = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then(thrown);
     assert.strictEqual(output!.frustration.score, 0);
   });
 
@@ -378,16 +396,18 @@ describe('systemOne', () => {
   it('asks one choice() behind two fields', async () => {
     const Dept = choice({ billing: 'Payments', other: 'Anything else' });
     const ai = genkit({ plugins: [typeSafe()] });
-    const { output } = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: {
-        schema: z.object({
-          primary: Dept.describe('Which team first?'),
-          secondary: Dept.describe('Which team next?'),
-        }),
-      },
-    });
+    const { output } = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: {
+          schema: z.object({
+            primary: Dept.describe('Which team first?'),
+            secondary: Dept.describe('Which team next?'),
+          }),
+        },
+      })
+      .then(thrown);
     assert.strictEqual(output!.secondary.choice, 'billing');
     assert.deepStrictEqual(server.bodies.at(-1).questions.secondary, {
       type: 'choice',
@@ -398,11 +418,13 @@ describe('systemOne', () => {
 
   it('reads the info back from the JSON of a response', async () => {
     const ai = genkit({ plugins: [typeSafe()] });
-    const response = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    const response = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then(thrown);
     const json = JSON.parse(JSON.stringify(response.toJSON()));
     assert.strictEqual(responseInfo(json).model, 'jev-1.13.0');
   });
@@ -422,11 +444,13 @@ describe('systemOne', () => {
       (e: GenkitError) => e.status === 'INVALID_ARGUMENT'
     );
     server.usage = { input_tokens: '12', output_tokens: 3, cost: 'free' };
-    const response = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: urgent },
-    });
+    const response = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: urgent },
+      })
+      .then(thrown);
     // A count the server leaves out, or sends as something else, stays out.
     assert.deepStrictEqual(response.usage, { outputTokens: 3 });
   });
@@ -453,12 +477,14 @@ describe('systemOne', () => {
           e.message
         )
     );
-    await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      config: { apiKey: 'request-key' },
-      output: { schema: urgent },
-    });
+    await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        config: { apiKey: 'request-key' },
+        output: { schema: urgent },
+      })
+      .then(thrown);
     assert.strictEqual(
       server.requests.at(-1)!.headers.authorization,
       'Bearer request-key'
@@ -564,25 +590,29 @@ describe('systemOne', () => {
       tool: { choice: 'search' },
     };
     const ai = genkit({ plugins: [typeSafe()] });
-    const typed = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    const typed = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then(thrown);
     assert.strictEqual(typed.output!.department.confidence, undefined);
-    const runtime = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: {
-        jsonSchema: systemOne.schema({
-          tool: {
-            type: 'choice',
-            instructions: 'Which tool?',
-            options: [{ name: 'search' }, { name: 'none' }],
-          },
-        }),
-      },
-    });
+    const runtime = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: {
+          jsonSchema: systemOne.schema({
+            tool: {
+              type: 'choice',
+              instructions: 'Which tool?',
+              options: [{ name: 'search' }, { name: 'none' }],
+            },
+          }),
+        },
+      })
+      .then(thrown);
     assert.deepStrictEqual((runtime.output as any).tool, { choice: 'search' });
   });
 
@@ -644,11 +674,13 @@ describe('systemOne', () => {
       },
     };
     const ai = genkit({ plugins: [typeSafe()] });
-    const response = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    const response = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then(thrown);
     assert.deepStrictEqual(response.output!.department.probabilities, {
       billing: 0.9,
     });
@@ -669,11 +701,13 @@ describe('systemOne', () => {
         body: reply('{"input_tokens": 1e400, "output_tokens": 3.5}'),
       },
     ];
-    const odd = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: urgent },
-    });
+    const odd = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: urgent },
+      })
+      .then(thrown);
     assert.strictEqual(odd.usage.inputTokens, undefined);
     assert.strictEqual(odd.usage.outputTokens, undefined);
     server.failures = [
@@ -682,11 +716,13 @@ describe('systemOne', () => {
         body: reply('{"input_tokens": 3.0, "output_tokens": -1}'),
       },
     ];
-    const whole = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: urgent },
-    });
+    const whole = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: urgent },
+      })
+      .then(thrown);
     assert.strictEqual(whole.usage.inputTokens, 3);
     assert.strictEqual(whole.usage.outputTokens, undefined);
   });
@@ -725,20 +761,24 @@ describe('systemOne', () => {
       server.answers = {
         pick: { choice: 'a', probabilities: { a: 0.7, b: 0.3, c } },
       };
-      const typed = await ai.generate({
-        model: 'typesafe/jev-1.13.0',
-        prompt: ticket,
-        output: { schema: Pick },
-      });
+      const typed = await ai
+        .generate({
+          model: 'typesafe/jev-1.13.0',
+          prompt: ticket,
+          output: { schema: Pick },
+        })
+        .then(thrown);
       assert.deepStrictEqual(typed.output!.pick.probabilities, {
         a: 0.7,
         b: 0.3,
       });
-      const runtime = await ai.generate({
-        model: 'typesafe/jev-1.13.0',
-        prompt: ticket,
-        output: { jsonSchema },
-      });
+      const runtime = await ai
+        .generate({
+          model: 'typesafe/jev-1.13.0',
+          prompt: ticket,
+          output: { jsonSchema },
+        })
+        .then(thrown);
       assert.deepStrictEqual((runtime.output as any).pick.probabilities, {
         a: 0.7,
         b: 0.3,
@@ -753,11 +793,13 @@ describe('systemOne', () => {
   it('omits usage the server does not report', async () => {
     server.usage = undefined as any;
     const ai = genkit({ plugins: [typeSafe()] });
-    const response = await ai.generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    const response = await ai
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then(thrown);
     assert.strictEqual(response.usage.inputTokens, undefined);
     assert.strictEqual(response.usage.outputTokens, undefined);
   });
@@ -1017,11 +1059,13 @@ describe('systemOne', () => {
     process.env.TYPESAFE_API_KEY = 'env-key\n';
     await genkit({
       plugins: [systemOne.typeSafe({ baseUrl: server.url })],
-    }).generate({
-      model: 'typesafe/jev-1.13.0',
-      prompt: ticket,
-      output: { schema: z.object({ u: noul().describe('Urgent?') }) },
-    });
+    })
+      .generate({
+        model: 'typesafe/jev-1.13.0',
+        prompt: ticket,
+        output: { schema: z.object({ u: noul().describe('Urgent?') }) },
+      })
+      .then(thrown);
     assert.strictEqual(
       server.requests.at(-1)!.headers.authorization,
       'Bearer env-key'
@@ -1033,11 +1077,13 @@ describe('systemOne', () => {
       apiKey: 't',
       baseUrl: `${server.url}/client/v4/accounts/{account}`,
     });
-    await genkit({ plugins: [cf] }).generate({
-      model: 'cloudflare-decisions/typesafe/jev',
-      prompt: ticket,
-      output: { schema: z.object({ ok: noul().describe('Fine?') }) },
-    });
+    await genkit({ plugins: [cf] })
+      .generate({
+        model: 'cloudflare-decisions/typesafe/jev',
+        prompt: ticket,
+        output: { schema: z.object({ ok: noul().describe('Fine?') }) },
+      })
+      .then(thrown);
     assert.strictEqual(
       server.requests.at(-1)!.url,
       '/client/v4/accounts/team$&one/ai/run'
@@ -1086,11 +1132,13 @@ describe('systemOne', () => {
       apiKey: 't',
       baseUrl: `${server.url}/client/v4/accounts/{account}`,
     });
-    await genkit({ plugins: [cf] }).generate({
-      model: 'cloudflare-decisions/typesafe/jev',
-      prompt: ticket,
-      output: { schema: z.object({ ok: noul().describe('Fine?') }) },
-    });
+    await genkit({ plugins: [cf] })
+      .generate({
+        model: 'cloudflare-decisions/typesafe/jev',
+        prompt: ticket,
+        output: { schema: z.object({ ok: noul().describe('Fine?') }) },
+      })
+      .then(thrown);
     assert.strictEqual(
       server.requests.at(-1)!.url,
       '/client/v4/accounts/team@one%201/ai/run'
@@ -1125,11 +1173,13 @@ describe('systemOne', () => {
 
   it('resolves any model ID', async () => {
     const ai = genkit({ plugins: [typeSafe()] });
-    await ai.generate({
-      model: 'typesafe/jev-preview',
-      prompt: ticket,
-      output: { schema: z.object({ u: noul().describe('Urgent?') }) },
-    });
+    await ai
+      .generate({
+        model: 'typesafe/jev-preview',
+        prompt: ticket,
+        output: { schema: z.object({ u: noul().describe('Urgent?') }) },
+      })
+      .then(thrown);
     assert.strictEqual(server.bodies.at(-1).model, 'jev-preview');
   });
 
@@ -1164,11 +1214,13 @@ describe('systemOne', () => {
     server.models = '{"data":[{"id":"liquid/d1","name":"Liquid: d1"}]}';
     const or = systemOne.openRouter({ apiKey: 'or-key', baseUrl: server.url });
     const ai = genkit({ plugins: [or] });
-    await ai.generate({
-      model: 'openrouter-decisions/liquid/d1',
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    await ai
+      .generate({
+        model: 'openrouter-decisions/liquid/d1',
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then(thrown);
     assert.strictEqual(server.requests.at(-1)!.url, '/api/alpha/decisions');
     assert.strictEqual(server.bodies.at(-1).model, 'liquid/d1');
     await or.list!();
@@ -1194,14 +1246,16 @@ describe('systemOne', () => {
   it('sends Ollama images as raw base64 and needs text', async () => {
     const ai = genkit({ plugins: [systemOne.ollama({ baseUrl: server.url })] });
     const damage = z.object({ broken: noul().describe('Is it broken?') });
-    await ai.generate({
-      model: 'ollama-decisions/clef',
-      prompt: [
-        { text: 'Arrived like this.' },
-        { media: { url: 'data:image/jpeg;base64,/9j/AA' } },
-      ],
-      output: { schema: damage },
-    });
+    await ai
+      .generate({
+        model: 'ollama-decisions/clef',
+        prompt: [
+          { text: 'Arrived like this.' },
+          { media: { url: 'data:image/jpeg;base64,/9j/AA' } },
+        ],
+        output: { schema: damage },
+      })
+      .then(thrown);
     const sent = server.bodies.at(-1);
     assert.strictEqual(server.requests.at(-1)!.url, '/v1/systemone');
     assert.strictEqual(
@@ -1234,14 +1288,16 @@ describe('systemOne', () => {
     it("runs Cloudflare's own model at its path, unwrapping the envelope", async () => {
       server.wrap = (reply) => ({ result: reply, success: true, errors: [] });
       const ai = genkit({ plugins: [workers()] });
-      const response = await ai.generate({
-        model: 'cloudflare-decisions/@cf/cloudflare/clef',
-        prompt: [
-          { text: 'Look.' },
-          { media: { url: 'data:image/png;base64,AA' } },
-        ],
-        output: { schema: check },
-      });
+      const response = await ai
+        .generate({
+          model: 'cloudflare-decisions/@cf/cloudflare/clef',
+          prompt: [
+            { text: 'Look.' },
+            { media: { url: 'data:image/png;base64,AA' } },
+          ],
+          output: { schema: check },
+        })
+        .then(thrown);
       assert.strictEqual(
         server.requests.at(-1)!.url,
         '/client/v4/accounts/acct%201/ai/run/@cf/cloudflare/clef'
@@ -1255,15 +1311,17 @@ describe('systemOne', () => {
 
     it('lets Clef-omni hear and see, and keeps jev text only', async () => {
       const ai = genkit({ plugins: [workers()] });
-      await ai.generate({
-        model: 'cloudflare-decisions/@cf/cloudflare/clef-omni',
-        prompt: [
-          { text: 'Clip from the server room.' },
-          { media: { url: 'data:audio/wav;base64,AA' } },
-          { media: { url: 'data:video/mp4;base64,BB' } },
-        ],
-        output: { schema: check },
-      });
+      await ai
+        .generate({
+          model: 'cloudflare-decisions/@cf/cloudflare/clef-omni',
+          prompt: [
+            { text: 'Clip from the server room.' },
+            { media: { url: 'data:audio/wav;base64,AA' } },
+            { media: { url: 'data:video/mp4;base64,BB' } },
+          ],
+          output: { schema: check },
+        })
+        .then(thrown);
       assert.deepStrictEqual(server.bodies.at(-1).audio, [
         'data:audio/wav;base64,AA',
       ]);
@@ -1300,11 +1358,13 @@ describe('systemOne', () => {
 
     it("runs a partner's model with its input wrapped", async () => {
       const ai = genkit({ plugins: [workers()] });
-      await ai.generate({
-        model: 'cloudflare-decisions/typesafe/jev',
-        prompt: ticket,
-        output: { schema: check },
-      });
+      await ai
+        .generate({
+          model: 'cloudflare-decisions/typesafe/jev',
+          prompt: ticket,
+          output: { schema: check },
+        })
+        .then(thrown);
       assert.strictEqual(
         server.requests.at(-1)!.url,
         '/client/v4/accounts/acct%201/ai/run'
@@ -1379,11 +1439,13 @@ describe('systemOne', () => {
       unwrap: (body: any) => body.result,
     });
     const ai = genkit({ plugins: [wrapped] });
-    const { output } = await ai.generate({
-      model: 'wrapped/d1',
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    const { output } = await ai
+      .generate({
+        model: 'wrapped/d1',
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then(thrown);
     assert.strictEqual(output!.department.choice, 'billing');
     assert.strictEqual(server.requests.at(-1)!.url, '/run/d1');
     assert.strictEqual(server.bodies.at(-1).input.state, ticket);

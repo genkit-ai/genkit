@@ -106,7 +106,7 @@ export const triagePromptFlow = ai.defineFlow(
   { name: 'triagePromptFlow', inputSchema: TicketInput },
   async (input) => {
     const triage = ai.prompt<typeof TicketInput, typeof Triage>('triage');
-    const { output } = await triage(input);
+    const { output } = (await triage(input)).throwIfError();
     return output;
   }
 );

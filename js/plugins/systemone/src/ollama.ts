@@ -66,12 +66,7 @@ function hasText(state: unknown): boolean {
     return true;
   }
   if (typeof state === 'object') {
-    const value = state as Record<string, unknown>;
-    if (Array.isArray(value.messages) && value.messages.every(isTurn)) {
-      const docs = Array.isArray(value.context) ? value.context : [];
-      return hasText(value.messages) || docs.some(hasText);
-    }
-    return Object.keys(value).length > 0;
+    return Object.keys(state as object).length > 0;
   }
   return true;
 }

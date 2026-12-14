@@ -94,10 +94,8 @@ export interface ModelDescription {
 }
 
 /**
- * What a decision model supports. It claims constrained output, so the loop
- * hands it the output schema untouched, and claims the system role and
- * context so the loop does not rewrite either into instruction text that
- * would land in the state.
+ * What a decision model supports: JSON or enum output against the request's
+ * output schema, and no tools.
  */
 export function modelInfo(desc: ModelDescription): ModelInfo {
   return {
@@ -105,7 +103,6 @@ export function modelInfo(desc: ModelDescription): ModelInfo {
     supports: {
       multiturn: true,
       systemRole: true,
-      context: true,
       tools: false,
       media: desc.reads.images || desc.reads.audio || desc.reads.video,
       constrained: 'all',

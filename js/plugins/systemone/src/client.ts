@@ -323,6 +323,8 @@ export class Client {
     apiKey: string | undefined
   ): Promise<string> {
     const sleep = this.options.sleep ?? abortableSleep;
+    // A caller that gave up before the call sends nothing.
+    if (signal?.aborted) throw stopped(this.endpoint.name, signal, 'none');
     for (let attempt = 0; ; attempt++) {
       let failure: AttemptFailure;
       try {
