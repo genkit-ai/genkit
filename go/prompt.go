@@ -1433,6 +1433,10 @@ func loadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 		opts.FailOnToolError = &failOnToolError
 	}
 
+	if background, ok := metadata.Raw["background"].(bool); ok && background {
+		opts.Background = true
+	}
+
 	if uses, err := parseDotpromptUse(metadata.Raw["use"]); err != nil {
 		return nil, fmt.Errorf("prompt %q: %w", name, err)
 	} else if len(uses) > 0 {

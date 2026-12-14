@@ -551,6 +551,51 @@ func TestWaitOperation(t *testing.T) {
 		}
 	})
 
+	t.Run("unresolvable action fails fast without sleeping", func(t *testing.T) {
+		clock := installFakeWaitClock(t)
+		g := MustInit(ctx)
+		nonBg := action.New(action.TypeCustom, "test/plain-wait", nil, func(ctx context.Context, in string) (string, error) {
+			return in, nil
+		})
+		g.RegisterActions(nonBg)
+		ba := defineBackgroundAction(g, "test/string-bg", action.TypeCustom, nil,
+			func(ctx context.Context, in string) (*action.Operation[string], error) {
+				return &action.Operation[string]{ID: "s-1", Done: false}, nil
+			},
+			func(ctx context.Context, op *action.Operation[string]) (*action.Operation[string], error) {
+				return op, nil
+			},
+			nil,
+		)
+
+		for _, tc := range []struct {
+			name string
+			call func() error
+		}{
+			{"unknown action", func() error {
+				_, err := g.WaitOperation(ctx, &ModelOperation{ID: "op-1", Action: "/background-model/test/missing"})
+				return err
+			}},
+			{"non-background action", func() error {
+				_, err := g.WaitOperation(ctx, &action.Operation[string]{ID: "op-1", Action: nonBg.Desc().Key})
+				return err
+			}},
+			{"mismatched output type", func() error {
+				_, err := g.WaitOperation(ctx, &action.Operation[int]{ID: "op-1", Action: ba.Desc().Key})
+				return err
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if err := tc.call(); !errors.Is(err, status.ErrInvalidArgument) {
+					t.Errorf("WaitOperation(%s) error = %v, want ErrInvalidArgument", tc.name, err)
+				}
+				if len(clock.sleeps) != 0 {
+					t.Errorf("WaitOperation(%s) slept %v, want fail-fast with no sleeps", tc.name, clock.sleeps)
+				}
+			})
+		}
+	})
+
 	t.Run("validation rejects bad operation and bad options", func(t *testing.T) {
 		g := MustInit(ctx)
 		validOp := &ModelOperation{Action: "/background-model/test/x", ID: "op-1"}

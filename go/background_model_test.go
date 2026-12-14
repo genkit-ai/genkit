@@ -400,6 +400,28 @@ func TestExplicitBackgroundMode(t *testing.T) {
 		if resp.Operation == nil || resp.Operation.ID != "prompt-op" {
 			t.Errorf("Execute(WithBackground) operation = %+v, want prompt-op", resp.Operation)
 		}
+
+		if err := g.LoadPromptFromSource("---\nmodel: test/prompt-bg\nbackground: true\n---\nhello {{name}}", "loadedBg"); err != nil {
+			t.Fatalf("LoadPromptFromSource() error = %v", err)
+		}
+		loaded := g.LookupPrompt("loadedBg")
+		if loaded == nil {
+			t.Fatal("LookupPrompt(loadedBg) = nil")
+		}
+		loadedRendered, err := loaded.Render(ctx, map[string]any{"name": "world"})
+		if err != nil {
+			t.Fatalf("loaded.Render() error = %v", err)
+		}
+		if !loadedRendered.Background {
+			t.Error("loaded.Render().Background = false, want true")
+		}
+		_, resp, err = loaded.Execute(ctx, map[string]any{"name": "world"})
+		if err != nil {
+			t.Fatalf("loaded.Execute() error = %v", err)
+		}
+		if resp.Operation == nil || resp.Operation.ID != "prompt-op" {
+			t.Errorf("loaded.Execute() operation = %+v, want prompt-op", resp.Operation)
+		}
 	})
 
 	t.Run("background model constrained output support is honored", func(t *testing.T) {

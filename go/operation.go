@@ -261,6 +261,21 @@ func (g *Genkit) WaitOperation[Out any](ctx context.Context, op *action.Operatio
 		return op, err
 	}
 
+	if op.Done {
+		if op.Error != nil {
+			return op, settleOperationError(op.Error)
+		}
+		return op, nil
+	}
+
+	// Resolve once before the first sleep so an unregistered action, a
+	// non-background action, or a mismatched Out type fails fast instead of
+	// waiting out a full poll interval.
+	checker, ok := g.resolveAction(op.Action).(opChecker[Out])
+	if !ok {
+		return nil, status.Errorf(status.ErrInvalidArgument, "WaitOperation: failed to resolve background action %q from original request", op.Action)
+	}
+
 	waitCtx := ctx
 	if hasTimeout {
 		var cancel context.CancelFunc
@@ -287,7 +302,7 @@ func (g *Genkit) WaitOperation[Out any](ctx context.Context, op *action.Operatio
 			return op, waitDeadlineExceeded(op.ID, timeout, lastErr)
 		}
 
-		next, err := g.CheckOperation(waitCtx, op)
+		next, err := checker.Check(waitCtx, op)
 		if err != nil {
 			if ctx.Err() != nil {
 				return op, ctx.Err()
