@@ -67,8 +67,8 @@ import { googleGenAI } from '@genkit-ai/google-genai';
 const ai = genkit({
   plugins: [
     // Using Application Default Credentials (Recommended for full features)
-    googleGenAI({ enterprise: true, location: 'us-central1' }), // Regional endpoint
-    // googleGenAI({ enterprise: true, location: 'global' }),    // Global endpoint
+    googleGenAI({ enterprise: true }), // Defaults to 'global' endpoint
+    // googleGenAI({ enterprise: true, location: 'us-central1' }), // Regional endpoint
 
     // OR using Express Mode (omit projectId, location, and googleAuth):
     // googleGenAI({ enterprise: true, apiKey: process.env.VERTEX_API_KEY }),
@@ -126,7 +126,7 @@ const ai = genkit({
 });
 
 const response = await ai.generate({
-  model: googleGenAI.model('gemini-3.8-flash'),
+  model: googleGenAI.model('gemini-4-argon'),
   prompt: 'Explain Gemini Enterprise Agent Platform in simple terms.',
 });
 
