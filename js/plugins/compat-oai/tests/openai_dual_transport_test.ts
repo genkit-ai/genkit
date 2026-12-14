@@ -675,6 +675,30 @@ describe('previousResponseId threading', () => {
     ]);
   });
 
+  it('does not resend a non-leading system message from before the chain point', () => {
+    const body = toOpenAIResponsesRequestBody('gpt-5', {
+      messages: [
+        { role: 'system', content: [{ text: 'Be terse.' }] },
+        { role: 'user', content: [{ text: 'u1' }] },
+        { role: 'system', content: [{ text: 'Answer with A or B.' }] },
+        {
+          role: 'model',
+          content: [{ text: 'm1' }],
+          metadata: { openai: { responseId: 'resp_1', stored: true } },
+        },
+        { role: 'system', content: [{ text: 'Now be verbose.' }] },
+        { role: 'user', content: [{ text: 'u2' }] },
+      ],
+      config: { previousResponseId: 'resp_1' },
+    });
+    expect(body.previous_response_id).toBe('resp_1');
+    expect(body.instructions).toBe('Be terse.');
+    expect(body.input).toEqual([
+      { role: 'developer', content: 'Now be verbose.' },
+      { role: 'user', content: [{ type: 'input_text', text: 'u2' }] },
+    ]);
+  });
+
   it('replays model messages without an id after the chain point', () => {
     const user = (text: string): MessageData => ({
       role: 'user',
@@ -830,13 +854,17 @@ describe('previousResponseId threading', () => {
     expect(body.store).toBe(true);
   });
 
-  it('rejects previousResponseId with store: false', () => {
-    expect(() =>
-      toOpenAIResponsesRequestBody('gpt-5', {
-        messages: [{ role: 'user', content: [{ text: 'hi' }] }],
-        config: { previousResponseId: 'resp_config', store: false },
-      })
-    ).toThrow(INVALID);
+  it('sends previousResponseId with store: false', async () => {
+    const { ai, requests } = setup();
+    await ai.generate({
+      model: openAI.responsesModel('gpt-5', {
+        previousResponseId: 'resp_0',
+        store: false,
+      }),
+      prompt: 'hi',
+    });
+    expect(requests[0].body.previous_response_id).toBe('resp_0');
+    expect(requests[0].body.store).toBe(false);
   });
 
   it('treats previousResponseId: "" as unset', () => {

@@ -536,13 +536,6 @@ export function toOpenAIResponsesRequestBody(
       ? undefined
       : chainPoint(request.messages, configPrevious);
   const previous = point?.responseId ?? configPrevious;
-  if (previous !== undefined && store === false) {
-    throw new GenkitError({
-      status: 'INVALID_ARGUMENT',
-      message:
-        "'previousResponseId' needs a stored response chain; it cannot be used with 'store: false'.",
-    });
-  }
   const storeResponse = store ?? previous !== undefined;
 
   const { input, instructions } = toOpenAIResponsesInput(request.messages, {
