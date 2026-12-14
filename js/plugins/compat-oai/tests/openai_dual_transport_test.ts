@@ -178,11 +178,13 @@ describe('Chat Completions limits', () => {
   ])('rejects tools on %s over Chat Completions with no call', async (id) => {
     const { ai, requests } = setup();
     await expect(
-      ai.generate({
-        model: openAI.model(id),
-        prompt: 'Weather in Paris?',
-        tools: ['getWeather'],
-      })
+      ai
+        .generate({
+          model: openAI.model(id),
+          prompt: 'Weather in Paris?',
+          tools: ['getWeather'],
+        })
+        .then((r) => r.throwIfError())
     ).rejects.toThrow(INVALID);
     expect(requests).toEqual([]);
   });
@@ -190,13 +192,15 @@ describe('Chat Completions limits', () => {
   it('rejects a raw function tool in config.tools on gpt-6-astra over Chat Completions with no call', async () => {
     const { ai, requests } = setup();
     await expect(
-      ai.generate({
-        model: openAI.model('gpt-6-astra'),
-        prompt: 'Weather in Paris?',
-        config: {
-          tools: [{ type: 'function', function: { name: 'getWeather' } }],
-        },
-      })
+      ai
+        .generate({
+          model: openAI.model('gpt-6-astra'),
+          prompt: 'Weather in Paris?',
+          config: {
+            tools: [{ type: 'function', function: { name: 'getWeather' } }],
+          },
+        })
+        .then((r) => r.throwIfError())
     ).rejects.toThrow(
       expect.objectContaining({
         status: 'INVALID_ARGUMENT',
@@ -284,11 +288,13 @@ describe('Chat Completions limits', () => {
   ])('rejects %s over Chat Completions with no call', async (key, value) => {
     const { ai, requests } = setup();
     await expect(
-      ai.generate({
-        model: 'openai/gpt-5',
-        prompt: 'hi',
-        config: { [key]: value },
-      })
+      ai
+        .generate({
+          model: 'openai/gpt-5',
+          prompt: 'hi',
+          config: { [key]: value },
+        })
+        .then((r) => r.throwIfError())
     ).rejects.toThrow(INVALID);
     expect(requests).toEqual([]);
   });
@@ -311,11 +317,13 @@ describe('Chat Completions limits', () => {
   it('rejects a built-in tool in config.tools over Chat Completions with no call', async () => {
     const { ai, requests } = setup();
     await expect(
-      ai.generate({
-        model: 'openai/gpt-5',
-        prompt: 'hi',
-        config: { tools: [{ type: 'web_search' }] },
-      })
+      ai
+        .generate({
+          model: 'openai/gpt-5',
+          prompt: 'hi',
+          config: { tools: [{ type: 'web_search' }] },
+        })
+        .then((r) => r.throwIfError())
     ).rejects.toThrow(INVALID);
     expect(requests).toEqual([]);
   });
@@ -534,11 +542,13 @@ describe('version override', () => {
   it('checks Chat Completions tool limits against the version', async () => {
     const { ai, requests } = setup();
     await expect(
-      ai.generate({
-        model: openAI.model('gpt-5').withVersion('gpt-6-astra'),
-        prompt: 'Weather in Paris?',
-        tools: ['getWeather'],
-      })
+      ai
+        .generate({
+          model: openAI.model('gpt-5').withVersion('gpt-6-astra'),
+          prompt: 'Weather in Paris?',
+          tools: ['getWeather'],
+        })
+        .then((r) => r.throwIfError())
     ).rejects.toThrow(INVALID);
     expect(requests).toEqual([]);
   });
