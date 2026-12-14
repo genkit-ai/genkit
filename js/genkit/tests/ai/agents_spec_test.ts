@@ -412,12 +412,13 @@ function setupHarness(
   });
 
   // promptAgentWithToolsAndStore: server-managed, with testTool and flakyTool.
-  // Used for the resumable-failures tests.
+  // Used for the resumable-failures tests (which assert hard tool failures).
   const promptAgentWithToolsAndStore = defineAgent(registry, {
     name: 'promptAgentWithToolsAndStore',
     model: 'programmableModel',
     config: { temperature: 1 },
     tools: ['testTool', 'flakyTool'],
+    failOnToolError: true,
     store: new InMemorySessionStore(),
   });
 

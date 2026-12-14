@@ -127,6 +127,7 @@ export {
   defineTool,
   interrupt,
   isToolAction,
+  isToolError,
   respondTool,
   restartTool,
   type InterruptConfig,

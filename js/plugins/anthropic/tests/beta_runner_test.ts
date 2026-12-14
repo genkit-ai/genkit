@@ -131,7 +131,29 @@ describe('BetaRunner.toAnthropicMessageContent', () => {
 
     assert.strictEqual(result.type, 'tool_result');
     assert.strictEqual(result.tool_use_id, 'tool-abc');
+    assert.strictEqual(result.is_error, undefined);
     assert.deepStrictEqual(result.content, [{ type: 'text', text: 'done' }]);
+  });
+
+  it('sets is_error on tool_result when metadata.isError is true', () => {
+    const runner = createRunner();
+    const part: Part = {
+      toolResponse: {
+        name: 'do_something',
+        ref: 'tool-err',
+        output: { error: 'boom' },
+      },
+      metadata: { isError: true },
+    };
+
+    const result = (runner as any).toAnthropicMessageContent(part);
+
+    assert.strictEqual(result.type, 'tool_result');
+    assert.strictEqual(result.tool_use_id, 'tool-err');
+    assert.strictEqual(result.is_error, true);
+    assert.deepStrictEqual(result.content, [
+      { type: 'text', text: '{"error":"boom"}' },
+    ]);
   });
 
   it('maps tool response content into tool_result blocks', () => {

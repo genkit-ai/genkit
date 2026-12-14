@@ -203,6 +203,13 @@ export interface GenerateOptions<
   resume?: ResumeOptions;
   /** When true, return tool calls for manual processing instead of automatically resolving them. */
   returnToolRequests?: boolean;
+  /**
+   * When true, a tool execution error fails the generation turn (returning a
+   * response with `finishReason: 'failed'` and `error` set) instead of feeding
+   * the error back to the model as a tool response with `metadata.isError: true`.
+   * Defaults to `false`.
+   */
+  failOnToolError?: boolean;
   /** Maximum number of tool call iterations that can be performed in a single generate call (default 5). */
   maxTurns?: number;
   /** When provided, models supporting streaming will call the provided callback with chunks as generation progresses. */
@@ -517,9 +524,12 @@ export function assertNoDocsOption(options: object, where: string): void {
  * messages the failing turn started from, which are the caller's own or a run
  * of completed [model with tool requests, tool with every response] rounds, and
  * nothing from the failing turn, since a conversation ending in a tool request
- * nothing answered is one no provider accepts. A failed tool discards the whole
- * round it opened and is reported as INTERNAL under `tool "<name>" failed`;
- * text streamed before a failure still reached `onChunk`. Three failures keep
+ * nothing answered is one no provider accepts. By default, tool errors are
+ * caught and returned to the model as a tool response (`{ error: message }`
+ * with `metadata: { isError: true }`) so the model can recover; set
+ * `failOnToolError: true` to discard the round and report the tool failure as
+ * INTERNAL under `tool "<name>" failed`. Text streamed before a failure still
+ * reached `onChunk`. Three failures keep
  * the model's own message and finish reason beside `error` (with `output` set
  * to `null`): a blocked response, a response without a message, and a response
  * the model completed but post-processing rejected (structured output that does
@@ -744,6 +754,9 @@ export async function toGenerateActionOptions<
       metadata: options.resume.metadata,
     },
     returnToolRequests: options.returnToolRequests,
+    ...(options.failOnToolError !== undefined
+      ? { failOnToolError: options.failOnToolError }
+      : {}),
     maxTurns: options.maxTurns,
     stepName: options.stepName,
     use: options.use,

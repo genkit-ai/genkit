@@ -743,11 +743,12 @@ async function generateActionTurn(
     });
   }
 
-  // A failed tool drops the whole round, the model message that opened it
-  // included: its request goes unanswered, and the partial hands back a
-  // conversation that can be re-sent. The error is reported as soon as it
-  // arrives; a still-running sibling finishes detached and its result goes
-  // with the discarded round.
+  // By default, tool errors become error tool responses so the model can
+  // recover. When `failOnToolError` is true (or the caller aborted), a failed
+  // tool drops the whole round, the model message that opened it included: its
+  // request goes unanswered, and the partial hands back a conversation that can
+  // be re-sent. The error is reported as soon as it arrives; a still-running
+  // sibling finishes detached and its result goes with the discarded round.
   const { revisedModelMessage, toolMessage } = await step(
     request.messages,
     () =>

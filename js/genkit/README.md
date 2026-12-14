@@ -144,6 +144,8 @@ const { text } = (
 
 Other failures are not for sending again as they are: a blocked response and structured output that does not match the schema keep the model's own reply beside `res.error` (with `res.output` set to `null`). A restarted tool that interrupts again reports `interrupted` with no error, which you answer with `resume`. An unknown model or tool, invalid options, and a middleware hook that fails before the first turn still throw, since there is no response to return.
 
+By default, errors thrown by tools during generation are caught and returned to the model as a tool response (`{ error: message }` with `metadata: { isError: true }`, checked with `isToolError(part)`) so the model can recover or adapt, while the tool span still records the error in traces. Pass `failOnToolError: true` to fail the turn with `finishReason: 'failed'` instead.
+
 ### Interrupts (Human-in-the-Loop)
 
 > **Beta feature:** Interrupts require importing from `genkit/beta` instead of `genkit`:

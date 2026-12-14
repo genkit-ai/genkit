@@ -327,6 +327,47 @@ describe('toAnthropicMessages', () => {
       },
     },
     {
+      should:
+        'should set is_error on tool_result when toolResponse metadata.isError is true',
+      inputMessages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                ref: 'call_err_1',
+                name: 'lookup',
+                output: { error: 'not found' },
+              },
+              metadata: { isError: true },
+            },
+          ],
+        },
+      ],
+      expectedOutput: {
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'call_err_1',
+                is_error: true,
+                cache_control: undefined,
+                content: [
+                  {
+                    type: 'text',
+                    text: '{"error":"not found"}',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        system: undefined,
+      },
+    },
+    {
       should: 'should transform tool response media content correctly',
       inputMessages: [
         {

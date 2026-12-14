@@ -492,6 +492,55 @@ describe('resolveToolRequests', () => {
       pendingMetadata: { custom: 'data' },
     });
   });
+
+  it('returns an error tool response by default and throws when failOnToolError is true', async () => {
+    const registry = new Registry();
+    const failingTool = defineTool(
+      registry,
+      {
+        name: 'failingTool',
+        description: 'always fails',
+        inputSchema: z.object({}),
+        outputSchema: z.string(),
+      },
+      async () => {
+        throw new Error('tool exploded');
+      }
+    );
+
+    const modelMessage = {
+      role: 'model' as const,
+      content: [{ toolRequest: { name: 'failingTool', ref: 'f1', input: {} } }],
+    };
+
+    const { toolMessage } = await resolveToolRequests(
+      { messages: [] } as any,
+      modelMessage,
+      [failingTool]
+    );
+    assert.deepStrictEqual(toolMessage, {
+      role: 'tool',
+      content: [
+        {
+          toolResponse: {
+            name: 'failingTool',
+            ref: 'f1',
+            output: { error: 'tool exploded' },
+          },
+          metadata: { isError: true },
+        },
+      ],
+    });
+
+    await assert.rejects(
+      resolveToolRequests(
+        { messages: [], failOnToolError: true } as any,
+        modelMessage,
+        [failingTool]
+      ),
+      /tool "failingTool" failed: tool exploded/
+    );
+  });
 });
 
 describe('assertValidToolNames', () => {

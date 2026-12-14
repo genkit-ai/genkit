@@ -499,6 +499,7 @@ class GenerateActionOptionsData(GenkitModel):
     output: GenerateActionOutputConfig | None = None
     resume: Resume | None = None
     return_tool_requests: bool | None = None
+    fail_on_tool_error: bool | None = None
     max_turns: float | None = None
     step_name: str | None = None
     use: list[MiddlewareRef] | None = None

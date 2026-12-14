@@ -247,6 +247,7 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
         type: 'tool_result',
         tool_use_id: part.toolResponse.ref,
         content: this.toAnthropicToolResultContent(part),
+        ...(part.metadata?.isError === true ? { is_error: true } : {}),
       };
       return betaResult;
     }

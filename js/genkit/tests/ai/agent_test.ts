@@ -401,6 +401,7 @@ describe('Agent', () => {
               model: 'programmableModel',
               prompt: 'secret prompt',
               tools: ['badTool'],
+              failOnToolError: true,
             });
             // The turn's state is worth continuing from: commit it, with the
             // failure the response reports.
@@ -465,6 +466,7 @@ describe('Agent', () => {
                 model: 'programmableModel',
                 prompt: 'secret prompt',
                 tools: ['badTool'],
+                failOnToolError: true,
               })
             ).throwIfError();
           });
@@ -5016,6 +5018,7 @@ Now respond to the latest message.`,
         name: 'seamAgent',
         model: 'programmableModel',
         tools: ['flaky'],
+        failOnToolError: true,
         store,
       });
 

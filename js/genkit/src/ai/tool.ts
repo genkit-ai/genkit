@@ -485,6 +485,14 @@ export function isToolResponse(part: Part): part is ToolResponsePart {
   return !!part.toolResponse;
 }
 
+/**
+ * Reports whether a part is a tool response that answered a tool call with an
+ * error for the model to handle (`metadata.isError === true`).
+ */
+export function isToolError(part: Part): part is ToolResponsePart {
+  return !!part.toolResponse && part.metadata?.isError === true;
+}
+
 export function isDynamicTool(t: unknown): t is ToolAction {
   return isToolAction(t) && t.__action?.metadata?.dynamic === true;
 }

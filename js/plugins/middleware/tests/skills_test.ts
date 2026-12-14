@@ -124,8 +124,14 @@ describe('skills middleware', () => {
       prompt: 'use skill',
       use: [skills({ skillPaths: [skillsDir] })],
     });
-    assert.strictEqual(res.finishReason, 'failed');
-    assert.match(res.error?.message ?? '', /not found/);
+    const toolMsg = res.messages.find((m) => m.role === 'tool');
+    assert.ok(toolMsg);
+    const part = toolMsg.content[0];
+    assert.strictEqual(part.metadata?.isError, true);
+    assert.match(
+      (part.toolResponse?.output as { error?: string })?.error ?? '',
+      /not found/
+    );
   });
 
   it('is idempotent when injecting prompt', async () => {

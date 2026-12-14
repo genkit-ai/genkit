@@ -22,6 +22,11 @@ import {
 } from '../../core/index.js';
 import { logger } from '../../core/logging.js';
 import type { Registry } from '../../core/registry.js';
+import {
+  SPAN_TYPE_ATTR,
+  recordSpanError,
+  runInNewSpan,
+} from '../../core/tracing.js';
 import type {
   GenerateActionOptions,
   GenerateResponseData,
@@ -154,6 +159,57 @@ export function toPendingOutput(
   return { ...part, metadata };
 }
 
+/**
+ * Builds the error tool response returned to the model when a tool fails and
+ * `failOnToolError` is not set. Carries `metadata.isError = true` so callers
+ * and model plugins with native error flags can distinguish it from a normal
+ * tool output.
+ */
+function toolErrorResponse(
+  part: ToolRequestPart,
+  cause: unknown
+): ToolResponsePart {
+  const message =
+    cause instanceof GenkitError
+      ? cause.originalMessage
+      : getErrorMessage(cause);
+  return stripUndefinedProps({
+    toolResponse: {
+      name: part.toolRequest.name,
+      ref: part.toolRequest.ref,
+      output: { error: message },
+    },
+    metadata: { isError: true },
+  });
+}
+
+/**
+ * Emits a failed tool-shaped span for tool errors that occur before the tool's
+ * own action span opens (for example, an unknown tool name, input schema
+ * validation failure, or an error raised by tool middleware).
+ */
+async function recordFailedToolSpan(
+  name: string,
+  input: unknown,
+  error: unknown
+): Promise<void> {
+  await runInNewSpan(
+    {
+      metadata: {
+        name,
+        input,
+      },
+      labels: {
+        [SPAN_TYPE_ATTR]: 'action',
+        'genkit:metadata:subtype': 'tool.v2',
+      },
+    },
+    async () => {
+      recordSpanError(error);
+    }
+  );
+}
+
 export async function resolveToolRequest(
   rawRequest: GenerateActionOptions,
   part: ToolRequestPart,
@@ -164,14 +220,36 @@ export async function resolveToolRequest(
   response?: ToolResponsePart;
   interrupt?: ToolRequestPart;
 }> {
+  const initialCtx = runOptions ?? toRunOptions(part);
   const tool = toolMap[part.toolRequest.name];
   if (!tool) {
-    throw new GenkitError({
+    const notFound = new GenkitError({
       status: 'NOT_FOUND',
       message: `Tool ${part.toolRequest.name} not found`,
       detail: { request: rawRequest },
     });
+    if (initialCtx.abortSignal?.aborted) {
+      throw toolFailureError(
+        part.toolRequest.name,
+        notFound,
+        initialCtx.abortSignal
+      );
+    }
+    if (rawRequest.failOnToolError) {
+      throw notFound;
+    }
+    logger.debug(
+      `tool '${part.toolRequest.name}' not found, returning error to the model`
+    );
+    await recordFailedToolSpan(
+      part.toolRequest.name,
+      part.toolRequest.input,
+      notFound
+    );
+    return { response: toolErrorResponse(part, notFound) };
   }
+
+  let toolSpanStarted = false;
 
   const dispatch = async (
     index: number,
@@ -196,7 +274,14 @@ export async function resolveToolRequest(
     ctx: ActionRunOptions<any>
   ): Promise<ToolResponsePart> => {
     // execute the tool and catch interrupts
-    const response = await tool(req.toolRequest.input, ctx as ToolRunOptions);
+    const existingOnTraceStart = ctx.onTraceStart;
+    const response = await tool(req.toolRequest.input, {
+      ...(ctx as ToolRunOptions),
+      onTraceStart: (info) => {
+        toolSpanStarted = true;
+        existingOnTraceStart?.(info);
+      },
+    });
     return stripUndefinedProps({
       toolResponse: {
         name: req.toolRequest.name,
@@ -208,7 +293,6 @@ export async function resolveToolRequest(
     });
   };
 
-  const initialCtx = runOptions ?? toRunOptions(part);
   try {
     const dispatchResult = await dispatch(0, part, initialCtx);
     return dispatchResult ? { response: dispatchResult } : {};
@@ -220,7 +304,7 @@ export async function resolveToolRequest(
     ) {
       const ie = e as ToolInterruptError;
       logger.debug(
-        `tool '${tool.__action.name}' triggered an interrupt${ie.metadata ? `: ${JSON.stringify(ie.metadata)}` : ''}`
+        `tool '${part.toolRequest.name}' triggered an interrupt${ie.metadata ? `: ${JSON.stringify(ie.metadata)}` : ''}`
       );
       return {
         interrupt: {
@@ -229,7 +313,20 @@ export async function resolveToolRequest(
         },
       };
     }
-    throw toolFailureError(part.toolRequest.name, e, initialCtx.abortSignal);
+    if (rawRequest.failOnToolError || initialCtx.abortSignal?.aborted) {
+      throw toolFailureError(part.toolRequest.name, e, initialCtx.abortSignal);
+    }
+    logger.debug(
+      `tool '${part.toolRequest.name}' failed, returning error to the model: ${getErrorMessage(e)}`
+    );
+    if (!toolSpanStarted) {
+      await recordFailedToolSpan(
+        part.toolRequest.name,
+        part.toolRequest.input,
+        e
+      );
+    }
+    return { response: toolErrorResponse(part, e) };
   }
 }
 
