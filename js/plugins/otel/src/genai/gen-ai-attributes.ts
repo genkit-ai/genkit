@@ -178,6 +178,7 @@ export function deriveProviderName(prefix?: string): string | undefined {
   if (!prefix) return undefined;
   switch (prefix.toLowerCase()) {
     case 'googleai':
+    case 'googlegenai':
     case 'google-genai':
     case 'google_genai':
       // Gemini API (AI Studio), distinct from Vertex AI.
