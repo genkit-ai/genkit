@@ -16,7 +16,6 @@
 
 import {
   GenkitError,
-  type DocumentData,
   type GenerateRequest,
   type MessageData,
   type Part,
@@ -32,7 +31,7 @@ export interface Reads {
 
 /**
  * The media a request carries, as base64 data URLs by kind, each in the order
- * its parts appear, messages first and documents after. Media is an extension
+ * its parts appear. Media is an extension
  * some servers make to the protocol, in the images, audio, and videos fields.
  */
 export interface Media {
@@ -166,9 +165,8 @@ export function systemPreamble(messages: MessageData[]): string {
 
 /**
  * Turns the request into the state and the media: one message as its value,
- * several as `{role, content}` records, and with documents attached an object
- * of both, so a question can name the context it is about. System messages are
- * instructions, not state, and are left out.
+ * several as `{role, content}` records. System messages are instructions, not
+ * state, and are left out.
  *
  * Media parts of a kind the model reads become the request's media and
  * contribute nothing to the state; a media part of any other kind is refused.
@@ -198,14 +196,6 @@ export function buildState(
       'the request carries no state; a system message is instructions, so pass a prompt or messages too'
     );
   }
-  const docs: unknown[] = [];
-  for (const doc of req.docs ?? []) {
-    const value = b.documentValue(doc);
-    if (value !== undefined) docs.push(value);
-  }
-  if (docs.length > 0) {
-    return { state: { messages: records, context: docs }, media: b.media };
-  }
   if (records.length === 1) {
     return { state: records[0].content, media: b.media };
   }
@@ -213,7 +203,7 @@ export function buildState(
 }
 
 /**
- * Reads the state out of messages and documents, and collects the media it
+ * Reads the state out of messages, and collects the media it
  * meets on the way.
  */
 class StateBuilder {
@@ -308,23 +298,6 @@ class StateBuilder {
       throw invalidArgument(`the model reads no ${contentType} media`);
     }
     media.push(dataUrl);
-  }
-
-  /**
-   * A document's contribution to the context: its content, read as a
-   * message's is, or its content with its metadata when it has any, so a
-   * passage keeps its title and source for a question to refer to. Text stays
-   * text whatever the config says, since a retrieved passage is prose, not a
-   * rendered template. A document of media alone with no metadata contributes
-   * nothing beside its media.
-   */
-  documentValue(doc: DocumentData): unknown {
-    const content = this.messageValue(doc.content, false);
-    if (!doc.metadata || Object.keys(doc.metadata).length === 0) {
-      return content;
-    }
-    // A document of media alone sends its content as null, as Go does.
-    return { content: content ?? null, metadata: doc.metadata };
   }
 }
 

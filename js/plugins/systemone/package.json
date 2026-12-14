@@ -1,5 +1,6 @@
 {
   "name": "@genkit-ai/systemone",
+  "version": "0.1.0",
   "description": "Genkit AI framework plugin for System One decision models: TypeSafe's jev, Liquid AI's d1, Cloudflare's Clef, and the gateways serving them.",
   "keywords": [
     "genkit",
@@ -14,50 +15,49 @@
     "genai",
     "generative-ai"
   ],
-  "version": "0.1.0",
-  "type": "commonjs",
-  "scripts": {
-    "check": "tsc",
-    "compile": "tsup-node",
-    "build:clean": "rimraf ./lib",
-    "build": "pnpm build:clean && pnpm check && pnpm compile",
-    "build:watch": "tsup-node --watch",
-    "test": "tsx --test ./tests/*_test.ts"
+  "homepage": "https://github.com/genkit-ai/genkit/tree/main/js/plugins/systemone#readme",
+  "bugs": {
+    "url": "https://github.com/genkit-ai/genkit/issues"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/genkit-ai/genkit.git",
     "directory": "js/plugins/systemone"
   },
-  "author": "genkit",
   "license": "Apache-2.0",
-  "peerDependencies": {
-    "genkit": "workspace:^"
-  },
-  "devDependencies": {
-    "@genkit-ai/middleware": "workspace:*",
-    "@types/node": "^20.11.16",
-    "genkit": "workspace:*",
-    "rimraf": "^6.0.1",
-    "tsup": "^8.3.5",
-    "tsx": "^4.19.2",
-    "typescript": "^5.9.3"
-  },
+  "author": "genkit",
+  "type": "module",
+  "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
     ".": {
-      "require": "./lib/index.js",
-      "import": "./lib/index.mjs",
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     }
   },
   "files": [
-    "lib",
-    "README.md",
-    "LICENSE"
+    "lib"
   ],
+  "scripts": {
+    "check": "tsc --noEmit",
+    "compile": "tsc",
+    "build:clean": "rimraf ./lib",
+    "build": "rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
+    "test": "tsx --test ./tests/*_test.ts"
+  },
+  "peerDependencies": {
+    "genkit": "workspace:^"
+  },
+  "devDependencies": {
+    "@genkit-ai/middleware": "workspace:*",
+    "@types/node": "catalog:",
+    "genkit": "workspace:*",
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

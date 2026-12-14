@@ -107,7 +107,7 @@ export function choice<const K extends string>(
   const answer = z
     .object({
       choice: z.union(literals as unknown as [z.ZodTypeAny, z.ZodTypeAny]),
-      probabilities: z.record(z.number()).optional(),
+      probabilities: z.record(z.string(), z.number()).optional(),
       confidence: z.number().optional(),
     })
     .strict();
@@ -138,9 +138,9 @@ export function score(
         .number()
         .min(0)
         .max(Math.max(levels.length - 1, 0)),
-      probabilities: z.record(z.number()).optional(),
+      probabilities: z.record(z.string(), z.number()).optional(),
       confidence: z.number().optional(),
-      legend: z.record(z.string()).optional(),
+      legend: z.record(z.string(), z.string()).optional(),
     })
     .strict();
   return question(answer, 'score', {
@@ -191,9 +191,8 @@ function noulKeywords(criteria: YesNo | undefined): Record<string, unknown> {
 }
 
 /**
- * Marks an answer schema as a question. The keywords go on the inner object,
- * which is wrapped so that `.describe()` on the result, which builds a new
- * schema, keeps them.
+ * Marks an answer schema as a question. `.describe()` on the result builds a
+ * new schema, which reads the keywords from this one in zod's registry.
  */
 function question<T>(
   answer: z.ZodTypeAny,
@@ -204,9 +203,7 @@ function question<T>(
   for (const [key, value] of Object.entries(keywords)) {
     if (value !== undefined) annotations[key] = value;
   }
-  return annotateSchema(answer, annotations).refine(
-    () => true
-  ) as unknown as QuestionSchema<T>;
+  return annotateSchema(answer, annotations) as unknown as QuestionSchema<T>;
 }
 
 /** The non-null guidance values, keyed as on the wire, or undefined. */
@@ -522,14 +519,14 @@ export interface Info {
 /**
  * Reads the {@link Info} of a decision model's response, from a
  * `GenerateResponse` or from the JSON of one, such as `response.toJSON()`, a
- * flow's output, or a stored trace, which carry it as `custom`. It is
+ * flow's output, or a stored trace, which carry it as `raw`. It is
  * `{model: ''}` for a response from any other model, whatever its own raw
  * output holds, since the plugin marks its own.
  */
 export function responseInfo(
-  response: { raw?: unknown; custom?: unknown } | undefined | null
+  response: { raw?: unknown } | undefined | null
 ): Info {
-  const raw = (response?.raw ?? response?.custom) as Partial<Info> | undefined;
+  const raw = response?.raw as Partial<Info> | undefined;
   if (
     !raw ||
     typeof raw !== 'object' ||

@@ -56,7 +56,7 @@ export const SystemOneConfigSchema = z.object({
    * images, audio, or videos.
    */
   extra: z
-    .record(z.any())
+    .record(z.string(), z.any())
     .optional()
     .describe(
       "Extra top-level request fields, such as a gateway's session_id. Cannot replace model, state, questions, images, audio, or videos."
@@ -230,16 +230,12 @@ async function generate(
   if (typeof cost === 'number' && Number.isFinite(cost)) {
     usage.custom = { cost };
   }
-  // The generate loop serializes a response's custom field and not its raw
-  // one, and a GenerateResponse reads raw from custom, so the info goes in
-  // both: response.raw has it after generate as well as from the model. The
-  // marker tells responseInfo the info is this plugin's.
+  // The marker tells responseInfo the info is this plugin's.
   const raw = { ...info, [INFO_MARKER]: true };
   return {
     message: { role: 'model', content: [{ text }] },
     finishReason: 'stop',
     ...(Object.keys(usage).length > 0 ? { usage } : {}),
-    custom: raw,
     raw,
   };
 }

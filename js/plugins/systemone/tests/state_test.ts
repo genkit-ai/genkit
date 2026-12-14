@@ -79,44 +79,6 @@ describe('state', () => {
     ]);
   });
 
-  it('is messages and context with documents', () => {
-    const { state } = buildState(
-      request({
-        messages: [{ role: 'user', content: [{ text: 'Is it covered?' }] }],
-        docs: [
-          { content: [{ text: 'Policy A' }], metadata: { title: 'A' } },
-          { content: [{ text: 'Policy B' }] },
-        ],
-      }),
-      false,
-      none
-    );
-    assert.deepStrictEqual(state, {
-      messages: [{ role: 'user', content: 'Is it covered?' }],
-      context: [{ content: 'Policy A', metadata: { title: 'A' } }, 'Policy B'],
-    });
-  });
-
-  it('sends a media-only document with metadata as null content', () => {
-    const { state } = buildState(
-      request({
-        messages: [{ role: 'user', content: [{ text: 'Is it damaged?' }] }],
-        docs: [
-          {
-            content: [{ media: { url: 'data:image/png;base64,AA' } }],
-            metadata: { source: 'photo' },
-          },
-        ],
-      }),
-      false,
-      all
-    );
-    assert.deepStrictEqual(state, {
-      messages: [{ role: 'user', content: 'Is it damaged?' }],
-      context: [{ content: null, metadata: { source: 'photo' } }],
-    });
-  });
-
   it('collects media by kind, a media-only message an empty turn', () => {
     const png = 'data:image/png;base64,AAAA';
     const { state, media } = buildState(
@@ -132,15 +94,12 @@ describe('state', () => {
             ],
           },
         ],
-        docs: [
-          { content: [{ media: { url: png, contentType: 'image/png' } }] },
-        ],
       }),
       false,
       all
     );
     assert.deepStrictEqual(media, {
-      images: [png, png],
+      images: [png],
       audio: ['data:audio/wav;base64,BBBB'],
       videos: ['data:video/mp4;base64,CCCC'],
     });

@@ -380,8 +380,12 @@ describe('option names and shapes', () => {
         secondary: Dept.describe('Which team next?'),
       }),
     });
-    assert.ok(s.properties.secondary.$ref, 'zod writes the reuse as a $ref');
     const q = compileQuestions(s, '');
+    assert.deepStrictEqual(wire(q.primary.wire), {
+      type: 'choice',
+      instructions: 'Which team first?',
+      criteria: { billing: 'Payments', other: 'Anything else' },
+    });
     assert.deepStrictEqual(wire(q.secondary.wire), {
       type: 'choice',
       instructions: 'Which team next?',

@@ -16,7 +16,7 @@
 
 import { fallback } from '@genkit-ai/middleware';
 import * as assert from 'assert';
-import { GenkitError, genkit, z } from 'genkit';
+import { GenkitError, genkit, z, type GenerateResponse } from 'genkit';
 import { after, afterEach, before, describe, it, mock } from 'node:test';
 import * as path from 'path';
 import {
@@ -45,6 +45,12 @@ const Triage = z.object({
 });
 
 const ticket = 'I was charged twice and need it fixed today.';
+
+/**
+ * Genkit reports a failed generation in the response's error rather than
+ * throwing; this throws it, for the tests that expect a refusal.
+ */
+const thrown = (response: GenerateResponse) => response.throwIfError();
 const savedEnv = { ...process.env };
 
 describe('systemOne', () => {
@@ -201,7 +207,7 @@ describe('systemOne', () => {
   it('runs a prompt file that names the decision schema', async () => {
     const ai = genkit({
       plugins: [typeSafe()],
-      promptDir: path.join(__dirname, 'prompts'),
+      promptDir: path.join(import.meta.dirname, 'prompts'),
     });
     ai.defineSchema('Triage', Triage);
     const triage = ai.prompt('triage');
@@ -241,12 +247,14 @@ describe('systemOne', () => {
     });
     assert.strictEqual(server.bodies.at(-1).session_id, 's-1');
     await assert.rejects(
-      ai.generate({
-        model: 'typesafe/jev-1.13.0',
-        prompt: ticket,
-        config: { extra: { questions: {} } },
-        output: { schema: urgent },
-      }),
+      ai
+        .generate({
+          model: 'typesafe/jev-1.13.0',
+          prompt: ticket,
+          config: { extra: { questions: {} } },
+          output: { schema: urgent },
+        })
+        .then(thrown),
       /extra field "questions" is one the request builds itself/
     );
   });
@@ -261,38 +269,48 @@ describe('systemOne', () => {
     const cases: [string, Promise<unknown>, RegExp][] = [
       [
         'no output schema',
-        ai.generate({ model: 'typesafe/jev-1.13.0', prompt: ticket }),
+        ai
+          .generate({ model: 'typesafe/jev-1.13.0', prompt: ticket })
+          .then(thrown),
         /answers questions encoded in an output schema/,
       ],
       [
         'plain output schema',
-        ai.generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: ticket,
-          output: { schema: z.object({ team: z.string().describe('Team?') }) },
-        }),
+        ai
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: ticket,
+            output: {
+              schema: z.object({ team: z.string().describe('Team?') }),
+            },
+          })
+          .then(thrown),
         /field "team" is not a question/,
       ],
       [
         'tools',
-        ai.generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: ticket,
-          tools: [tool],
-          output: { schema: urgent },
-        }),
+        ai
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: ticket,
+            tools: [tool],
+            output: { schema: urgent },
+          })
+          .then(thrown),
         /calls no tools/,
       ],
       [
         'media',
-        ai.generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: [
-            { text: ticket },
-            { media: { url: 'data:image/png;base64,AA' } },
-          ],
-          output: { schema: urgent },
-        }),
+        ai
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: [
+              { text: ticket },
+              { media: { url: 'data:image/png;base64,AA' } },
+            ],
+            output: { schema: urgent },
+          })
+          .then(thrown),
         /reads no image\/png media/,
       ],
     ];
@@ -324,11 +342,13 @@ describe('systemOne', () => {
     ]) {
       server.answers = answers;
       await assert.rejects(
-        ai.generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: ticket,
-          output: { schema: Triage },
-        }),
+        ai
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: ticket,
+            output: { schema: Triage },
+          })
+          .then(thrown),
         /Schema validation failed/,
         JSON.stringify(answers)
       );
@@ -342,12 +362,14 @@ describe('systemOne', () => {
     const started = Date.now();
     setTimeout(() => abort.abort(), 100);
     await assert.rejects(
-      ai.generate({
-        model: 'typesafe/jev-1.13.0',
-        prompt: ticket,
-        output: { schema: Triage },
-        abortSignal: abort.signal,
-      }),
+      ai
+        .generate({
+          model: 'typesafe/jev-1.13.0',
+          prompt: ticket,
+          output: { schema: Triage },
+          abortSignal: abort.signal,
+        })
+        .then(thrown),
       /CANCELLED|abort/i
     );
     assert.ok(Date.now() - started < 1500, 'cancelled before the reply');
@@ -389,12 +411,14 @@ describe('systemOne', () => {
     const ai = genkit({ plugins: [typeSafe()] });
     const urgent = z.object({ u: noul().describe('Urgent?') });
     await assert.rejects(
-      ai.generate({
-        model: 'typesafe/jev-1.13.0',
-        prompt: ticket,
-        config: { extra: ['session'] as any },
-        output: { schema: urgent },
-      }),
+      ai
+        .generate({
+          model: 'typesafe/jev-1.13.0',
+          prompt: ticket,
+          config: { extra: ['session'] as any },
+          output: { schema: urgent },
+        })
+        .then(thrown),
       (e: GenkitError) => e.status === 'INVALID_ARGUMENT'
     );
     server.usage = { input_tokens: '12', output_tokens: 3, cost: 'free' };
@@ -416,11 +440,13 @@ describe('systemOne', () => {
     assert.strictEqual(server.listingAuth.at(-1), undefined, 'no key listed');
     const urgent = z.object({ u: noul().describe('Urgent?') });
     await assert.rejects(
-      ai.generate({
-        model: 'typesafe/jev-1.13.0',
-        prompt: ticket,
-        output: { schema: urgent },
-      }),
+      ai
+        .generate({
+          model: 'typesafe/jev-1.13.0',
+          prompt: ticket,
+          output: { schema: urgent },
+        })
+        .then(thrown),
       (e: GenkitError) =>
         e.status === 'FAILED_PRECONDITION' &&
         /created with apiKey: false, so pass the API key as config.apiKey/.test(
@@ -482,14 +508,16 @@ describe('systemOne', () => {
         ],
       });
     const hear = (ai: ReturnType<typeof genkit>) =>
-      ai.generate({
-        model: 'cloudflare-decisions/@cf/cloudflare/clef-omni',
-        prompt: [
-          { text: 'Hear it.' },
-          { media: { url: 'data:audio/wav;base64,AA' } },
-        ],
-        output: { schema: z.object({ ok: noul().describe('Fine?') }) },
-      });
+      ai
+        .generate({
+          model: 'cloudflare-decisions/@cf/cloudflare/clef-omni',
+          prompt: [
+            { text: 'Hear it.' },
+            { media: { url: 'data:audio/wav;base64,AA' } },
+          ],
+          output: { schema: z.object({ ok: noul().describe('Fine?') }) },
+        })
+        .then(thrown);
     // The preset's spec stays, and undefined options keep the preset's route.
     await hear(workers({ '@cf/cloudflare/clef-flash': { label: 'Flash' } }));
     assert.strictEqual(
@@ -574,11 +602,13 @@ describe('systemOne', () => {
     ]) {
       server.answers = answers;
       await assert.rejects(
-        ai.generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: ticket,
-          output: { jsonSchema },
-        }),
+        ai
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: ticket,
+            output: { jsonSchema },
+          })
+          .then(thrown),
         /Schema validation failed/,
         JSON.stringify(answers)
       );
@@ -593,11 +623,13 @@ describe('systemOne', () => {
     ]) {
       server.answers = { department };
       await assert.rejects(
-        ai.generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: ticket,
-          output: { schema: Triage },
-        }),
+        ai
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: ticket,
+            output: { schema: Triage },
+          })
+          .then(thrown),
         (e: GenkitError) =>
           e.status === 'INTERNAL' && /not a number from 0 to 1/.test(e.message)
       );
@@ -663,12 +695,14 @@ describe('systemOne', () => {
     const ai = genkit({ plugins: [typeSafe()] });
     const before = server.requests.length;
     await assert.rejects(
-      ai.generate({
-        model: 'typesafe/jev-1.13.0',
-        prompt: ticket,
-        config: { extra: { trace: { sample: Number.POSITIVE_INFINITY } } },
-        output: { schema: z.object({ u: noul().describe('Urgent?') }) },
-      }),
+      ai
+        .generate({
+          model: 'typesafe/jev-1.13.0',
+          prompt: ticket,
+          config: { extra: { trace: { sample: Number.POSITIVE_INFINITY } } },
+          output: { schema: z.object({ u: noul().describe('Urgent?') }) },
+        })
+        .then(thrown),
       (e: GenkitError) =>
         e.status === 'INVALID_ARGUMENT' && /request is not JSON/.test(e.message)
     );
@@ -741,12 +775,14 @@ describe('systemOne', () => {
         plugin: ReturnType<typeof systemOne>,
         signal?: AbortSignal
       ) =>
-        genkit({ plugins: [plugin] }).generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: ticket,
-          output: { schema: urgent },
-          abortSignal: signal,
-        });
+        genkit({ plugins: [plugin] })
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: ticket,
+            output: { schema: urgent },
+            abortSignal: signal,
+          })
+          .then(thrown);
       // The global fetch, looked up when a request is made rather than when
       // the plugin is created, and 30 s.
       const plugin = typeSafe();
@@ -814,13 +850,15 @@ describe('systemOne', () => {
       const ai = genkit({ plugins: [primary, secondary] });
       const urgent = z.object({ u: noul().describe('Urgent?') });
       const ask = (use: any) =>
-        ai.generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: ticket,
-          config: { apiKey: 'primary-key' },
-          output: { schema: urgent },
-          use: [use],
-        });
+        ai
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: ticket,
+            config: { apiKey: 'primary-key' },
+            output: { schema: urgent },
+            use: [use],
+          })
+          .then(thrown);
       // A reference with its own config sends its own key.
       await ask(
         fallback({
@@ -891,12 +929,14 @@ describe('systemOne', () => {
     ]) {
       const before = server.requests.length;
       await assert.rejects(
-        ai.generate({
-          model: 'typesafe/jev-1.13.0',
-          prompt: ticket,
-          config: { apiKey },
-          output: { schema: z.object({ u: noul().describe('Urgent?') }) },
-        }),
+        ai
+          .generate({
+            model: 'typesafe/jev-1.13.0',
+            prompt: ticket,
+            config: { apiKey },
+            output: { schema: z.object({ u: noul().describe('Urgent?') }) },
+          })
+          .then(thrown),
         (e: GenkitError) =>
           e.status === 'INVALID_ARGUMENT' &&
           /the Authorization header cannot be sent/.test(e.message) &&
@@ -1009,11 +1049,13 @@ describe('systemOne', () => {
         /the account ID is not valid text/.test(e.message)
     );
     await assert.rejects(
-      genkit({ plugins: [cf] }).generate({
-        model: 'cloudflare-decisions/@cf/cloudflare/clef\uD800',
-        prompt: ticket,
-        output: { schema: z.object({ ok: noul().describe('Fine?') }) },
-      }),
+      genkit({ plugins: [cf] })
+        .generate({
+          model: 'cloudflare-decisions/@cf/cloudflare/clef\uD800',
+          prompt: ticket,
+          output: { schema: z.object({ ok: noul().describe('Fine?') }) },
+        })
+        .then(thrown),
       (e: GenkitError) =>
         e.status === 'INVALID_ARGUMENT' &&
         /the Workers AI model ID is not valid text/.test(e.message)
@@ -1135,11 +1177,16 @@ describe('systemOne', () => {
       '/api/v1/models?output_modalities=decisions'
     );
     await assert.rejects(
-      ai.generate({
-        model: 'openrouter-decisions/liquid/d1',
-        prompt: [{ text: 'x' }, { media: { url: 'data:image/png;base64,AA' } }],
-        output: { schema: Triage },
-      }),
+      ai
+        .generate({
+          model: 'openrouter-decisions/liquid/d1',
+          prompt: [
+            { text: 'x' },
+            { media: { url: 'data:image/png;base64,AA' } },
+          ],
+          output: { schema: Triage },
+        })
+        .then(thrown),
       /reads no image/
     );
   });
@@ -1164,11 +1211,13 @@ describe('systemOne', () => {
     assert.deepStrictEqual(sent.images, ['/9j/AA']);
     assert.strictEqual(sent.state, 'Arrived like this.');
     await assert.rejects(
-      ai.generate({
-        model: 'ollama-decisions/clef',
-        prompt: [{ media: { url: 'data:image/jpeg;base64,/9j/AA' } }],
-        output: { schema: damage },
-      }),
+      ai
+        .generate({
+          model: 'ollama-decisions/clef',
+          prompt: [{ media: { url: 'data:image/jpeg;base64,/9j/AA' } }],
+          output: { schema: damage },
+        })
+        .then(thrown),
       /Ollama requires text in the state, so a request with images needs text too/
     );
   });
@@ -1222,25 +1271,29 @@ describe('systemOne', () => {
         'data:video/mp4;base64,BB',
       ]);
       await assert.rejects(
-        ai.generate({
-          model: 'cloudflare-decisions/@cf/cloudflare/clef',
-          prompt: [
-            { text: 'x' },
-            { media: { url: 'data:audio/wav;base64,AA' } },
-          ],
-          output: { schema: check },
-        }),
+        ai
+          .generate({
+            model: 'cloudflare-decisions/@cf/cloudflare/clef',
+            prompt: [
+              { text: 'x' },
+              { media: { url: 'data:audio/wav;base64,AA' } },
+            ],
+            output: { schema: check },
+          })
+          .then(thrown),
         /reads no audio\/wav media/
       );
       await assert.rejects(
-        ai.generate({
-          model: 'cloudflare-decisions/typesafe/jev',
-          prompt: [
-            { text: 'x' },
-            { media: { url: 'data:image/png;base64,AA' } },
-          ],
-          output: { schema: check },
-        }),
+        ai
+          .generate({
+            model: 'cloudflare-decisions/typesafe/jev',
+            prompt: [
+              { text: 'x' },
+              { media: { url: 'data:image/png;base64,AA' } },
+            ],
+            output: { schema: check },
+          })
+          .then(thrown),
         /reads no image\/png media/
       );
     });
@@ -1265,11 +1318,13 @@ describe('systemOne', () => {
     it('refuses an ID that would leave the path, and reads a failed envelope', async () => {
       const ai = genkit({ plugins: [workers()] });
       await assert.rejects(
-        ai.generate({
-          model: 'cloudflare-decisions/@cf/../../tokens',
-          prompt: ticket,
-          output: { schema: check },
-        }),
+        ai
+          .generate({
+            model: 'cloudflare-decisions/@cf/../../tokens',
+            prompt: ticket,
+            output: { schema: check },
+          })
+          .then(thrown),
         /is not a Workers AI model ID/
       );
       server.wrap = () => ({
@@ -1278,11 +1333,13 @@ describe('systemOne', () => {
         errors: [{ code: 5007, message: 'No such model' }],
       });
       await assert.rejects(
-        ai.generate({
-          model: 'cloudflare-decisions/@cf/cloudflare/clef',
-          prompt: ticket,
-          output: { schema: check },
-        }),
+        ai
+          .generate({
+            model: 'cloudflare-decisions/@cf/cloudflare/clef',
+            prompt: ticket,
+            output: { schema: check },
+          })
+          .then(thrown),
         (e: GenkitError) =>
           e.status === 'UNKNOWN' &&
           e.originalMessage === 'cloudflare-decisions: No such model'

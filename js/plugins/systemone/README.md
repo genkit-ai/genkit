@@ -23,9 +23,7 @@ takes the same questions and answers.
 npm i --save @genkit-ai/systemone
 ```
 
-It needs a `genkit` release whose schema validation accepts `x-` keywords,
-which the question schemas carry. It runs on Node.js 20 or later, through
-Node's `fetch`; in a browser, a `fetch` of your own reports redirects and
+It runs on Node.js 22.12 or later, through Node's `fetch`; in a browser, a `fetch` of your own reports redirects and
 errors by the browser's rules (an opaque redirect is refused like a 3xx).
 
 ## Design principle: the output schema is the question set
@@ -68,7 +66,7 @@ const { output } = await ai.generate({
   model: 'typesafe/jev-1.13.0',
   prompt: ticket,
   output: { schema: Triage },
-});
+}).then((r) => r.throwIfError());
 if ((output!.department.confidence ?? 0) < 0.6) {
   // the caller owns thresholds
   return escalate(ticket);
@@ -81,7 +79,9 @@ switch (
 }
 ```
 
-That is the whole call: the model, the state, and the schema. The questions
+That is the whole call: the model, the state, and the schema. A refused or
+failed request comes back in the response's `error`, as with any model, and
+`throwIfError()` throws it. The questions
 ride on the output schema, which the model reads back, so no output format
 needs naming.
 
@@ -152,7 +152,7 @@ const { output: team } = await ai.generate({
   system: 'Which team should handle this ticket?',
   prompt: ticket,
   output: { format: 'enum', schema: z.enum(['billing', 'technical', 'sales']) },
-});
+}).then((r) => r.throwIfError());
 ```
 
 What the enum format does not give is criteria per option or a probability per
@@ -187,7 +187,7 @@ const response = await ai.generate({
       },
     }),
   },
-});
+}).then((r) => r.throwIfError());
 const { tool } = response.output as Record<string, Answer>;
 if ((tool.confidence ?? 0) >= 0.8) {
   return run(tool.choice!);
@@ -217,9 +217,6 @@ prompt, leave that prompt out of the messages.
 - Several messages are sent as an array of `{role, content}` records, roles
   included, so a question can refer to what the user said and what the model
   said.
-- With documents attached, the state is `{messages, context}`, each document as
-  its content, read as a message's is, or as `{content, metadata}` when it has
-  metadata.
 
 Output instructions that the generate loop adds to messages (parts with
 `metadata.purpose: 'output'`, which it adds for the enum format) are dropped,
@@ -234,8 +231,7 @@ Tools are rejected: the model never calls anything.
 ### Media
 
 Media parts become the request's media, by kind: images go in `images`, audio
-in `audio`, and video in `videos`, each in the order its parts appear, messages
-first and documents after. The servers place them before the state, and the
+in `audio`, and video in `videos`, each in the order its parts appear. The servers place them before the state, and the
 text of the same messages stays the state; a message of media alone is a turn
 with empty text. A request may carry media and no text, except to Ollama. Media
 goes out as a base64 data URL, or as raw base64 to Ollama; a part given as a URL

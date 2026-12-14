@@ -72,9 +72,9 @@ import {
 } from 'genkit';
 import { logger } from 'genkit/logging';
 import {
-  genkitPluginV2,
+  genkitPlugin,
   modelActionMetadata,
-  type GenkitPluginV2,
+  type GenkitPluginInstance,
 } from 'genkit/plugin';
 import {
   Client,
@@ -284,7 +284,7 @@ interface Preset {
 }
 
 /** A plugin for a server that speaks System One. */
-export type SystemOnePlugin = GenkitPluginV2 & {
+export type SystemOnePlugin = GenkitPluginInstance & {
   /**
    * A reference to one of the plugin's models with a config, for the places
    * that take a reference rather than a name, such as a fallback list. The ID
@@ -584,7 +584,7 @@ function newPlugin(
     return [...(await listing)];
   };
 
-  const plugin = genkitPluginV2({
+  const plugin = genkitPlugin({
     name: provider,
     // No actions are registered up front: models resolve by name.
     init: () => [],

@@ -80,12 +80,14 @@ const TicketInput = z.object({
 export const triageFlow = ai.defineFlow(
   { name: 'triageFlow', inputSchema: TicketInput },
   async ({ ticket, accountTier }) => {
-    const response = await ai.generate({
-      model,
-      system: `The state is a support ticket from a customer on the ${accountTier} plan.`,
-      prompt: ticket,
-      output: { schema: Triage },
-    });
+    const response = await ai
+      .generate({
+        model,
+        system: `The state is a support ticket from a customer on the ${accountTier} plan.`,
+        prompt: ticket,
+        output: { schema: Triage },
+      })
+      .then((r) => r.throwIfError());
     const out = response.output!;
     const route =
       (out.department.confidence ?? 0) < 0.6 ? 'human' : out.department.choice;
@@ -123,11 +125,13 @@ const Screen = z.object({
 export const screenFlow = ai.defineFlow(
   { name: 'screenFlow', inputSchema: z.string() },
   async (message) => {
-    const { output } = await ai.generate({
-      model,
-      prompt: message,
-      output: { schema: Screen },
-    });
+    const { output } = await ai
+      .generate({
+        model,
+        prompt: message,
+        output: { schema: Screen },
+      })
+      .then((r) => r.throwIfError());
     const worst = Math.max(...Object.values(output!).map((a) => a.noul));
     return {
       verdict: worst >= 0.8 ? 'block' : worst >= 0.5 ? 'review' : 'pass',
@@ -155,11 +159,13 @@ export const rankFlow = ai.defineFlow(
   async ({ query, passages }) => {
     const scored = await Promise.all(
       passages.map(async (passage) => {
-        const { output } = await ai.generate({
-          model,
-          prompt: [{ data: { query, passage } }],
-          output: { schema: Relevance },
-        });
+        const { output } = await ai
+          .generate({
+            model,
+            prompt: [{ data: { query, passage } }],
+            output: { schema: Relevance },
+          })
+          .then((r) => r.throwIfError());
         return { passage, score: output!.relevance.score };
       })
     );
@@ -172,15 +178,17 @@ export const rankFlow = ai.defineFlow(
 export const teamFlow = ai.defineFlow(
   { name: 'teamFlow', inputSchema: z.string() },
   async (ticket) => {
-    const response = await ai.generate({
-      model,
-      system: 'Which team should handle this ticket?',
-      prompt: ticket,
-      output: {
-        format: 'enum',
-        schema: z.enum(['billing', 'technical', 'sales']),
-      },
-    });
+    const response = await ai
+      .generate({
+        model,
+        system: 'Which team should handle this ticket?',
+        prompt: ticket,
+        output: {
+          format: 'enum',
+          schema: z.enum(['billing', 'technical', 'sales']),
+        },
+      })
+      .then((r) => r.throwIfError());
     return response.output;
   }
 );
@@ -196,22 +204,24 @@ const tools = [
 export const toolFlow = ai.defineFlow(
   { name: 'toolFlow', inputSchema: z.string() },
   async (request) => {
-    const response = await ai.generate({
-      model,
-      prompt: request,
-      output: {
-        jsonSchema: systemOne.schema({
-          tool: {
-            type: 'choice',
-            instructions: 'Which tool serves the request?',
-            options: tools.map((t) => ({
-              name: t.name,
-              criteria: t.description,
-            })),
-          },
-        }),
-      },
-    });
+    const response = await ai
+      .generate({
+        model,
+        prompt: request,
+        output: {
+          jsonSchema: systemOne.schema({
+            tool: {
+              type: 'choice',
+              instructions: 'Which tool serves the request?',
+              options: tools.map((t) => ({
+                name: t.name,
+                criteria: t.description,
+              })),
+            },
+          }),
+        },
+      })
+      .then((r) => r.throwIfError());
     const { tool } = response.output as Record<string, Answer>;
     return {
       tool: (tool.confidence ?? 0) >= 0.8 ? tool.choice : 'ask the user',
