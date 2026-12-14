@@ -46,7 +46,7 @@ export interface RuntimeCommandOptions {
 /** Shared options for `action view`, `flow view`, `model view`, and `agent view`. */
 export interface ActionViewOptions
   extends JsonOutputOptions, RuntimeCommandOptions {
-  /** Include large schemas omitted by default. */
+  /** Show full output without omitting large fields. */
   full?: boolean;
 }
 
@@ -232,7 +232,7 @@ export function addActionViewOptions(
 ): Command {
   return addRuntimeCommandOptions(
     addJsonOutputOption(
-      cmd.option('--full', 'Include large schemas omitted by default'),
+      cmd.option('--full', 'Show full output without omitting large fields'),
       jsonFields
     )
   );
