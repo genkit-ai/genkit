@@ -12,8 +12,8 @@ use (
 	./plugins/googlegenai
 	./plugins/internal
 	./plugins/mcp
-	./plugins/openai
 	./plugins/ollama
+	./plugins/openai
 	./plugins/otelgenai
 	./plugins/postgresql
 	./plugins/systemone

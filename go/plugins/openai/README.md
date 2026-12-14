@@ -49,14 +49,14 @@ func main() {
 
 Use `genkit.WithConfig` with `responses.ResponseNewParams` for OpenAI-specific
 generation options.
-
 Set `Model` in the config to pin an exact model version. Input, tools, tool
 choice and output format come from Genkit options (`genkit.WithPrompt`,
 `genkit.WithTools`, `genkit.WithToolChoice`, `genkit.WithOutputType`); a config
 that sets them is rejected.
 
 Tools are sent non-strict by default. Set `"strict": true` in a tool's metadata
-to opt in; strict mode requires every property to be required.
+to opt in; strict mode requires every property to be required. Structured
+output is sent strict when its schema meets that rule.
 
 This plugin registers its models under the `openai` provider, as
 `compat_oai/openai` does, so use one of the two in an app.

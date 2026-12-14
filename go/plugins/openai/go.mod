@@ -3,6 +3,7 @@ module genkit.dev/genkit/plugins/openai
 go 1.27.0
 
 require (
+	genkit.dev/genkit/plugins/internal v0.0.0-00010101000000-000000000000
 	genkit.dev/genkit/v2 v2.0.0-00010101000000-000000000000
 	github.com/google/go-cmp v0.7.0
 	github.com/invopop/jsonschema v0.14.0
@@ -20,7 +21,7 @@ require (
 	github.com/google/dotprompt/go v0.0.0-20261118194220-bdc60beb8a17 // indirect
 	github.com/mbleigh/raymond v0.0.0-20250414171441-6b3a58ab9e0a // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
-	github.com/tidwall/gjson v1.14.4 // indirect
+	github.com/tidwall/gjson v1.18.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect
 	github.com/tidwall/sjson v1.2.5 // indirect
@@ -37,3 +38,5 @@ require (
 )
 
 replace genkit.dev/genkit/v2 => ../..
+
+replace genkit.dev/genkit/plugins/internal => ../internal

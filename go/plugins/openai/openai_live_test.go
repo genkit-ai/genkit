@@ -170,6 +170,34 @@ func TestOpenAILive(t *testing.T) {
 		})
 	}
 
+	t.Run("structured output with a map and an array root", func(t *testing.T) {
+		type withMap struct {
+			Name  string         `json:"name"`
+			Attrs map[string]any `json:"attrs"`
+		}
+		out, _, err := g.GenerateData[withMap](ctx,
+			genkit.WithModel(openaiPlugin.ModelRef(modelName, nil)),
+			genkit.WithPrompt("Describe a red apple: name it apple, with attrs color=red and taste=sweet."),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Attrs["color"] == nil {
+			t.Fatalf("map field came back empty: %+v", out)
+		}
+
+		list, _, err := g.GenerateData[[]string](ctx,
+			genkit.WithModel(openaiPlugin.ModelRef(modelName, nil)),
+			genkit.WithPrompt("List three primary colors."),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) != 3 {
+			t.Fatalf("got %v, want three colors", list)
+		}
+	})
+
 	t.Run("previous response id", func(t *testing.T) {
 		m := openaiPlugin.ModelRef(modelName, nil)
 		first, err := g.Generate(ctx,

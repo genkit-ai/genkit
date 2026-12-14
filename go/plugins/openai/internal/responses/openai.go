@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -39,6 +40,8 @@ import (
 
 const toolNameRegex = `^[a-zA-Z0-9_-]{1,64}$`
 
+var toolNameRegexp = regexp.MustCompile(toolNameRegex)
+
 type streamState struct {
 	functionCallNames map[string]string
 	functionCallIDs   map[string]string
@@ -46,6 +49,14 @@ type streamState struct {
 	emittedText       map[string]bool
 	emittedRefusals   map[string]bool
 	emittedReasoning  map[string]bool
+	// wrapped is set when the output schema went out wrapped in an object:
+	// each text item's deltas then pass through its own unwrapper, in
+	// unwrappers, until a tool call shows the text is a preamble rather than
+	// the output (unwrapOff).
+	wrapped     bool
+	unwrapOff   bool
+	unwrappers  map[string]*streamUnwrapper
+	unwrapOrder []string
 }
 
 func newStreamState() *streamState {
@@ -78,6 +89,13 @@ func DefineModel(client oa.Client, provider, name string, info genkit.ModelOptio
 		return Generate(ctx, client, name, input, cb)
 	})
 }
+
+// defaultConfigSchema is the schema of [responses.ResponseNewParams],
+// reflected once and shared by every model: reflecting it is expensive and
+// the result is read-only.
+var defaultConfigSchema = sync.OnceValue(func() map[string]any {
+	return ConfigSchema(responses.ResponseNewParams{})
+})
 
 // ConfigSchema converts a config struct to a map[string]any.
 func ConfigSchema(config any) map[string]any {
@@ -118,6 +136,36 @@ func ConfigSchema(config any) map[string]any {
 	return s
 }
 
+// configSchemaOverrides hides the request fields a Genkit option owns from the
+// dev UI. They stay in the schema as permissive entries so a config that sets
+// one reaches [rejectManagedConfig], which names the option to use.
+var configSchemaOverrides = schema.Overrides{
+	Hidden: []string{
+		"input",       // genkit.WithMessages / genkit.WithPrompt
+		"tools",       // genkit.WithTools
+		"tool_choice", // genkit.WithToolChoice
+		"text",        // genkit.WithOutputType / genkit.WithOutputFormat
+	},
+}
+
+// rejectManagedConfig reports a config field that a Genkit option owns: the
+// request builds each one, so accepting it would silently drop the value.
+func rejectManagedConfig(c *responses.ResponseNewParams) error {
+	switch {
+	case c.Input.OfString.Valid() || len(c.Input.OfInputItemList) > 0:
+		return status.Errorf(status.ErrInvalidArgument, "input must be set using Genkit feature: genkit.WithMessages() or genkit.WithPrompt()")
+	case len(c.Tools) > 0:
+		return status.Errorf(status.ErrInvalidArgument, "tools must be set using Genkit feature: genkit.WithTools()")
+	case c.ToolChoice.OfToolChoiceMode.Valid() || c.ToolChoice.OfHostedTool != nil || c.ToolChoice.OfFunctionTool != nil:
+		return status.Errorf(status.ErrInvalidArgument, "tool choice must be set using Genkit feature: genkit.WithToolChoice()")
+	case c.Background.Valid() && c.Background.Value:
+		return status.Errorf(status.ErrInvalidArgument, "background responses are not supported: the plugin waits for the response")
+	case c.Text.Format.OfText != nil || c.Text.Format.OfJSONSchema != nil || c.Text.Format.OfJSONObject != nil:
+		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: genkit.WithOutputType() or genkit.WithOutputFormat()")
+	}
+	return nil
+}
+
 func Generate(
 	ctx context.Context,
 	client oa.Client,
@@ -145,17 +193,13 @@ func Generate(
 		if resp.Status == responses.ResponseStatusFailed {
 			return nil, failedResponseError(resp)
 		}
-		out, err := toGenkitResponse(resp)
-		if err != nil {
-			return nil, err
-		}
-		out.Request = input
-		return out, nil
+		return finishResponse(resp, input)
 	}
 
 	stream := client.Responses.NewStreaming(ctx, *req)
 	defer stream.Close()
 	state := newStreamState()
+	state.wrapped = outputWrapped(input)
 
 	for stream.Next() {
 		event := stream.Current()
@@ -172,12 +216,11 @@ func Generate(
 			return nil, failedResponseError(&v.Response)
 		}
 		if final != nil {
-			out, err := toGenkitResponse(final)
-			if err != nil {
+			cutOff := final.IncompleteDetails.Reason == "max_output_tokens"
+			if err := state.flushUnwrappers(ctx, cb, cutOff); err != nil {
 				return nil, err
 			}
-			out.Request = input
-			return out, nil
+			return finishResponse(final, input)
 		}
 	}
 	if err := stream.Err(); err != nil {
@@ -197,10 +240,19 @@ func handleStreamEvent(
 		if v.Delta == "" {
 			return nil
 		}
-		state.emittedText[contentKey(v.ItemID, v.ContentIndex)] = true
+		key := contentKey(v.ItemID, v.ContentIndex)
+		state.emittedText[key] = true
+		text := v.Delta
+		if u, err := state.unwrapperFor(ctx, cb, key); err != nil {
+			return err
+		} else if u != nil {
+			if text = u.push(text); text == "" {
+				return nil
+			}
+		}
 		return cb(ctx, &genkit.ModelResponseChunk{
 			Role:    genkit.RoleModel,
-			Content: []*genkit.Part{genkit.NewTextPart(v.Delta)},
+			Content: []*genkit.Part{genkit.NewTextPart(text)},
 		})
 	case responses.ResponseTextDoneEvent:
 		if v.Text == "" {
@@ -211,9 +263,13 @@ func handleStreamEvent(
 			return nil
 		}
 		state.emittedText[key] = true
+		text := v.Text
+		if state.wrapped && !state.unwrapOff {
+			text = unwrapText(text, false)
+		}
 		return cb(ctx, &genkit.ModelResponseChunk{
 			Role:    genkit.RoleModel,
-			Content: []*genkit.Part{genkit.NewTextPart(v.Text)},
+			Content: []*genkit.Part{genkit.NewTextPart(text)},
 		})
 	case responses.ResponseRefusalDeltaEvent, responses.ResponseRefusalDoneEvent:
 		// A refusal isn't output: the final response reports it as blocked,
@@ -282,6 +338,8 @@ func handleStreamEvent(
 			ref := firstNonEmpty(tool.ID, tool.CallID)
 			state.functionCallNames[ref] = tool.Name
 			state.functionCallIDs[ref] = firstNonEmpty(tool.CallID, tool.ID)
+			// Text before a tool call is a preamble, not the output.
+			return state.stopUnwrapping(ctx, cb)
 		}
 	case responses.ResponseFunctionCallArgumentsDeltaEvent:
 		if v.ItemID == "" {
@@ -298,6 +356,9 @@ func handleStreamEvent(
 		if state.emittedToolCalls[v.ItemID] {
 			return nil
 		}
+		if err := state.stopUnwrapping(ctx, cb); err != nil {
+			return err
+		}
 		args := decodeJSONArg(v.Arguments)
 		state.emittedToolCalls[v.ItemID] = true
 		return cb(ctx, &genkit.ModelResponseChunk{
@@ -310,6 +371,9 @@ func handleStreamEvent(
 		})
 	case responses.ResponseOutputItemDoneEvent:
 		if tool, ok := v.Item.AsAny().(responses.ResponseFunctionToolCall); ok {
+			if err := state.stopUnwrapping(ctx, cb); err != nil {
+				return err
+			}
 			ref := firstNonEmpty(tool.ID, tool.CallID)
 			if ref != "" && tool.Name != "" {
 				state.functionCallNames[ref] = tool.Name
@@ -334,6 +398,67 @@ func handleStreamEvent(
 	case responses.ResponseErrorEvent:
 		return responseError(v.Code, v.Message)
 	}
+	return nil
+}
+
+// emitText streams text as a chunk, unless it is empty.
+func emitText(ctx context.Context, cb func(context.Context, *genkit.ModelResponseChunk) error, text string) error {
+	if text == "" {
+		return nil
+	}
+	return cb(ctx, &genkit.ModelResponseChunk{
+		Role:    genkit.RoleModel,
+		Content: []*genkit.Part{genkit.NewTextPart(text)},
+	})
+}
+
+// unwrapperFor returns the unwrapper for the text item key, or nil when the
+// output isn't wrapped. A new item means the ones before it are complete, so
+// they are flushed first, which keeps the chunks in order.
+func (s *streamState) unwrapperFor(ctx context.Context, cb func(context.Context, *genkit.ModelResponseChunk) error, key string) (*streamUnwrapper, error) {
+	if !s.wrapped || s.unwrapOff {
+		return nil, nil
+	}
+	if u, ok := s.unwrappers[key]; ok {
+		return u, nil
+	}
+	if err := s.flushUnwrappers(ctx, cb, false); err != nil {
+		return nil, err
+	}
+	if s.unwrappers == nil {
+		s.unwrappers = map[string]*streamUnwrapper{}
+	}
+	u := &streamUnwrapper{}
+	s.unwrappers[key] = u
+	s.unwrapOrder = append(s.unwrapOrder, key)
+	return u, nil
+}
+
+// flushUnwrappers emits what each open unwrapper still holds, in order.
+// cutOff is as for [streamUnwrapper.flush].
+func (s *streamState) flushUnwrappers(ctx context.Context, cb func(context.Context, *genkit.ModelResponseChunk) error, cutOff bool) error {
+	for _, key := range s.unwrapOrder {
+		if err := emitText(ctx, cb, s.unwrappers[key].flush(cutOff)); err != nil {
+			return err
+		}
+	}
+	s.unwrappers, s.unwrapOrder = nil, nil
+	return nil
+}
+
+// stopUnwrapping gives up unwrapping when a tool call shows the text so far
+// was a preamble, and emits what was held back, before the tool call.
+func (s *streamState) stopUnwrapping(ctx context.Context, cb func(context.Context, *genkit.ModelResponseChunk) error) error {
+	if !s.wrapped || s.unwrapOff {
+		return nil
+	}
+	s.unwrapOff = true
+	for _, key := range s.unwrapOrder {
+		if err := emitText(ctx, cb, s.unwrappers[key].passThrough()); err != nil {
+			return err
+		}
+	}
+	s.unwrappers, s.unwrapOrder = nil, nil
 	return nil
 }
 
@@ -369,12 +494,23 @@ func toOpenAIRequest(input *genkit.ModelRequest) (*responses.ResponseNewParams, 
 	}
 
 	if input.Output != nil && input.Output.Format == "json" && input.Output.Schema != nil {
+		// Strict mode requires every property to be required; a schema with
+		// optional fields is sent as a non-strict hint instead of being
+		// rejected by the API.
+		outSchema := input.Output.Schema
+		if outputWrapped(input) {
+			outSchema = wrapSchemaRoot(outSchema)
+		}
+		strict := input.Output.Constrained && strictCompatible(outSchema)
+		if strict {
+			outSchema = schema.Strict(outSchema)
+		}
 		req.Text = responses.ResponseTextConfigParam{
 			Format: responses.ResponseFormatTextConfigUnionParam{
 				OfJSONSchema: &responses.ResponseFormatTextJSONSchemaConfigParam{
 					Name:        "structured_output",
-					Schema:      schema.Strict(input.Output.Schema),
-					Strict:      oa.Bool(input.Output.Constrained),
+					Schema:      outSchema,
+					Strict:      oa.Bool(strict),
 					Description: oa.String("Structured output generated by Genkit."),
 				},
 			},
@@ -896,54 +1032,84 @@ func responseError(code, message string) error {
 	return status.Errorf(sentinel, "openai: %s: %s", code, message)
 }
 
-// failedResponseError is the error for a response whose status is failed,
-// the same whether it streamed or not.
-func failedResponseError(resp *responses.Response) error {
-	msg := resp.Error.Message
-	if msg == "" && resp.ID != "" {
-		msg = "response " + resp.ID + " failed without error details"
+// strictCompatible reports whether s can be sent in strict mode once
+// [schema.Strict] closes its objects. It accepts only what that handles:
+// every object lists its properties, all of them required, and nesting goes
+// through properties and items. An object without properties (a map, or
+// any value) would be closed to {} and a boolean schema has no type, so
+// either makes the schema incompatible, as do combinators and references,
+// which schema.Strict doesn't walk.
+func strictCompatible(s any) bool {
+	m, ok := s.(map[string]any)
+	if !ok {
+		return false
 	}
-	return responseError(string(resp.Error.Code), msg)
-}
-
-// defaultConfigSchema is the schema of [responses.ResponseNewParams],
-// reflected once and shared by every model: reflecting it is expensive and
-// the result is read-only.
-var defaultConfigSchema = sync.OnceValue(func() map[string]any {
-	return ConfigSchema(responses.ResponseNewParams{})
-})
-
-// configSchemaOverrides hides the request fields a Genkit option owns from the
-// dev UI. They stay in the schema as permissive entries so a config that sets
-// one reaches [rejectManagedConfig], which names the option to use.
-var configSchemaOverrides = schema.Overrides{
-	Hidden: []string{
-		"input",       // genkit.WithMessages / genkit.WithPrompt
-		"tools",       // genkit.WithTools
-		"tool_choice", // genkit.WithToolChoice
-		"text",        // genkit.WithOutputType / genkit.WithOutputFormat
-	},
-}
-
-// rejectManagedConfig reports a config field that a Genkit option owns: the
-// request builds each one, so accepting it would silently drop the value.
-func rejectManagedConfig(c *responses.ResponseNewParams) error {
-	switch {
-	case c.Input.OfString.Valid() || len(c.Input.OfInputItemList) > 0:
-		return status.Errorf(status.ErrInvalidArgument, "input must be set using Genkit feature: genkit.WithMessages() or genkit.WithPrompt()")
-	case len(c.Tools) > 0:
-		return status.Errorf(status.ErrInvalidArgument, "tools must be set using Genkit feature: genkit.WithTools()")
-	case c.ToolChoice.OfToolChoiceMode.Valid() || c.ToolChoice.OfHostedTool != nil || c.ToolChoice.OfFunctionTool != nil:
-		return status.Errorf(status.ErrInvalidArgument, "tool choice must be set using Genkit feature: genkit.WithToolChoice()")
-	case c.Background.Valid() && c.Background.Value:
-		return status.Errorf(status.ErrInvalidArgument, "background responses are not supported: the plugin waits for the response")
-	case c.Text.Format.OfText != nil || c.Text.Format.OfJSONSchema != nil || c.Text.Format.OfJSONObject != nil:
-		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: genkit.WithOutputType() or genkit.WithOutputFormat()")
+	for _, k := range []string{"$ref", "$defs", "definitions", "anyOf", "oneOf", "allOf", "not", "patternProperties", "if", "dependentSchemas"} {
+		if _, ok := m[k]; ok {
+			return false
+		}
 	}
-	return nil
+	if ap, ok := m["additionalProperties"]; ok && ap != false {
+		return false
+	}
+	if isType(m, "object") {
+		props, ok := m["properties"].(map[string]any)
+		if !ok {
+			return false
+		}
+		required := map[string]bool{}
+		switch r := m["required"].(type) {
+		case []any:
+			for _, name := range r {
+				if n, ok := name.(string); ok {
+					required[n] = true
+				}
+			}
+		case []string:
+			for _, n := range r {
+				required[n] = true
+			}
+		}
+		for name, sub := range props {
+			if !required[name] || !strictCompatible(sub) {
+				return false
+			}
+		}
+	} else if _, ok := m["properties"]; ok {
+		return false
+	}
+	if isType(m, "array") {
+		items, ok := m["items"]
+		if !ok || !strictCompatible(items) {
+			return false
+		}
+	}
+	if _, typed := m["type"]; !typed {
+		return false
+	}
+	return true
 }
 
-var toolNameRegexp = regexp.MustCompile(toolNameRegex)
+// isType reports whether schema m's type is, or includes, t.
+func isType(m map[string]any, t string) bool {
+	switch v := m["type"].(type) {
+	case string:
+		return v == t
+	case []any:
+		for _, x := range v {
+			if x == t {
+				return true
+			}
+		}
+	case []string:
+		for _, x := range v {
+			if x == t {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // toolOutput is a tool's output as the function_call_output string: a string
 // output as it is, anything else as JSON.
@@ -984,6 +1150,41 @@ func fileName(contentType string) string {
 		return "input." + sub
 	}
 	return "input"
+}
+
+// outputWrapped reports whether the request's JSON output schema goes out
+// wrapped in an object, because OpenAI requires an object root.
+func outputWrapped(input *genkit.ModelRequest) bool {
+	return input.Output != nil && input.Output.Format == "json" && input.Output.Schema != nil &&
+		!hasObjectRoot(input.Output.Schema)
+}
+
+// finishResponse converts resp, unwrapping a wrapped output.
+func finishResponse(resp *responses.Response, input *genkit.ModelRequest) (*genkit.ModelResponse, error) {
+	out, err := toGenkitResponse(resp)
+	if err != nil {
+		return nil, err
+	}
+	if outputWrapped(input) && out.Message != nil && !slices.ContainsFunc(out.Message.Content, (*genkit.Part).IsToolRequest) {
+		cutOff := out.FinishReason == genkit.FinishReasonLength
+		for _, p := range out.Message.Content {
+			if p.IsText() {
+				p.Text = unwrapText(p.Text, cutOff)
+			}
+		}
+	}
+	out.Request = input
+	return out, nil
+}
+
+// failedResponseError is the error for a response whose status is failed,
+// the same whether it streamed or not.
+func failedResponseError(resp *responses.Response) error {
+	msg := resp.Error.Message
+	if msg == "" && resp.ID != "" {
+		msg = "response " + resp.ID + " failed without error details"
+	}
+	return responseError(string(resp.Error.Code), msg)
 }
 
 // itemID is the ID of the API output item a part came from, if any.
