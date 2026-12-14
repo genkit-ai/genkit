@@ -24,7 +24,11 @@ import type {
   Role,
 } from 'genkit';
 import { logger } from 'genkit/logging';
-import OpenAI, { APIError } from 'openai';
+import OpenAI, {
+  APIConnectionTimeoutError,
+  APIError,
+  APIUserAbortError,
+} from 'openai';
 import type {
   ChatCompletion,
   ChatCompletionChunk,
@@ -2882,6 +2886,16 @@ describe('openAIModelRunner', () => {
           {}
         ),
         expectedStatus: 'UNAVAILABLE',
+      },
+      {
+        name: 'client timeout',
+        error: new APIConnectionTimeoutError(),
+        expectedStatus: 'DEADLINE_EXCEEDED',
+      },
+      {
+        name: 'caller abort',
+        error: new APIUserAbortError(),
+        expectedStatus: 'CANCELLED',
       },
     ];
 

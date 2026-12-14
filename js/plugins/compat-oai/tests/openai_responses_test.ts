@@ -979,6 +979,38 @@ describe('openAI plugin with Responses-only models', () => {
   });
 });
 
+describe('client timeouts and aborts', () => {
+  /** A `fetch` that never answers and rejects when its signal aborts. */
+  const hangingFetch: Fetch = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () =>
+        reject(new DOMException('aborted', 'AbortError'))
+      );
+    });
+
+  const ai = genkit({
+    plugins: [openAI({ apiKey: 'key', fetch: hangingFetch, maxRetries: 0 })],
+  });
+
+  it('maps a client timeout to DEADLINE_EXCEEDED', async () => {
+    const res = await ai.generate({
+      model: 'openai/o3-pro',
+      prompt: 'hi',
+      config: { timeout: 5 },
+    });
+    expect(res.error?.status).toBe('DEADLINE_EXCEEDED');
+  });
+
+  it('maps a caller abort to CANCELLED', async () => {
+    const res = await ai.generate({
+      model: 'openai/o3-pro',
+      prompt: 'hi',
+      abortSignal: AbortSignal.timeout(5),
+    });
+    expect(res.error?.status).toBe('CANCELLED');
+  });
+});
+
 describe('Chat Completions transport key', () => {
   it('strips transport: chat_completions from the chat wire', async () => {
     const { fetch, requests } = fakeFetch();

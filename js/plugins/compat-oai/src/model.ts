@@ -39,7 +39,11 @@ import { parsePartialJson } from 'genkit/extract';
 import { logger } from 'genkit/logging';
 import type { ModelAction, ModelInfo, ToolDefinition } from 'genkit/model';
 import { model } from 'genkit/plugin';
-import OpenAI, { APIError } from 'openai';
+import OpenAI, {
+  APIConnectionTimeoutError,
+  APIError,
+  APIUserAbortError,
+} from 'openai';
 import type {
   ChatCompletion,
   ChatCompletionAssistantMessageParam,
@@ -1020,14 +1024,15 @@ function markReasoningSource(parts: Part[] | undefined, source?: string) {
 
 /**
  * Classifies an API error from a provider, see
- * {@link ModelRunnerOptions.errorStatus}. Returns `undefined` to use the status
- * from the HTTP status code.
+ * {@link ModelRunnerOptions.errorStatus}. Returns `undefined` to use the
+ * default status of {@link toGenkitError}.
  */
 export type ErrorStatusClassifier = (e: APIError) => StatusName | undefined;
 
 /**
  * Converts an OpenAI SDK API error to a {@link GenkitError}, with a status
- * from `errorStatus` when it returns one, or else from the HTTP status code.
+ * from `errorStatus` when it returns one, or else from the HTTP status code,
+ * or DEADLINE_EXCEEDED for a client timeout and CANCELLED for an abort.
  */
 export function toGenkitError(
   e: APIError,
@@ -1055,6 +1060,8 @@ export function toGenkitError(
       status = 'UNAVAILABLE';
       break;
   }
+  if (e instanceof APIConnectionTimeoutError) status = 'DEADLINE_EXCEEDED';
+  if (e instanceof APIUserAbortError) status = 'CANCELLED';
   // `headers` is a plain object in openai 4.x and a `Headers` in later
   // versions.
   const headers = e.headers as any;
