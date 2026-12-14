@@ -354,7 +354,6 @@ describe('toOpenAIResponsesRequestBody', () => {
       temperature: 0,
       top_p: 0,
       store: false,
-      include: ['reasoning.encrypted_content'],
     });
   });
 
@@ -398,14 +397,24 @@ describe('toOpenAIResponsesRequestBody', () => {
   });
 
   it('asks for encrypted reasoning only when store is false', () => {
+    const reasoning = { reasoning: true };
     expect(
-      toOpenAIResponsesRequestBody('o3-pro', { messages: [] }).include
+      toOpenAIResponsesRequestBody('o3-pro', { messages: [] }, {}, reasoning)
+        .include
     ).toEqual(['reasoning.encrypted_content']);
     expect(
-      toOpenAIResponsesRequestBody('o3-pro', {
-        messages: [],
-        config: { store: true },
-      })
+      toOpenAIResponsesRequestBody(
+        'o3-pro',
+        { messages: [], config: { store: true } },
+        {},
+        reasoning
+      )
+    ).not.toHaveProperty('include');
+  });
+
+  it('asks for no encrypted reasoning for a model not marked reasoning', () => {
+    expect(
+      toOpenAIResponsesRequestBody('gpt-4.1-mini', { messages: [] })
     ).not.toHaveProperty('include');
   });
 
@@ -437,12 +446,7 @@ describe('toOpenAIResponsesRequestBody', () => {
         transport: 'responses',
       },
     });
-    expect(Object.keys(body).sort()).toEqual([
-      'include',
-      'input',
-      'model',
-      'store',
-    ]);
+    expect(Object.keys(body).sort()).toEqual(['input', 'model', 'store']);
   });
 
   it('warns once, naming the keys it drops', () => {
@@ -484,10 +488,12 @@ describe('toOpenAIResponsesRequestBody', () => {
   });
 
   it('sends topLogProbs as top_logprobs and asks for the logprobs', () => {
-    const body = toOpenAIResponsesRequestBody('o3-pro', {
-      messages: [],
-      config: { topLogProbs: 2, logProbs: true },
-    });
+    const body = toOpenAIResponsesRequestBody(
+      'o3-pro',
+      { messages: [], config: { topLogProbs: 2, logProbs: true } },
+      {},
+      { reasoning: true }
+    );
     expect(body).toHaveProperty('top_logprobs', 2);
     expect(body.include).toEqual([
       'message.output_text.logprobs',

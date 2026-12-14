@@ -23,7 +23,7 @@ import {
 } from '../model.js';
 import { toModelName } from '../utils.js';
 import { CHAT_NO_TOOLS_MODELS } from './transport-data.js';
-import { OPENAI_TRANSPORTS } from './transport.js';
+import { OPENAI_TRANSPORTS, isResponsesOnlyModelName } from './transport.js';
 
 /** Config keys that OpenAI models declare on both APIs. */
 export const OPENAI_SHARED_CONFIG_SHAPE = {
@@ -69,6 +69,8 @@ interface GptModelSpec {
    * it resolves to. Sets stage 'deprecated'.
    */
   shutdownDate?: string;
+  /** Whether the model is a reasoning model, which emits reasoning items. */
+  reasoning?: boolean;
 }
 
 const CHAT_SUPPORTS = {
@@ -122,45 +124,79 @@ const GPT_MODEL_SPECS = {
     supports: O_SERIES_SUPPORTS,
     tools: 'always',
     shutdownDate: '2026-12-11',
+    reasoning: true,
   },
   'gpt-5': {
     supports: CHAT_SUPPORTS,
     tools: 'always',
     shutdownDate: '2026-12-11',
+    reasoning: true,
   },
   'gpt-5-mini': {
     supports: CHAT_SUPPORTS,
     tools: 'always',
     shutdownDate: '2026-12-11',
+    reasoning: true,
   },
   'gpt-5-nano': {
     supports: CHAT_SUPPORTS,
     tools: 'always',
     shutdownDate: '2026-12-11',
+    reasoning: true,
   },
   'gpt-5-search-api': { supports: SEARCH_SUPPORTS, tools: 'never' },
   'gpt-5.1': {
     supports: CHAT_SUPPORTS,
     tools: 'always',
     shutdownDate: '2027-04-01',
+    reasoning: true,
   },
-  'gpt-5.2': { supports: CHAT_SUPPORTS, tools: 'always' },
-  'gpt-5.4': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-5.4-mini': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
+  'gpt-5.2': { supports: CHAT_SUPPORTS, tools: 'always', reasoning: true },
+  'gpt-5.4': { supports: CHAT_SUPPORTS, tools: 'effortNone', reasoning: true },
+  'gpt-5.4-mini': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
   'gpt-5.4-nano': {
     supports: CHAT_SUPPORTS,
     tools: 'effortNone',
     shutdownDate: '2027-04-01',
+    reasoning: true,
   },
-  'gpt-5.5': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-5.6-luna': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-5.6-terra': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-5.6-sol': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
+  'gpt-5.5': { supports: CHAT_SUPPORTS, tools: 'effortNone', reasoning: true },
+  'gpt-5.6-luna': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
+  'gpt-5.6-terra': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
+  'gpt-5.6-sol': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
   'gpt-6-astra': { supports: CHAT_SUPPORTS },
-  'gpt-6-sol': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-6-luna': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
+  'gpt-6-sol': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
+  'gpt-6-luna': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
   'gpt-6.1-sol': { supports: CHAT_SUPPORTS },
-  'gpt-6.1-terra': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
+  'gpt-6.1-terra': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
 } as const satisfies Record<string, GptModelSpec>;
 
 type GptModelId = keyof typeof GPT_MODEL_SPECS;
@@ -204,6 +240,18 @@ function gptModelId(name: string): GptModelId | undefined {
   if (SHUT_DOWN_SNAPSHOTS.has(id)) return undefined;
   const alias = id.replace(SNAPSHOT_DATE_SUFFIX, '');
   return isId(alias) ? alias : undefined;
+}
+
+/**
+ * Whether an OpenAI model id names a known reasoning model: a Responses-only
+ * model, or a catalogued chat model (or live dated snapshot) marked
+ * `reasoning`. Other ids are not.
+ */
+export function isReasoningModel(name: string): boolean {
+  if (isResponsesOnlyModelName(toModelName(name, 'openai'))) return true;
+  const id = gptModelId(name);
+  const spec: GptModelSpec | undefined = id && GPT_MODEL_SPECS[id];
+  return spec?.reasoning === true;
 }
 
 /**

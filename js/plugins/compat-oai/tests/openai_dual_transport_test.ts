@@ -925,3 +925,71 @@ describe('reasoning config', () => {
     });
   });
 });
+
+describe('encrypted reasoning include', () => {
+  it.each([
+    ['gpt-4.1-mini', 'a non-reasoning model', undefined],
+    ['gpt-4o-mini', 'a non-reasoning model', undefined],
+    ['my-model-1', 'an uncatalogued id', undefined],
+    ['gpt-5.4-nano', 'a reasoning model', ['reasoning.encrypted_content']],
+    ['o3', 'a reasoning model', ['reasoning.encrypted_content']],
+    ['o3-pro', 'a Responses-only model', ['reasoning.encrypted_content']],
+    [
+      'gpt-5.4-nano-2026-03-17',
+      'a snapshot of a reasoning model',
+      ['reasoning.encrypted_content'],
+    ],
+  ])(
+    'sets include for %s (%s) when store is false',
+    async (model, _, include) => {
+      const { ai, requests } = setup();
+      await ai.generate({
+        model: openAI.model(model),
+        prompt: 'hi',
+        config: { transport: 'responses' },
+      });
+      expect(requests[0].url).toMatch(/\/responses$/);
+      expect(requests[0].body.include).toEqual(include);
+    }
+  );
+
+  it('asks for no encrypted reasoning from a reasoning model with store true', async () => {
+    const { ai, requests } = setup();
+    await ai.generate({
+      model: openAI.model('gpt-5.4-nano'),
+      prompt: 'hi',
+      config: { transport: 'responses', store: true },
+    });
+    expect(requests[0].body).not.toHaveProperty('include');
+  });
+
+  it('keeps a caller include on a non-reasoning model', async () => {
+    const { ai, requests } = setup();
+    await ai.generate({
+      model: openAI.model('gpt-4.1-mini'),
+      prompt: 'hi',
+      config: {
+        transport: 'responses',
+        include: ['message.output_text.logprobs'],
+      },
+    });
+    expect(requests[0].body.include).toEqual(['message.output_text.logprobs']);
+  });
+
+  it.each([
+    ['gpt-4.1-mini', 'gpt-5.4-nano', ['reasoning.encrypted_content']],
+    ['gpt-5.4-nano', 'gpt-4.1-mini', undefined],
+  ])(
+    'follows config.version on %s set to %s',
+    async (model, version, include) => {
+      const { ai, requests } = setup();
+      await ai.generate({
+        model: openAI.model(model),
+        prompt: 'hi',
+        config: { transport: 'responses', version },
+      });
+      expect(requests[0].body.model).toBe(version);
+      expect(requests[0].body.include).toEqual(include);
+    }
+  );
+});

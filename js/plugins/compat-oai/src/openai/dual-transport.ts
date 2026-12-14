@@ -22,7 +22,7 @@ import type { PluginOptions } from '../index.js';
 import { openAIModelRunner, type InternalModelOptions } from '../model.js';
 import { openAIResponsesModelRunner } from '../responses.js';
 import { toModelName } from '../utils.js';
-import { OpenAIChatCompletionConfigSchema } from './gpt.js';
+import { OpenAIChatCompletionConfigSchema, isReasoningModel } from './gpt.js';
 import {
   OpenAIResponsesConfigSchema,
   RESPONSES_MODEL_INFO,
@@ -201,6 +201,7 @@ export function defineOpenAIModel(params: {
       if (transport === 'responses') {
         return openAIResponsesModelRunner(modelId, client, pluginOptions, {
           streaming: !isNonStreamingResponsesModel(modelId),
+          reasoning: isReasoningModel(modelId),
         })(scoped, options);
       }
       const info = catalogInfo(modelId);

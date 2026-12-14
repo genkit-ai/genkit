@@ -16,7 +16,7 @@
 
 /**
  * Model ids OpenAI serves only over `/v1/responses`. A suffixed id
- * (`o3-pro-2025-06-10`) routes like its base.
+ * (`o3-pro-2025-06-10`) routes like its base. All are reasoning models.
  */
 export const RESPONSES_ONLY_MODELS = [
   'gpt-5-pro',

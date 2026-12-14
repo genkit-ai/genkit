@@ -447,11 +447,14 @@ function stripUndefined<T extends object>(value: T): T {
  * @param modelName The model id sent when `config.version` is unset.
  * @param request The Genkit request.
  * @param pluginOptions Options of the plugin that owns the model.
+ * @param modelOptions `reasoning: true` for a reasoning model: with
+ * `store: false` the body then asks for `reasoning.encrypted_content`.
  */
 export function toOpenAIResponsesRequestBody(
   modelName: string,
   request: GenerateRequest,
-  pluginOptions?: InternalModelOptions
+  pluginOptions?: InternalModelOptions,
+  modelOptions?: { reasoning?: boolean }
 ): ResponsesRequestBody {
   const {
     temperature,
@@ -573,8 +576,11 @@ export function toOpenAIResponsesRequestBody(
   const include = [
     ...(body.top_logprobs != null ? [LOGPROBS_INCLUDE] : []),
     ...(body.include ?? []),
-    // Without a stored response, reasoning replays only from its encrypted content.
-    ...(body.store === false ? ['reasoning.encrypted_content' as const] : []),
+    // Without a stored response, reasoning replays only from its encrypted
+    // content. OpenAI rejects this include for non-reasoning models.
+    ...(body.store === false && modelOptions?.reasoning === true
+      ? ['reasoning.encrypted_content' as const]
+      : []),
   ];
   if (include.length) body.include = [...new Set(include)];
   if (reasoningEffort !== undefined || reasoningSummary !== undefined) {
@@ -749,13 +755,14 @@ export function fromOpenAIResponse(
  * @param defaultClient The OpenAI client of the plugin.
  * @param pluginOptions Options of the plugin that owns the model.
  * @param modelOptions `streaming: false` for models that reject streaming:
- * a streaming caller then gets the whole reply as one chunk.
+ * a streaming caller then gets the whole reply as one chunk. `reasoning:
+ * true` for a reasoning model.
  */
 export function openAIResponsesModelRunner(
   name: string,
   defaultClient: OpenAI,
   pluginOptions?: Omit<PluginOptions, 'apiKey'> & InternalModelOptions,
-  modelOptions?: { streaming?: boolean }
+  modelOptions?: { streaming?: boolean; reasoning?: boolean }
 ) {
   return async (
     request: GenerateRequest,
@@ -771,7 +778,12 @@ export function openAIResponsesModelRunner(
       request,
       defaultClient
     );
-    const body = toOpenAIResponsesRequestBody(name, request, pluginOptions);
+    const body = toOpenAIResponsesRequestBody(
+      name,
+      request,
+      pluginOptions,
+      modelOptions
+    );
     const unwrapRoot = needsRootWrapper(request, pluginOptions);
     const requestOptions = {
       signal: options?.abortSignal,
