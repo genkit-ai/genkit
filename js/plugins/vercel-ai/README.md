@@ -15,8 +15,8 @@ A [Genkit](https://github.com/genkit-ai/genkit) plugin that provides a
 > [genkit-ai/skills](https://github.com/genkit-ai/skills).
 
 Use this plugin to build rich chat UIs in React (Next.js, Vite, etc.) that
-stream responses from Genkit agents — including multi-turn conversations,
-tool calls, and interrupt-based human-in-the-loop flows — with zero
+stream responses from Genkit agents, including multi-turn conversations,
+tool calls, and interrupt-based human-in-the-loop flows, with zero
 custom plumbing.
 
 ## Installation
@@ -29,13 +29,9 @@ npm install @genkit-ai/vercel-ai
 
 | Package | Required | Notes |
 | ------- | -------- | ----- |
-| `genkit` | ✅ | `>=1.0.0` — the agent API used by this transport lives in the `genkit/beta` subpath. |
-| `ai` | ✅ | `^6.0.0` — provides `ChatTransport`, `UIMessage`, etc. |
-| `@ai-sdk/react` | Client only | `^3.0.0` — only needed where you call the `useChat` hook (browser). |
-
-> **Note:** `@ai-sdk/react` is not a declared peer dependency of this package
-> because the server-side entry point does not require it. Install it
-> yourself in any project that uses `useChat`.
+| `genkit` | Yes | `^2.0.0` (the agent API used by this transport lives in the `genkit/beta` subpath). |
+| `ai` | Yes | `^6.0.0 \|\| ^7.0.0` (provides `ChatTransport`, `UIMessage`, etc.). |
+| `@ai-sdk/react` | Client only | `^3.0.0 \|\| ^4.0.0` (needed where you call the `useChat` hook in the browser). |
 
 ## Quick start
 
@@ -43,15 +39,15 @@ npm install @genkit-ai/vercel-ai
 
 ```ts
 // app/api/chat/[...genkit]/route.ts  (Next.js App Router example)
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit } from 'genkit/beta';
 import { genkitRouter } from 'genkit/beta/http';
 
-const ai = genkit({ plugins: [googleAI()] });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 const weatherAgent = ai.defineAgent({
   name: 'weatherAgent',
-  model: 'googleai/gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   tools: [/* your tools here */],
 });
 
@@ -428,11 +424,11 @@ The `UIMessage` type is also re-exported from the `ai` package for convenience.
 
 ## Requirements
 
-- Genkit `>=1.0.0` — the agent API (`defineAgent`, `streamFlow`) used by this
-  transport is exposed via the `genkit/beta` subpath of the main `1.x` package.
-- Vercel AI SDK `>=6.0.0` (for `useChat` with `ChatTransport`)
-- `@ai-sdk/react` `>=3.0.0` (client-side, for the `useChat` hook)
-- Node.js `>=22.12` (server-side)
+- Genkit `^2.0.0` (the agent API `defineAgent` and `streamFlow` used by this
+  transport are exposed via `genkit/beta` and `genkit/beta/client`).
+- Vercel AI SDK `^6.0.0 || ^7.0.0` (for `useChat` with `ChatTransport`)
+- `@ai-sdk/react` `^3.0.0 || ^4.0.0` (client-side, for the `useChat` hook)
+- Node.js `>=22.12` and ESM (server-side)
 
 ## License
 

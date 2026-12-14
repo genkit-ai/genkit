@@ -27,22 +27,31 @@ import { ollama } from 'genkitx-ollama';
 const ai = genkit({
   plugins: [
     ollama({
-      models: [{ name: 'gemma' }],
       serverAddress: 'http://127.0.0.1:11434', // default local address
+      // Optional: pre-declare models (models are also resolved dynamically on demand)
+      models: [{ name: 'gemma3', supports: { tools: true } }],
+      // Optional: declare embedders with their output dimensions
+      embedders: [{ name: 'nomic-embed-text', dimensions: 768 }],
     }),
   ],
 });
 
-async function main() {
-  const { text } = await ai.generate({
-    prompt: 'hi Gemini!',
-    model: 'ollama/gemma',
-  });
-  console.log(text);
-}
+const { text } = await ai.generate({
+  model: ollama.model('gemma3'),
+  prompt: 'Say hello!',
+});
+console.log(text);
 
-main();
+const embeddings = await ai.embed({
+  embedder: ollama.embedder('nomic-embed-text'),
+  content: 'Embed this text.',
+});
 ```
+
+## Migrating from 1.x to 2.x
+
+- Requires Genkit 2.x, Node.js 22.12+, and ESM (`"type": "module"`).
+- Use `ollama.model('<name>')` and `ollama.embedder('<name>')` for typed references; models can also be resolved dynamically without pre-declaring `models`.
 
 The sources for this package are in the main [Genkit](https://github.com/genkit-ai/genkit) repo. Please file issues and pull requests against that repo.
 
