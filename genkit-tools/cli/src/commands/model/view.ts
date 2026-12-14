@@ -107,13 +107,13 @@ export const modelView = addActionViewOptions(
         const detail = toActionDetail(action);
         const meta = extractModelMetadata(action);
         const remainingMetadata = omitMetadataKeys(detail.metadata, ['model']);
+        const { metadata: _metadata, ...restDetail } = detail;
         const displayDetail = {
-          ...detail,
-          metadata: remainingMetadata,
+          ...restDetail,
+          ...(remainingMetadata !== undefined
+            ? { metadata: remainingMetadata }
+            : {}),
         };
-        if (remainingMetadata === undefined) {
-          delete displayDetail.metadata;
-        }
 
         if (options.json) {
           writeJsonOutput(

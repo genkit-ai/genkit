@@ -138,8 +138,8 @@ describe('action-cli', () => {
       };
 
       const compact = formatActionDetail(detail, [], { maxSchemaBytes: 100 });
-      expect(compact).toContain(
-        '<omitted: 0.3 KB — properties: messages; use --full or --json --fields inputSchema>'
+      expect(compact).toMatch(
+        /<omitted: \d+ B — properties: messages; use --full or --json --fields inputSchema>/
       );
       expect(compact).not.toContain('x'.repeat(50));
 

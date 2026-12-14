@@ -229,7 +229,7 @@ describe('action view command', () => {
     expect(runWithManager).not.toHaveBeenCalled();
   });
 
-  it('omits oversized schemas by default and includes them with --full or explicit --fields', async () => {
+  it('omits oversized schemas by default in --json output', async () => {
     const largeSchema = {
       type: 'object',
       properties: {
@@ -287,6 +287,34 @@ describe('action view command', () => {
         undefined,
         2
       )
+    );
+  });
+
+  it('includes oversized schemas when explicitly requested via --json --fields', async () => {
+    const largeSchema = {
+      type: 'object',
+      properties: {
+        messages: { type: 'array', description: 'x'.repeat(5000) },
+      },
+    };
+    mockManager.listActions.mockResolvedValue({
+      '/model/demo': makeAction({
+        key: '/model/demo',
+        name: 'demo',
+        inputSchema: largeSchema,
+      }),
+    });
+
+    await actionView.parseAsync([
+      'node',
+      'view',
+      '/model/demo',
+      '--json',
+      '--fields',
+      'inputSchema',
+    ]);
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ inputSchema: largeSchema }, undefined, 2)
     );
   });
 });

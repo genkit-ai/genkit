@@ -97,13 +97,13 @@ export const agentView = addActionViewOptions(
         const detail = toActionDetail(action);
         const meta = extractAgentMetadata(action);
         const remainingMetadata = omitMetadataKeys(detail.metadata, ['agent']);
+        const { metadata: _metadata, ...restDetail } = detail;
         const displayDetail = {
-          ...detail,
-          metadata: remainingMetadata,
+          ...restDetail,
+          ...(remainingMetadata !== undefined
+            ? { metadata: remainingMetadata }
+            : {}),
         };
-        if (remainingMetadata === undefined) {
-          delete displayDetail.metadata;
-        }
 
         if (options.json) {
           writeJsonOutput(

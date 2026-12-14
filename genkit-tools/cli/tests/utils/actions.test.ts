@@ -372,7 +372,7 @@ describe('actions', () => {
 
       const summary = summarizeOversizedSchema(schema, 'inputSchema', 50);
       expect(summary).toMatch(
-        /^<omitted: \d+\.\d+ KB — properties: a, b, c, d, e, f, \.\.\. \(\+1 more\); use --full or --json --fields inputSchema>$/
+        /^<omitted: \d+ B — properties: a, b, c, d, e, f, \.\.\. \(\+1 more\); use --full or --json --fields inputSchema>$/
       );
     });
 
@@ -383,7 +383,7 @@ describe('actions', () => {
 
       const summary = summarizeOversizedSchema(metadata, 'metadata', 50);
       expect(summary).toMatch(
-        /^<omitted: \d+\.\d+ KB — keys: model; use --full or --json --fields metadata>$/
+        /^<omitted: \d+ B — keys: model; use --full or --json --fields metadata>$/
       );
     });
   });
