@@ -269,6 +269,9 @@ importers:
         specifier: 'catalog:'
         version: 0.97.1(zod@4.6.7)
     devDependencies:
+      '@anthropic-ai/vertex-sdk':
+        specifier: ^0.16.1
+        version: 0.16.1(zod@4.6.7)
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
@@ -815,6 +818,9 @@ importers:
 
   testapps/anthropic:
     dependencies:
+      '@anthropic-ai/vertex-sdk':
+        specifier: ^0.16.1
+        version: 0.16.1(zod@4.6.7)
       '@genkit-ai/anthropic':
         specifier: workspace:*
         version: link:../../plugins/anthropic

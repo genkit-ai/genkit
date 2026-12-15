@@ -253,6 +253,65 @@ export const jokeFlow = ai.defineFlow(
 );
 ```
 
+## Claude on Google Cloud (Vertex AI)
+
+The same plugin can serve Claude from your Google Cloud project instead of
+the Anthropic API. Model names don't change (`anthropic/claude-sonnet-5-5`),
+so moving between the two is a one-line change.
+
+1. Enable the Claude models you want in
+   [Model Garden](https://console.cloud.google.com/vertex-ai/model-garden).
+2. Install the Anthropic Vertex SDK next to the plugin:
+   `npm install @anthropic-ai/vertex-sdk`.
+3. Sign in with Application Default Credentials (locally:
+   `gcloud auth application-default login`; on Google Cloud the service
+   account is used). The account needs the Vertex AI User role
+   (`roles/aiplatform.user`).
+4. Pass `backend: googleCloud(...)`:
+
+```typescript
+import { genkit } from "genkit";
+import { anthropic, googleCloud } from "@genkit-ai/anthropic";
+
+const ai = genkit({
+  plugins: [
+    anthropic({
+      backend: googleCloud({ projectId: "my-project", location: "global" }),
+    }),
+  ],
+});
+
+const { text } = await ai.generate({
+  model: anthropic.model("claude-sonnet-5-5"),
+  prompt: "Hello from Vertex AI",
+});
+```
+
+- `projectId` defaults to `GOOGLE_CLOUD_PROJECT`, then `GCLOUD_PROJECT`, then
+  the SDK's own lookup (`ANTHROPIC_VERTEX_PROJECT_ID`, then the project of
+  your credentials).
+- `location` defaults to `GOOGLE_CLOUD_LOCATION`, then `global`. Every project
+  that enables Claude gets quota on the global endpoint; regional endpoints
+  (for example `us-east5`) need regional quota. If `GOOGLE_CLOUD_LOCATION` is
+  set for other models (for example `us-central1` for Gemini), Claude goes
+  there too: pass `location` to `googleCloud()` (or use `config.location`)
+  to choose Claude's location.
+- `config.location` sends one request to another location, for example
+  `config: { location: "us-east5" }`. It's refused without the Google Cloud
+  backend.
+- No API key is used: `apiKey` (plugin option or request config) is refused
+  with the Google Cloud backend, and `ANTHROPIC_API_KEY` isn't needed.
+- Model IDs are sent as written, so Vertex AI's versioned IDs such as
+  `claude-sonnet-4-5@20250929` work too.
+- On Google Cloud the beta API sends only the task budgets beta header by
+  default (Vertex AI requires it for `output_config.task_budget`); the Files
+  API, which the plugin also enables by default on the Anthropic API, isn't
+  offered there. Betas you list in `config.betas` are sent instead, as given.
+- The Dev UI lists the Claude models Vertex AI Model Garden offers, which may
+  include models your project hasn't enabled. Listing needs the project (set
+  `projectId` in `googleCloud()` or `GOOGLE_CLOUD_PROJECT`), which is sent as
+  the `x-goog-user-project` header.
+
 ## Acknowledgements
 
 This plugin builds on the community work published as

@@ -23,6 +23,7 @@
     "dev:stable:prompt-caching": "genkit start -- tsx --watch src/stable/prompt_caching.ts",
     "dev:stable:per-request-api-key": "genkit start -- tsx --watch src/stable/per_request_api_key.ts",
     "dev:stable:structured-output": "genkit start -- tsx --watch src/stable/structured_output.ts",
+    "dev:google-cloud": "genkit start -- tsx --watch src/google-cloud.ts",
     "genkit:dev:stable": "cross-env GENKIT_ENV=dev npm run dev:stable",
     "genkit:dev:beta": "cross-env GENKIT_ENV=dev npm run dev:beta",
     "genkit:start": "cross-env GENKIT_ENV=dev genkit start -- tsx --watch src/stable/basic.ts",
@@ -36,6 +37,7 @@
   "author": "",
   "license": "Apache-2.0",
   "dependencies": {
+    "@anthropic-ai/vertex-sdk": "^0.16.1",
     "@genkit-ai/anthropic": "workspace:*",
     "genkit": "workspace:*"
   },
