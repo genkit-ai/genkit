@@ -113,7 +113,7 @@ Install the plugin in your project with your favorite package manager:
 ```typescript
 import dotenv from 'dotenv';
 import { genkit } from 'genkit';
-import { openAI } from '@genkit-ai/openai/openai';
+import { openAI } from '@genkit-ai/openai';
 
 dotenv.config();
 
@@ -143,7 +143,7 @@ Use `config.strict: true` with an output schema on a model that supports OpenAI 
 
 ```typescript
 import { z } from 'genkit';
-import { openAI } from '@genkit-ai/openai/openai';
+import { openAI } from '@genkit-ai/openai';
 
 const response = await ai.generate({
   model: openAI.model('gpt-5.5'),
@@ -187,7 +187,7 @@ console.log(response.text);
 ### Text Embeddings
 
 ```typescript
-import { openAI } from '@genkit-ai/openai/openai';
+import { openAI } from '@genkit-ai/openai';
 
 const embedding = await ai.embed({
   embedder: openAI.embedder('text-embedding-3-small'),
@@ -422,7 +422,10 @@ export const customModelFlow = ai.defineFlow(
 
 - Requires Genkit 2.x, Node.js 22.12+, and ESM (`"type": "module"`).
 - Raw provider payloads are on `response.raw` instead of `response.custom`.
-- Use subpath imports for built-in providers: `@genkit-ai/openai/openai`, `@genkit-ai/openai/xai`, `@genkit-ai/openai/deepseek`, and `@genkit-ai/openai/mistral`.
+- The package is renamed from `@genkit-ai/compat-oai` to `@genkit-ai/openai`. Install the new package and update every import. The rename does not change action names (such as `openai/gpt-5.5`) or config keys.
+- The `/openai` subpath is removed. Import `openAI` from the package root: `import { openAI } from '@genkit-ai/openai'`.
+- The default export of the package root is now `openAI` instead of `openAICompatible`. Use the named import for the latter: `import { openAICompatible } from '@genkit-ai/openai'`.
+- Use subpath imports for the other built-in providers: `@genkit-ai/openai/xai`, `@genkit-ai/openai/deepseek`, and `@genkit-ai/openai/mistral`.
 
 ## Contributing
 

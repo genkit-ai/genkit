@@ -30,8 +30,8 @@ import {
   defineCompatOpenAIImageModel,
   ImageGenerationCommonConfigSchema,
 } from '../image.js';
-import { openAICompatible, PluginOptions } from '../index.js';
 import { defineCompatOpenAIModel } from '../model.js';
+import { openAICompatible, PluginOptions } from '../plugin.js';
 import { lookup } from '../utils.js';
 import { SUPPORTED_IMAGE_MODELS, xaiImageModelRef } from './grok-image.js';
 import {

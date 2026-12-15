@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { openAI } from '@genkit-ai/openai/openai';
+import { openAI } from '@genkit-ai/openai';
 
 (async () => {
   const oai = openAI();

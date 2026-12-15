@@ -43,8 +43,8 @@ import {
   defineCompatOpenAIImageModel,
   ImageGenerationCommonConfigSchema,
 } from '../image.js';
-import { openAICompatible, PluginOptions } from '../index.js';
 import { type InternalModelOptions } from '../model.js';
+import { openAICompatible, PluginOptions } from '../plugin.js';
 import { lookup, toModelName } from '../utils.js';
 import {
   gptImage1RequestBuilder,
@@ -86,10 +86,6 @@ import {
   WhisperConfigSchema,
 } from './whisper.js';
 
-export type {
-  OpenAIMessageMetadata,
-  OpenAIPartMetadata,
-} from '../responses-items.js';
 export type { OpenAITransport };
 
 /** Options of the OpenAI plugin. */
@@ -513,7 +509,7 @@ const embedder = ((
  *
  * Example:
  * ```
- * import { openAI } from '@genkit-ai/openai/openai';
+ * import { openAI } from '@genkit-ai/openai';
  *
  * export default configureGenkit({
  *  plugins: [

@@ -24,7 +24,7 @@ import {
   toSttRequest,
   transcriptionToGenerateResponse,
 } from '../audio.js';
-import type { PluginOptions } from '../index.js';
+import type { PluginOptions } from '../plugin.js';
 import {
   toTranslationRequest,
   translationToGenerateResponse,

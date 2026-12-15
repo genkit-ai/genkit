@@ -26,8 +26,8 @@ import { logger } from 'genkit/logging';
 import { type GenkitPluginInstance } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
-import { openAICompatible, PluginOptions } from '../index.js';
 import { defineCompatOpenAIModel } from '../model.js';
+import { openAICompatible, PluginOptions } from '../plugin.js';
 import { lookup } from '../utils.js';
 import {
   DeepSeekChatCompletionConfigSchema,

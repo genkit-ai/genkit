@@ -22,9 +22,8 @@ import {
   defineMcpClient,
   defineMcpHost,
 } from '@genkit-ai/mcp';
-import { openAICompatible } from '@genkit-ai/openai';
+import { openAI, openAICompatible } from '@genkit-ai/openai';
 import { deepSeek } from '@genkit-ai/openai/deepseek';
-import { openAI } from '@genkit-ai/openai/openai';
 import { xAI } from '@genkit-ai/openai/xai';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
