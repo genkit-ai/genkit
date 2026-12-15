@@ -38,6 +38,7 @@ import { mcp } from './commands/mcp.js';
 import { model } from './commands/model/index.js';
 import { start } from './commands/start.js';
 import { trace } from './commands/trace/index.js';
+import { trajectory } from './commands/trajectory/index.js';
 import { applyHelpConfig, formatHelpSection } from './utils/help.js';
 import { warnIfLegacyGenkitContext } from './utils/legacy-context-warning.js';
 import { parseCliLogLevel } from './utils/option-parsers.js';
@@ -49,7 +50,16 @@ import { version } from './utils/version.js';
 /**
  * Core user-facing commands displayed under CORE COMMANDS in root help.
  */
-const coreCommands: Command[] = [start, action, agent, flow, model, trace, log];
+const coreCommands: Command[] = [
+  start,
+  action,
+  agent,
+  flow,
+  model,
+  trace,
+  trajectory,
+  log,
+];
 
 /**
  * Additional user-facing commands displayed under ADDITIONAL COMMANDS in root help.
