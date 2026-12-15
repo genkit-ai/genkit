@@ -140,6 +140,7 @@ describe('getDevEnvVars', () => {
     } else {
       process.env[REFLECTION_SECRET_ENV] = prevSecret;
     }
+    vi.restoreAllMocks();
   });
 
   it('uses native direct telemetry env vars by default', async () => {
@@ -274,7 +275,6 @@ describe('getDevEnvVars', () => {
       GENKIT_ENV: 'dev',
       GENKIT_TELEMETRY_SERVER: '',
     });
-    vi.restoreAllMocks();
   });
 });
 
