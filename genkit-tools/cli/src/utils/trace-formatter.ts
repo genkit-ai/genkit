@@ -21,6 +21,7 @@ import {
   getSpanStatus,
   getSpanType,
   parseAndSanitizeJson,
+  parseSpanJson,
   stackTraceSpans,
 } from '@genkit-ai/tools-common/utils';
 import YAML from 'yaml';
@@ -373,4 +374,55 @@ export function cleanTraceJson(
     }
   }
   return result;
+}
+
+/**
+ * Compact root-span summary of a trace for list views (`trace list` text and
+ * `--json` output, and future MCP list tools).
+ */
+export interface TraceSummary {
+  traceId: string;
+  displayName?: string;
+  type?: string;
+  status?: string;
+  startTime?: number;
+  endTime?: number;
+  durationMs?: number;
+  input?: unknown;
+  output?: unknown;
+}
+
+/**
+ * Extracts a compact root-span summary from a `TraceData` record.
+ */
+export function summarizeTrace(trace: TraceData): TraceSummary {
+  const rootSpan = stackTraceSpans(trace);
+  const attrs = rootSpan?.attributes || {};
+  const status =
+    (attrs['genkit:state'] as string | undefined) ||
+    (rootSpan?.status?.code !== undefined
+      ? String(rootSpan.status.code)
+      : undefined);
+  const type =
+    (attrs['genkit:metadata:subtype'] as string | undefined) ||
+    (attrs['genkit:type'] as string | undefined);
+  const durationMs =
+    typeof trace.startTime === 'number' &&
+    typeof trace.endTime === 'number' &&
+    trace.startTime > 0 &&
+    trace.endTime >= trace.startTime
+      ? trace.endTime - trace.startTime
+      : undefined;
+
+  return {
+    traceId: trace.traceId,
+    displayName: trace.displayName,
+    type,
+    status,
+    startTime: trace.startTime,
+    endTime: trace.endTime,
+    durationMs,
+    input: parseSpanJson(attrs['genkit:input']),
+    output: parseSpanJson(attrs['genkit:output']),
+  };
 }

@@ -16,12 +16,7 @@
 
 import type { TraceQueryFilter } from '@genkit-ai/tools-common';
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import {
-  findProjectRoot,
-  logger,
-  parseSpanJson,
-  stackTraceSpans,
-} from '@genkit-ai/tools-common/utils';
+import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -35,6 +30,7 @@ import {
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
+import { summarizeTrace } from '../../utils/trace-formatter.js';
 
 export const TRACE_LIST_JSON_FIELDS = [
   'traceId',
@@ -137,38 +133,9 @@ export const traceList = addJsonOutputOption(
           return;
         }
 
-        if (options.json) {
-          const summaries = response.traces.map((trace) => {
-            const rootSpan = stackTraceSpans(trace);
-            const attrs = rootSpan?.attributes || {};
-            const status =
-              (attrs['genkit:state'] as string | undefined) ||
-              (rootSpan?.status?.code !== undefined
-                ? String(rootSpan.status.code)
-                : undefined);
-            const type =
-              (attrs['genkit:metadata:subtype'] as string | undefined) ||
-              (attrs['genkit:type'] as string | undefined);
-            const durationMs =
-              typeof trace.startTime === 'number' &&
-              typeof trace.endTime === 'number' &&
-              trace.startTime > 0 &&
-              trace.endTime >= trace.startTime
-                ? trace.endTime - trace.startTime
-                : undefined;
+        const summaries = response.traces.map(summarizeTrace);
 
-            return {
-              traceId: trace.traceId,
-              displayName: trace.displayName,
-              type,
-              status,
-              startTime: trace.startTime,
-              endTime: trace.endTime,
-              durationMs,
-              input: parseSpanJson(attrs['genkit:input']),
-              output: parseSpanJson(attrs['genkit:output']),
-            };
-          });
+        if (options.json) {
           writeJsonOutput(summaries, options);
           if (response.continuationToken) {
             writeStderr(
@@ -179,45 +146,24 @@ export const traceList = addJsonOutputOption(
         }
 
         writeStderr(
-          `Found ${response.traces.length} trace${response.traces.length === 1 ? '' : 's'}:\n`
+          `Found ${summaries.length} trace${summaries.length === 1 ? '' : 's'}:\n`
         );
 
-        response.traces.forEach((trace) => {
-          let duration = 'unknown';
-          let time = 'unknown';
-          if (trace.startTime) {
-            time = new Date(trace.startTime).toLocaleString();
-            if (trace.endTime) {
-              duration = `${trace.endTime - trace.startTime}ms`;
-            }
-          }
+        summaries.forEach((summary) => {
+          const time = summary.startTime
+            ? new Date(summary.startTime).toLocaleString()
+            : 'unknown';
+          const duration =
+            summary.durationMs !== undefined
+              ? `${summary.durationMs}ms`
+              : 'unknown';
+          const inputStr = formatTruncated(summary.input);
+          const outputStr = formatTruncated(summary.output);
 
-          let status = 'unknown';
-          let type = 'unknown';
-          let inputStr = '';
-          let outputStr = '';
-
-          const rootSpan = stackTraceSpans(trace);
-          if (rootSpan) {
-            const attrs = rootSpan.attributes || {};
-            status =
-              (attrs['genkit:state'] as string) ||
-              (rootSpan.status?.code !== undefined
-                ? String(rootSpan.status.code)
-                : 'unknown');
-            type =
-              (attrs['genkit:metadata:subtype'] as string) ||
-              (attrs['genkit:type'] as string) ||
-              'unknown';
-
-            inputStr = formatTruncated(attrs['genkit:input']);
-            outputStr = formatTruncated(attrs['genkit:output']);
-          }
-
-          writeStdout(`ID:       ${trace.traceId}`);
-          writeStdout(`Type:     ${type}`);
-          writeStdout(`Name:     ${trace.displayName || 'unknown'}`);
-          writeStdout(`Status:   ${status}`);
+          writeStdout(`ID:       ${summary.traceId}`);
+          writeStdout(`Type:     ${summary.type || 'unknown'}`);
+          writeStdout(`Name:     ${summary.displayName || 'unknown'}`);
+          writeStdout(`Status:   ${summary.status || 'unknown'}`);
           writeStdout(`Time:     ${time}`);
           writeStdout(`Duration: ${duration}`);
           if (inputStr) writeStdout(`Input:    ${inputStr}`);

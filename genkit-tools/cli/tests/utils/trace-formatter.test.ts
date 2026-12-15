@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cleanTraceJson,
   formatTraceTree,
+  summarizeTrace,
 } from '../../src/utils/trace-formatter.js';
 
 describe('trace-formatter', () => {
@@ -153,6 +154,77 @@ describe('trace-formatter', () => {
       };
       const output = formatTraceTree(trace as any);
       expect(output).toContain('User: (empty)');
+    });
+  });
+
+  describe('summarizeTrace', () => {
+    it('extracts root span metadata, parsed input/output, and durationMs', () => {
+      const trace = {
+        traceId: 'trace-1',
+        displayName: 'myFlow',
+        startTime: 1000,
+        endTime: 1250,
+        spans: {
+          root: {
+            spanId: 'root',
+            displayName: 'myFlow',
+            startTime: 1000,
+            endTime: 1250,
+            attributes: {
+              'genkit:state': 'success',
+              'genkit:metadata:subtype': 'flow',
+              'genkit:type': 'action',
+              'genkit:input': JSON.stringify({ topic: 'pizza' }),
+              'genkit:output': JSON.stringify({ recipe: 'Margherita' }),
+            },
+          },
+        },
+      } as unknown as TraceData;
+
+      expect(summarizeTrace(trace)).toEqual({
+        traceId: 'trace-1',
+        displayName: 'myFlow',
+        type: 'flow',
+        status: 'success',
+        startTime: 1000,
+        endTime: 1250,
+        durationMs: 250,
+        input: { topic: 'pizza' },
+        output: { recipe: 'Margherita' },
+      });
+    });
+
+    it('falls back to status.code and genkit:type and omits durationMs for in-progress traces', () => {
+      const trace = {
+        traceId: 'trace-2',
+        displayName: 'runningAction',
+        startTime: 2000,
+        endTime: 0,
+        spans: {
+          root: {
+            spanId: 'root',
+            displayName: 'runningAction',
+            startTime: 2000,
+            endTime: 0,
+            status: { code: 2 },
+            attributes: {
+              'genkit:type': 'model',
+            },
+          },
+        },
+      } as unknown as TraceData;
+
+      expect(summarizeTrace(trace)).toEqual({
+        traceId: 'trace-2',
+        displayName: 'runningAction',
+        type: 'model',
+        status: '2',
+        startTime: 2000,
+        endTime: 0,
+        durationMs: undefined,
+        input: undefined,
+        output: undefined,
+      });
     });
   });
 });
