@@ -57,14 +57,20 @@ func (f FoldToolResponseContent) Name() string { return provider + "/foldToolRes
 func (f FoldToolResponseContent) New(ctx context.Context) (*genkit.Hooks, error) {
 	return &genkit.Hooks{
 		WrapModel: func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
-			if params.Request == nil || !hasToolContent(params.Request.Messages) {
+			if params == nil || params.Request == nil || !hasToolContent(params.Request.Messages) {
 				return next(ctx, params)
 			}
 			req := *params.Request
 			req.Messages = foldToolContent(params.Request.Messages, !f.NoMedia)
 			folded := *params
 			folded.Request = &req
-			return next(ctx, &folded)
+			resp, err := next(ctx, &folded)
+			if resp != nil && resp.Request != nil {
+				restored := *resp.Request
+				restored.Messages = params.Request.Messages
+				resp.Request = &restored
+			}
+			return resp, err
 		},
 	}, nil
 }

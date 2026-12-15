@@ -21,8 +21,9 @@ package middleware
 
 import (
 	"context"
+	"encoding/json"
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -113,16 +114,24 @@ func (r *Retry) statuses() []status.Name {
 	return defaultRetryStatuses
 }
 
+func msToDuration(ms int) time.Duration {
+	const maxMs = math.MaxInt64 / int64(time.Millisecond)
+	if int64(ms) >= maxMs {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
 func (r *Retry) initialDelay() time.Duration {
 	if r.InitialDelayMs > 0 {
-		return time.Duration(r.InitialDelayMs) * time.Millisecond
+		return msToDuration(r.InitialDelayMs)
 	}
 	return time.Second
 }
 
 func (r *Retry) maxDelay() time.Duration {
 	if r.MaxDelayMs > 0 {
-		return time.Duration(r.MaxDelayMs) * time.Millisecond
+		return msToDuration(r.MaxDelayMs)
 	}
 	return 60 * time.Second
 }
@@ -135,19 +144,37 @@ func (r *Retry) backoffFactor() float64 {
 }
 
 func (r *Retry) wrapModel(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
+	if params == nil {
+		return nil, status.Errorf(status.ErrInvalidArgument, "retry: params is nil")
+	}
 	maxRetries := r.maxRetries()
 	statuses := r.statuses()
-	currentDelay := r.initialDelay()
+	maxD := r.maxDelay()
+	currentDelay := min(r.initialDelay(), maxD)
 
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
-		resp, err := next(ctx, params)
+		var streamed bool
+		callParams := params
+		if params.Callback != nil {
+			origCb := params.Callback
+			cp := *params
+			cp.Callback = func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
+				streamed = true
+				return origCb(ctx, chunk)
+			}
+			callParams = &cp
+		}
+
+		resp, err := next(ctx, callParams)
 		if err == nil {
 			return resp, nil
 		}
 		lastErr = err
 
-		if attempt == maxRetries {
+		// Do not retry once chunks have been sent to the caller: a second
+		// attempt would splice a new response onto an already-started stream.
+		if streamed || attempt == maxRetries {
 			break
 		}
 
@@ -156,10 +183,24 @@ func (r *Retry) wrapModel(ctx context.Context, params *genkit.ModelParams, next 
 		}
 
 		delay := currentDelay
-		if !r.NoJitter {
-			jitter := time.Duration(float64(time.Second) * math.Pow(2, float64(attempt)) * rand.Float64())
-			delay += jitter
+		maxLimit := r.maxDelay()
+		if retryAfter, ok := retryAfterFromError(err); ok {
+			if retryAfter > delay {
+				delay = retryAfter
+			}
+			if retryAfter > maxLimit {
+				maxLimit = retryAfter
+			}
 		}
+		if !r.NoJitter && delay < maxLimit {
+			maxJitter := float64(maxLimit - delay)
+			jitterBound := float64(time.Second) * math.Pow(2, float64(min(attempt, 30)))
+			if jitterBound > maxJitter {
+				jitterBound = maxJitter
+			}
+			delay += time.Duration(jitterBound * rand.Float64())
+		}
+		delay = min(delay, maxLimit)
 
 		logger.Debug(ctx, "model call failed, retrying",
 			"attempt", attempt+1,
@@ -173,9 +214,54 @@ func (r *Retry) wrapModel(ctx context.Context, params *genkit.ModelParams, next 
 			return nil, lastErr
 		}
 
-		currentDelay = min(time.Duration(float64(currentDelay)*r.backoffFactor()), r.maxDelay())
+		nextDelay := float64(currentDelay) * r.backoffFactor()
+		if math.IsNaN(nextDelay) || nextDelay >= float64(maxD) {
+			currentDelay = maxD
+		} else {
+			currentDelay = time.Duration(nextDelay)
+		}
 	}
 	return nil, lastErr
+}
+
+// retryAfterFromError returns the retry delay carried in the outermost
+// status.Error's Details["retryAfterMs"], if present and positive.
+func retryAfterFromError(err error) (time.Duration, bool) {
+	se := status.Convert(err)
+	if se == nil || len(se.Details) == 0 {
+		return 0, false
+	}
+	raw, ok := se.Details["retryAfterMs"]
+	if !ok {
+		return 0, false
+	}
+	var ms float64
+	switch v := raw.(type) {
+	case int:
+		ms = float64(v)
+	case int64:
+		ms = float64(v)
+	case uint64:
+		ms = float64(v)
+	case float64:
+		ms = v
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil {
+			return 0, false
+		}
+		ms = f
+	default:
+		return 0, false
+	}
+	if ms <= 0 || math.IsNaN(ms) || math.IsInf(ms, 0) {
+		return 0, false
+	}
+	const maxRetryAfterMs = float64(24 * time.Hour / time.Millisecond)
+	if ms > maxRetryAfterMs {
+		ms = maxRetryAfterMs
+	}
+	return time.Duration(ms * float64(time.Millisecond)), true
 }
 
 // isRetryable reports whether err should trigger a retry: a classified error's

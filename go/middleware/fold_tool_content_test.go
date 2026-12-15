@@ -119,4 +119,39 @@ func TestFoldToolResponseContent(t *testing.T) {
 			return &genkit.ModelResponse{}, nil
 		})
 	})
+
+	t.Run("restores original messages on resp.Request so resp.History() stays unfolded", func(t *testing.T) {
+		hooks, err := FoldToolResponseContent{}.New(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		user := genkit.NewUserTextMessage("hi")
+		origTool := toolMessage(&genkit.ToolResponse{
+			Name:    "shot",
+			Ref:     "1",
+			Output:  "ok",
+			Content: []*genkit.Part{genkit.NewMediaPart("image/png", foldPNG)},
+		})
+		req := &genkit.ModelRequest{Messages: []*genkit.Message{user, origTool}}
+		resp, err := hooks.WrapModel(context.Background(), &genkit.ModelParams{Request: req},
+			func(_ context.Context, p *genkit.ModelParams) (*genkit.ModelResponse, error) {
+				if len(p.Request.Messages) != 3 {
+					t.Errorf("model saw %d messages, want 3 (with synthetic media user msg)", len(p.Request.Messages))
+				}
+				return &genkit.ModelResponse{
+					Request: p.Request,
+					Message: genkit.NewModelTextMessage("saw image"),
+				}, nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hist := resp.History()
+		if len(hist) != 3 {
+			t.Fatalf("len(resp.History()) = %d, want 3 (user, tool, model)", len(hist))
+		}
+		if diff := cmp.Diff(origTool, hist[1]); diff != "" {
+			t.Errorf("resp.History()[1] was corrupted (-want +got):\n%s", diff)
+		}
+	})
 }

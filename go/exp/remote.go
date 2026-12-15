@@ -144,7 +144,7 @@ func NewRemoteAgent(name, url string, opts ...RemoteAgentOption) *AgentHandle {
 
 func newRemoteAgent(name, url string, opts ...RemoteAgentOption) (*AgentHandle, map[string]any) {
 	if name == "" {
-		panic("aix.NewRemoteAgent: name is required")
+		panic("genkitx.NewRemoteAgent: name is required")
 	}
 	var o remoteAgentOptions
 	for _, opt := range opts {
@@ -155,7 +155,7 @@ func newRemoteAgent(name, url string, opts ...RemoteAgentOption) (*AgentHandle, 
 	}
 	urls, err := routeURLs(url, o.routes)
 	if err != nil {
-		panic(fmt.Sprintf("aix.NewRemoteAgent: agent %q: %v", name, err))
+		panic(fmt.Sprintf("genkitx.NewRemoteAgent: agent %q: %v", name, err))
 	}
 	client := http.DefaultClient
 	if o.httpClient != nil {

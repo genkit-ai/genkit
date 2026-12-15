@@ -300,6 +300,9 @@ func (g *Genkit) resolveAction(key string) action.Any {
 		slog.Debug("cannot resolve action with malformed key", "key", key)
 		return nil
 	}
+	if provider == "" {
+		return nil
+	}
 
 	owner, dp := g.ownerForDynamicPlugin(provider)
 	if dp == nil {

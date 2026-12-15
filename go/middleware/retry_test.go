@@ -338,3 +338,171 @@ func TestUnclassifiedErrorsKeepTheirContract(t *testing.T) {
 		t.Error("isFallbackRetryable = false for a deliberate INTERNAL")
 	}
 }
+
+func TestRetryJitterRespectsMaxDelay(t *testing.T) {
+	r := newTestRegistry(t)
+	m := defineModel(t, r, "test/jittercap", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return nil, status.Errorf(status.ErrUnavailable, "down")
+	})
+
+	var delays []time.Duration
+	origSleep := sleepFunc
+	sleepFunc = func(_ context.Context, d time.Duration) error { delays = append(delays, d); return nil }
+	defer func() { sleepFunc = origSleep }()
+
+	retry := &Retry{
+		MaxRetries:     8,
+		InitialDelayMs: 100,
+		MaxDelayMs:     500,
+		BackoffFactor:  2,
+		NoJitter:       false,
+	}
+	_, _ = r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+
+	if len(delays) != 8 {
+		t.Fatalf("got %d delays, want 8", len(delays))
+	}
+	for i, d := range delays {
+		if d < 0 || d > 500*time.Millisecond {
+			t.Errorf("delay[%d] = %v, want in [0, 500ms]", i, d)
+		}
+	}
+}
+
+func TestRetryHonorsRetryAfter(t *testing.T) {
+	r := newTestRegistry(t)
+	calls := 0
+	m := defineModel(t, r, "test/retryafter", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		calls++
+		if calls == 1 {
+			return nil, status.Errorf(status.ErrResourceExhausted, "rate limited").
+				WithDetails(map[string]any{"retryAfterMs": int64(5000)})
+		}
+		if calls == 2 {
+			return nil, status.Errorf(status.ErrResourceExhausted, "rate limited again").
+				WithDetails(map[string]any{"retryAfterMs": float64(75000)})
+		}
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
+	})
+
+	var delays []time.Duration
+	origSleep := sleepFunc
+	sleepFunc = func(_ context.Context, d time.Duration) error { delays = append(delays, d); return nil }
+	defer func() { sleepFunc = origSleep }()
+
+	retry := &Retry{
+		MaxRetries:     3,
+		InitialDelayMs: 100,
+		MaxDelayMs:     60000,
+		NoJitter:       true,
+	}
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Text() != "ok" {
+		t.Errorf("got %q, want %q", resp.Text(), "ok")
+	}
+	if len(delays) != 2 {
+		t.Fatalf("got %d delays, want 2", len(delays))
+	}
+	if delays[0] != 5*time.Second {
+		t.Errorf("delay[0] = %v, want 5s", delays[0])
+	}
+	if delays[1] != 75*time.Second {
+		t.Errorf("delay[1] = %v, want 75s", delays[1])
+	}
+}
+
+func TestRetryStreamBoundary(t *testing.T) {
+	t.Run("does not retry after a chunk has been emitted", func(t *testing.T) {
+		r := newTestRegistry(t)
+		calls := 0
+		m := defineModel(t, r, "test/midstream", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			calls++
+			if cb != nil {
+				_ = cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("partial")}})
+			}
+			return nil, status.Errorf(status.ErrUnavailable, "stream dropped")
+		})
+
+		var streamed []string
+		_, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"),
+			genkit.WithStreaming(func(_ context.Context, c *genkit.ModelResponseChunk) error {
+				streamed = append(streamed, c.Text())
+				return nil
+			}),
+			genkit.WithUse(&Retry{MaxRetries: 3}),
+		)
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		if calls != 1 {
+			t.Errorf("calls = %d, want 1 (must not retry after emitting chunks)", calls)
+		}
+		if len(streamed) != 1 || streamed[0] != "partial" {
+			t.Errorf("streamed = %v, want [partial]", streamed)
+		}
+	})
+
+	t.Run("retries when failure happens before any chunk is emitted", func(t *testing.T) {
+		r := newTestRegistry(t)
+		calls := 0
+		m := defineModel(t, r, "test/prestream", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			calls++
+			if calls == 1 {
+				return nil, status.Errorf(status.ErrUnavailable, "connect failed")
+			}
+			if cb != nil {
+				_ = cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("clean")}})
+			}
+			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("clean")}, nil
+		})
+
+		var streamed []string
+		resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"),
+			genkit.WithStreaming(func(_ context.Context, c *genkit.ModelResponseChunk) error {
+				streamed = append(streamed, c.Text())
+				return nil
+			}),
+			genkit.WithUse(&Retry{MaxRetries: 2}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != 2 || resp.Text() != "clean" || len(streamed) != 1 || streamed[0] != "clean" {
+			t.Errorf("calls=%d text=%q streamed=%v", calls, resp.Text(), streamed)
+		}
+	})
+}
+
+func TestRetryLargeBackoffFactorDoesNotOverflow(t *testing.T) {
+	r := newTestRegistry(t)
+	m := defineModel(t, r, "test/overflow", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return nil, status.Errorf(status.ErrUnavailable, "down")
+	})
+
+	var delays []time.Duration
+	origSleep := sleepFunc
+	sleepFunc = func(_ context.Context, d time.Duration) error { delays = append(delays, d); return nil }
+	defer func() { sleepFunc = origSleep }()
+
+	retry := &Retry{
+		MaxRetries:     3,
+		InitialDelayMs: 1000,
+		MaxDelayMs:     60000,
+		BackoffFactor:  1e18,
+		NoJitter:       true,
+	}
+	_, _ = r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
+
+	want := []time.Duration{time.Second, 60 * time.Second, 60 * time.Second}
+	if len(delays) != len(want) {
+		t.Fatalf("got %d delays (%v), want %v", len(delays), delays, want)
+	}
+	for i, d := range delays {
+		if d != want[i] {
+			t.Errorf("delay[%d] = %v, want %v", i, d, want[i])
+		}
+	}
+}

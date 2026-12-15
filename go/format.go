@@ -59,6 +59,7 @@ var defaultFormats = []Formatter{
 	textFormatter{},
 	jsonFormatter{},
 	jsonlFormatter{},
+	mediaFormatter{},
 	arrayFormatter{},
 	enumFormatter{},
 }
@@ -108,6 +109,7 @@ func configureFormats(g *Genkit) {
 //   - "text": Plain text output (default if no format or schema is specified)
 //   - "json": Structured JSON output (default when an output schema is provided)
 //   - "jsonl": JSON Lines format for streaming sequences of JSON objects
+//   - "media": Media output (images, audio, video)
 //   - "array": JSON array format for streaming array elements
 //   - "enum": Single string constrained to a set of enum values
 //
@@ -282,6 +284,37 @@ func (t *textHandler) ParseMessage(m *Message) (any, error) {
 // ParseChunk processes a streaming chunk and returns parsed output.
 func (t *textHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
 	return t.accumulate(chunk), nil
+}
+
+type mediaFormatter struct{}
+
+// Name returns the name of the formatter.
+func (m mediaFormatter) Name() string {
+	return OutputFormatMedia
+}
+
+// Handler returns a new formatter handler for media output.
+func (m mediaFormatter) Handler(schema map[string]any) (FormatHandler, error) {
+	return &mediaHandler{baseHandler{config: ModelOutputConfig{Format: OutputFormatMedia}}}, nil
+}
+
+type mediaHandler struct{ baseHandler }
+
+// ParseMessage returns the first media URL or data URI in msg, or an
+// invalid-output error if msg contains no media part.
+func (m *mediaHandler) ParseMessage(msg *Message) (any, error) {
+	if media := msg.Media(); media != "" {
+		return media, nil
+	}
+	return nil, status.Errorf(status.ErrInvalidOutput, "expected media output, got none")
+}
+
+// ParseChunk returns the chunk's first media URL or data URI, or nil if none.
+func (m *mediaHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
+	if media := chunk.Media(); media != "" {
+		return media, nil
+	}
+	return nil, nil
 }
 
 type jsonFormatter struct{}

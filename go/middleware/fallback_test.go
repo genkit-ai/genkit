@@ -560,3 +560,210 @@ func echoLoopModel(calls *int, turns int) untypedModelFunc {
 		}}, nil
 	}
 }
+
+func TestFallbackRunsDownstreamMiddlewareAndBareTools(t *testing.T) {
+	g := newTestGenkit(t)
+
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return nil, status.Errorf(status.ErrUnavailable, "primary down")
+	})
+	var seenToolName string
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		if len(req.Tools) > 0 {
+			seenToolName = req.Tools[0].Name
+		}
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
+	})
+	slashTool := g.DefineTool("mcp/lookup", "Looks up.", func(ctx context.Context, in struct{}) (string, error) {
+		return "ok", nil
+	})
+
+	var observedModels []string
+	downstream := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
+		return &genkit.Hooks{
+			WrapModel: func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
+				if params.Model != nil {
+					observedModels = append(observedModels, params.Model.Name())
+				}
+				return next(ctx, params)
+			},
+		}, nil
+	})
+
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
+	resp, err := g.Generate(ctx,
+		genkit.WithModel(primary),
+		genkit.WithPrompt("hello"),
+		genkit.WithTools(slashTool),
+		genkit.WithUse(fb, downstream),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Text() != "secondary ok" {
+		t.Errorf("got %q, want %q", resp.Text(), "secondary ok")
+	}
+	if len(observedModels) != 2 || observedModels[0] != "test/primary" || observedModels[1] != "test/secondary" {
+		t.Errorf("downstream WrapModel saw %v, want [test/primary test/secondary]", observedModels)
+	}
+	if seenToolName != "lookup" {
+		t.Errorf("fallback model saw tool name %q, want bare %q", seenToolName, "lookup")
+	}
+	if resp.Request == nil {
+		t.Error("resp.Request is nil; fillRequest did not run on fallback model")
+	}
+}
+
+func TestFallbackStreamBoundary(t *testing.T) {
+	t.Run("does not fall back after a chunk has been emitted", func(t *testing.T) {
+		g := newTestGenkit(t)
+		secondaryCalls := 0
+		primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			if cb != nil {
+				_ = cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("half")}})
+			}
+			return nil, status.Errorf(status.ErrUnavailable, "stream broken")
+		})
+		secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			secondaryCalls++
+			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary")}, nil
+		})
+
+		fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
+		_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"),
+			genkit.WithStreaming(func(_ context.Context, _ *genkit.ModelResponseChunk) error { return nil }),
+			genkit.WithUse(fb),
+		)
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		if secondaryCalls != 0 {
+			t.Errorf("secondary called %d times, want 0 (must not fall back after streaming started)", secondaryCalls)
+		}
+	})
+
+	t.Run("falls back when primary fails before emitting any chunk", func(t *testing.T) {
+		g := newTestGenkit(t)
+		primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			return nil, status.Errorf(status.ErrUnavailable, "primary down")
+		})
+		secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			if cb != nil {
+				_ = cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("ok")}})
+			}
+			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
+		})
+
+		var streamed []string
+		fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
+		resp, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"),
+			genkit.WithStreaming(func(_ context.Context, c *genkit.ModelResponseChunk) error {
+				streamed = append(streamed, c.Text())
+				return nil
+			}),
+			genkit.WithUse(fb),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Text() != "ok" || len(streamed) != 1 || streamed[0] != "ok" {
+			t.Errorf("text=%q streamed=%v, want ok / [ok]", resp.Text(), streamed)
+		}
+	})
+}
+
+func TestFallbackDowngradesConstrainedOutput(t *testing.T) {
+	g := newTestGenkit(t)
+
+	type Book struct {
+		Title string `json:"title"`
+	}
+
+	primary := g.DefineModel("test/constrained-primary", &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{
+			Multiturn:   true,
+			Constrained: genkit.ConstrainedSupportAll,
+		},
+	}, withAnyConfig(func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return nil, status.Errorf(status.ErrUnavailable, "primary down")
+	}))
+
+	var seenConstrained bool
+	var seenInstructions bool
+	secondary := g.DefineModel("test/unconstrained-secondary", &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{
+			Multiturn:   true,
+			Constrained: genkit.ConstrainedSupportNone,
+		},
+	}, withAnyConfig(func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		seenConstrained = req.Output != nil && req.Output.Constrained
+		for _, m := range req.Messages {
+			for _, p := range m.Content {
+				if p.IsOutputInstructions() {
+					seenInstructions = true
+				}
+			}
+		}
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage(`{"title":"Dune"}`)}, nil
+	}))
+
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
+	book, _, err := g.GenerateData[Book](ctx,
+		genkit.WithModel(primary),
+		genkit.WithPrompt("name a sci-fi book"),
+		genkit.WithUse(fb),
+	)
+	if err != nil {
+		t.Fatalf("GenerateData failed: %v", err)
+	}
+	if book.Title != "Dune" {
+		t.Errorf("book.Title = %q, want %q", book.Title, "Dune")
+	}
+	if seenConstrained {
+		t.Error("fallback model received Constrained=true despite ConstrainedSupportNone")
+	}
+	if !seenInstructions {
+		t.Error("fallback model did not receive injected schema instructions")
+	}
+}
+
+func TestFallbackWithBackgroundModel(t *testing.T) {
+	g := newTestGenkit(t)
+
+	primary := g.DefineBackgroundModel("test/bg-primary", nil,
+		func(ctx context.Context, req *genkit.ModelRequest, _ any) (*genkit.ModelOperation, error) {
+			return nil, status.Errorf(status.ErrUnavailable, "bg primary down")
+		},
+		func(ctx context.Context, op *genkit.ModelOperation) (*genkit.ModelOperation, error) {
+			return op, nil
+		},
+	)
+	// Also register a regular model with the same name as the background fallback
+	// to verify Fallback resolves via LookupBackgroundModel rather than LookupModel.
+	defineTestModel(t, g, "test/bg-secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		t.Error("regular model with colliding name should not be called in WithBackground mode")
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("wrong")}, nil
+	})
+	g.DefineBackgroundModel("test/bg-secondary", nil,
+		func(ctx context.Context, req *genkit.ModelRequest, _ any) (*genkit.ModelOperation, error) {
+			return &genkit.ModelOperation{ID: "op-bg-secondary"}, nil
+		},
+		func(ctx context.Context, op *genkit.ModelOperation) (*genkit.ModelOperation, error) {
+			return op, nil
+		},
+	)
+
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef("test/bg-secondary", nil)}}
+	resp, err := g.Generate(ctx,
+		genkit.WithModel(primary),
+		genkit.WithBackground(),
+		genkit.WithPrompt("render video"),
+		genkit.WithUse(fb),
+	)
+	if err != nil {
+		t.Fatalf("Generate(WithBackground) failed: %v", err)
+	}
+	if resp.Operation == nil || resp.Operation.ID != "op-bg-secondary" {
+		t.Errorf("Operation = %+v, want ID op-bg-secondary", resp.Operation)
+	}
+}

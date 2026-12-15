@@ -22,6 +22,7 @@ import (
 	"reflect"
 
 	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/logger"
 	"genkit.dev/genkit/v2/schema"
 	"genkit.dev/genkit/v2/status"
 )
@@ -69,6 +70,12 @@ type Hooks struct {
 	// tool.Released here when the interrupted call records that this hook
 	// let it through and the restart keeps the call's input.
 	WrapTool func(ctx context.Context, params *ToolParams, next ToolNext) (*ToolResult, error)
+	// Close releases per-call resources opened in [Middleware.New] (such as
+	// file handles or temporary directories). The engine invokes Close in
+	// reverse order of New when the Generate call finishes, including when a
+	// later middleware's New fails. Errors returned by Close are logged and do
+	// not replace the Generate result.
+	Close func() error
 }
 
 // Name returns the placeholder name ("inline") shared by all inline middleware.
@@ -114,6 +121,12 @@ type GenerateParams struct {
 
 // ModelParams holds params for the WrapModel hook.
 type ModelParams struct {
+	// Model is the model that will serve this call (a [*Model] or
+	// [*BackgroundModel]). A hook may replace it with another [*Model],
+	// [*BackgroundModel], or [ModelRef] to reroute the call through the rest
+	// of the WrapModel chain. Replacing Model with a [ModelRef] routes by name
+	// only; update Request.Config explicitly to apply the ref's config.
+	Model ModelArg
 	// Request is the model request about to be sent.
 	Request *ModelRequest
 	// Callback is the streaming callback, or nil if not streaming.
@@ -418,16 +431,43 @@ func wrapBuildError(name string, err error) error {
 	return status.Errorf(status.Base(s), "ai: failed to build middleware %q: %w", name, err)
 }
 
+// closeMiddlewares invokes each bundle's Close hook in reverse order of New.
+// Each hook runs in its own defer so a panic in one does not skip earlier
+// cleanups. Returned errors are logged and discarded.
+func closeMiddlewares(ctx context.Context, mws []namedHooks) {
+	for _, mw := range mws {
+		if mw.hooks == nil || mw.hooks.Close == nil {
+			continue
+		}
+		name := mw.name
+		closeFn := mw.hooks.Close
+		defer func() {
+			if err := closeFn(); err != nil {
+				logger.Warn(ctx, "middleware close failed", "middleware", name, "error", err)
+			}
+		}()
+	}
+}
+
 // resolveRefs resolves [MiddlewareRef] entries to named [Hooks] bundles. If
 // ref.Config is a [Middleware] value, its New method is invoked directly
 // (local fast path). Otherwise the descriptor is looked up in the registry
 // and its build closure is invoked with the marshaled config (JSON dispatch,
 // used for cross-runtime / Dev UI calls).
+//
+// If any ref fails to build or panics, every bundle already built is closed
+// before resolveRefs returns.
 func resolveRefs(ctx context.Context, g *Genkit, refs []*MiddlewareRef) ([]namedHooks, error) {
 	if len(refs) == 0 {
 		return nil, nil
 	}
 	bundles := make([]namedHooks, 0, len(refs))
+	committed := false
+	defer func() {
+		if !committed {
+			closeMiddlewares(ctx, bundles)
+		}
+	}()
 	for _, ref := range refs {
 		if mw, ok := ref.Config.(Middleware); ok {
 			h, err := mw.New(ctx)
@@ -468,5 +508,6 @@ func resolveRefs(ctx context.Context, g *Genkit, refs []*MiddlewareRef) ([]named
 		}
 		bundles = append(bundles, namedHooks{name: ref.Name, hooks: h})
 	}
+	committed = true
 	return bundles, nil
 }

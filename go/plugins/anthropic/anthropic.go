@@ -55,8 +55,8 @@ var dateSuffix = regexp.MustCompile(`-\d{8}$`)
 type Anthropic struct {
 	// APIKey is the key requests are authenticated with. When empty, the
 	// ANTHROPIC_API_KEY environment variable is used, and [Anthropic.Init]
-	// panics unless authentication arrives another way: an auth token in
-	// ANTHROPIC_AUTH_TOKEN, or a non-empty Opts.
+	// returns an error unless authentication arrives another way: an auth token
+	// in ANTHROPIC_AUTH_TOKEN, or a non-empty Opts.
 	APIKey string
 
 	// BaseURL overrides the API endpoint requests are sent to. When empty, the

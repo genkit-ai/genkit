@@ -234,6 +234,7 @@ func (f Filesystem) New(ctx context.Context) (*genkit.Hooks, error) {
 	return &genkit.Hooks{
 		Tools:        tools,
 		WrapGenerate: wrapGenerate,
+		Close:        root.Close,
 	}, nil
 }
 

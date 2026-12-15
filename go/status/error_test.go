@@ -358,3 +358,17 @@ func TestClassifiedDistinguishesUnclassified(t *testing.T) {
 		})
 	}
 }
+
+func TestNilErrorReceiverMethods(t *testing.T) {
+	var e *Error
+	if got := e.WithDetails(map[string]any{"k": "v"}); got != nil {
+		t.Errorf("(*Error)(nil).WithDetails() = %v, want nil", got)
+	}
+	if got := e.WithCause(errors.New("cause")); got != nil {
+		t.Errorf("(*Error)(nil).WithCause() = %v, want nil", got)
+	}
+	b, err := e.MarshalJSON()
+	if err != nil || string(b) != "null" {
+		t.Errorf("(*Error)(nil).MarshalJSON() = (%q, %v), want (\"null\", nil)", b, err)
+	}
+}
