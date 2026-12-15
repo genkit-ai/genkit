@@ -39,6 +39,13 @@ type ResponsesOptions struct {
 	// NoStreaming marks a model that rejects streaming: a streaming request
 	// to it gets the whole reply as one chunk.
 	NoStreaming bool
+	// EncryptedReasoning asks for encrypted reasoning under store false, so
+	// reasoning replays without a stored response. Only reasoning models
+	// take it; others reject the request.
+	EncryptedReasoning bool
+	// NoMedia is for a model that reads no media: media a tool returns is
+	// sent as a note.
+	NoMedia bool
 }
 
 // NewResponsesModel creates an unregistered model served over OpenAI's

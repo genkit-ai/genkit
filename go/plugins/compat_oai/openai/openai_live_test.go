@@ -15,6 +15,8 @@
 package openai_test
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -150,6 +152,45 @@ func responsesReplayCases(t *testing.T, g *genkit.Genkit) []livetest.Case {
 			followUp(t, map[string]any{"tools": []any{map[string]any{"type": "code_interpreter", "container": map[string]any{"type": "auto"}}}},
 				"Use the python tool to compute 2**100 and reply with the number.", "Now divide that by 3 with the tool.")
 		}},
+		{Name: "chat model over the Responses API", Run: func(t *testing.T) {
+			resp, err := g.Generate(t.Context(), genkit.WithModel(openai.ResponsesModelRef("gpt-4.1-mini", nil)),
+				genkit.WithPrompt("Reply with the word pong."))
+			if err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			if !strings.Contains(strings.ToLower(resp.Text()), "pong") {
+				t.Errorf("Text() = %q, want pong", resp.Text())
+			}
+		}},
+		{Name: "tools on a model that takes them only over the Responses API", Run: func(t *testing.T) {
+			double := g.DefineTool("doubleIt", "Doubles a number.", func(_ context.Context, in struct{ N int }) (int, error) { return in.N * 2, nil })
+			resp, err := g.Generate(t.Context(), genkit.WithModel(openai.ResponsesModelRef("gpt-6-astra", nil)), genkit.WithTools(double),
+				genkit.WithPrompt("Use the doubleIt tool on 21 and reply with just the result."))
+			if err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			if !strings.Contains(resp.Text(), "42") {
+				t.Errorf("Text() = %q, want 42", resp.Text())
+			}
+		}},
+		{Name: "chained tool loop", Run: func(t *testing.T) {
+			ctx := t.Context()
+			first, err := g.Generate(ctx, genkit.WithModel(openai.ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{Store: openaiGo.Bool(true)})),
+				genkit.WithPrompt("Remember the number 21. Reply with OK."))
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, _ := first.Message.Metadata["openai"].(map[string]any)["responseId"].(string)
+			double := g.DefineTool("doubleChained", "Doubles a number.", func(_ context.Context, in struct{ N int }) (int, error) { return in.N * 2, nil })
+			resp, err := g.Generate(ctx, genkit.WithModel(openai.ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{PreviousResponseID: openaiGo.String(id)})),
+				genkit.WithTools(double), genkit.WithPrompt("Use doubleChained on the number I asked you to remember, then reply with just the result."))
+			if err != nil {
+				t.Fatalf("chained Generate() error = %v", err)
+			}
+			if !strings.Contains(resp.Text(), "42") {
+				t.Errorf("Text() = %q, want 42", resp.Text())
+			}
+		}},
 		{Name: "edited history", Run: func(t *testing.T) {
 			ctx := t.Context()
 			first, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithPrompt("Reply with the word apple."))
@@ -172,5 +213,23 @@ func responsesReplayCases(t *testing.T, g *genkit.Genkit) []livetest.Case {
 				t.Errorf("Text() = %q, want the edited reply seen", resp.Text())
 			}
 		}},
+	}
+}
+
+// TestPluginTransportLive sends a chat model over the Responses API through
+// the plugin's Transport, with no config.
+func TestPluginTransportLive(t *testing.T) {
+	apiKey := livetest.Env(t, "OPENAI_API_KEY")
+	g := livetest.Init(t, &openai.OpenAI{APIKey: apiKey, Transport: openai.TransportResponses})
+	resp, err := g.Generate(t.Context(), genkit.WithModelName("openai/gpt-4.1-mini"), genkit.WithPrompt("Reply with the word pong."))
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	raw, _ := resp.Raw.(json.RawMessage)
+	var body struct {
+		Object string `json:"object"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil || body.Object != "response" {
+		t.Errorf("Raw object = %q (%v), want a Responses API response", body.Object, err)
 	}
 }

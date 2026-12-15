@@ -40,7 +40,7 @@ import (
 // it as the JSON the API receives.
 func requestBody(t *testing.T, input *genkit.ModelRequest, config responses.ResponseNewParams) (map[string]any, bool) {
 	t.Helper()
-	params, wrapped, err := toResponsesRequest("gpt-5.3-codex", input, config, true, nil, true)
+	params, wrapped, err := toResponsesRequest("gpt-5.3-codex", input, config, requestOptions{objectSchemaRoot: true, encryptedReasoning: true, media: true})
 	if err != nil {
 		t.Fatalf("toResponsesRequest() error = %v", err)
 	}
@@ -139,14 +139,13 @@ func TestResponsesRequestRejects(t *testing.T) {
 		{"tool choice in config", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{ToolChoice: responses.ResponseNewParamsToolChoiceUnion{OfToolChoiceMode: openai.Opt(responses.ToolChoiceOptionsAuto)}}, status.ErrInvalidArgument},
 		{"text format in config", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Text: responses.ResponseTextConfigParam{Format: responses.ResponseFormatTextConfigUnionParam{OfText: &openai.ResponseFormatTextParam{}}}}, status.ErrInvalidArgument},
 		{"background", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Background: openai.Bool(true)}, status.ErrInvalidArgument},
-		{"previous response id", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{PreviousResponseID: openai.String("resp_1")}, status.ErrUnimplemented},
 		{"audio", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("audio/wav", "data:audio/wav;base64,UklG"))}}, responses.ResponseNewParams{}, status.ErrInvalidArgument},
 		{"video", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("video/mp4", "https://example.com/a.mp4"))}}, responses.ResponseNewParams{}, status.ErrInvalidArgument},
 		{"file by URL", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("application/pdf", "https://example.com/a.pdf"))}}, responses.ResponseNewParams{}, status.ErrInvalidArgument},
 		{"system media", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewMessage(genkit.RoleSystem, nil, genkit.NewMediaPart("image/png", "data:image/png;base64,iVBOR"))}}, responses.ResponseNewParams{}, status.ErrInvalidArgument},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := toResponsesRequest("gpt-5.3-codex", tt.input, tt.config, true, nil, true)
+			_, _, err := toResponsesRequest("gpt-5.3-codex", tt.input, tt.config, requestOptions{objectSchemaRoot: true, encryptedReasoning: true, media: true})
 			if !errors.Is(err, tt.want) {
 				t.Errorf("error = %v, want %v", err, tt.want)
 			}
@@ -410,11 +409,11 @@ func TestResponsesModelOverHTTP(t *testing.T) {
 
 func TestResponsesMediaTypes(t *testing.T) {
 	input := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("application/zip", "data:application/zip;base64,UEsDB"))}}
-	if _, _, err := toResponsesRequest("gpt-5.3-codex", input, responses.ResponseNewParams{}, true, []string{"image/*", "application/pdf"}, true); !errors.Is(err, status.ErrInvalidArgument) {
+	if _, _, err := toResponsesRequest("gpt-5.3-codex", input, responses.ResponseNewParams{}, requestOptions{objectSchemaRoot: true, media: true, mediaTypes: []string{"image/*", "application/pdf"}}); !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("error = %v, want %v for a type outside MediaTypes", err, status.ErrInvalidArgument)
 	}
 	input.Messages[0].Content[0] = genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBER")
-	if _, _, err := toResponsesRequest("gpt-5.3-codex", input, responses.ResponseNewParams{}, true, []string{"image/*", "application/pdf"}, true); err != nil {
+	if _, _, err := toResponsesRequest("gpt-5.3-codex", input, responses.ResponseNewParams{}, requestOptions{objectSchemaRoot: true, media: true, mediaTypes: []string{"image/*", "application/pdf"}}); err != nil {
 		t.Errorf("error = %v, want nil for a listed type", err)
 	}
 }
@@ -443,5 +442,136 @@ func TestResponsesSupportsIsFresh(t *testing.T) {
 	a.Output[0] = "changed"
 	if b := responsesSupports(); b.Output[0] != "text" {
 		t.Errorf("responsesSupports().Output[0] = %q after a caller changed a copy, want %q", b.Output[0], "text")
+	}
+}
+
+// chainHistory is a conversation of two stored replies, the second chained
+// onto the first, with a system message after the first.
+func chainHistory() []*genkit.Message {
+	reply := func(id, prev, text string, stored bool) *genkit.Message {
+		meta := map[string]any{"responseId": id, "stored": stored}
+		if prev != "" {
+			meta["previousResponseId"] = prev
+		}
+		return genkit.NewMessage(genkit.RoleModel, map[string]any{"openai": meta}, genkit.NewTextPart(text))
+	}
+	return []*genkit.Message{
+		genkit.NewSystemTextMessage("Be brief."),
+		genkit.NewUserTextMessage("One?"),
+		reply("resp_1", "", "1", true),
+		genkit.NewSystemTextMessage("Now in French."),
+		genkit.NewUserTextMessage("Two?"),
+		reply("resp_2", "resp_1", "2", true),
+		genkit.NewUserTextMessage("Three?"),
+	}
+}
+
+func TestResponsesChaining(t *testing.T) {
+	for _, tt := range []struct {
+		name, prev, wantPrev string
+		store                *bool
+		wantInput            string
+		wantStore            bool
+	}{
+		{"history holds the response: chain onto the newest stored one", "resp_1", "resp_2", nil,
+			`[{"content":[{"text":"Three?","type":"input_text"}],"role":"user"}]`, true},
+		{"id not in history: send it all", "resp_0", "resp_0", nil, "", true},
+		{"store false kept", "resp_1", "resp_2", ptr(false),
+			`[{"content":[{"text":"Three?","type":"input_text"}],"role":"user"}]`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			config := responses.ResponseNewParams{PreviousResponseID: openai.String(tt.prev)}
+			if tt.store != nil {
+				config.Store = openai.Bool(*tt.store)
+			}
+			body, _ := requestBody(t, &genkit.ModelRequest{Messages: chainHistory()}, config)
+			if body["previous_response_id"] != tt.wantPrev {
+				t.Errorf("previous_response_id = %v, want %v", body["previous_response_id"], tt.wantPrev)
+			}
+			if body["store"] != tt.wantStore {
+				t.Errorf("store = %v, want %v", body["store"], tt.wantStore)
+			}
+			if tt.wantInput != "" {
+				if got := asJSON(t, body["input"]); got != tt.wantInput {
+					t.Errorf("input = %s, want %s", got, tt.wantInput)
+				}
+			}
+		})
+	}
+
+	// The server keeps no instructions, so a chained request still sends the
+	// leading system messages as instructions; a system message after the
+	// chain point goes in place.
+	history := chainHistory()[:5]
+	body, _ := requestBody(t, &genkit.ModelRequest{Messages: history}, responses.ResponseNewParams{PreviousResponseID: openai.String("resp_1")})
+	if body["instructions"] != "Be brief." {
+		t.Errorf("instructions = %v, want the leading system message", body["instructions"])
+	}
+	if got := asJSON(t, body["input"]); got != `[{"content":"Now in French.","role":"developer"},{"content":[{"text":"Two?","type":"input_text"}],"role":"user"}]` {
+		t.Errorf("input = %s", got)
+	}
+
+	// A configured id held only as what an unstored reply chained onto is no
+	// chain point: the whole history goes.
+	unstored := []*genkit.Message{
+		genkit.NewUserTextMessage("One?"),
+		genkit.NewMessage(genkit.RoleModel, map[string]any{"openai": map[string]any{"responseId": "resp_1", "previousResponseId": "resp_0", "stored": false}}, genkit.NewTextPart("1")),
+		genkit.NewUserTextMessage("Two?"),
+	}
+	body, _ = requestBody(t, &genkit.ModelRequest{Messages: unstored}, responses.ResponseNewParams{PreviousResponseID: openai.String("resp_0"), Store: openai.Bool(false)})
+	if got := asJSON(t, body["input"]); !strings.Contains(got, "One?") || !strings.Contains(got, "Two?") {
+		t.Errorf("input = %s, want the whole history", got)
+	}
+}
+
+// TestResponsesChainingToolLoop pins that a tool loop from a prompt-only
+// previous_response_id advances: the reply records what it chained onto, so
+// the next request chains onto the reply and sends only the tool response.
+func TestResponsesChainingToolLoop(t *testing.T) {
+	out, err := fromResponse(decodeResponse(t, `{"id":"resp_9","status":"completed","previous_response_id":"resp_0","output":[
+		{"type":"function_call","id":"fc_1","call_id":"call_1","name":"t","arguments":"{}","status":"completed"}]}`), false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, out.Message.Metadata); got != `{"openai":{"previousResponseId":"resp_0","responseId":"resp_9","stored":true}}` {
+		t.Errorf("message metadata = %s", got)
+	}
+	history := []*genkit.Message{
+		genkit.NewUserTextMessage("go"),
+		out.Message,
+		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "t", Ref: "call_1", Output: "ok"})),
+	}
+	body, _ := requestBody(t, &genkit.ModelRequest{Messages: history, Tools: []*genkit.ToolDefinition{{Name: "t"}}}, responses.ResponseNewParams{PreviousResponseID: openai.String("resp_0")})
+	if body["previous_response_id"] != "resp_9" {
+		t.Errorf("previous_response_id = %v, want the reply's", body["previous_response_id"])
+	}
+	if got := asJSON(t, body["input"]); got != `[{"call_id":"call_1","output":"ok","type":"function_call_output"}]` {
+		t.Errorf("input = %s, want only the tool response", got)
+	}
+}
+
+func TestResponsesNoEncryptedReasoningForOtherModels(t *testing.T) {
+	params, _, err := toResponsesRequest("gpt-4o", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}, responses.ResponseNewParams{}, requestOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(params.Include) != 0 {
+		t.Errorf("include = %v, want none for a model that takes no encrypted reasoning", params.Include)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// TestResponsesChainedAtLastMessage pins that a request chained at the last
+// message sends no input, which the API allows with previous_response_id
+// and rejects as an empty list.
+func TestResponsesChainedAtLastMessage(t *testing.T) {
+	history := chainHistory()[:6]
+	body, _ := requestBody(t, &genkit.ModelRequest{Messages: history}, responses.ResponseNewParams{PreviousResponseID: openai.String("resp_2")})
+	if _, ok := body["input"]; ok {
+		t.Errorf("input = %v, want none", body["input"])
+	}
+	if body["previous_response_id"] != "resp_2" || body["instructions"] != "Be brief." {
+		t.Errorf("previous_response_id = %v, instructions = %v", body["previous_response_id"], body["instructions"])
 	}
 }

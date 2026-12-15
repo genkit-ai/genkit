@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -144,12 +145,13 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 // announced shutdown is marked deprecated, dated forms included.
 func TestResponsesOnlyModelStage(t *testing.T) {
 	o := &OpenAI{}
-	for id, want := range map[string]genkit.ModelStage{
-		"gpt-5.3-codex":            genkit.ModelStageDeprecated,
-		"gpt-5.3-codex-2026-02-05": genkit.ModelStageDeprecated,
-		"gpt-5.5-pro":              genkit.ModelStageStable,
+	for id, want := range map[string]string{
+		"gpt-5.3-codex":            string(genkit.ModelStageDeprecated),
+		"gpt-5.3-codex-2026-02-05": string(genkit.ModelStageDeprecated),
+		"gpt-5.5-pro":              string(genkit.ModelStageStable),
 	} {
-		if got := o.responsesModelOptions(id).Stage; got != want {
+		meta := o.newModel(id).Desc().Metadata["model"].(map[string]any)
+		if got := fmt.Sprint(meta["stage"]); got != want {
 			t.Errorf("%s stage = %v, want %v", id, got, want)
 		}
 	}
@@ -175,8 +177,8 @@ func TestResponsesOnlyModelsOnOpenAIHost(t *testing.T) {
 		if _, ok := props["store"]; !ok {
 			t.Errorf("%s config schema has no store: want the Responses params", id)
 		}
-		if _, ok := props["messages"]; ok {
-			t.Errorf("%s config schema has messages: want the Responses params, not Chat Completions'", id)
+		if _, ok := props["transport"]; !ok {
+			t.Errorf("%s config schema has no transport: want both APIs' params", id)
 		}
 	}
 
@@ -242,9 +244,11 @@ func TestListActionsOnOpenAIHostListsResponsesOnlyModels(t *testing.T) {
 	for _, d := range descs {
 		got = append(got, d.Name)
 		props := d.Metadata["model"].(map[string]any)["customOptions"].(map[string]any)["properties"].(map[string]any)
-		_, responsesSchema := props["max_output_tokens"]
-		if want := isResponsesOnlyModel(d.Name); responsesSchema != want {
-			t.Errorf("%s advertises the Responses config = %v, want %v", d.Name, responsesSchema, want)
+		_, transport := props["transport"]
+		_, responsesKey := props["max_output_tokens"]
+		_, chatKey := props["max_completion_tokens"]
+		if !transport || !responsesKey || !chatKey {
+			t.Errorf("%s config schema lacks transport or either API's keys", d.Name)
 		}
 	}
 	slices.Sort(got)
@@ -373,5 +377,215 @@ func TestIsNonStreamingResponsesModel(t *testing.T) {
 		if got := isNonStreamingResponsesModel(id); got != want {
 			t.Errorf("isNonStreamingResponsesModel(%q) = %v, want %v", id, got, want)
 		}
+	}
+}
+
+// TestTransportResolution pins which API a request goes over: typed params
+// pin their own, then a map config's transport, then the plugin's
+// Transport, then the model's default.
+func TestTransportResolution(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name     string
+		plugin   Transport
+		model    string
+		opts     []genkit.GenerateOption
+		wantPath string
+	}{
+		{"chat model by default", "", "openai/gpt-5.4", nil, "/v1/chat/completions"},
+		{"Responses-only model by default", "", "openai/gpt-5.3-codex", nil, "/v1/responses"},
+		{"map transport", "", "openai/gpt-5.4", []genkit.GenerateOption{genkit.WithConfig(map[string]any{"transport": "responses", "max_output_tokens": 64})}, "/v1/responses"},
+		{"plugin transport", TransportResponses, "openai/gpt-5.4", nil, "/v1/responses"},
+		{"map transport over the plugin's", TransportResponses, "openai/gpt-5.4", []genkit.GenerateOption{genkit.WithConfig(map[string]any{"transport": "chat_completions"})}, "/v1/chat/completions"},
+		{"typed chat params over the plugin's", TransportResponses, "", []genkit.GenerateOption{genkit.WithModel(ModelRef("gpt-5.4", &openaiGo.ChatCompletionNewParams{Temperature: openaiGo.Float(0.2)}))}, "/v1/chat/completions"},
+		{"ResponsesModelRef on a chat model", "", "", []genkit.GenerateOption{genkit.WithModel(ResponsesModelRef("gpt-5.4", &responses.ResponseNewParams{}))}, "/v1/responses"},
+		{"ResponsesModelRef with no config", "", "", []genkit.GenerateOption{genkit.WithModel(ResponsesModelRef("gpt-5.4", nil))}, "/v1/responses"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			host := newFakeOpenAIHost(t)
+			g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Transport: tt.plugin, Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
+			opts := append([]genkit.GenerateOption{genkit.WithPrompt("hi")}, tt.opts...)
+			if tt.model != "" {
+				opts = append(opts, genkit.WithModelName(tt.model))
+			}
+			if _, err := g.Generate(ctx, opts...); err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			if got := host.lastPath(); got != tt.wantPath {
+				t.Errorf("sent to %s, want %s", got, tt.wantPath)
+			}
+		})
+	}
+}
+
+func TestTransportConfigErrors(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeOpenAIHost(t)
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
+	for _, tt := range []struct {
+		name   string
+		model  string
+		config map[string]any
+		tools  bool
+		want   string
+	}{
+		{"Responses key on chat", "openai/gpt-5.4", map[string]any{"transport": "chat_completions", "previous_response_id": "resp_1"}, false, "previous_response_id"},
+		{"keys of both APIs", "openai/gpt-5.4", map[string]any{"max_output_tokens": 64, "max_completion_tokens": 64}, false, "not"},
+		{"chat key on Responses", "openai/gpt-5.4", map[string]any{"transport": "responses", "max_completion_tokens": 64}, false, "max_completion_tokens"},
+		{"unknown transport", "openai/gpt-5.4", map[string]any{"transport": "carrier_pigeon"}, false, "transport"},
+		{"tools on a model that takes none over chat", "openai/gpt-6-astra", nil, true, "Responses API"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			before := len(host.paths)
+			opts := []genkit.GenerateOption{genkit.WithModelName(tt.model), genkit.WithPrompt("hi")}
+			if tt.config != nil {
+				opts = append(opts, genkit.WithConfig(tt.config))
+			}
+			if tt.tools {
+				opts = append(opts, genkit.WithTools(g.DefineTool("lookup"+strings.ReplaceAll(tt.name, " ", ""), "Looks up.", func(context.Context, struct{}) (string, error) { return "", nil })))
+			}
+			_, err := g.Generate(ctx, opts...)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Generate() error = %v, want one naming %q", err, tt.want)
+			}
+			if len(host.paths) != before {
+				t.Errorf("a refused request reached the API")
+			}
+		})
+	}
+}
+
+func TestIsReasoningModel(t *testing.T) {
+	for id, want := range map[string]bool{
+		"gpt-5.4": true, "o3": true, "gpt-6-sol": true, "gpt-5.3-codex": true, "o3-pro-2025-06-10": true,
+		"gpt-4o": false, "gpt-4.1-mini": false, "gpt-5-search-api": false, "gpt-5-search-api-2025-10-14": false, "brand-new-model": false,
+	} {
+		if got := isReasoningModel(id); got != want {
+			t.Errorf("isReasoningModel(%q) = %v, want %v", id, got, want)
+		}
+	}
+}
+
+// TestTransportSurvivesJSON pins that a config typed for the Responses API
+// stays on it when sent as JSON, as a prompt or the dev UI sends it.
+func TestTransportSurvivesJSON(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeOpenAIHost(t)
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
+	for name, config := range map[string]any{
+		"ResponsesModelRef with no config": ResponsesModelRef("gpt-5.4", nil).Config(),
+		"ResponsesModelRef params":         ResponsesModelRef("gpt-5.4", &responses.ResponseNewParams{MaxOutputTokens: openaiGo.Int(64)}).Config(),
+		"ResponsesConfig":                  &ResponsesConfig{ResponseNewParams: responses.ResponseNewParams{MaxOutputTokens: openaiGo.Int(64)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var m map[string]any
+			if err := json.Unmarshal([]byte(asJSONString(config)), &m); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.4"), genkit.WithPrompt("hi"), genkit.WithConfig(m)); err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			if got := host.lastPath(); got != "/v1/responses" {
+				t.Errorf("sent to %s, want /v1/responses", got)
+			}
+		})
+	}
+}
+
+func TestVersionInMapConfig(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeOpenAIHost(t)
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
+	if _, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.4"), genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{"version": "gpt-5.4-2026-03-05"})); err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if got := host.lastBody()["model"]; got != "gpt-5.4-2026-03-05" {
+		t.Errorf("model = %v, want the version", got)
+	}
+}
+
+func TestModelsOverrideConfigSchemaWins(t *testing.T) {
+	host := newFakeOpenAIHost(t)
+	custom := map[string]any{"type": "object", "properties": map[string]any{"temperature": map[string]any{"type": "number"}}}
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())},
+		Models: map[string]genkit.ModelOptions{"gpt-4o": {ConfigSchema: custom}}}))
+	props := g.LookupModel("openai/gpt-4o").Desc().Metadata["model"].(map[string]any)["customOptions"].(map[string]any)["properties"].(map[string]any)
+	if _, ok := props["transport"]; ok {
+		t.Errorf("config schema = %v, want the override's", props)
+	}
+}
+
+func TestInvalidPluginTransport(t *testing.T) {
+	_, err := genkit.Init(context.Background(), genkit.WithPlugins(&OpenAI{APIKey: "test-key", Transport: "carrier_pigeon"}))
+	if err == nil || !strings.Contains(err.Error(), "carrier_pigeon") {
+		t.Errorf("Init() error = %v, want the unknown transport named", err)
+	}
+}
+
+func TestUnionSchemaCollapsesWording(t *testing.T) {
+	props := unionConfigSchema()["properties"].(map[string]any)
+	if _, ok := props["temperature"].(map[string]any)["anyOf"]; ok {
+		t.Errorf("temperature = %v, want one schema: the two APIs differ only in its description", props["temperature"])
+	}
+	if tools := props["tools"].(map[string]any); tools["type"] != "array" {
+		t.Errorf("tools = %v, want the Responses API's schema: Chat Completions hides it", tools)
+	}
+	if _, ok := unionConfigSchema()["$id"]; ok {
+		t.Error("union schema keeps the chat schema's $id")
+	}
+}
+
+// TestChatToolsCheckOffHost pins that the check applies behind a gateway too,
+// and that a Models entry saying the model takes tools lifts it.
+func TestChatToolsCheckOffHost(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"1","object":"chat.completion","model":"gpt-6-astra",
+			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
+			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	}))
+	defer server.Close()
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name    string
+		models  map[string]genkit.ModelOptions
+		wantErr bool
+	}{
+		{"refused", nil, true},
+		{"lifted by a Models entry", map[string]genkit.ModelOptions{"gpt-6-astra": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true, SystemRole: true}}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Models: tt.models, Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}))
+			tool := g.DefineTool("noop", "Does nothing.", func(context.Context, struct{}) (string, error) { return "", nil })
+			_, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-6-astra"), genkit.WithPrompt("hi"), genkit.WithTools(tool))
+			if (err != nil) != tt.wantErr {
+				t.Errorf("Generate() error = %v, want error %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestTransportMapEdgeCases pins two map configs a Go caller or a
+// serialized Responses config produces: the Transport constant itself, and
+// built-in tools alone, which only the Responses API takes.
+func TestTransportMapEdgeCases(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeOpenAIHost(t)
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
+	for name, config := range map[string]map[string]any{
+		"Transport constant": {"transport": TransportResponses},
+		"tools alone":        {"tools": []any{map[string]any{"type": "web_search_preview"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.4"), genkit.WithPrompt("hi"), genkit.WithConfig(config)); err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			if got := host.lastPath(); got != "/v1/responses" {
+				t.Errorf("sent to %s, want /v1/responses", got)
+			}
+		})
 	}
 }

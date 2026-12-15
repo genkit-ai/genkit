@@ -469,14 +469,14 @@ func TestResponsesToolEdgeErrors(t *testing.T) {
 		genkit.NewUserTextMessage("go"),
 		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "t", Ref: "c1", Input: map[string]any{"f": func() {}}})),
 	}
-	if _, _, err := toResponsesRequest("gpt-5.3-codex", &genkit.ModelRequest{Messages: bad}, responses.ResponseNewParams{}, true, nil, true); !errors.Is(err, status.ErrInvalidArgument) {
+	if _, _, err := toResponsesRequest("gpt-5.3-codex", &genkit.ModelRequest{Messages: bad}, responses.ResponseNewParams{}, requestOptions{objectSchemaRoot: true, media: true}); !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("unmarshalable tool input: error = %v, want %v", err, status.ErrInvalidArgument)
 	}
-	_, _, err := toResponsesRequest("gpt-5.3-codex", &genkit.ModelRequest{Messages: bad[:1], Tools: []*genkit.ToolDefinition{tool}, ToolChoice: "sometimes"}, responses.ResponseNewParams{}, true, nil, true)
+	_, _, err := toResponsesRequest("gpt-5.3-codex", &genkit.ModelRequest{Messages: bad[:1], Tools: []*genkit.ToolDefinition{tool}, ToolChoice: "sometimes"}, responses.ResponseNewParams{}, requestOptions{objectSchemaRoot: true, media: true})
 	if !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("unknown tool choice: error = %v, want %v", err, status.ErrInvalidArgument)
 	}
-	_, _, err = toResponsesRequest("gpt-5.3-codex", &genkit.ModelRequest{Messages: bad[:1], ToolChoice: "sometimes"}, responses.ResponseNewParams{}, true, nil, true)
+	_, _, err = toResponsesRequest("gpt-5.3-codex", &genkit.ModelRequest{Messages: bad[:1], ToolChoice: "sometimes"}, responses.ResponseNewParams{}, requestOptions{objectSchemaRoot: true, media: true})
 	if !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("unknown tool choice without tools: error = %v, want %v", err, status.ErrInvalidArgument)
 	}
@@ -491,7 +491,7 @@ func TestResponsesToolMediaForTextOnlyModel(t *testing.T) {
 		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "snap", Ref: "c1", Output: "a",
 			Content: []*genkit.Part{genkit.NewMediaPart("image/png", "data:image/png;base64,iVBOR")}})),
 	}
-	params, _, err := toResponsesRequest("gpt-5.3-codex", &genkit.ModelRequest{Messages: msgs}, responses.ResponseNewParams{}, true, nil, false)
+	params, _, err := toResponsesRequest("gpt-5.3-codex", &genkit.ModelRequest{Messages: msgs}, responses.ResponseNewParams{}, requestOptions{objectSchemaRoot: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -553,5 +553,23 @@ func TestResponsesStreamingLargeImage(t *testing.T) {
 	}
 	if images != 1 || len(resp.Message.Content) != 1 || !resp.Message.Content[0].IsMedia() {
 		t.Errorf("streamed %d images, final %v; want the image in both", images, resp.Message.Content)
+	}
+}
+
+// TestNonStreamingChunkIsACopy pins that changing the one chunk a model that
+// does not stream sends leaves the final message alone.
+func TestNonStreamingChunkIsACopy(t *testing.T) {
+	m, _ := streamServer(t, `{"id":"resp_1","object":"response","status":"completed","output":[
+		{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Hello.","annotations":[]}]}]}`, false)
+	resp, err := m.Generate(context.Background(), &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}},
+		func(_ context.Context, c *genkit.ModelResponseChunk) error {
+			c.Content[0].Text = "changed"
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Text() != "Hello." {
+		t.Errorf("Text() = %q, want the final message unchanged by the chunk's consumer", resp.Text())
 	}
 }

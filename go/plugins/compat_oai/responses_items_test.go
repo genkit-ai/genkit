@@ -56,7 +56,7 @@ func convertOutput(t *testing.T, output string, stored bool) *genkit.ModelRespon
 // as JSON values.
 func replay(t *testing.T, stateless bool, history ...*genkit.Message) []any {
 	t.Helper()
-	items, _, err := toResponsesInput(history, nil, stateless, true)
+	items, _, err := toResponsesInput(history, nil, stateless, true, -1)
 	if err != nil {
 		t.Fatalf("toResponsesInput() error = %v", err)
 	}
