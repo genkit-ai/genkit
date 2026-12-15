@@ -180,7 +180,7 @@ const GPT_MODEL_SPECS = {
     tools: 'effortNone',
     reasoning: true,
   },
-  'gpt-6-astra': { supports: CHAT_SUPPORTS },
+  'gpt-6-astra': { supports: CHAT_SUPPORTS, reasoning: true },
   'gpt-6-sol': {
     supports: CHAT_SUPPORTS,
     tools: 'effortNone',
@@ -191,7 +191,7 @@ const GPT_MODEL_SPECS = {
     tools: 'effortNone',
     reasoning: true,
   },
-  'gpt-6.1-sol': { supports: CHAT_SUPPORTS },
+  'gpt-6.1-sol': { supports: CHAT_SUPPORTS, reasoning: true },
   'gpt-6.1-terra': {
     supports: CHAT_SUPPORTS,
     tools: 'effortNone',

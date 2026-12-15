@@ -1210,6 +1210,8 @@ describe('encrypted reasoning include', () => {
     ['my-model-1', 'an uncatalogued id', undefined],
     ['gpt-5.4-nano', 'a reasoning model', ['reasoning.encrypted_content']],
     ['o3', 'a reasoning model', ['reasoning.encrypted_content']],
+    ['gpt-6-astra', 'a reasoning model', ['reasoning.encrypted_content']],
+    ['gpt-6.1-sol', 'a reasoning model', ['reasoning.encrypted_content']],
     ['o3-pro', 'a Responses-only model', ['reasoning.encrypted_content']],
     [
       'gpt-5.4-nano-2026-03-17',
