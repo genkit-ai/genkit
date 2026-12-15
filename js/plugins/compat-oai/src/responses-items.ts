@@ -32,6 +32,8 @@ export interface OpenAIMessageMetadata {
   responseId?: string;
   /** The `store` value of the request that produced the message. */
   stored?: boolean;
+  /** `previous_response_id` of the response that produced the message. */
+  previousResponseId?: string;
 }
 
 /** `part.metadata.openai` on a part made from a Responses API output item. */

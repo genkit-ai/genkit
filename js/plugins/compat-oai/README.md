@@ -46,20 +46,50 @@ const { text } = await ai.generate({
 ```
 
 - The `transport` config key selects the API: `'chat_completions'` or `'responses'`. An explicit value always wins. When it is unset, these models use `'responses'` only on OpenAI's own host. Behind a custom base URL (a gateway or proxy) they use `'chat_completions'`.
-- `store` defaults to `false`. With `store: false`, the plugin adds `reasoning.encrypted_content` to `include`, so reasoning can be sent back on the next turn.
+- `store` defaults to `false`. With `store: false`, the plugin adds `reasoning.encrypted_content` to `include` for catalogued reasoning models (such as `o3`, the `gpt-5` and `gpt-6` reasoning models and the Responses-only models), so reasoning can be sent back on the next turn. For other model ids, including fine-tuned `ft:` ids, it is not added, and reasoning without encrypted content is dropped from the next turn. To keep it for such a model, set `include: ['reasoning.encrypted_content']` in config.
 - `strict: true` sends a strict output schema, as on Chat Completions.
 - `timeout` (ms) is passed to the OpenAI SDK. Long `pro` runs can need more than the default.
 - Genkit tools are sent as function tools with `strict: false`, as on Chat Completions. `toolChoice` is sent as on Chat Completions: `required` becomes `auto` after a tool response.
 - Streaming sends text, reasoning summaries and partial tool requests as they arrive. A tool call cut off by the token cap streams its partial chunks, but the final response holds no tool request for it. `o1-pro` and `o3-pro` reject streaming: a streaming request to them gets the whole reply as one chunk.
 - `config.tools` takes raw OpenAI built-in tools, sent after the Genkit tools: `config: { tools: [{ type: 'web_search' }] }`. A `function` entry is rejected: declare it as a Genkit tool. An `mcp` entry needs `require_approval: 'never'`: the plugin cannot answer an approval request.
 
+#### Responses API for other OpenAI models
+
+Every OpenAI text model can use either API. Pick one per request, per plugin or per reference:
+
+```ts
+// Every model of this plugin instance:
+openAI({ transport: 'responses' });
+
+// One reference, pinned (withConfig and withVersion keep the pin, and a
+// `transport` in the request config overrides it):
+await ai.generate({
+  model: openAI.responsesModel('gpt-6-astra'),
+  prompt: 'Weather in Paris?',
+  tools: [getWeather],
+});
+
+// One request (a prompt file can set the same config):
+await ai.generate({
+  model: openAI.model('gpt-5'),
+  prompt: 'Hi.',
+  config: { transport: 'responses' },
+});
+```
+
+- The order is: request config, then the plugin option, then the model default.
+- Each model advertises what either API supports. A request that the chosen API cannot serve fails with `INVALID_ARGUMENT` before any call: Responses-only keys (`previousResponseId`, `reasoningSummary`) over Chat Completions, built-in tools in `config.tools` over Chat Completions on OpenAI's own host, or tools on `gpt-5-search-api`, `gpt-6-astra`, `gpt-6.1-sol` and their `-healthcare` variants over Chat Completions on OpenAI's own host.
+- `reasoningEffort` and `reasoningSummary` set `reasoning.effort` and `reasoning.summary`, over any raw `reasoning` object. Over Chat Completions, `reasoningEffort` is sent as `reasoning_effort`, over any raw `reasoning_effort`.
+- `previousResponseId` chains a request onto a stored response, and `store` defaults to `true`. With `store: false` the request still chains, but the new response is not stored. The request chains onto the configured id. If a model message in the history has that id in `message.metadata.openai.responseId` or `message.metadata.openai.previousResponseId` (the id the response was chained onto), the request instead chains onto the newest model message from that one on that has a `message.metadata.openai.responseId` and `message.metadata.openai.stored` set to `true`, because Genkit reuses the request config on every turn of a tool loop. If none does, it searches the same way from the newest model message with the id as its `responseId`, and chains onto that message if it finds none. The plugin then sends the leading system messages and every message after that model message, including later model messages with no stored response id. Otherwise the plugin sends every message. A stored response older than the configured id is never chained onto, so a configured older id branches the conversation when the history ends at it.
+- With `store: true` and no `previousResponseId`, the request chains onto the newest model message with a `message.metadata.openai.responseId` and `message.metadata.openai.stored` set to `true`, and sends the leading system messages and every message after it. Without such a message, it sends every message. The API then uses its stored copy of the earlier turns, so edits to, or removal of, that message and the messages before it (other than leading system messages) are not sent. A chained request fails if the stored response has expired, was deleted, or belongs to another API key or project.
+
 #### History and metadata
 
-Each part made from a Responses API output item keeps that item, without its content, at `part.metadata.openai.item`. When the history goes back to the model, the plugin rebuilds each item from that envelope and the part's current content, so reasoning (with its `encrypted_content`), item ids and fields such as `phase` survive, and edits to text or tool input are sent.
+Each part made from a Responses API output item keeps that item, without its content, at `part.metadata.openai.item`. When the history goes back to the model, the plugin rebuilds each item from that envelope and the part's current content, so reasoning (with its `encrypted_content`), item ids and fields such as `phase` survive, and edits to text or tool input are sent. A chained request sends only the messages after the chain point.
 
 - Output items with no Genkit equivalent (`web_search_call`, `code_interpreter_call`, `file_search_call`, `mcp_call`, reasoning with no summary, ...) become `custom` parts with the payload `{ openai: { type: '<item type>' } }`. They are replayed as they are and never show in `response.text`. Item types the plugin does not know, such as `compaction`, are replayed as stored too. Input-only items such as `function_call_output`, and items with a role other than `assistant`, are never replayed from a model message: they are dropped with a warning. A `message` item always replays with role `assistant`.
 - Message content of a kind other than `output_text` or `refusal` becomes a `custom` part with the payload `{ openai: { type: 'message' } }`, replayed in place.
-- `image_generation_call` becomes a `media` part (a data URL). It is sent back to the model only from a message made with `store: true` (`message.metadata.openai.stored`), with its id: the API refers to a generated image by id only and keeps none when `store` is `false`. Use `store: true` for multi-turn image work. If the app replaced the data URL with another URL, the image from a stored message is sent by id only, with `result: null`.
+- `image_generation_call` becomes a `media` part (a data URL). It is sent back to the model only from a message made with `store: true` (`message.metadata.openai.stored`), with its id: the API refers to a generated image by id only and keeps none when `store` is `false`. A chained request does not send it: the API already has it. Use `store: true` for multi-turn image work. If the app replaced the data URL with another URL, the image from a stored message is sent by id only, with `result: null`.
 - Citations stay on the text part at `metadata.openai.annotations`.
 - The model message carries the response id at `message.metadata.openai.responseId`.
 - Items that need an action from the caller (`computer_call`, `local_shell_call`, `shell_call`, `apply_patch_call`, `mcp_approval_request`, `custom_tool_call`) throw `UNIMPLEMENTED`.
@@ -400,8 +430,8 @@ Want to contribute to the project? That's awesome! Head over to our [Contributio
 
 ## Need help?
 
- - [Genkit Discord](https://genkit.dev/discord)
- - [Github Issues](https://github.com/genkit-ai/genkit/issues)
+- [Genkit Discord](https://genkit.dev/discord)
+- [Github Issues](https://github.com/genkit-ai/genkit/issues)
 
 ## License
 

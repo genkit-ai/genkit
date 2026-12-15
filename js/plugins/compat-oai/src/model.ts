@@ -58,7 +58,6 @@ import type {
   ChatCompletionTool,
 } from 'openai/resources/index.mjs';
 import { PluginOptions } from './index.js';
-import { parseTransport } from './openai/transport.js';
 import {
   WrapperStreamUnwrapper,
   hasObjectRoot,
@@ -789,11 +788,6 @@ export interface InternalModelOptions {
    * object (OpenAI), so other roots are wrapped and the reply unwrapped.
    */
   objectSchemaRoot?: boolean;
-  /**
-   * `transport` in request config selects the OpenAI API, so it is validated
-   * and never sent.
-   */
-  transportConfig?: boolean;
 }
 
 /**
@@ -848,19 +842,8 @@ export function toOpenAIRequestBody(
     apiKey,
     strict,
     visualDetailLevel,
-    ...passthroughConfig
+    ...restOfConfig
   } = request.config ?? {};
-  let restOfConfig = passthroughConfig;
-  if (pluginOptions?.transportConfig) {
-    const { transport, ...rest } = passthroughConfig;
-    restOfConfig = rest;
-    if (parseTransport(transport, 'config') === 'responses') {
-      throw new GenkitError({
-        status: 'INVALID_ARGUMENT',
-        message: `The 'responses' transport is not supported by ${modelVersion ?? modelName}; it is served over the Chat Completions API.`,
-      });
-    }
-  }
 
   const tools: ChatCompletionTool[] = request.tools?.map(toOpenAITool) ?? [];
   if (toolsFromConfig) {

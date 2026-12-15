@@ -19,16 +19,20 @@ import { ModelInfo, ModelReference } from 'genkit/model';
 import { ResponsesCommonConfigSchema } from '../responses.js';
 import { OPENAI_SHARED_CONFIG_SHAPE } from './gpt.js';
 import { SERVED_RESPONSES_ONLY_MODELS } from './transport-data.js';
-import { OPENAI_TRANSPORTS } from './transport.js';
 
 /**
  * Config schema of OpenAI models served over the Responses API.
  *
- * - `store` defaults to `false`.
+ * - `store` defaults to `false`. With `store: true` the request chains onto
+ *   the newest stored response in the history; see the plugin README.
  * - `strict` maps to `text.format.strict` of an output schema.
  * - `timeout` (ms) is a request option of the OpenAI SDK call.
  * - `tools` holds raw OpenAI built-in tools (`web_search`, `code_interpreter`,
  *   ...), sent after the Genkit tools. Function tools are Genkit tools.
+ * - `previousResponseId` chains this request onto a stored response; see the
+ *   plugin README.
+ * - `reasoningEffort` / `reasoningSummary` map to `reasoning.effort` /
+ *   `reasoning.summary`, over any raw `reasoning` object.
  * - `transport` selects the API; see the plugin README.
  *
  * Undeclared keys are sent to the API as they are.
@@ -37,7 +41,11 @@ export const OpenAIResponsesConfigSchema = ResponsesCommonConfigSchema.extend({
   ...OPENAI_SHARED_CONFIG_SHAPE,
   timeout: z.number().int().positive().optional(),
   tools: z.array(z.object({ type: z.string() }).passthrough()).optional(),
-  transport: z.enum(OPENAI_TRANSPORTS).optional(),
+  previousResponseId: z.string().optional(),
+  reasoningEffort: z
+    .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+    .optional(),
+  reasoningSummary: z.enum(['auto', 'concise', 'detailed']).optional(),
 });
 
 /** Model info of OpenAI models served over the Responses API. */

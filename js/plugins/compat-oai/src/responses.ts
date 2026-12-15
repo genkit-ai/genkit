@@ -268,17 +268,27 @@ function toToolOutputItems(
  * System messages before the first other message become `instructions`.
  * Later ones stay in place as `developer` items: moving them to the front
  * would change what they apply to.
+ * @param options.chainedAfter Index of the model message the request chains
+ * onto. The messages up to it are not sent, except the leading system
+ * messages: the server does not keep `instructions`.
  * @returns The `input` items and the joined `instructions`, if any.
  */
 export function toOpenAIResponsesInput(
   messages: MessageData[],
-  options: { visualDetailLevel?: VisualDetailLevel; stateless: boolean }
+  options: {
+    visualDetailLevel?: VisualDetailLevel;
+    stateless: boolean;
+    chainedAfter?: number;
+  }
 ): { input: ResponseInputItem[]; instructions?: string } {
-  const { visualDetailLevel = 'auto', stateless } = options;
+  const { visualDetailLevel = 'auto', stateless, chainedAfter = -1 } = options;
   const input: ResponseInputItem[] = [];
   const instructions: string[] = [];
   const sentIds = new Set<string>();
-  for (const message of messages) {
+  let leadingSystem = 0;
+  while (messages[leadingSystem]?.role === 'system') leadingSystem++;
+  for (const [index, message] of messages.entries()) {
+    if (index >= leadingSystem && index <= chainedAfter) continue;
     switch (message.role) {
       case 'system': {
         const nonText = message.content.find((p) => p.text === undefined);
@@ -290,7 +300,7 @@ export function toOpenAIResponsesInput(
         }
         const text = message.content.map((p) => p.text).join('');
         if (!text) break;
-        if (input.length === 0) {
+        if (index < leadingSystem) {
           instructions.push(text);
         } else {
           input.push({ role: 'developer', content: text });
@@ -325,6 +335,51 @@ export function toOpenAIResponsesInput(
     input,
     instructions: instructions.length ? instructions.join('\n\n') : undefined,
   };
+}
+
+/**
+ * The message a chained request continues from: the newest model message with
+ * a stored `metadata.openai.responseId` at or after the newest model message
+ * whose `responseId` or `previousResponseId` is `previousResponseId`. Failing
+ * that, the same search from the newest model message whose `responseId` is
+ * `previousResponseId`, else that message. Without `previousResponseId`, the
+ * newest model message with a stored `responseId`. Undefined when no model
+ * message matches.
+ */
+function chainPoint(
+  messages: MessageData[],
+  previousResponseId: string | undefined
+): { index: number; responseId: string } | undefined {
+  const metadataOf = (message: MessageData) =>
+    message.role === 'model'
+      ? (message.metadata?.openai as OpenAIMessageMetadata | undefined)
+      : undefined;
+  const newest = (test: (m: OpenAIMessageMetadata | undefined) => boolean) => {
+    let i = messages.length - 1;
+    while (i >= 0 && !test(metadataOf(messages[i]))) i--;
+    return i;
+  };
+  const storedFrom = (start: number) => {
+    for (let i = messages.length - 1; i >= start; i--) {
+      const metadata = metadataOf(messages[i]);
+      if (metadata?.responseId && metadata.stored === true) {
+        return { index: i, responseId: metadata.responseId };
+      }
+    }
+    return undefined;
+  };
+  if (previousResponseId === undefined) return storedFrom(0);
+  const start = newest(
+    (m) =>
+      m?.responseId === previousResponseId ||
+      m?.previousResponseId === previousResponseId
+  );
+  if (start < 0) return undefined;
+  const fromStart = storedFrom(start);
+  if (fromStart) return fromStart;
+  const own = newest((m) => m?.responseId === previousResponseId);
+  if (own < 0) return undefined;
+  return storedFrom(own) ?? { index: own, responseId: previousResponseId };
 }
 
 /**
@@ -394,11 +449,14 @@ function stripUndefined<T extends object>(value: T): T {
  * @param modelName The model id sent when `config.version` is unset.
  * @param request The Genkit request.
  * @param pluginOptions Options of the plugin that owns the model.
+ * @param modelOptions `reasoning: true` for a reasoning model: with
+ * `store: false` the body then asks for `reasoning.encrypted_content`.
  */
 export function toOpenAIResponsesRequestBody(
   modelName: string,
   request: GenerateRequest,
-  pluginOptions?: InternalModelOptions
+  pluginOptions?: InternalModelOptions,
+  modelOptions?: { reasoning?: boolean }
 ): ResponsesRequestBody {
   const {
     temperature,
@@ -421,6 +479,10 @@ export function toOpenAIResponsesRequestBody(
     background,
     apiKey: _apiKey,
     timeout: _timeout,
+    previousResponseId,
+    previous_response_id: rawPreviousResponseId,
+    reasoningEffort,
+    reasoningSummary,
     ...passthrough
   } = request.config ?? {};
 
@@ -468,9 +530,20 @@ export function toOpenAIResponsesRequestBody(
     });
   }
 
+  const configPrevious = (previousResponseId ||
+    rawPreviousResponseId ||
+    undefined) as string | undefined;
+  const point =
+    configPrevious !== undefined || store === true
+      ? chainPoint(request.messages, configPrevious)
+      : undefined;
+  const previous = point?.responseId ?? configPrevious;
+  const storeResponse = store ?? previous !== undefined;
+
   const { input, instructions } = toOpenAIResponsesInput(request.messages, {
     visualDetailLevel,
-    stateless: (store ?? false) === false,
+    stateless: storeResponse === false,
+    chainedAfter: point?.index,
   });
   const mergedInstructions =
     [instructions, configInstructions as string | undefined]
@@ -486,7 +559,8 @@ export function toOpenAIResponsesRequestBody(
     temperature,
     top_p: topP ?? passthrough.top_p,
     top_logprobs: topLogProbs ?? passthrough.top_logprobs,
-    store: store ?? false,
+    store: storeResponse,
+    previous_response_id: previous,
   };
   if (body.include != null && !Array.isArray(body.include)) {
     throw new GenkitError({
@@ -497,10 +571,22 @@ export function toOpenAIResponsesRequestBody(
   const include = [
     ...(body.top_logprobs != null ? [LOGPROBS_INCLUDE] : []),
     ...(body.include ?? []),
-    // Without a stored response, reasoning replays only from its encrypted content.
-    ...(body.store === false ? ['reasoning.encrypted_content' as const] : []),
+    // Without a stored response, reasoning replays only from its encrypted
+    // content. OpenAI rejects this include for non-reasoning models.
+    ...(body.store === false && modelOptions?.reasoning === true
+      ? ['reasoning.encrypted_content' as const]
+      : []),
   ];
   if (include.length) body.include = [...new Set(include)];
+  const effortSet = reasoningEffort != null && reasoningEffort !== '';
+  const summarySet = reasoningSummary != null && reasoningSummary !== '';
+  if (effortSet || summarySet) {
+    body.reasoning = {
+      ...body.reasoning,
+      ...(effortSet ? { effort: reasoningEffort } : {}),
+      ...(summarySet ? { summary: reasoningSummary } : {}),
+    };
+  }
 
   const tools = [
     ...(request.tools ?? []).map(toOpenAIResponsesTool),
@@ -584,7 +670,8 @@ function toJsonData(text: string, unwrapRoot: boolean): Part {
  * source item at `metadata.openai.item` (see {@link toModelTurnItems}); items
  * with no Genkit equivalent become `custom` parts, as do function calls that
  * did not complete or whose arguments are not JSON. The model message carries
- * `metadata.openai.responseId` and `metadata.openai.stored`.
+ * `metadata.openai.responseId`, `metadata.openai.stored` and, for a chained
+ * response, `metadata.openai.previousResponseId`.
  * @param response The Response to convert.
  * @param options.jsonMode Whether the output text is JSON.
  * @param options.unwrapRoot Whether to unwrap a schema root wrapped for the
@@ -642,6 +729,9 @@ export function fromOpenAIResponse(
         openai: {
           responseId: response.id,
           stored,
+          ...(response.previous_response_id
+            ? { previousResponseId: response.previous_response_id }
+            : {}),
         } satisfies OpenAIMessageMetadata,
       },
     },
@@ -662,13 +752,14 @@ export function fromOpenAIResponse(
  * @param defaultClient The OpenAI client of the plugin.
  * @param pluginOptions Options of the plugin that owns the model.
  * @param modelOptions `streaming: false` for models that reject streaming:
- * a streaming caller then gets the whole reply as one chunk.
+ * a streaming caller then gets the whole reply as one chunk. `reasoning:
+ * true` for a reasoning model.
  */
 export function openAIResponsesModelRunner(
   name: string,
   defaultClient: OpenAI,
   pluginOptions?: Omit<PluginOptions, 'apiKey'> & InternalModelOptions,
-  modelOptions?: { streaming?: boolean }
+  modelOptions?: { streaming?: boolean; reasoning?: boolean }
 ) {
   return async (
     request: GenerateRequest,
@@ -684,7 +775,12 @@ export function openAIResponsesModelRunner(
       request,
       defaultClient
     );
-    const body = toOpenAIResponsesRequestBody(name, request, pluginOptions);
+    const body = toOpenAIResponsesRequestBody(
+      name,
+      request,
+      pluginOptions,
+      modelOptions
+    );
     const unwrapRoot = needsRootWrapper(request, pluginOptions);
     const requestOptions = {
       signal: options?.abortSignal,

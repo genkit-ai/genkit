@@ -16,7 +16,7 @@
 
 /**
  * Model ids OpenAI serves only over `/v1/responses`. A suffixed id
- * (`o3-pro-2025-06-10`) routes like its base.
+ * (`o3-pro-2025-06-10`) routes like its base. All are reasoning models.
  */
 export const RESPONSES_ONLY_MODELS = [
   'gpt-5-pro',
@@ -51,3 +51,14 @@ export const RESPONSES_NON_STREAMING_MODELS = [
   'o1-pro',
   'o3-pro',
 ] as const satisfies readonly (typeof RESPONSES_ONLY_MODELS)[number][];
+
+/**
+ * Models served over both APIs that take function tools on the Responses API
+ * but not on Chat Completions. Exact ids only.
+ */
+export const CHAT_NO_TOOLS_MODELS = [
+  'gpt-6-astra',
+  'gpt-6.1-sol',
+  'gpt-6-astra-healthcare',
+  'gpt-6.1-sol-healthcare',
+] as const;

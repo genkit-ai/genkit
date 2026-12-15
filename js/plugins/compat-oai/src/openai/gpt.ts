@@ -21,12 +21,16 @@ import {
   ChatCompletionCommonConfigSchema,
   compatOaiModelRef,
 } from '../model.js';
-import { lookup, toModelName } from '../utils.js';
+import { toModelName } from '../utils.js';
+import { CHAT_NO_TOOLS_MODELS } from './transport-data.js';
+import { OPENAI_TRANSPORTS, isResponsesOnlyModelName } from './transport.js';
 
 /** Config keys that OpenAI models declare on both APIs. */
 export const OPENAI_SHARED_CONFIG_SHAPE = {
   store: z.boolean().optional(),
   strict: z.boolean().optional(),
+  /** The API to send the request over; see the plugin README. */
+  transport: z.enum(OPENAI_TRANSPORTS).optional(),
 };
 
 /** OpenAI Custom configuration schema. */
@@ -58,12 +62,15 @@ type ToolsSupport = 'always' | 'effortNone' | 'never';
 interface GptModelSpec {
   /** Capabilities other than `tools` and `toolChoice`, which `gptModelInfo` sets. */
   supports: Omit<NonNullable<ModelInfo['supports']>, 'tools' | 'toolChoice'>;
-  tools: ToolsSupport;
+  /** Unset: `never` for the {@link CHAT_NO_TOOLS_MODELS}, else `always`. */
+  tools?: ToolsSupport;
   /**
    * Shutdown date (YYYY-MM-DD) of the model, or for an alias, of the snapshot
    * it resolves to. Sets stage 'deprecated'.
    */
   shutdownDate?: string;
+  /** Whether the model is a reasoning model, which emits reasoning items. */
+  reasoning?: boolean;
 }
 
 const CHAT_SUPPORTS = {
@@ -117,64 +124,104 @@ const GPT_MODEL_SPECS = {
     supports: O_SERIES_SUPPORTS,
     tools: 'always',
     shutdownDate: '2026-12-11',
+    reasoning: true,
   },
   'gpt-5': {
     supports: CHAT_SUPPORTS,
     tools: 'always',
     shutdownDate: '2026-12-11',
+    reasoning: true,
   },
   'gpt-5-mini': {
     supports: CHAT_SUPPORTS,
     tools: 'always',
     shutdownDate: '2026-12-11',
+    reasoning: true,
   },
   'gpt-5-nano': {
     supports: CHAT_SUPPORTS,
     tools: 'always',
     shutdownDate: '2026-12-11',
+    reasoning: true,
   },
   'gpt-5-search-api': { supports: SEARCH_SUPPORTS, tools: 'never' },
   'gpt-5.1': {
     supports: CHAT_SUPPORTS,
     tools: 'always',
     shutdownDate: '2027-04-01',
+    reasoning: true,
   },
-  'gpt-5.2': { supports: CHAT_SUPPORTS, tools: 'always' },
-  'gpt-5.4': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-5.4-mini': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
+  'gpt-5.2': { supports: CHAT_SUPPORTS, tools: 'always', reasoning: true },
+  'gpt-5.4': { supports: CHAT_SUPPORTS, tools: 'effortNone', reasoning: true },
+  'gpt-5.4-mini': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
   'gpt-5.4-nano': {
     supports: CHAT_SUPPORTS,
     tools: 'effortNone',
     shutdownDate: '2027-04-01',
+    reasoning: true,
   },
-  'gpt-5.5': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-5.6-luna': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-5.6-terra': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-5.6-sol': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-6-astra': { supports: CHAT_SUPPORTS, tools: 'never' },
-  'gpt-6-sol': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-6-luna': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-6.1-sol': { supports: CHAT_SUPPORTS, tools: 'never' },
-  'gpt-6.1-terra': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
+  'gpt-5.5': { supports: CHAT_SUPPORTS, tools: 'effortNone', reasoning: true },
+  'gpt-5.6-luna': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
+  'gpt-5.6-terra': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
+  'gpt-5.6-sol': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
+  'gpt-6-astra': { supports: CHAT_SUPPORTS, reasoning: true },
+  'gpt-6-sol': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
+  'gpt-6-luna': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
+  'gpt-6.1-sol': { supports: CHAT_SUPPORTS, reasoning: true },
+  'gpt-6.1-terra': {
+    supports: CHAT_SUPPORTS,
+    tools: 'effortNone',
+    reasoning: true,
+  },
 } as const satisfies Record<string, GptModelSpec>;
 
 type GptModelId = keyof typeof GPT_MODEL_SPECS;
 
-function gptModelInfo(spec: GptModelSpec): ModelInfo {
+function gptModelInfo(id: GptModelId): ModelInfo {
+  const spec: GptModelSpec = GPT_MODEL_SPECS[id];
+  const tools =
+    spec.tools ??
+    ((CHAT_NO_TOOLS_MODELS as readonly string[]).includes(id)
+      ? 'never'
+      : 'always');
   return {
     supports: {
       ...spec.supports,
-      tools: spec.tools !== 'never',
-      toolChoice: spec.tools !== 'never',
+      tools: tools !== 'never',
+      toolChoice: tools !== 'never',
     },
     ...(spec.shutdownDate ? { stage: 'deprecated' as const } : {}),
   };
 }
 
 export const SUPPORTED_GPT_MODELS = Object.fromEntries(
-  Object.entries(GPT_MODEL_SPECS).map(([id, spec]) => [
+  Object.keys(GPT_MODEL_SPECS).map((id) => [
     id,
-    openAIModelRef({ name: id, info: gptModelInfo(spec) }),
+    openAIModelRef({ name: id, info: gptModelInfo(id as GptModelId) }),
   ])
 ) as {
   [K in GptModelId]: ModelReference<typeof OpenAIChatCompletionConfigSchema>;
@@ -185,13 +232,26 @@ const SNAPSHOT_DATE_SUFFIX = /-\d{4}-\d{2}-\d{2}$/;
 /** Shut-down snapshots of catalogued aliases, which must not get live info. */
 const SHUT_DOWN_SNAPSHOTS: ReadonlySet<string> = new Set(['gpt-4o-2024-05-13']);
 
-function gptModelSpec(name: string): GptModelSpec | undefined {
+function gptModelId(name: string): GptModelId | undefined {
   const id = toModelName(name, 'openai');
-  const spec = lookup(GPT_MODEL_SPECS, id);
-  if (spec || SHUT_DOWN_SNAPSHOTS.has(id)) {
-    return spec;
-  }
-  return lookup(GPT_MODEL_SPECS, id.replace(SNAPSHOT_DATE_SUFFIX, ''));
+  const isId = (k: string): k is GptModelId =>
+    Object.hasOwn(GPT_MODEL_SPECS, k);
+  if (isId(id)) return id;
+  if (SHUT_DOWN_SNAPSHOTS.has(id)) return undefined;
+  const alias = id.replace(SNAPSHOT_DATE_SUFFIX, '');
+  return isId(alias) ? alias : undefined;
+}
+
+/**
+ * Whether an OpenAI model id names a known reasoning model: a Responses-only
+ * model, or a catalogued chat model (or live dated snapshot) marked
+ * `reasoning`. Other ids are not.
+ */
+export function isReasoningModel(name: string): boolean {
+  if (isResponsesOnlyModelName(toModelName(name, 'openai'))) return true;
+  const id = gptModelId(name);
+  const spec: GptModelSpec | undefined = id && GPT_MODEL_SPECS[id];
+  return spec?.reasoning === true;
 }
 
 /**
@@ -203,6 +263,6 @@ export function gptModelRef(
   name: string,
   config?: z.infer<typeof OpenAIChatCompletionConfigSchema>
 ): ModelReference<typeof OpenAIChatCompletionConfigSchema> {
-  const spec = gptModelSpec(name);
-  return openAIModelRef({ name, info: spec && gptModelInfo(spec), config });
+  const id = gptModelId(name);
+  return openAIModelRef({ name, info: id && gptModelInfo(id), config });
 }
