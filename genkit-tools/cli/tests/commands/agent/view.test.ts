@@ -205,6 +205,7 @@ describe('agent view command', () => {
           stateManagement: 'server',
           abortable: true,
           stateSchema: { type: 'object' },
+          omittedFields: ['inputSchema'],
         },
         undefined,
         2

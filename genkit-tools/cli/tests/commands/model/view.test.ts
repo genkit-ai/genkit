@@ -321,6 +321,7 @@ describe('model view command', () => {
           label: 'Gemini 4 Hydrogen',
           supports: { multiturn: true },
           configSchema: { type: 'object' },
+          omittedFields: ['inputSchema'],
         },
         undefined,
         2

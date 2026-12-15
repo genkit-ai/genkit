@@ -242,7 +242,12 @@ describe('action view command', () => {
     await actionView.parseAsync(['node', 'view', '/model/demo', '--json']);
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
       JSON.stringify(
-        { key: '/model/demo', type: 'model', name: 'demo' },
+        {
+          key: '/model/demo',
+          type: 'model',
+          name: 'demo',
+          omittedFields: ['inputSchema'],
+        },
         undefined,
         2
       )

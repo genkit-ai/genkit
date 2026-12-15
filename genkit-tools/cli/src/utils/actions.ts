@@ -321,6 +321,9 @@ export function summarizeOversizedSchema(
 /**
  * Omits oversized schema/metadata fields from a `view --json` payload unless
  * `--full` is set or the caller explicitly requested the field via `--fields`.
+ * When any field is omitted in default `--json` output (without `--fields`),
+ * includes an `omittedFields` array so callers can distinguish omitted fields
+ * from absent ones and re-request them with `--full` or `--fields`.
  */
 export function compactViewJson<T extends object>(
   payload: T,
@@ -339,6 +342,7 @@ export function compactViewJson<T extends object>(
   }
   const requestedFields = options.fields ? new Set(options.fields) : undefined;
   const maxBytes = options.maxBytes ?? MAX_INLINE_SCHEMA_BYTES;
+  const omittedFields: string[] = [];
   for (const field of schemaFields) {
     if (requestedFields?.has(field)) {
       continue;
@@ -348,7 +352,11 @@ export function compactViewJson<T extends object>(
       summarizeOversizedSchema(result[field], field, maxBytes) !== undefined
     ) {
       delete result[field];
+      omittedFields.push(field);
     }
+  }
+  if (omittedFields.length > 0 && !requestedFields) {
+    result.omittedFields = omittedFields;
   }
   return result;
 }

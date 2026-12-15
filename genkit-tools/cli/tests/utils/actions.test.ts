@@ -400,7 +400,7 @@ describe('actions', () => {
     const smallSchema = { type: 'string' };
     const largeSchema = makeLargeSchema(200, 'body');
 
-    it('omits oversized schema fields while preserving small ones by default', () => {
+    it('omits oversized schema fields while preserving small ones and records omittedFields', () => {
       expect(
         compactViewJson(
           {
@@ -409,6 +409,23 @@ describe('actions', () => {
             outputSchema: largeSchema,
           },
           ['inputSchema', 'outputSchema'],
+          { maxBytes: 100 }
+        )
+      ).toEqual({
+        key: '/model/demo',
+        inputSchema: smallSchema,
+        omittedFields: ['outputSchema'],
+      });
+    });
+
+    it('does not add omittedFields when all schemas fit within maxBytes', () => {
+      expect(
+        compactViewJson(
+          {
+            key: '/model/demo',
+            inputSchema: smallSchema,
+          },
+          ['inputSchema'],
           { maxBytes: 100 }
         )
       ).toEqual({
