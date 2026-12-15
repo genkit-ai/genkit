@@ -71,7 +71,7 @@ func streamResponse(ctx context.Context, o *OpenAICompatible, params responses.R
 	}
 	// The terminal response is converted before held text is let go, so a
 	// failed response sends none of it.
-	out, err := fromResponse(terminal, wrapped)
+	out, err := fromResponse(terminal, wrapped, params.Store.Value)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +214,12 @@ func (s *responsesStream) parts(event responses.ResponseStreamEventUnion) []*gen
 		return append(parts, partialToolRequest(call, e.Item.Arguments))
 	case "response.output_item.done":
 		e := event.AsResponseOutputItemDone()
+		if e.Item.Type == "image_generation_call" && e.Item.Result != "" {
+			if item, err := rawItem(e.Item.RawJSON()); err == nil {
+				return []*genkit.Part{imagePart(item)}
+			}
+			return nil
+		}
 		call := s.calls[e.OutputIndex]
 		// A call cut off by the token cap has incomplete arguments, and the
 		// final response turns it into a custom part, not a tool request.

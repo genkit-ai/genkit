@@ -91,7 +91,7 @@ func TestResponsesTools(t *testing.T) {
 func TestFromResponseFunctionCalls(t *testing.T) {
 	call := `{"type":"function_call","id":"fc_1","call_id":"call_1","name":"getWeather","arguments":"{\"city\":\"Paris\"}","status":"completed"}`
 	out, err := fromResponse(decodeResponse(t, `{"status":"completed","output":[
-		{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\"value\":","annotations":[]}]},`+call+`]}`), true)
+		{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\"value\":","annotations":[]}]},`+call+`]}`), true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestFromResponseFunctionCalls(t *testing.T) {
 		{"arguments not JSON", `{"status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"getWeather","arguments":"not json","status":"completed"}]}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := fromResponse(decodeResponse(t, tt.raw), false)
+			out, err := fromResponse(decodeResponse(t, tt.raw), false, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,9 +119,9 @@ func TestFromResponseFunctionCalls(t *testing.T) {
 			if !p.IsCustom() || asJSON(t, p.Custom) != `{"openai":{"type":"function_call"}}` {
 				t.Errorf("part = %+v, want a custom function_call part", p)
 			}
-			item, _ := p.Metadata["openai"].(map[string]any)["item"].(json.RawMessage)
-			if !strings.Contains(string(item), `"call_id":"call_1"`) {
-				t.Errorf("metadata.openai.item = %s, want the item kept", item)
+			item, _ := p.Metadata["openai"].(map[string]any)["item"].(map[string]any)
+			if item["call_id"] != "call_1" || item["type"] != "function_call" {
+				t.Errorf("metadata.openai.item = %v, want the item kept", item)
 			}
 		})
 	}
@@ -430,7 +430,7 @@ func TestResponsesToolEdgeCases(t *testing.T) {
 		t.Errorf("input = %s, want a missing ref to fall back to the tool name on both sides", input)
 	}
 
-	out, err := fromResponse(decodeResponse(t, `{"status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"bare","arguments":"null","status":"completed"}]}`), false)
+	out, err := fromResponse(decodeResponse(t, `{"status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"bare","arguments":"null","status":"completed"}]}`), false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,5 +525,33 @@ func TestPartialToolRequestNullArguments(t *testing.T) {
 	p := partialToolRequest(&streamedCall{name: "t", ref: "c1"}, "null")
 	if got := asJSON(t, p.ToolRequest.Input); got != "{}" {
 		t.Errorf("input = %s, want {}", got)
+	}
+}
+
+// TestResponsesStreamingLargeImage pins that a generated image larger than
+// the 1 MiB event cap of openai-go before v1.9.0 streams: the image arrives
+// base64-encoded in a single event.
+func TestResponsesStreamingLargeImage(t *testing.T) {
+	result := strings.Repeat("A", 3<<20)
+	item := `{"type":"image_generation_call","id":"ig_1","status":"completed","output_format":"png","result":"` + result + `"}`
+	m, _ := streamServer(t, sse(
+		`{"type":"response.output_item.done","sequence_number":1,"output_index":0,"item":`+item+`}`,
+		`{"type":"response.completed","sequence_number":2,"response":{"id":"resp_1","status":"completed","output":[`+item+`]}}`,
+	), true)
+	var images int
+	resp, err := m.Generate(context.Background(), &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("draw")}},
+		func(_ context.Context, c *genkit.ModelResponseChunk) error {
+			for _, p := range c.Content {
+				if p.IsMedia() {
+					images++
+				}
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if images != 1 || len(resp.Message.Content) != 1 || !resp.Message.Content[0].IsMedia() {
+		t.Errorf("streamed %d images, final %v; want the image in both", images, resp.Message.Content)
 	}
 }

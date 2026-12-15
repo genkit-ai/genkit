@@ -135,7 +135,7 @@ func TestResponsesRequestRejects(t *testing.T) {
 		want   *status.Sentinel
 	}{
 		{"input in config", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Input: responses.ResponseNewParamsInputUnion{OfString: openai.String("x")}}, status.ErrInvalidArgument},
-		{"tools in config", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Tools: []responses.ToolUnionParam{{OfWebSearchPreview: &responses.WebSearchToolParam{Type: responses.WebSearchToolTypeWebSearchPreview}}}}, status.ErrInvalidArgument},
+		{"app-run tool in config", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Tools: []responses.ToolUnionParam{{OfFunction: &responses.FunctionToolParam{Name: "f"}}}}, status.ErrInvalidArgument},
 		{"tool choice in config", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{ToolChoice: responses.ResponseNewParamsToolChoiceUnion{OfToolChoiceMode: openai.Opt(responses.ToolChoiceOptionsAuto)}}, status.ErrInvalidArgument},
 		{"text format in config", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Text: responses.ResponseTextConfigParam{Format: responses.ResponseFormatTextConfigUnionParam{OfText: &openai.ResponseFormatTextParam{}}}}, status.ErrInvalidArgument},
 		{"background", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Background: openai.Bool(true)}, status.ErrInvalidArgument},
@@ -230,7 +230,7 @@ func TestFromResponse(t *testing.T) {
 		{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thought about it."}]},
 		{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Hello.","annotations":[]}]}],
 		"usage":{"input_tokens":10,"output_tokens":30,"total_tokens":40,"input_tokens_details":{"cached_tokens":4},"output_tokens_details":{"reasoning_tokens":20}}}`)
-	out, err := fromResponse(resp, false)
+	out, err := fromResponse(resp, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestFromResponseFinish(t *testing.T) {
 		{"refusal", `{"status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"refusal","refusal":"I can't help with that."}]}]}`, genkit.FinishReasonBlocked, "I can't help with that."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := fromResponse(decodeResponse(t, tt.raw), true)
+			out, err := fromResponse(decodeResponse(t, tt.raw), true, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -274,7 +274,7 @@ func TestFromResponseFinish(t *testing.T) {
 	}
 
 	// A wrapped root is unwrapped, partial JSON included when the cap cut it.
-	out, err := fromResponse(decodeResponse(t, `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":`+text+`}`), true)
+	out, err := fromResponse(decodeResponse(t, `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":`+text+`}`), true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestFromResponseFinish(t *testing.T) {
 	}
 
 	// A complete wrapped reply comes back as the whole value.
-	out, err = fromResponse(decodeResponse(t, `{"status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\"value\":[\"a\",\"b\"]}","annotations":[]}]}]}`), true)
+	out, err = fromResponse(decodeResponse(t, `{"status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\"value\":[\"a\",\"b\"]}","annotations":[]}]}]}`), true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,10 +303,10 @@ func TestFromResponseErrors(t *testing.T) {
 		{"image error", `{"status":"failed","error":{"code":"invalid_image_url","message":"bad"}}`, status.ErrInvalidArgument},
 		{"vector store timeout", `{"status":"failed","error":{"code":"vector_store_timeout","message":"slow"}}`, status.ErrDeadlineExceeded},
 		{"no payload", `{"status":"failed"}`, status.ErrUnknown},
-		{"unsupported item", `{"status":"completed","output":[{"type":"web_search_call","id":"ws_1","status":"completed"}]}`, status.ErrUnimplemented},
+		{"caller action item", `{"status":"completed","output":[{"type":"computer_call","id":"cu_1","call_id":"c1","status":"completed","action":{"type":"screenshot"}}]}`, status.ErrUnimplemented},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := fromResponse(decodeResponse(t, tt.raw), false)
+			_, err := fromResponse(decodeResponse(t, tt.raw), false, false)
 			if !errors.Is(err, tt.want) {
 				t.Errorf("error = %v, want %v", err, tt.want)
 			}

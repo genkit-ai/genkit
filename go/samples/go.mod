@@ -18,7 +18,7 @@ require (
 	github.com/anthropics/anthropic-sdk-go v1.23.0
 	github.com/jackc/pgx/v5 v5.7.5
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/openai/openai-go v1.8.2
+	github.com/openai/openai-go v1.9.0
 	go.opentelemetry.io/contrib/exporters/autoexport v0.71.0
 	go.opentelemetry.io/otel v1.46.0
 	go.opentelemetry.io/otel/log v0.22.0
