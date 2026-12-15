@@ -14,14 +14,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// This sample demonstrates durable streaming with Firestore backend.
+// This sample demonstrates durable streaming with a Cloud Firestore backend.
 // Unlike in-memory streaming, Firestore-backed streams survive server restarts
 // and can be accessed across multiple server instances.
 //
 // Prerequisites:
-//   - Firebase/GCP project with Firestore enabled
+//   - Google Cloud project with Firestore enabled
 //   - Run: gcloud auth application-default login
-//   - Set: export FIREBASE_PROJECT_ID=your-project-id
+//   - Set: export GOOGLE_CLOUD_PROJECT=your-project-id
 //
 // To run:
 //
@@ -48,8 +48,8 @@ import (
 	"net/http"
 	"time"
 
-	"genkit.dev/genkit/plugins/firebase"
-	firebasex "genkit.dev/genkit/plugins/firebase/exp"
+	"cloud.google.com/go/firestore"
+	firestorex "genkit.dev/genkit/plugins/googlecloud/firestore/exp"
 	"genkit.dev/genkit/v2"
 	"genkit.dev/genkit/v2/genkithttp"
 	genkithttpx "genkit.dev/genkit/v2/genkithttp/exp"
@@ -58,10 +58,16 @@ import (
 func main() {
 	ctx := context.Background()
 
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{}))
+	g, err := genkit.Init(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
+
+	client, err := firestore.NewClient(ctx, firestore.DetectProjectID)
+	if err != nil {
+		log.Fatalf("Failed to create Firestore client: %v", err)
+	}
+	defer client.Close()
 
 	type CountdownChunk struct {
 		Count     int    `json:"count"`
@@ -96,10 +102,10 @@ func main() {
 			return "Liftoff!", nil
 		})
 
-	sm, err := firebasex.NewFirestoreStreamManager(ctx, g,
-		firebasex.WithCollection("genkit-streams"),
-		firebasex.WithTimeout(2*time.Minute),
-		firebasex.WithTTL(10*time.Minute),
+	sm, err := firestorex.NewStreamManager(client,
+		firestorex.WithCollection("genkit-streams"),
+		firestorex.WithTimeout(2*time.Minute),
+		firestorex.WithTTL(10*time.Minute),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create Firestore stream manager: %v", err)

@@ -164,8 +164,10 @@ Removed plugins: `alloydb`, `localvec`, `pinecone`, `weaviate`, and
 
 Changed plugins:
 
-- `firebase`: `DefineRetriever` and `RetrieverOptions` are removed. Use the
-  client from `(*firebase.Firebase).Firestore` and its `FindNearest` query.
+- `firebase`: `DefineRetriever`, `RetrieverOptions`, and `(*firebase.Firebase).Firestore`
+  are removed. Use `cloud.google.com/go/firestore` directly for `FindNearest`
+  queries. The Firestore session store and stream manager moved to
+  `genkit.dev/genkit/plugins/googlecloud/firestore/exp`.
 - `postgresql`: the plugin keeps `PostgresEngine`, its options, and the
   session store in `postgresql/exp`. `Config`, `DefineRetriever`, `Retriever`,
   `DocStore`, `InitVectorstoreTable`, the vector index methods on `Postgres`,
@@ -1302,6 +1304,47 @@ g.DefineFlow("getOrder", func(ctx context.Context, in OrderRequest) (*Order, err
 })
 ```
 
+## Firestore session store and stream manager move to `googlecloud/firestore`
+
+The Firestore session store and durable stream manager move out of
+`plugins/firebase/exp` into a standalone submodule,
+`genkit.dev/genkit/plugins/googlecloud/firestore/exp` (package `firestorex`),
+backed directly by `cloud.google.com/go/firestore` rather than the Firebase
+Admin SDK. They no longer require registering a `genkit.Plugin`; pass a
+`*firestore.Client` directly from `firestore.NewClient` (or
+`firestore.NewClientWithDatabase`). `FIREBASE_PROJECT_ID` is no longer read by
+Firestore client setup; pass the project ID explicitly or use
+`firestore.DetectProjectID` (which checks `GOOGLE_CLOUD_PROJECT`, Application
+Default Credentials, and the emulator).
+
+`(*firebase.Firebase).Firestore` is removed; `plugins/firebase` keeps Firebase
+Auth middleware and `EnableFirebaseTelemetry`.
+
+| v1 (`plugins/firebase/exp`) | v2 (`plugins/googlecloud/firestore/exp`, `firestorex`) |
+| --- | --- |
+| `FirestoreSessionStore[S]` | `firestorex.SessionStore[S]` |
+| `NewFirestoreSessionStore[S](ctx, g, opts...)` | `firestorex.NewSessionStore[S](client, opts...)` |
+| `FirestoreStreamManager` | `firestorex.StreamManager` |
+| `NewFirestoreStreamManager(ctx, g, opts...)` | `firestorex.NewStreamManager(client, opts...)` |
+| `(*firebase.Firebase).Firestore(ctx)` | `firestore.NewClient(ctx, projectID, opts...)` |
+
+```go
+// v1
+g := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: "my-project"}))
+store, err := firebasex.NewFirestoreSessionStore[MyState](ctx, g)
+sm, err := firebasex.NewFirestoreStreamManager(ctx, g, firebasex.WithCollection("genkit-streams"))
+
+// v2
+client, err := firestore.NewClient(ctx, firestore.DetectProjectID)
+if err != nil {
+	log.Fatal(err)
+}
+defer client.Close()
+
+store, err := firestorex.NewSessionStore[MyState](client)
+sm, err := firestorex.NewStreamManager(client, firestorex.WithCollection("genkit-streams"))
+```
+
 ## One `GoogleGenAI` plugin replaces `GoogleAI` and `VertexAI`
 
 `googlegenai.GoogleAI` (provider `"googleai"`) and `googlegenai.VertexAI`
@@ -1455,7 +1498,7 @@ no longer have the same name.
 | `genkit.dev/genkit/v2/exp` (includes v1 `ai/exp` and `core/x/streaming`) | `exp` | `genkitx` |
 | `genkit.dev/genkit/v2/middleware/exp` | `exp` | `middlewarex` |
 | `genkit.dev/genkit/plugins/a2ui/exp` | `exp` | `a2uix` |
-| `genkit.dev/genkit/plugins/firebase/exp` | `exp` | `firebasex` |
+| `genkit.dev/genkit/plugins/googlecloud/firestore/exp` | `exp` (`plugins/firebase/exp`) | `firestorex` |
 | `genkit.dev/genkit/plugins/postgresql/exp` | `exp` | `postgresqlx` |
 | `genkit.dev/genkit/plugins/systemone/exp` | `exp` | `systemonex` |
 

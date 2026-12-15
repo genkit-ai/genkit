@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package firebasex
+package firestorex
 
 import (
 	"context"
@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -29,7 +30,6 @@ import (
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 
-	"genkit.dev/genkit/v2"
 	genkitx "genkit.dev/genkit/v2/exp"
 	"genkit.dev/genkit/v2/status"
 )
@@ -41,10 +41,12 @@ const (
 	streamEventError = "error"
 )
 
-// FirestoreStreamManager implements [genkitx.StreamManager] using Firestore as the backend.
-// Stream state is persisted in Firestore documents, allowing streams to survive server
-// restarts and be accessible across multiple instances.
-type FirestoreStreamManager struct {
+var _ genkitx.StreamManager = (*StreamManager)(nil)
+
+// StreamManager implements [genkitx.StreamManager] using Cloud Firestore as the
+// backend. Stream state is persisted in Firestore documents, allowing streams
+// to survive server restarts and be accessible across multiple instances.
+type StreamManager struct {
 	client     *firestore.Client
 	collection string
 	timeout    time.Duration
@@ -87,19 +89,26 @@ type streamError struct {
 	Public bool `firestore:"public,omitempty"`
 }
 
-// NewFirestoreStreamManager creates a [FirestoreStreamManager] for durable streaming.
-// Requires the Firebase plugin to be initialized in the Genkit instance.
-func NewFirestoreStreamManager(ctx context.Context, g *genkit.Genkit, opts ...StreamManagerOption) (*FirestoreStreamManager, error) {
+// NewStreamManager creates a [StreamManager] for durable streaming using the
+// provided Firestore client. The caller owns client and is responsible for
+// closing it when done.
+func NewStreamManager(client *firestore.Client, opts ...StreamManagerOption) (*StreamManager, error) {
+	if client == nil {
+		return nil, errors.New("firestorex.NewStreamManager: a Firestore client is required")
+	}
 	streamOpts := &streamManagerOptions{}
 	for _, opt := range opts {
+		if opt == nil {
+			continue
+		}
 		if err := opt.applyStreamManager(streamOpts); err != nil {
-			return nil, fmt.Errorf("firebase.NewFirestoreStreamManager: error applying options: %w", err)
+			return nil, fmt.Errorf("firestorex.NewStreamManager: error applying options: %w", err)
 		}
 	}
 	if streamOpts.collection == "" {
-		return nil, errors.New("firebase.NewFirestoreStreamManager: Collection name is required.\n" +
+		return nil, errors.New("firestorex.NewStreamManager: Collection name is required.\n" +
 			"  Specify the Firestore collection where stream documents will be stored:\n" +
-			"    firebase.NewFirestoreStreamManager(ctx, g, firebase.WithCollection(\"genkit-streams\"))")
+			"    firestorex.NewStreamManager(client, firestorex.WithCollection(\"genkit-streams\"))")
 	}
 	if streamOpts.timeout == 0 {
 		streamOpts.timeout = defaultTimeout
@@ -108,12 +117,7 @@ func NewFirestoreStreamManager(ctx context.Context, g *genkit.Genkit, opts ...St
 		streamOpts.ttl = DefaultTTL
 	}
 
-	client, err := resolveFirestoreClient(ctx, g)
-	if err != nil {
-		return nil, fmt.Errorf("firebase.NewFirestoreStreamManager: %w", err)
-	}
-
-	return &FirestoreStreamManager{
+	return &StreamManager{
 		client:     client,
 		collection: streamOpts.collection,
 		timeout:    streamOpts.timeout,
@@ -123,7 +127,8 @@ func NewFirestoreStreamManager(ctx context.Context, g *genkit.Genkit, opts ...St
 
 // Open creates a new stream for writing.
 // Returns ALREADY_EXISTS error if a stream with the given ID already exists.
-func (m *FirestoreStreamManager) Open(ctx context.Context, streamID string) (genkitx.StreamInput, error) {
+func (m *StreamManager) Open(ctx context.Context, streamID string) (genkitx.StreamInput, error) {
+	ctx = withAttribution(ctx)
 	docRef := m.client.Collection(m.collection).Doc(streamID)
 	now := time.Now()
 	expiresAt := now.Add(m.timeout + m.ttl)
@@ -147,7 +152,8 @@ func (m *FirestoreStreamManager) Open(ctx context.Context, streamID string) (gen
 }
 
 // Subscribe subscribes to an existing stream.
-func (m *FirestoreStreamManager) Subscribe(ctx context.Context, streamID string) (<-chan genkitx.StreamEvent, func(), error) {
+func (m *StreamManager) Subscribe(ctx context.Context, streamID string) (<-chan genkitx.StreamEvent, func(), error) {
+	ctx = withAttribution(ctx)
 	docRef := m.client.Collection(m.collection).Doc(streamID)
 
 	snapshot, err := docRef.Get(ctx)
@@ -161,169 +167,163 @@ func (m *FirestoreStreamManager) Subscribe(ctx context.Context, streamID string)
 		return nil, nil, status.PublicErrorf(genkitx.ErrStreamNotFound, "stream not found")
 	}
 
+	ch, unsubscribe := subscribeStream(ctx, streamID, m.timeout, func(snapCtx context.Context) streamDocIterator {
+		return firestoreDocIterator{it: docRef.Snapshots(snapCtx)}
+	})
+	return ch, unsubscribe, nil
+}
+
+// streamDocIterator yields successive snapshots of a Firestore stream document.
+type streamDocIterator interface {
+	Next() (*streamDocument, bool, error)
+	Stop()
+}
+
+type firestoreDocIterator struct {
+	it *firestore.DocumentSnapshotIterator
+}
+
+func (f firestoreDocIterator) Next() (*streamDocument, bool, error) {
+	snap, err := f.it.Next()
+	if err != nil {
+		return nil, false, err
+	}
+	if !snap.Exists() {
+		return nil, false, nil
+	}
+	var doc streamDocument
+	if err := snap.DataTo(&doc); err != nil {
+		return nil, false, err
+	}
+	return &doc, true, nil
+}
+
+func (f firestoreDocIterator) Stop() {
+	f.it.Stop()
+}
+
+// subscribeStream owns the event channel and streams entries from openIter
+// until the stream ends, times out, fails, or the caller unsubscribes.
+func subscribeStream(
+	ctx context.Context,
+	streamID string,
+	timeout time.Duration,
+	openIter func(context.Context) streamDocIterator,
+) (<-chan genkitx.StreamEvent, func()) {
 	ch := make(chan genkitx.StreamEvent, streamBufferSize)
-	var mu sync.Mutex
-	var lastIndex int = -1
-	var unsubscribed bool
-	var cancelSnapshot context.CancelFunc
+	unsubCtx, cancelUnsub := context.WithCancel(ctx)
+	snapCtx, cancelSnap := context.WithCancel(unsubCtx)
 
-	snapshotCtx, cancelSnapshot := context.WithCancel(ctx)
-
-	var timeoutTimer *time.Timer
-	resetTimeout := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if timeoutTimer != nil {
-			timeoutTimer.Stop()
-		}
-		timeoutTimer = time.AfterFunc(m.timeout, func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if !unsubscribed {
-				unsubscribed = true
-				ch <- genkitx.StreamEvent{
-					Type: genkitx.StreamEventError,
-					Err:  status.PublicErrorf(genkitx.ErrStreamTimeout, "stream %q timed out", streamID),
-				}
-				close(ch)
-				cancelSnapshot()
-			}
-		})
-	}
-
-	unsubscribe := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if !unsubscribed {
-			unsubscribed = true
-			if timeoutTimer != nil {
-				timeoutTimer.Stop()
-			}
-			close(ch)
-			cancelSnapshot()
+	send := func(ev genkitx.StreamEvent) bool {
+		select {
+		case ch <- ev:
+			return true
+		case <-unsubCtx.Done():
+			return false
 		}
 	}
 
-	resetTimeout()
-
-	var chunkIndex int
 	go func() {
-		snapshots := docRef.Snapshots(snapshotCtx)
+		defer close(ch)
+		defer cancelUnsub()
+		defer cancelSnap()
+
+		if unsubCtx.Err() != nil {
+			return
+		}
+
+		var timedOut atomic.Bool
+		timer := time.AfterFunc(timeout, func() {
+			timedOut.Store(true)
+			cancelSnap()
+		})
+		defer timer.Stop()
+
+		snapshots := openIter(snapCtx)
 		defer snapshots.Stop()
 
+		lastIndex := -1
+		chunkIndex := 0
+
 		for {
-			snap, err := snapshots.Next()
+			doc, exists, err := snapshots.Next()
+			timer.Stop()
 			if err != nil {
-				mu.Lock()
-				if !unsubscribed {
-					if snapshotCtx.Err() == nil {
-						ch <- genkitx.StreamEvent{
-							Type: genkitx.StreamEventError,
-							Err:  err,
-						}
-					}
-					unsubscribed = true
-					if timeoutTimer != nil {
-						timeoutTimer.Stop()
-					}
-					close(ch)
+				if unsubCtx.Err() != nil {
+					return
 				}
-				mu.Unlock()
-				return
-			}
-
-			resetTimeout()
-
-			if !snap.Exists() {
-				continue
-			}
-
-			var doc streamDocument
-			if err := snap.DataTo(&doc); err != nil {
-				mu.Lock()
-				if !unsubscribed {
-					ch <- genkitx.StreamEvent{
+				if timedOut.Load() && snapCtx.Err() != nil {
+					send(genkitx.StreamEvent{
 						Type: genkitx.StreamEventError,
-						Err:  err,
-					}
-					unsubscribed = true
-					if timeoutTimer != nil {
-						timeoutTimer.Stop()
-					}
-					close(ch)
+						Err:  status.PublicErrorf(genkitx.ErrStreamTimeout, "stream %q timed out", streamID),
+					})
+					return
 				}
-				mu.Unlock()
+				send(genkitx.StreamEvent{
+					Type: genkitx.StreamEventError,
+					Err:  err,
+				})
 				return
 			}
 
-			mu.Lock()
-			for i := lastIndex + 1; i < len(doc.Stream); i++ {
-				entry := doc.Stream[i]
-				switch entry.Type {
-				case streamEventChunk:
-					chunkIndex++
-					if !unsubscribed {
-						select {
-						case ch <- genkitx.StreamEvent{Type: genkitx.StreamEventChunk, Index: chunkIndex, Chunk: entry.Chunk}:
-						default:
+			if exists {
+				for i := lastIndex + 1; i < len(doc.Stream); i++ {
+					entry := doc.Stream[i]
+					switch entry.Type {
+					case streamEventChunk:
+						chunkIndex++
+						if !send(genkitx.StreamEvent{
+							Type:  genkitx.StreamEventChunk,
+							Index: chunkIndex,
+							Chunk: entry.Chunk,
+						}) {
+							return
 						}
-					}
-				case streamEventDone:
-					if !unsubscribed {
-						select {
-						case ch <- genkitx.StreamEvent{Type: genkitx.StreamEventDone, Output: entry.Output}:
-						default:
-						}
-						unsubscribed = true
-						if timeoutTimer != nil {
-							timeoutTimer.Stop()
-						}
-						close(ch)
-					}
-					mu.Unlock()
-					return
-				case streamEventError:
-					if !unsubscribed {
-						errStatus := status.Unknown
-						var errMsg string
-						var errPublic bool
-						if entry.Err != nil {
-							errMsg = entry.Err.Message
-							errPublic = entry.Err.Public
-							if entry.Err.Status != "" {
-								errStatus = status.Name(entry.Err.Status)
-							}
-						}
-						// Rebuild with the publicness the producer recorded, so a
-						// message that was never safe to return does not become
-						// safe by having been persisted.
-						rebuild := status.Errorf
-						if errPublic {
-							rebuild = status.PublicErrorf
-						}
-						select {
-						case ch <- genkitx.StreamEvent{
+					case streamEventDone:
+						send(genkitx.StreamEvent{
+							Type:   genkitx.StreamEventDone,
+							Output: entry.Output,
+						})
+						return
+					case streamEventError:
+						send(genkitx.StreamEvent{
 							Type: genkitx.StreamEventError,
-							Err:  rebuild(status.Base(errStatus), "%s", errMsg),
-						}:
-						default:
-						}
-						unsubscribed = true
-						if timeoutTimer != nil {
-							timeoutTimer.Stop()
-						}
-						close(ch)
+							Err:  rebuildStreamError(entry.Err),
+						})
+						return
 					}
-					mu.Unlock()
-					return
 				}
+				lastIndex = len(doc.Stream) - 1
 			}
-			lastIndex = len(doc.Stream) - 1
-			mu.Unlock()
+
+			if unsubCtx.Err() != nil {
+				return
+			}
+			timer.Reset(timeout)
 		}
 	}()
 
-	return ch, unsubscribe, nil
+	return ch, cancelUnsub
+}
+
+// rebuildStreamError reconstructs a status error with the publicness recorded
+// by the producer, so an internal failure never becomes public through storage.
+func rebuildStreamError(entry *streamError) error {
+	errStatus := status.Unknown
+	var errMsg string
+	var errPublic bool
+	if entry != nil {
+		errMsg = entry.Message
+		errPublic = entry.Public
+		if entry.Status != "" {
+			errStatus = status.Name(entry.Status)
+		}
+	}
+	rebuild := status.Errorf
+	if errPublic {
+		rebuild = status.PublicErrorf
+	}
+	return rebuild(status.Base(errStatus), "%s", errMsg)
 }
 
 // isNotFound checks if the error is a not found error.
@@ -339,7 +339,7 @@ func isNotFound(err error) bool {
 
 // firestoreStreamInput implements genkitx.StreamInput for Firestore.
 type firestoreStreamInput struct {
-	manager  *FirestoreStreamManager
+	manager  *StreamManager
 	streamID string
 	docRef   *firestore.DocumentRef
 	closed   bool
@@ -354,7 +354,7 @@ func (s *firestoreStreamInput) Write(ctx context.Context, chunk json.RawMessage)
 		return status.PublicErrorf(genkitx.ErrStreamWriterClosed, "stream writer is closed")
 	}
 
-	_, err := s.docRef.Update(ctx, []firestore.Update{
+	_, err := s.docRef.Update(withAttribution(ctx), []firestore.Update{
 		{
 			Path: "stream",
 			Value: firestore.ArrayUnion(streamEntry{
@@ -381,7 +381,7 @@ func (s *firestoreStreamInput) Done(ctx context.Context, output json.RawMessage)
 	s.closed = true
 
 	expiresAt := time.Now().Add(s.manager.ttl)
-	_, err := s.docRef.Update(ctx, []firestore.Update{
+	_, err := s.docRef.Update(withAttribution(ctx), []firestore.Update{
 		{
 			Path: "stream",
 			Value: firestore.ArrayUnion(streamEntry{
@@ -427,7 +427,7 @@ func (s *firestoreStreamInput) Error(ctx context.Context, err error) error {
 	}
 
 	expiresAt := time.Now().Add(s.manager.ttl)
-	_, updateErr := s.docRef.Update(ctx, []firestore.Update{
+	_, updateErr := s.docRef.Update(withAttribution(ctx), []firestore.Update{
 		{
 			Path: "stream",
 			Value: firestore.ArrayUnion(streamEntry{

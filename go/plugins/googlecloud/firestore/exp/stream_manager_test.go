@@ -11,8 +11,10 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
 
-package firebasex
+package firestorex
 
 import (
 	"context"
@@ -23,8 +25,6 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"genkit.dev/genkit/plugins/firebase"
-	"genkit.dev/genkit/v2"
 	genkitx "genkit.dev/genkit/v2/exp"
 	"genkit.dev/genkit/v2/status"
 	"google.golang.org/api/iterator"
@@ -46,7 +46,7 @@ var (
  *    ```
  *
  * 2. **Option B - Use a Real Firestore Database:**
- *    - Set up a Firebase project with Firestore enabled
+ *    - Set up a Google Cloud project with Firestore enabled
  *    - Authenticate using:
  *      ```bash
  *      gcloud auth application-default login
@@ -58,25 +58,258 @@ var (
  *    ```
  */
 
+func TestNewStreamManagerValidation(t *testing.T) {
+	if _, err := NewStreamManager(nil, WithCollection("genkit-streams")); err == nil {
+		t.Error("expected error for nil client")
+	}
+	client := &firestore.Client{}
+	if _, err := NewStreamManager(client); err == nil {
+		t.Error("expected error when collection is omitted")
+	}
+	if _, err := NewStreamManager(client, WithCollection("genkit-streams"), WithTimeout(0)); err == nil {
+		t.Error("expected error for zero timeout")
+	}
+	sm, err := NewStreamManager(client, nil, WithCollection("genkit-streams"), nil)
+	if err != nil {
+		t.Fatalf("NewStreamManager with nil options: %v", err)
+	}
+	if sm.collection != "genkit-streams" {
+		t.Errorf("collection = %q, want %q", sm.collection, "genkit-streams")
+	}
+}
+
+type fakeDocUpdate struct {
+	doc    *streamDocument
+	exists bool
+	err    error
+}
+
+type fakeDocIterator struct {
+	ctx     context.Context
+	updates <-chan fakeDocUpdate
+	stopped chan struct{}
+}
+
+func (f *fakeDocIterator) Next() (*streamDocument, bool, error) {
+	select {
+	case u, ok := <-f.updates:
+		if !ok {
+			return nil, false, context.Canceled
+		}
+		return u.doc, u.exists, u.err
+	case <-f.ctx.Done():
+		return nil, false, f.ctx.Err()
+	}
+}
+
+func (f *fakeDocIterator) Stop() {
+	select {
+	case <-f.stopped:
+	default:
+		close(f.stopped)
+	}
+}
+
+func TestSubscribeStream_ReplayOverBufferCapacity(t *testing.T) {
+	const totalChunks = streamBufferSize + 50
+	entries := make([]streamEntry, 0, totalChunks+1)
+	for i := range totalChunks {
+		b, _ := json.Marshal(i)
+		entries = append(entries, streamEntry{Type: streamEventChunk, Chunk: b})
+	}
+	doneOut := json.RawMessage(`"ok"`)
+	entries = append(entries, streamEntry{Type: streamEventDone, Output: doneOut})
+
+	updates := make(chan fakeDocUpdate, 1)
+	updates <- fakeDocUpdate{doc: &streamDocument{Stream: entries}, exists: true}
+
+	var capturedCtx context.Context
+	stopped := make(chan struct{})
+	ch, _ := subscribeStream(context.Background(), "big-stream", time.Second, func(snapCtx context.Context) streamDocIterator {
+		capturedCtx = snapCtx
+		return &fakeDocIterator{ctx: snapCtx, updates: updates, stopped: stopped}
+	})
+
+	var gotChunks int
+	var gotDone json.RawMessage
+	for ev := range ch {
+		switch ev.Type {
+		case genkitx.StreamEventChunk:
+			gotChunks++
+			if ev.Index != gotChunks {
+				t.Fatalf("chunk index = %d, want %d", ev.Index, gotChunks)
+			}
+		case genkitx.StreamEventDone:
+			gotDone = ev.Output
+		case genkitx.StreamEventError:
+			t.Fatalf("unexpected error event: %v", ev.Err)
+		}
+	}
+	if gotChunks != totalChunks {
+		t.Errorf("received %d chunks, want %d", gotChunks, totalChunks)
+	}
+	if string(gotDone) != string(doneOut) {
+		t.Errorf("done output = %s, want %s", gotDone, doneOut)
+	}
+	// Normal completion must cancel snapCtx and stop the iterator without
+	// requiring the caller to call unsubscribe.
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("iterator was not stopped after Done")
+	}
+	if capturedCtx.Err() == nil {
+		t.Error("snapshot context was not cancelled after Done")
+	}
+}
+
+func TestSubscribeStream_UnsubscribeWhenBufferFullDoesNotDeadlock(t *testing.T) {
+	entries := make([]streamEntry, streamBufferSize+10)
+	for i := range entries {
+		entries[i] = streamEntry{Type: streamEventChunk, Chunk: json.RawMessage(`"x"`)}
+	}
+	updates := make(chan fakeDocUpdate, 2)
+	updates <- fakeDocUpdate{doc: &streamDocument{Stream: entries}, exists: true}
+
+	stopped := make(chan struct{})
+	ch, unsubscribe := subscribeStream(context.Background(), "full-stream", 20*time.Millisecond, func(snapCtx context.Context) streamDocIterator {
+		return &fakeDocIterator{ctx: snapCtx, updates: updates, stopped: stopped}
+	})
+
+	// Wait until the buffer is full and the timeout has elapsed while blocked.
+	deadline := time.After(time.Second)
+	for len(ch) < streamBufferSize {
+		select {
+		case <-deadline:
+			t.Fatalf("buffer only filled to %d/%d", len(ch), streamBufferSize)
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	time.Sleep(40 * time.Millisecond)
+
+	unsubDone := make(chan struct{})
+	go func() {
+		unsubscribe()
+		close(unsubDone)
+	}()
+	select {
+	case <-unsubDone:
+	case <-time.After(time.Second):
+		t.Fatal("unsubscribe deadlocked when channel buffer was full")
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("subscriber goroutine did not exit after unsubscribe")
+	}
+	// Drain buffered events and verify ch closes.
+	for range ch {
+	}
+}
+
+func TestSubscribeStream_TimeoutAndErrorPublicness(t *testing.T) {
+	t.Run("timeout emits public DEADLINE_EXCEEDED and cancels context", func(t *testing.T) {
+		updates := make(chan fakeDocUpdate)
+		var capturedCtx context.Context
+		stopped := make(chan struct{})
+		ch, _ := subscribeStream(context.Background(), "idle", 25*time.Millisecond, func(snapCtx context.Context) streamDocIterator {
+			capturedCtx = snapCtx
+			return &fakeDocIterator{ctx: snapCtx, updates: updates, stopped: stopped}
+		})
+
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				t.Fatal("channel closed without timeout error")
+			}
+			if ev.Type != genkitx.StreamEventError {
+				t.Fatalf("event type = %v, want StreamEventError", ev.Type)
+			}
+			se, ok := ev.Err.(*status.Error)
+			if !ok || !se.Public || se.Status != status.DeadlineExceeded {
+				t.Fatalf("err = %v, want public DEADLINE_EXCEEDED", ev.Err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for stream timeout")
+		}
+		select {
+		case <-stopped:
+		case <-time.After(time.Second):
+			t.Fatal("iterator was not stopped after timeout")
+		}
+		if capturedCtx.Err() == nil {
+			t.Error("snapshot context was not cancelled after timeout")
+		}
+	})
+
+	t.Run("error event preserves Public flag", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			public bool
+		}{
+			{"public error", true},
+			{"internal error", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				updates := make(chan fakeDocUpdate, 1)
+				updates <- fakeDocUpdate{
+					doc: &streamDocument{
+						Stream: []streamEntry{{
+							Type: streamEventError,
+							Err: &streamError{
+								Status:  string(status.InvalidArgument),
+								Message: "detail",
+								Public:  tc.public,
+							},
+						}},
+					},
+					exists: true,
+				}
+				var capturedCtx context.Context
+				ch, _ := subscribeStream(context.Background(), "err-stream", time.Second, func(snapCtx context.Context) streamDocIterator {
+					capturedCtx = snapCtx
+					return &fakeDocIterator{ctx: snapCtx, updates: updates, stopped: make(chan struct{})}
+				})
+
+				ev := <-ch
+				se, ok := ev.Err.(*status.Error)
+				if !ok {
+					t.Fatalf("err = %T (%v), want *status.Error", ev.Err, ev.Err)
+				}
+				if se.Public != tc.public {
+					t.Errorf("Public = %v, want %v", se.Public, tc.public)
+				}
+				if se.Status != status.InvalidArgument {
+					t.Errorf("Status = %v, want INVALID_ARGUMENT", se.Status)
+				}
+				for range ch {
+				}
+				if capturedCtx.Err() == nil {
+					t.Error("snapshot context was not cancelled after Error")
+				}
+			})
+		}
+	})
+}
+
 func skipIfNoFirestore(t *testing.T) {
 	if *testStreamProjectID == "" {
 		t.Skip("Skipping test: -test-stream-project-id flag not provided")
 	}
 }
 
-func setupTestStreamManager(t *testing.T) (*FirestoreStreamManager, *firestore.Client, func()) {
+func setupTestStreamManager(t *testing.T) (*StreamManager, *firestore.Client, func()) {
 	skipIfNoFirestore(t)
 
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: *testStreamProjectID}))
-
-	f := g.LookupPlugin("firebase").(*firebase.Firebase)
-	client, err := f.Firestore(ctx)
+	client, err := firestore.NewClient(ctx, *testStreamProjectID)
 	if err != nil {
-		t.Fatalf("Failed to get Firestore client: %v", err)
+		t.Fatalf("Failed to create Firestore client: %v", err)
 	}
+	t.Cleanup(func() { client.Close() })
 
-	manager, err := NewFirestoreStreamManager(ctx, g,
+	manager, err := NewStreamManager(client,
 		WithCollection(*testStreamCollection),
 	)
 	if err != nil {
@@ -108,7 +341,7 @@ func deleteStreamCollection(ctx context.Context, client *firestore.Client, colle
 	}
 }
 
-func TestFirestoreStreamManager_OpenDuplicateFails(t *testing.T) {
+func TestStreamManager_OpenDuplicateFails(t *testing.T) {
 	manager, _, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -134,7 +367,7 @@ func TestFirestoreStreamManager_OpenDuplicateFails(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_OpenAndWrite(t *testing.T) {
+func TestStreamManager_OpenAndWrite(t *testing.T) {
 	manager, client, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -184,7 +417,7 @@ func TestFirestoreStreamManager_OpenAndWrite(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_PreserveDuplicateChunks(t *testing.T) {
+func TestStreamManager_PreserveDuplicateChunks(t *testing.T) {
 	manager, client, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -224,7 +457,7 @@ func TestFirestoreStreamManager_PreserveDuplicateChunks(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_Done(t *testing.T) {
+func TestStreamManager_Done(t *testing.T) {
 	manager, client, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -263,7 +496,7 @@ func TestFirestoreStreamManager_Done(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_Error(t *testing.T) {
+func TestStreamManager_Error(t *testing.T) {
 	manager, client, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -310,7 +543,7 @@ func TestFirestoreStreamManager_Error(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_ErrorStatusPreserved(t *testing.T) {
+func TestStreamManager_ErrorStatusPreserved(t *testing.T) {
 	manager, client, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -345,7 +578,7 @@ func TestFirestoreStreamManager_ErrorStatusPreserved(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_Subscribe(t *testing.T) {
+func TestStreamManager_Subscribe(t *testing.T) {
 	manager, client, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -408,7 +641,7 @@ verify:
 	}
 }
 
-func TestFirestoreStreamManager_SubscribeErrorStatusPreserved(t *testing.T) {
+func TestStreamManager_SubscribeErrorStatusPreserved(t *testing.T) {
 	manager, client, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -420,6 +653,7 @@ func TestFirestoreStreamManager_SubscribeErrorStatusPreserved(t *testing.T) {
 			{"type": "error", "err": map[string]interface{}{
 				"status":  string(status.InvalidArgument),
 				"message": "bad input",
+				"public":  true,
 			}},
 		},
 		"createdAt": time.Now(),
@@ -456,7 +690,7 @@ func TestFirestoreStreamManager_SubscribeErrorStatusPreserved(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_SubscribeNotFound(t *testing.T) {
+func TestStreamManager_SubscribeNotFound(t *testing.T) {
 	manager, _, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
@@ -475,20 +709,18 @@ func TestFirestoreStreamManager_SubscribeNotFound(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_Timeout(t *testing.T) {
+func TestStreamManager_Timeout(t *testing.T) {
 	skipIfNoFirestore(t)
 
 	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: *testStreamProjectID}))
-
-	f := g.LookupPlugin("firebase").(*firebase.Firebase)
-	client, err := f.Firestore(ctx)
+	client, err := firestore.NewClient(ctx, *testStreamProjectID)
 	if err != nil {
-		t.Fatalf("Failed to get Firestore client: %v", err)
+		t.Fatalf("Failed to create Firestore client: %v", err)
 	}
+	t.Cleanup(func() { client.Close() })
 	defer deleteStreamCollection(ctx, client, *testStreamCollection, t)
 
-	manager, err := NewFirestoreStreamManager(ctx, g,
+	manager, err := NewStreamManager(client,
 		WithCollection(*testStreamCollection),
 		WithTimeout(100*time.Millisecond),
 	)
@@ -532,7 +764,7 @@ func TestFirestoreStreamManager_Timeout(t *testing.T) {
 	}
 }
 
-func TestFirestoreStreamManager_WriteAfterClose(t *testing.T) {
+func TestStreamManager_WriteAfterClose(t *testing.T) {
 	manager, _, cleanup := setupTestStreamManager(t)
 	defer cleanup()
 
