@@ -105,8 +105,12 @@ export const modelList = addRuntimeCommandOptions(
         }
 
         const table = formatTable(
-          ['NAME', 'CAPABILITIES'],
-          models.map((m) => [m.name, formatModelCapabilities(m.supports)])
+          ['NAME', 'STAGE', 'CAPABILITIES'],
+          models.map((m) => [
+            m.name,
+            m.stage ?? '-',
+            formatModelCapabilities(m.supports),
+          ])
         );
         writeStdout(table);
         writeStderr(

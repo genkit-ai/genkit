@@ -70,6 +70,7 @@ describe('model list command', () => {
         'googleai/gemini-4-hydrogen',
         {
           label: 'Gemini 4 Hydrogen',
+          stage: 'featured',
           supports: { multiturn: true, tools: true, media: true },
         }
       ),
@@ -87,10 +88,11 @@ describe('model list command', () => {
     await modelList.parseAsync(['node', 'list']);
 
     const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(tableOutput).toContain('googleai/gemini-4-hydrogen');
-    expect(tableOutput).toContain('multiturn,tools,media');
-    expect(tableOutput).toContain('googleai/veo-2.0');
-    expect(tableOutput).toContain('longRunning,media');
+    expect(tableOutput).toContain('STAGE');
+    expect(tableOutput).toMatch(
+      /googleai\/gemini-4-hydrogen\s+featured\s+multiturn,tools,media/
+    );
+    expect(tableOutput).toMatch(/googleai\/veo-2\.0\s+-\s+longRunning,media/);
     expect(tableOutput).not.toContain('LABEL');
     expect(tableOutput).not.toContain('myFlow');
     expect(output.writeStderr).toHaveBeenCalledWith(
