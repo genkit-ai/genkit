@@ -62,7 +62,7 @@ func (r *runner) newSession(t *testing.T, model genkit.ModelArg, opts ...genkit.
 		t.Fatalf("NewFileSessionStore() error = %v", err)
 	}
 	r.agents++
-	agent := genkitx.DefineAgent(r.g, fmt.Sprintf("livetestAgent%d", r.agents),
+	agent := genkitx.DefineAgent[any](r.g, fmt.Sprintf("livetestAgent%d", r.agents),
 		genkitx.InlinePrompt(append([]genkit.PromptOption{genkit.WithModel(model)}, opts...)),
 		genkitx.WithSessionStore[any](store))
 	return &session{r: r, agent: agent}
@@ -74,9 +74,9 @@ func (r *runner) newSession(t *testing.T, model genkit.ModelArg, opts ...genkit.
 // check.
 func (s *session) send(t *testing.T, ctx context.Context, input *genkitx.AgentInput) *turn {
 	t.Helper()
-	var opts []genkitx.InvocationOption[any]
+	var opts []genkitx.InvocationOption
 	if s.id != "" {
-		opts = append(opts, genkitx.WithSessionID[any](s.id))
+		opts = append(opts, genkitx.WithSessionID(s.id))
 	}
 	conn, err := s.agent.Connect(ctx, opts...)
 	if err != nil {
@@ -326,7 +326,7 @@ func agentCases() []liveCase {
 			r.tools.holdDiagnostics.Store(true)
 			defer r.tools.holdDiagnostics.Store(false)
 			task, err := s.agent.RunDetached(r.ctx, &genkitx.AgentInput{Message: genkit.NewUserTextMessage(
-				`Call the runDiagnostics tool with target "database" and tell me what it reports.`)}, genkitx.WithSessionID[any](s.id))
+				`Call the runDiagnostics tool with target "database" and tell me what it reports.`)}, genkitx.WithSessionID(s.id))
 			if err != nil {
 				t.Fatalf("RunDetached() error = %v", err)
 			}
@@ -380,7 +380,7 @@ func agentCases() []liveCase {
 
 			ctx, cancel := context.WithCancel(r.ctx)
 			defer cancel()
-			conn, err := s.agent.Connect(ctx, genkitx.WithSessionID[any](s.id))
+			conn, err := s.agent.Connect(ctx, genkitx.WithSessionID(s.id))
 			if err != nil {
 				t.Fatalf("Connect() error = %v", err)
 			}

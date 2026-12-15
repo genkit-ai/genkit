@@ -719,7 +719,7 @@ func TestAgentsWaitFollowsACappedSubAgentWait(t *testing.T) {
 			return &genkitx.AgentResult{Message: last}, nil
 		},
 		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
-		genkitx.WithMaxSnapshotWait[any](limit),
+		genkitx.WithMaxSnapshotWait(limit),
 	)
 
 	orch := toolModel(t, g, "test/orch-capped", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {

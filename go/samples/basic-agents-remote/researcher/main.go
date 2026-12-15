@@ -57,7 +57,7 @@ func main() {
 	// background: a background task is a pending snapshot in this store, which
 	// the caller follows through the getSnapshot, waitForSnapshot, and abort
 	// routes. A deployed service would use a store all its replicas share.
-	researcher := genkitx.DefineAgent(g, "researcher",
+	researcher := genkitx.DefineAgent[any](g, "researcher",
 		genkitx.InlinePrompt{
 			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithSystem("You are a research assistant. You get one question at a time. " +

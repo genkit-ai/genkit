@@ -820,7 +820,7 @@ func TestAgent_Detach_FlowErrorsBecomesError(t *testing.T) {
 	// at init. This agent fails the same way every turn, so the resumed
 	// invocation resolves with a failed output instead of an init error.
 	go func() { <-entered }()
-	resumeOut, err := af.RunText(context.Background(), "retry", WithSnapshotID[testState](out.SnapshotID))
+	resumeOut, err := af.RunText(context.Background(), "retry", WithSnapshotID(out.SnapshotID))
 	if err != nil {
 		t.Fatalf("resume from the failed snapshot was rejected: %v", err)
 	}
@@ -1389,7 +1389,7 @@ func TestAgent_AbortedRunsResume(t *testing.T) {
 			WithSessionStore(store),
 		)
 		cont, err := resumed.RunText(context.Background(), "carry on",
-			WithSnapshotID[testState](out.SnapshotID))
+			WithSnapshotID(out.SnapshotID))
 		if err != nil {
 			t.Fatalf("resuming the aborted snapshot: %v", err)
 		}
@@ -1474,7 +1474,7 @@ func TestAgent_AbortedRunsResume(t *testing.T) {
 			{"a quiet heartbeat means it never will", time.Now().Add(-2 * defaultHeartbeatTimeout), "there is nothing to resume"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				_, err := af.RunText(ctx, "carry on", WithSnapshotID[testState](aborting(tc.beat)))
+				_, err := af.RunText(ctx, "carry on", WithSnapshotID(aborting(tc.beat)))
 				if err == nil {
 					t.Fatal("resuming an aborting row was accepted")
 				}

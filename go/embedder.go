@@ -183,9 +183,10 @@ func NewEmbedder[Config any](
 	}, typedConfigFn(func(r *EmbedRequest) *any { return &r.Options }, fn)))
 }
 
-// LookupEmbedder looks up a registered [Embedder] by name.
-// It will try to resolve the embedder dynamically if the embedder is not found.
-// It returns nil if the embedder was not resolved.
+// LookupEmbedder looks up a registered [Embedder] by name (or full
+// "/embedder/<name>" action key). It will try to resolve the embedder
+// dynamically if not found. It returns nil if not resolved or if a key with a
+// different action type prefix is passed.
 func (g *Genkit) LookupEmbedder(name string) *Embedder {
 	act := resolveActionFor[*EmbedRequest, *EmbedResponse, struct{}](g, action.TypeEmbedder, name)
 	if act == nil {

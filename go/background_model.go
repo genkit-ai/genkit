@@ -138,10 +138,15 @@ type BackgroundModelOptions struct {
 	Metadata map[string]any
 }
 
-// LookupBackgroundModel looks up a registered [BackgroundModel] by name.
-// It returns nil if the background model was not found.
+// LookupBackgroundModel looks up a registered [BackgroundModel] by name (or
+// full "/background-model/<name>" action key). It returns nil if not found or
+// if a key with a different action type prefix is passed.
 func (g *Genkit) LookupBackgroundModel(name string) *BackgroundModel {
-	key := action.KeyFromName(action.TypeBackgroundModel, name)
+	bare, ok := base.NormalizeLookupName(name, string(action.TypeBackgroundModel))
+	if !ok {
+		return nil
+	}
+	key := action.KeyFromName(action.TypeBackgroundModel, bare)
 	act := lookupBackgroundAction[*ModelRequest, *ModelResponse](g, key)
 	if act == nil {
 		return nil

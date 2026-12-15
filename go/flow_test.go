@@ -317,3 +317,70 @@ func TestRunOutsideFlow(t *testing.T) {
 		t.Errorf("error %q should name the function that was called", err)
 	}
 }
+
+func TestFlowOptions(t *testing.T) {
+	t.Run("DefineFlow and NewFlow apply description and metadata", func(t *testing.T) {
+		g := MustInit(context.Background())
+		meta := map[string]any{"owner": "platform"}
+
+		f := g.DefineFlow("describedFlow",
+			func(ctx context.Context, in string) (string, error) { return in, nil },
+			nil,
+			WithDescription("first"),
+			WithDescription("Greets a caller."),
+			WithMetadata(map[string]any{"old": true}),
+			WithMetadata(meta),
+			WithMetadata(nil),
+		)
+		// Mutating caller map after definition must not change the descriptor.
+		meta["owner"] = "mutated"
+
+		desc := f.Desc()
+		if desc.Description != "Greets a caller." {
+			t.Errorf("Description = %q, want %q", desc.Description, "Greets a caller.")
+		}
+		if desc.Metadata["owner"] != "platform" {
+			t.Errorf("Metadata[owner] = %v, want %q", desc.Metadata["owner"], "platform")
+		}
+		if _, hasOld := desc.Metadata["old"]; hasOld {
+			t.Errorf("Metadata = %v, want later WithMetadata to replace earlier map", desc.Metadata)
+		}
+	})
+
+	t.Run("DefineStreamingFlow and NewStreamingFlow apply description and metadata", func(t *testing.T) {
+		g := MustInit(context.Background())
+		f := g.DefineStreamingFlow("describedStream",
+			func(ctx context.Context, in string, cb StreamCallback[string]) (string, error) { return in, nil },
+			WithDescription("Streams tokens."),
+			WithMetadata(map[string]any{"tier": "gold"}),
+		)
+
+		desc := f.Desc()
+		if desc.Description != "Streams tokens." {
+			t.Errorf("Description = %q, want %q", desc.Description, "Streams tokens.")
+		}
+		if desc.Metadata["tier"] != "gold" {
+			t.Errorf("Metadata[tier] = %v, want %q", desc.Metadata["tier"], "gold")
+		}
+	})
+
+	t.Run("WithMetadata cannot forge flow description", func(t *testing.T) {
+		g := MustInit(context.Background())
+		noDesc := g.DefineFlow("noDescFlow",
+			func(ctx context.Context, in string) (string, error) { return in, nil },
+			WithMetadata(map[string]any{"description": "forged", "owner": "team"}),
+		)
+		if d := noDesc.Desc(); d.Description != "" || d.Metadata["description"] != nil || d.Metadata["owner"] != "team" {
+			t.Errorf("noDesc Desc = {Description:%q Metadata:%v}, want empty description and owner=team", d.Description, d.Metadata)
+		}
+
+		withDesc := g.DefineFlow("withDescFlow",
+			func(ctx context.Context, in string) (string, error) { return in, nil },
+			WithDescription("real"),
+			WithMetadata(map[string]any{"description": "forged"}),
+		)
+		if d := withDesc.Desc(); d.Description != "real" || d.Metadata["description"] != nil {
+			t.Errorf("withDesc Desc = {Description:%q Metadata:%v}, want Description=real and no Metadata[description]", d.Description, d.Metadata)
+		}
+	})
+}

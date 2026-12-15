@@ -2097,3 +2097,54 @@ func TestTextPrompt(t *testing.T) {
 		t.Errorf("Execute with an option as the input: err = %v, want ErrInvalidArgument", err)
 	}
 }
+
+func TestDefinePromptMetadataCloning(t *testing.T) {
+	r := newTestRegistry(t)
+	nested := map[string]any{"customPromptKey": "original"}
+	meta := map[string]any{
+		"owner":  "platform",
+		"prompt": nested,
+	}
+
+	p := r.DefinePrompt[any]("metaPrompt",
+		WithDescription("greets"),
+		WithPrompt("hi"),
+		WithMetadata(meta),
+	)
+
+	// DefinePrompt must not mutate caller maps.
+	if _, leaked := nested["description"]; leaked {
+		t.Errorf("caller nested prompt map was mutated: %v", nested)
+	}
+	if meta["type"] != nil {
+		t.Errorf("caller metadata map was mutated: %v", meta)
+	}
+
+	// Mutating caller maps after definition must not affect the descriptor.
+	meta["owner"] = "mutated"
+	nested["customPromptKey"] = "mutated"
+
+	desc := p.Desc()
+	if desc.Metadata["owner"] != "platform" {
+		t.Errorf("Metadata[owner] = %v, want %q", desc.Metadata["owner"], "platform")
+	}
+	promptMeta, ok := desc.Metadata["prompt"].(map[string]any)
+	if !ok {
+		t.Fatalf("Metadata[prompt] = %T, want map[string]any", desc.Metadata["prompt"])
+	}
+	if promptMeta["customPromptKey"] != "original" {
+		t.Errorf("Metadata[prompt][customPromptKey] = %v, want %q", promptMeta["customPromptKey"], "original")
+	}
+	if promptMeta["description"] != "greets" {
+		t.Errorf("Metadata[prompt][description] = %v, want %q", promptMeta["description"], "greets")
+	}
+
+	// Top-level "description" in WithMetadata must not forge Desc().Description.
+	forged := r.DefinePrompt[any]("forgedDescPrompt",
+		WithPrompt("hi"),
+		WithMetadata(map[string]any{"description": "forged"}),
+	)
+	if d := forged.Desc(); d.Description != "" || d.Metadata["description"] != nil {
+		t.Errorf("forged Desc = {Description:%q Metadata:%v}, want empty Description and stripped Metadata[description]", d.Description, d.Metadata)
+	}
+}

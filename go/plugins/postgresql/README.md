@@ -67,7 +67,7 @@ if err != nil {
 }
 
 store, err := postgresqlx.NewPostgresSessionStore[ChatState](ctx, g)
-chatAgent := genkitx.DefineAgent(g, "chat",
+chatAgent := genkitx.DefineAgent[ChatState](g, "chat",
 	genkitx.InlinePrompt{genkit.WithModelName("googleai/gemini-flash-latest")},
 	genkitx.WithSessionStore(store),
 )

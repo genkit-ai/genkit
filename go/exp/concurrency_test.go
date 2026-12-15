@@ -153,7 +153,7 @@ func TestAgentConcurrentSessionsAndToolLoops(t *testing.T) {
 		}
 
 		// Resume from the completed snapshot and verify one more isolated turn.
-		resumed, err := agent.Connect(t.Context(), genkitx.WithSnapshotID[sessionState](out.SnapshotID))
+		resumed, err := agent.Connect(t.Context(), genkitx.WithSnapshotID(out.SnapshotID))
 		if err != nil {
 			return fmt.Errorf("resume Connect: %w", err)
 		}

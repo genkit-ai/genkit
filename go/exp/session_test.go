@@ -771,11 +771,11 @@ func TestSessionUsageFromContext(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		opts   []AgentOption[testState]
+		opts   []AgentOption
 		want   []int
 		wantOK bool
 	}{
-		{"server-managed", []AgentOption[testState]{WithSessionStore[testState](newTestInMemStore[testState]())}, []int{0, 10}, true},
+		{"server-managed", []AgentOption{WithSessionStore[testState](newTestInMemStore[testState]())}, []int{0, 10}, true},
 		{"client-managed", nil, []int{0, 0}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

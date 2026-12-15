@@ -59,7 +59,7 @@ func TestAgent_ResumeFromSnapshot(t *testing.T) {
 	}
 
 	// Second invocation: resume from snapshot.
-	conn2, err := af.Connect(ctx, WithSnapshotID[testState](resp1.SnapshotID))
+	conn2, err := af.Connect(ctx, WithSnapshotID(resp1.SnapshotID))
 	if err != nil {
 		t.Fatalf("Connect with snapshot failed: %v", err)
 	}
@@ -291,11 +291,11 @@ func TestAgent_SnapshotsComeAfterTheirParent(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	turn, err := af.RunText(ctx, "turn", WithSnapshotID[testState]("seed"))
+	turn, err := af.RunText(ctx, "turn", WithSnapshotID("seed"))
 	if err != nil {
 		t.Fatalf("RunText: %v", err)
 	}
-	conn, err := af.Connect(ctx, WithSnapshotID[testState](turn.SnapshotID))
+	conn, err := af.Connect(ctx, WithSnapshotID(turn.SnapshotID))
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -434,7 +434,7 @@ func TestAgent_ResumeFromErrorSnapshot_Allowed(t *testing.T) {
 		WithSessionStore(store),
 	)
 
-	out, err := af.RunText(context.Background(), "hi", WithSnapshotID[testState](erroredID))
+	out, err := af.RunText(context.Background(), "hi", WithSnapshotID(erroredID))
 	if err != nil {
 		t.Fatalf("resume from the failed snapshot: %v", err)
 	}
@@ -696,7 +696,7 @@ func TestAgent_GetSnapshotAction_BySessionID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunText: %v", err)
 	}
-	out2, err := af.RunText(ctx, "second", WithSessionID[testState](out1.SessionID))
+	out2, err := af.RunText(ctx, "second", WithSessionID(out1.SessionID))
 	if err != nil {
 		t.Fatalf("RunText resume: %v", err)
 	}
@@ -1161,7 +1161,7 @@ func TestAgent_ResumeFromFinalizedDetachedSnapshot(t *testing.T) {
 	}
 
 	// Resume from the finalized snapshot.
-	second, err := af.RunText(ctx, "turn 2", WithSnapshotID[testState](first.SnapshotID))
+	second, err := af.RunText(ctx, "turn 2", WithSnapshotID(first.SnapshotID))
 	if err != nil {
 		t.Fatalf("resume RunText: %v", err)
 	}
@@ -1340,7 +1340,7 @@ func TestAgent_SessionID_AssignedBeforeFirstSnapshot(t *testing.T) {
 	// its ID is not an error: it starts a brand-new conversation under that
 	// caller-chosen ID rather than failing. The supplied ID carries through
 	// to the output (see also TestAgent_ResumeFromSessionID_NewConversation).
-	out2, err := af.RunText(ctx, "again", WithSessionID[testState](out.SessionID))
+	out2, err := af.RunText(ctx, "again", WithSessionID(out.SessionID))
 	if err != nil {
 		t.Fatalf("RunText with session ID for a snapshot-less session: %v", err)
 	}
@@ -1368,7 +1368,7 @@ func TestAgent_SessionID_StableAcrossSnapshotResume(t *testing.T) {
 		t.Fatal("expected session ID from first invocation")
 	}
 
-	out2, err := af.RunText(ctx, "second", WithSnapshotID[testState](out1.SnapshotID))
+	out2, err := af.RunText(ctx, "second", WithSnapshotID(out1.SnapshotID))
 	if err != nil {
 		t.Fatalf("RunText resume: %v", err)
 	}
@@ -1397,7 +1397,7 @@ func TestAgent_ResumeFromSessionID(t *testing.T) {
 		t.Fatalf("RunText: %v", err)
 	}
 
-	out2, err := af.RunText(ctx, "second", WithSessionID[testState](out1.SessionID))
+	out2, err := af.RunText(ctx, "second", WithSessionID(out1.SessionID))
 	if err != nil {
 		t.Fatalf("RunText session resume: %v", err)
 	}
@@ -1442,7 +1442,7 @@ func TestAgent_ResumeFromSessionID_ForkContinuesLatestBranch(t *testing.T) {
 	var branches []*AgentOutput[testState]
 	for _, text := range []string{"branch b", "branch c"} {
 		time.Sleep(2 * time.Millisecond) // order branches unambiguously by UpdatedAt
-		out, err := af.RunText(ctx, text, WithSnapshotID[testState](out1.SnapshotID))
+		out, err := af.RunText(ctx, text, WithSnapshotID(out1.SnapshotID))
 		if err != nil {
 			t.Fatalf("RunText branch: %v", err)
 		}
@@ -1452,7 +1452,7 @@ func TestAgent_ResumeFromSessionID_ForkContinuesLatestBranch(t *testing.T) {
 		branches = append(branches, out)
 	}
 
-	out, err := af.RunText(ctx, "which branch?", WithSessionID[testState](out1.SessionID))
+	out, err := af.RunText(ctx, "which branch?", WithSessionID(out1.SessionID))
 	if err != nil {
 		t.Fatalf("RunText session resume: %v", err)
 	}
@@ -1500,7 +1500,7 @@ func TestAgent_ResumeFromSessionID_FailedTipResumes(t *testing.T) {
 	}
 
 	// Resuming by session ID continues from the failed tip.
-	out2, err := af.RunText(ctx, "second", WithSessionID[testState](out1.SessionID))
+	out2, err := af.RunText(ctx, "second", WithSessionID(out1.SessionID))
 	if err != nil {
 		t.Fatalf("resume from the failed tip: %v", err)
 	}
@@ -1509,7 +1509,7 @@ func TestAgent_ResumeFromSessionID_FailedTipResumes(t *testing.T) {
 	}
 
 	// Naming the earlier snapshot explicitly rewinds past the failed tip.
-	out3, err := af.RunText(ctx, "third", WithSnapshotID[testState](out1.SnapshotID))
+	out3, err := af.RunText(ctx, "third", WithSnapshotID(out1.SnapshotID))
 	if err != nil {
 		t.Fatalf("RunText resume from good snapshot: %v", err)
 	}
@@ -1536,7 +1536,7 @@ func TestAgent_ResumeFromSessionID_NewConversation(t *testing.T) {
 	af := defineLastGoodTestAgent(reg, "sessionNewConvoFlow", WithSessionStore(store))
 
 	const sessID = "client-chosen-session"
-	out, err := af.RunText(ctx, "hello", WithSessionID[testState](sessID))
+	out, err := af.RunText(ctx, "hello", WithSessionID(sessID))
 	if err != nil {
 		t.Fatalf("RunText: %v", err)
 	}
@@ -1557,7 +1557,7 @@ func TestAgent_ResumeFromSessionID_NewConversation(t *testing.T) {
 
 	// A second invocation under the same ID now resumes the conversation it
 	// just created (that snapshot is the session's resumable tip).
-	out2, err := af.RunText(ctx, "again", WithSessionID[testState](sessID))
+	out2, err := af.RunText(ctx, "again", WithSessionID(sessID))
 	if err != nil {
 		t.Fatalf("RunText resume: %v", err)
 	}
@@ -1610,7 +1610,7 @@ func TestAgent_ResumeFromSessionID_AfterFailureResumesLastTurn(t *testing.T) {
 		t.Fatalf("expected last-good snapshot counter=2, got %d", got)
 	}
 
-	out2, err := af.RunText(ctx, "three", WithSessionID[testState](out.SessionID))
+	out2, err := af.RunText(ctx, "three", WithSessionID(out.SessionID))
 	if err != nil {
 		t.Fatalf("RunText session resume: %v", err)
 	}
@@ -1661,7 +1661,7 @@ func TestAgent_ResumeFromSessionID_PendingTipRejected(t *testing.T) {
 		t.Fatalf("SaveSnapshot pending row: %v", err)
 	}
 
-	out, err := af.RunText(ctx, "second", WithSessionID[testState](out1.SessionID))
+	out, err := af.RunText(ctx, "second", WithSessionID(out1.SessionID))
 	if err == nil {
 		t.Fatalf("expected error for pending tip, got output: %+v", out)
 	}
@@ -1703,7 +1703,7 @@ func TestAgent_ResumeFromSnapshotID_StalePendingReportsDeadWorker(t *testing.T) 
 		t.Fatalf("SaveSnapshot pending row: %v", err)
 	}
 
-	out, err := af.RunText(ctx, "second", WithSnapshotID[testState](pending.SnapshotID))
+	out, err := af.RunText(ctx, "second", WithSnapshotID(pending.SnapshotID))
 	if err == nil {
 		t.Fatalf("expected error for stale pending row, got output: %+v", out)
 	}
@@ -1726,7 +1726,7 @@ func TestAgent_ResumeFromSnapshotID_StalePendingReportsDeadWorker(t *testing.T) 
 	}); err != nil {
 		t.Fatalf("SaveSnapshot refresh heartbeat: %v", err)
 	}
-	_, err = af.RunText(ctx, "second", WithSnapshotID[testState](pending.SnapshotID))
+	_, err = af.RunText(ctx, "second", WithSnapshotID(pending.SnapshotID))
 	if err == nil {
 		t.Fatal("expected error for live pending row")
 	}
@@ -1887,8 +1887,8 @@ func TestAgent_ResumeFromSnapshotID_WithSessionID(t *testing.T) {
 	}
 
 	out2, err := af.RunText(ctx, "second",
-		WithSnapshotID[testState](out1.SnapshotID),
-		WithSessionID[testState](out1.SessionID))
+		WithSnapshotID(out1.SnapshotID),
+		WithSessionID(out1.SessionID))
 	if err != nil {
 		t.Fatalf("RunText resume with matching session ID: %v", err)
 	}
@@ -1897,8 +1897,8 @@ func TestAgent_ResumeFromSnapshotID_WithSessionID(t *testing.T) {
 	}
 
 	out3, err := af.RunText(ctx, "third",
-		WithSnapshotID[testState](out2.SnapshotID),
-		WithSessionID[testState]("not-the-right-session"))
+		WithSnapshotID(out2.SnapshotID),
+		WithSessionID("not-the-right-session"))
 	if err == nil {
 		t.Fatalf("expected mismatch error, got output: %+v", out3)
 	}
@@ -1931,7 +1931,7 @@ func TestAgent_ResumeFromLegacySnapshot_MintsFreshSessionID(t *testing.T) {
 	store.snapshots[legacy.SnapshotID] = legacy
 	store.mu.Unlock()
 
-	out, err := af.RunText(ctx, "continue", WithSnapshotID[testState]("legacy-1"))
+	out, err := af.RunText(ctx, "continue", WithSnapshotID("legacy-1"))
 	if err != nil {
 		t.Fatalf("RunText: %v", err)
 	}
@@ -1964,26 +1964,48 @@ func TestAgent_WithSessionID_OptionValidation(t *testing.T) {
 	store := newTestInMemStore[testState]()
 	af := defineLastGoodTestAgent(reg, "sessionOptFlow", WithSessionStore(store))
 
-	if _, err := af.Connect(ctx, WithState(&SessionState[testState]{}), WithSnapshotID[testState]("x")); err == nil ||
+	if _, err := af.Connect(ctx, WithState(&SessionState[testState]{}), WithSnapshotID("x")); !errors.Is(err, status.ErrInvalidArgument) ||
 		!strings.Contains(err.Error(), "mutually exclusive") {
-		t.Errorf("WithState+WithSnapshotID: expected mutual-exclusion error, got %v", err)
+		t.Errorf("WithState+WithSnapshotID: expected INVALID_ARGUMENT mutual-exclusion error, got %v", err)
+	}
+	if _, err := af.Connect(ctx, WithState(&SessionState[testState]{}), WithSessionID("s")); !errors.Is(err, status.ErrInvalidArgument) ||
+		!strings.Contains(err.Error(), "mutually exclusive") {
+		t.Errorf("WithState+WithSessionID: expected INVALID_ARGUMENT mutual-exclusion error, got %v", err)
 	}
 	// A repeated option replaces the earlier one, as in the ai package.
-	if init, err := resolveInvocationInit("sessionOptFlow", []InvocationOption[testState]{
-		WithSessionID[testState]("s"), WithSessionID[testState]("s2"),
+	if init, err := resolveInvocationInit[testState]("sessionOptFlow", []InvocationOption{
+		WithSessionID("s"), WithSessionID("s2"),
 	}); err != nil || init == nil || init.SessionID != "s2" {
 		t.Errorf("WithSessionID twice: got init %+v, err %v; want SessionID \"s2\"", init, err)
 	}
 	// An empty session ID is an explicit error, not a silent no-op: a
 	// pipelined AgentOutput.SessionID from a storeless invocation must not
 	// quietly start a fresh conversation.
-	if _, err := af.Connect(ctx, WithSessionID[testState]("")); err == nil ||
+	if _, err := af.Connect(ctx, WithSessionID("")); !errors.Is(err, status.ErrInvalidArgument) ||
 		!strings.Contains(err.Error(), "session ID is empty") {
-		t.Errorf("WithSessionID(\"\"): expected empty-ID error, got %v", err)
+		t.Errorf("WithSessionID(\"\"): expected INVALID_ARGUMENT empty-ID error, got %v", err)
+	}
+	// WithState validates that the passed state type matches the agent's State
+	// type, rejecting both distinct structs, any, and typed nils.
+	type wrongState struct{ X int }
+	for _, tc := range []struct {
+		name string
+		opt  InvocationOption
+	}{
+		{"wrong struct", WithState(&SessionState[wrongState]{})},
+		{"any on typed agent", WithState(&SessionState[any]{})},
+		{"nil wrong struct", WithState[wrongState](nil)},
+	} {
+		if _, err := af.Connect(ctx, tc.opt); !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "WithState") {
+			t.Errorf("Connect(%s): err = %v, want INVALID_ARGUMENT naming WithState", tc.name, err)
+		}
+	}
+	if _, err := af.Connect(ctx, WithState(&SessionState[wrongState]{}), WithState(&SessionState[testState]{})); !errors.Is(err, status.ErrInvalidArgument) {
+		t.Errorf("Connect(wrong then right WithState): err = %v, want INVALID_ARGUMENT", err)
 	}
 	// WithSessionID composes with WithSnapshotID: the option layer accepts
 	// the pair and the init-level checks (here: unknown snapshot) decide.
-	conn, err := af.Connect(ctx, WithSessionID[testState]("s"), WithSnapshotID[testState]("x"))
+	conn, err := af.Connect(ctx, WithSessionID("s"), WithSnapshotID("x"))
 	if err != nil {
 		t.Fatalf("WithSessionID+WithSnapshotID: expected option layer to accept, got %v", err)
 	}
@@ -2051,7 +2073,7 @@ func TestAgent_ResumeRejectsAbortedRowWithNoState(t *testing.T) {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
 
-	if _, err := af.RunText(ctx, "continue", WithSnapshotID[testState](snap.SnapshotID)); err == nil {
+	if _, err := af.RunText(ctx, "continue", WithSnapshotID(snap.SnapshotID)); err == nil {
 		t.Fatal("resume from a stateless aborted snapshot succeeded, want FAILED_PRECONDITION")
 	} else if !errors.Is(err, status.ErrFailedPrecondition) {
 		t.Errorf("resume error = %v, want FAILED_PRECONDITION", err)
@@ -2097,7 +2119,7 @@ func TestAgent_ResumeRejectsAbortingRow(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SaveSnapshot: %v", err)
 			}
-			_, err = af.RunText(ctx, "continue", WithSnapshotID[testState](snap.SnapshotID))
+			_, err = af.RunText(ctx, "continue", WithSnapshotID(snap.SnapshotID))
 			if err == nil {
 				t.Fatal("resume from an aborting snapshot succeeded, want FAILED_PRECONDITION")
 			}

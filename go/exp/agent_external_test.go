@@ -152,7 +152,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 	client := genkit.MustInit(ctx, genkit.WithExperimental())
 	meta := &genkitx.AgentMetadata{StateManagement: genkitx.AgentStateManagementServer, Abortable: true}
 	genkitx.DefineRemoteAgent(client, "echo", base+"/agents/echo",
-		genkitx.WithAgentMetadata(meta), genkitx.WithDescription[any]("Echoes with a count."))
+		genkitx.WithAgentMetadata(meta), genkitx.WithDescription("Echoes with a count."))
 	genkitx.DefineRemoteAgent(client, "broken", base+"/agents/broken", genkitx.WithAgentMetadata(meta))
 
 	echo := genkitx.LookupAgent(client, "echo")
@@ -177,7 +177,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 		if got := first.Message.Text(); got != "hi after 1" || first.SnapshotID == "" {
 			t.Fatalf("first turn = %q (snapshot %q), want \"hi after 1\" with a snapshot", got, first.SnapshotID)
 		}
-		second, err := echo.RunText(ctx, "again", genkitx.WithSessionID[json.RawMessage](first.SessionID))
+		second, err := echo.RunText(ctx, "again", genkitx.WithSessionID(first.SessionID))
 		if err != nil {
 			t.Fatalf("RunText: %v", err)
 		}

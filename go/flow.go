@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 
 	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/internal/base"
@@ -81,9 +82,32 @@ type FlowStreamValue[Out, Stream any] struct {
 	Output Out    // valid if Done is true
 }
 
-// NewFlow creates a Flow that runs fn without registering it. fn takes an input of type In and returns an output of type Out.
-func NewFlow[In, Out any](name string, fn func(context.Context, In) (Out, error)) *Flow[In, Out, struct{}] {
-	act := action.New(action.TypeFlow, name, nil, func(ctx context.Context, input In) (Out, error) {
+func flowActionOptions(opts []FlowOption) *action.Options {
+	if len(opts) == 0 {
+		return nil
+	}
+	fOpts := &flowOptions{}
+	for _, opt := range opts {
+		if !base.IsNil(opt) {
+			opt.applyFlow(fOpts)
+		}
+	}
+	if fOpts.Description == "" && fOpts.Metadata == nil {
+		return nil
+	}
+	meta := maps.Clone(fOpts.Metadata)
+	delete(meta, "description")
+	return &action.Options{
+		Description: fOpts.Description,
+		Metadata:    meta,
+	}
+}
+
+// NewFlow creates a Flow that runs fn without registering it. fn takes an input
+// of type In and returns an output of type Out. See [FlowOption] for available
+// options.
+func NewFlow[In, Out any](name string, fn func(context.Context, In) (Out, error), opts ...FlowOption) *Flow[In, Out, struct{}] {
+	act := action.New(action.TypeFlow, name, flowActionOptions(opts), func(ctx context.Context, input In) (Out, error) {
 		ctx = base.FlowContextKey.NewContext(ctx, &base.FlowContext{FlowName: name})
 		return fn(ctx, input)
 	})
@@ -98,8 +122,9 @@ func newFlow[In, Out, Stream any](act *action.Action[In, Out, Stream]) *Flow[In,
 }
 
 // NewStreamingFlow creates a streaming Flow that runs fn without registering it.
-func NewStreamingFlow[In, Out, Stream any](name string, fn func(context.Context, In, StreamCallback[Stream]) (Out, error)) *Flow[In, Out, Stream] {
-	act := action.NewStreaming(action.TypeFlow, name, nil, func(ctx context.Context, input In, cb func(context.Context, Stream) error) (Out, error) {
+// See [FlowOption] for available options.
+func NewStreamingFlow[In, Out, Stream any](name string, fn func(context.Context, In, StreamCallback[Stream]) (Out, error), opts ...FlowOption) *Flow[In, Out, Stream] {
+	act := action.NewStreaming(action.TypeFlow, name, flowActionOptions(opts), func(ctx context.Context, input In, cb func(context.Context, Stream) error) (Out, error) {
 		ctx = base.FlowContextKey.NewContext(ctx, &base.FlowContext{FlowName: name})
 		if cb == nil {
 			cb = func(context.Context, Stream) error { return nil }

@@ -44,8 +44,8 @@ func definePromptAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	// schema must be registered before DefinePromptAgent renders the prompt
 	// at definition time.
 	g.RegisterSchemasFor(ChatPromptInput{})
-	return genkitx.DefinePromptAgent(g, name,
+	return genkitx.DefinePromptAgent[any](g, name,
 		genkitx.WithSessionStore(mustStore[any](name)),
-		genkitx.WithDescription[any]("Michelin-starred chef (prompt loaded from ./prompts/chef.prompt)"),
+		genkitx.WithDescription("Michelin-starred chef (prompt loaded from ./prompts/chef.prompt)"),
 	)
 }

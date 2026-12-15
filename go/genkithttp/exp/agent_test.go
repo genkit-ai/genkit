@@ -105,10 +105,10 @@ func TestAgentRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serverAgent := genkitx.DefineAgent(g, "serverAgent", genkitx.InlinePrompt{genkit.WithModelName("test/echo")},
+	serverAgent := genkitx.DefineAgent[any](g, "serverAgent", genkitx.InlinePrompt{genkit.WithModelName("test/echo")},
 		genkitx.WithSessionStore(abortableStore))
 
-	nonAbortAgent := genkitx.DefineAgent(g, "nonAbortAgent", genkitx.InlinePrompt{genkit.WithModelName("test/echo")},
+	nonAbortAgent := genkitx.DefineAgent[any](g, "nonAbortAgent", genkitx.InlinePrompt{genkit.WithModelName("test/echo")},
 		genkitx.WithSessionStore[any](&nonAbortableStore[any]{inner: localstore.NewInMemorySessionStore[any]()}))
 
 	t.Run("client-managed has the turn route only", func(t *testing.T) {
@@ -261,9 +261,9 @@ func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serverAgent := genkitx.DefineAgent(g, "agentServer", genkitx.InlinePrompt{genkit.WithModelName("test/echo")},
+	serverAgent := genkitx.DefineAgent[any](g, "agentServer", genkitx.InlinePrompt{genkit.WithModelName("test/echo")},
 		genkitx.WithSessionStore(fileStore))
-	ctxAgent := genkitx.DefineAgent(g, "agentCtx", genkitx.InlinePrompt{genkit.WithModelName("test/echo")},
+	ctxAgent := genkitx.DefineAgent[any](g, "agentCtx", genkitx.InlinePrompt{genkit.WithModelName("test/echo")},
 		genkitx.WithSessionStore[any](recStore))
 
 	apiMux := http.NewServeMux()

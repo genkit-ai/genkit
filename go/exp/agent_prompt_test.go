@@ -106,9 +106,9 @@ func TestPromptAgent_NamedPromptSharedAcrossAgents(t *testing.T) {
 
 	// Two agents, different names, the one prompt, different inputs.
 	pirate := DefinePromptAgent[testState](reg, "pirate",
-		WithNamedPrompt[testState]("sharedChat", personaInput{Personality: "a pirate"}))
+		WithNamedPrompt("sharedChat", personaInput{Personality: "a pirate"}))
 	chef := DefinePromptAgent[testState](reg, "chef",
-		WithNamedPrompt[testState]("sharedChat", personaInput{Personality: "a chef"}))
+		WithNamedPrompt("sharedChat", personaInput{Personality: "a chef"}))
 
 	// The agents register under their own names, not the prompt's.
 	if pirate.Name() != "pirate" {
@@ -172,7 +172,7 @@ func TestDefinePromptAgent_DefaultAndNamed(t *testing.T) {
 
 	// Default: no source option resolves the prompt named after the agent.
 	chef := DefinePromptAgent[testState](reg, "chef",
-		WithDescription[testState]("a chef agent"))
+		WithDescription("a chef agent"))
 	if chef.Name() != "chef" {
 		t.Fatalf("chef.Name() = %q, want %q", chef.Name(), "chef")
 	}
@@ -183,7 +183,7 @@ func TestDefinePromptAgent_DefaultAndNamed(t *testing.T) {
 	// Override: source the shared prompt with a code-supplied input. The agent
 	// name ("pirate") is independent of the referenced prompt ("sharedChat").
 	pirate := DefinePromptAgent[testState](reg, "pirate",
-		WithNamedPrompt[testState]("sharedChat", personaInput{Personality: "a pirate"}))
+		WithNamedPrompt("sharedChat", personaInput{Personality: "a pirate"}))
 
 	if _, err := chef.RunText(ctx, "hi"); err != nil {
 		t.Fatalf("chef RunText: %v", err)
@@ -221,8 +221,8 @@ func TestDefinePromptAgent_Panics(t *testing.T) {
 		// The first source names a missing prompt, so the definition panics
 		// unless the later option replaced it.
 		DefinePromptAgent[testState](reg, "laterWins",
-			WithNamedPrompt[testState]("absent", nil),
-			WithNamedPrompt[testState]("present", nil))
+			WithNamedPrompt("absent", nil),
+			WithNamedPrompt("present", nil))
 	})
 }
 
@@ -404,7 +404,7 @@ func TestPromptAgent_SnapshotResumePreservesHistory(t *testing.T) {
 		t.Fatal("expected snapshot ID")
 	}
 
-	conn2, err := af.Connect(ctx, WithSnapshotID[testState](resp.SnapshotID))
+	conn2, err := af.Connect(ctx, WithSnapshotID(resp.SnapshotID))
 	if err != nil {
 		t.Fatalf("Connect with snapshot failed: %v", err)
 	}
@@ -685,7 +685,7 @@ func TestAgent_RunText_WithSnapshot(t *testing.T) {
 	}
 
 	// Resume from snapshot via RunText.
-	resp2, err := af.RunText(ctx, "second", WithSnapshotID[testState](resp1.SnapshotID))
+	resp2, err := af.RunText(ctx, "second", WithSnapshotID(resp1.SnapshotID))
 	if err != nil {
 		t.Fatalf("second RunText failed: %v", err)
 	}

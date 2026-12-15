@@ -27,12 +27,12 @@ import (
 // a working one.
 func defineInlineAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	const name = "pirate"
-	return genkitx.DefineAgent(g, name,
+	return genkitx.DefineAgent[any](g, name,
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithSystem("You are a sarcastic pirate. Keep every reply to a sentence or two, sharp and to the point."),
 		},
 		genkitx.WithSessionStore(mustStore[any](name)),
-		genkitx.WithDescription[any]("Sarcastic pirate (inline-defined prompt)"),
+		genkitx.WithDescription("Sarcastic pirate (inline-defined prompt)"),
 	)
 }

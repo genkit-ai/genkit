@@ -75,7 +75,7 @@ func TestAgent_ErrorInTurn(t *testing.T) {
 // defineLastGoodTestAgent defines a client- or server-managed echo agent
 // whose turn fails (with partial session mutations) when the user sends
 // "boom". Successful turns report [AgentFinishReasonStop].
-func defineLastGoodTestAgent(reg *genkit.Genkit, name string, opts ...AgentOption[testState]) *Agent[testState] {
+func defineLastGoodTestAgent(reg *genkit.Genkit, name string, opts ...AgentOption) *Agent[testState] {
 	return DefineCustomAgent(reg, name,
 		func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
 			if err := sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
@@ -298,7 +298,7 @@ func TestAgent_CancelledTurn_ServerManagedWritesRowAtLastGoodState(t *testing.T)
 // defineCommittingFailureAgent is defineLastGoodTestAgent's counterpart for a
 // turn that fails holding state worth continuing from: it mutates the session
 // and returns a TurnResult alongside the error, which commits the turn.
-func defineCommittingFailureAgent(reg *genkit.Genkit, name string, opts ...AgentOption[testState]) *Agent[testState] {
+func defineCommittingFailureAgent(reg *genkit.Genkit, name string, opts ...AgentOption) *Agent[testState] {
 	return DefineCustomAgent(reg, name,
 		func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
 			return nil, sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
@@ -409,7 +409,7 @@ func TestAgent_FailedFirstTurn_AfterResume_WritesRowOnParent(t *testing.T) {
 
 	af := defineLastGoodTestAgent(reg, "resumeFailFirst", WithSessionStore[testState](store))
 
-	out, err := af.RunText(ctx, "boom", WithSnapshotID[testState](parent.SnapshotID))
+	out, err := af.RunText(ctx, "boom", WithSnapshotID(parent.SnapshotID))
 	if err != nil {
 		t.Fatalf("RunText: %v", err)
 	}
@@ -669,7 +669,7 @@ func TestAgent_InitFailure_FailsActionWithStatus(t *testing.T) {
 		{
 			name: "snapshot ID rejected when client-managed",
 			run: func() (*AgentOutput[testState], error) {
-				return clientManaged.RunText(ctx, "hi", WithSnapshotID[testState]("some-id"))
+				return clientManaged.RunText(ctx, "hi", WithSnapshotID("some-id"))
 			},
 			wantStatus: status.FailedPrecondition,
 			wantMsg:    "no session store",
@@ -677,7 +677,7 @@ func TestAgent_InitFailure_FailsActionWithStatus(t *testing.T) {
 		{
 			name: "missing snapshot",
 			run: func() (*AgentOutput[testState], error) {
-				return serverManaged.RunText(ctx, "hi", WithSnapshotID[testState]("nope"))
+				return serverManaged.RunText(ctx, "hi", WithSnapshotID("nope"))
 			},
 			wantStatus: status.NotFound,
 			wantMsg:    "not found",

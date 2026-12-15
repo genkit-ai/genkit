@@ -138,22 +138,19 @@ func (g *Genkit) RegisterFormatters(formatters ...Formatter) {
 	}
 }
 
-// LookupFormatter returns the [Formatter] registered under name, or nil if
-// none is registered. The name may optionally carry the "/format/" prefix.
+// LookupFormatter returns the [Formatter] registered under name (or full
+// "/format/<name>" key), or nil if none is registered.
 func (g *Genkit) LookupFormatter(name string) Formatter {
-	v := g.reg.lookupValue("/format/" + formatName(name))
+	bare, ok := base.NormalizeLookupName(name, "format")
+	if !ok {
+		return nil
+	}
+	v := g.reg.lookupValue("/format/" + bare)
 	if v == nil {
 		return nil
 	}
 	f, _ := v.(Formatter)
 	return f
-}
-
-// formatName normalizes a caller-supplied format name to its bare form. Before
-// custom formats resolved correctly, passing an already-prefixed name was the
-// only way to make one work, so both spellings have to keep resolving.
-func formatName(name string) string {
-	return strings.TrimPrefix(name, "/format/")
 }
 
 // resolveFormat returns a [Formatter], either a default one or one from g.

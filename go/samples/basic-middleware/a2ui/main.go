@@ -119,7 +119,7 @@ func main() {
 	// The A2UI-enabled agent. The whole integration is a2uix.Surfaces in WithUse.
 	// An in-memory session store makes state server-managed, so the browser
 	// only needs to pass a session id (remoteAgent handles that for it).
-	uiAgent := genkitx.DefineAgent(g, "uiAgent",
+	uiAgent := genkitx.DefineAgent[any](g, "uiAgent",
 		genkitx.InlinePrompt{
 			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithSystem(`You are a helpful assistant that can render rich UI.

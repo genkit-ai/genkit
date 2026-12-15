@@ -104,6 +104,17 @@ func TestLookupAgent(t *testing.T) {
 		if !meta.Abortable {
 			t.Error("Abortable = false, want true (store implements SnapshotSubscriber)")
 		}
+
+		prefixed := LookupAgent(reg, "/agent/researcher")
+		if prefixed == nil || prefixed.Name() != "researcher" {
+			t.Fatalf("LookupAgent(/agent/researcher) = %v, want handle named researcher", prefixed)
+		}
+		if prefixed.Metadata() == nil || !prefixed.Metadata().Abortable {
+			t.Errorf("prefixed LookupAgent metadata = %+v, want abortable", prefixed.Metadata())
+		}
+		if wrong := LookupAgent(reg, "/model/researcher"); wrong != nil {
+			t.Errorf("LookupAgent(/model/researcher) = %+v, want nil", wrong)
+		}
 	})
 
 	// Both misses answer nil, as every other Lookup in the framework does. The
@@ -329,9 +340,17 @@ func TestAgentHandle_Run(t *testing.T) {
 
 	t.Run("rejects mutually exclusive options", func(t *testing.T) {
 		_, err := h.Run(context.Background(), &AgentInput{Message: genkit.NewUserTextMessage("x")},
-			WithState(&SessionState[json.RawMessage]{}), WithSessionID[json.RawMessage]("a"))
+			WithState(&SessionState[json.RawMessage]{}), WithSessionID("a"))
 		if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
 			t.Fatalf("WithState+WithSessionID error = %v, want mutual-exclusion rejection", err)
+		}
+	})
+
+	t.Run("rejects WithState with non-RawMessage state type", func(t *testing.T) {
+		_, err := h.Run(context.Background(), &AgentInput{Message: genkit.NewUserTextMessage("x")},
+			WithState(&SessionState[testState]{}))
+		if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "WithState") {
+			t.Fatalf("WithState(testState) error = %v, want INVALID_ARGUMENT naming WithState", err)
 		}
 	})
 }
@@ -823,7 +842,7 @@ func TestAgentHandle_DelegatesToTransport(t *testing.T) {
 	// Options are the handle's to resolve: a transport sees a settled init,
 	// never the option values, so every transport agrees on what they mean.
 	if _, err := h.Run(ctx, &AgentInput{Message: genkit.NewUserTextMessage("hi")},
-		WithSessionID[json.RawMessage]("sess-9")); err != nil {
+		WithSessionID("sess-9")); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if tr.runInit == nil || tr.runInit.SessionID != "sess-9" {

@@ -18,36 +18,39 @@ package genkitx
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"genkit.dev/genkit/v2/internal/base"
+	"genkit.dev/genkit/v2/status"
 )
 
 // --- AgentOption ---
 
 // AgentOption configures an agent at definition time. It is accepted by
-// [DefineAgent], [DefineCustomAgent], and [DefinePromptAgent] as a typed
-// variadic, so a State mismatch fails at compile time.
+// [DefineAgent], [DefineCustomAgent], [NewCustomAgent], and
+// [DefinePromptAgent]. Typed options ([WithSessionStore], [WithStateTransform])
+// validate at definition time that their State type matches the agent's and
+// panic on a mismatch.
 //
 // Every AgentOption is also a [PromptAgentOption]: the shared options
 // ([WithSessionStore], [WithStateTransform], [WithStreamTransform],
-// [WithDescription], [WithMaxSnapshotWait]) configure all three constructors. The converse does not
-// hold. A prompt-source option such as [WithNamedPrompt] is a
-// [PromptAgentOption] but not an AgentOption, so passing it to [DefineAgent] or
+// [WithDescription], [WithMetadata], [WithMaxSnapshotWait]) configure all
+// constructors. The converse does not hold: [WithNamedPrompt] is a
+// [PromptAgentOption] only, so passing it to [DefineAgent] or
 // [DefineCustomAgent] is a compile-time error.
-type AgentOption[State any] interface {
-	applyAgent(*agentOptions[State]) error
-	applyPromptAgent(*promptAgentOptions[State]) error
+type AgentOption interface {
+	applyAgent(*rawAgentOptions) error
+	applyPromptAgent(*rawPromptAgentOptions) error
 }
 
 // PromptAgentOption configures a prompt-backed agent defined via
 // [DefinePromptAgent]. It is the wider set that additionally admits the
 // prompt-source option [WithNamedPrompt]; every [AgentOption] satisfies it, so
 // the shared agent options compose with [WithNamedPrompt] in a single variadic.
-type PromptAgentOption[State any] interface {
-	applyPromptAgent(*promptAgentOptions[State]) error
+type PromptAgentOption interface {
+	applyPromptAgent(*rawPromptAgentOptions) error
 }
 
 // StateTransform rewrites session state on its way out to a client: it is
@@ -104,40 +107,37 @@ type StateTransform[State any] = func(ctx context.Context, state *SessionState[S
 // before diffing, so the custom-patch stream stays internally consistent.
 // Rewriting an [AgentStreamChunk.CustomPatch] delta here can desync a client
 // that reconstructs custom state from the patch sequence.
-//
-// Unlike [StateTransform] it is not parameterized by State: a chunk carries no
-// state type, so [WithStreamTransform] cannot infer State from the transform
-// and takes it as an explicit type argument.
 type StreamTransform = func(ctx context.Context, chunk *AgentStreamChunk) (*AgentStreamChunk, error)
+
+// rawAgentOptions is the untyped accumulator populated by [AgentOption] values
+// before [resolveAgentOptions] extracts the typed [agentOptions].
+type rawAgentOptions struct {
+	stateType          reflect.Type // agent's State type; validated against typed options
+	store              any          // verified SessionStore[State]
+	transform          any          // verified StateTransform[State]
+	streamTransform    StreamTransform
+	description        string
+	metadata           map[string]any
+	maxSnapshotWait    time.Duration
+	maxSnapshotWaitSet bool
+}
 
 type agentOptions[State any] struct {
 	store           SessionStore[State]
 	transform       StateTransform[State]
 	streamTransform StreamTransform
 	description     string
+	metadata        map[string]any
 	// maxSnapshotWait bounds one waitForSnapshot companion request; see
 	// [WithMaxSnapshotWait]. Zero means the default.
 	maxSnapshotWait time.Duration
-	// maxSnapshotWaitSet records that WithMaxSnapshotWait was used, so a
-	// non-positive value is rejected rather than read as the default.
-	maxSnapshotWaitSet bool
 }
 
-func (o *agentOptions[State]) applyAgent(opts *agentOptions[State]) error {
-	// Options merge last-wins, like the ai package's: a later option of the
-	// same kind replaces an earlier one, and an unset field leaves the
-	// accumulator alone.
-	if o.store != nil {
-		opts.store = o.store
-	}
-	if o.transform != nil {
-		opts.transform = o.transform
-	}
+func (o *rawAgentOptions) applyAgent(opts *rawAgentOptions) error {
+	// Options merge last-wins: a later option of the same kind replaces an
+	// earlier one, and an unset field leaves the accumulator alone.
 	if o.streamTransform != nil {
 		opts.streamTransform = o.streamTransform
-	}
-	if o.description != "" {
-		opts.description = o.description
 	}
 	if o.maxSnapshotWaitSet {
 		if o.maxSnapshotWait <= 0 {
@@ -150,28 +150,32 @@ func (o *agentOptions[State]) applyAgent(opts *agentOptions[State]) error {
 
 // applyPromptAgent lets a shared agent option also configure a prompt-backed
 // agent: it merges the base fields into the prompt-agent accumulator's embedded
-// agentOptions. Implementing it is what makes every [AgentOption] usable
+// rawAgentOptions. Implementing it is what makes every [AgentOption] usable
 // wherever a [PromptAgentOption] is expected.
-func (o *agentOptions[State]) applyPromptAgent(opts *promptAgentOptions[State]) error {
-	return o.applyAgent(&opts.agentOptions)
+func (o *rawAgentOptions) applyPromptAgent(opts *rawPromptAgentOptions) error {
+	return o.applyAgent(&opts.rawAgentOptions)
 }
 
-// promptAgentOptions accumulates a [DefinePromptAgent] configuration: the
-// shared agent options plus the optional prompt source. It doubles as the
-// option value returned by [WithNamedPrompt], mirroring how ai/option.go reuses
-// its accumulator structs as the options that fill them.
-type promptAgentOptions[State any] struct {
-	agentOptions[State]
+// rawPromptAgentOptions accumulates a [DefinePromptAgent] configuration: the
+// shared agent options plus the optional prompt source.
+type rawPromptAgentOptions struct {
+	rawAgentOptions
 	promptName  string // referenced prompt; "" resolves to the agent's own name
 	promptInput any    // render input for the referenced prompt
 	promptSet   bool   // WithNamedPrompt was used
 }
 
+type promptAgentOptions[State any] struct {
+	agentOptions[State]
+	promptName  string
+	promptInput any
+}
+
 // applyPromptAgent merges the base agent options and the prompt source. It
-// shadows the promoted [agentOptions.applyPromptAgent] so a value carrying a
+// shadows the promoted [rawAgentOptions.applyPromptAgent] so a value carrying a
 // prompt source contributes it in addition to the base fields.
-func (o *promptAgentOptions[State]) applyPromptAgent(opts *promptAgentOptions[State]) error {
-	if err := o.agentOptions.applyAgent(&opts.agentOptions); err != nil {
+func (o *rawPromptAgentOptions) applyPromptAgent(opts *rawPromptAgentOptions) error {
+	if err := o.rawAgentOptions.applyAgent(&opts.rawAgentOptions); err != nil {
 		return err
 	}
 	if o.promptSet {
@@ -181,66 +185,180 @@ func (o *promptAgentOptions[State]) applyPromptAgent(opts *promptAgentOptions[St
 	return nil
 }
 
+func toTypedAgentOptions[State any](raw *rawAgentOptions) *agentOptions[State] {
+	cfg := &agentOptions[State]{
+		streamTransform: raw.streamTransform,
+		description:     raw.description,
+		metadata:        raw.metadata,
+		maxSnapshotWait: raw.maxSnapshotWait,
+	}
+	if raw.store != nil {
+		cfg.store = raw.store.(SessionStore[State])
+	}
+	if raw.transform != nil {
+		cfg.transform = raw.transform.(StateTransform[State])
+	}
+	return cfg
+}
+
+func resolveAgentOptions[State any](opts []AgentOption) (*agentOptions[State], error) {
+	raw := &rawAgentOptions{stateType: reflect.TypeFor[State]()}
+	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
+		if err := opt.applyAgent(raw); err != nil {
+			return nil, err
+		}
+	}
+	return toTypedAgentOptions[State](raw), nil
+}
+
+func resolvePromptAgentOptions[State any](opts []PromptAgentOption) (*promptAgentOptions[State], error) {
+	raw := &rawPromptAgentOptions{rawAgentOptions: rawAgentOptions{stateType: reflect.TypeFor[State]()}}
+	for _, opt := range opts {
+		if base.IsNil(opt) {
+			continue
+		}
+		if err := opt.applyPromptAgent(raw); err != nil {
+			return nil, err
+		}
+	}
+	return &promptAgentOptions[State]{
+		agentOptions: *toTypedAgentOptions[State](&raw.rawAgentOptions),
+		promptName:   raw.promptName,
+		promptInput:  raw.promptInput,
+	}, nil
+}
+
+type sessionStoreOption[State any] struct {
+	store SessionStore[State]
+}
+
+func (o sessionStoreOption[State]) applyAgent(opts *rawAgentOptions) error {
+	if got := reflect.TypeFor[State](); got != opts.stateType {
+		return fmt.Errorf("session store state type %v does not match agent state type %v (WithSessionStore)", got, opts.stateType)
+	}
+	if !base.IsNil(o.store) {
+		opts.store = o.store
+	}
+	return nil
+}
+
+func (o sessionStoreOption[State]) applyPromptAgent(opts *rawPromptAgentOptions) error {
+	return o.applyAgent(&opts.rawAgentOptions)
+}
+
 // WithSessionStore sets the store for persisting snapshots. The store must
 // implement [SnapshotReader] and [SnapshotWriter] at minimum. Detach
 // support also requires [SnapshotSubscriber]; detach attempts on a store
-// that lacks that interface are rejected at runtime.
-func WithSessionStore[State any](store SessionStore[State]) AgentOption[State] {
-	return &agentOptions[State]{store: store}
+// that lacks that interface are rejected at runtime. The store's State type
+// must match the agent's, or the constructor panics.
+func WithSessionStore[State any](store SessionStore[State]) AgentOption {
+	return sessionStoreOption[State]{store: store}
+}
+
+type stateTransformOption[State any] struct {
+	transform StateTransform[State]
+}
+
+func (o stateTransformOption[State]) applyAgent(opts *rawAgentOptions) error {
+	if got := reflect.TypeFor[State](); got != opts.stateType {
+		return fmt.Errorf("state transform state type %v does not match agent state type %v (WithStateTransform)", got, opts.stateType)
+	}
+	if o.transform != nil {
+		opts.transform = o.transform
+	}
+	return nil
+}
+
+func (o stateTransformOption[State]) applyPromptAgent(opts *rawPromptAgentOptions) error {
+	return o.applyAgent(&opts.rawAgentOptions)
 }
 
 // WithStateTransform registers a [StateTransform] applied to session state on
 // its way out to a client (via the getSnapshot companion action or
 // [AgentOutput.State]). Typical uses are PII redaction and stripping secrets.
-func WithStateTransform[State any](transform StateTransform[State]) AgentOption[State] {
-	return &agentOptions[State]{transform: transform}
+// The transform's State type must match the agent's, or the constructor panics.
+func WithStateTransform[State any](transform StateTransform[State]) AgentOption {
+	return stateTransformOption[State]{transform: transform}
 }
 
 // WithStreamTransform registers a [StreamTransform] applied to every
 // [AgentStreamChunk] on its way out to a client. Typical uses are redacting
 // streamed model tokens and stripping fields a client should not receive; it is
 // the stream-side counterpart to [WithStateTransform].
-//
-// A chunk is not parameterized by the state type, so State cannot be inferred
-// from the transform and must be supplied explicitly to match the agent's, e.g.
-// WithStreamTransform[MyState](fn).
-func WithStreamTransform[State any](transform StreamTransform) AgentOption[State] {
-	return &agentOptions[State]{streamTransform: transform}
+func WithStreamTransform(transform StreamTransform) AgentOption {
+	return &rawAgentOptions{streamTransform: transform}
 }
 
 // WithDescription sets a human-readable description of the agent. For an
 // agent defined in this process it is stored on the action descriptor (read
 // back via [Agent.Desc] and shown in the Dev UI); for a remote agent
 // ([NewRemoteAgent]) it is what [AgentHandle.Ref] and the registered agent's
-// descriptor carry. A remote agent has no State, so any type argument does,
-// e.g. WithDescription[any]("...").
-func WithDescription[State any](description string) DescriptionOption[State] {
-	return descriptionOption[State](description)
+// descriptor carry.
+func WithDescription(description string) DescriptionOption {
+	return descriptionOption(description)
 }
 
 // DescriptionOption is the option [WithDescription] returns: it describes an
 // agent defined in this process (an [AgentOption]) or a remote one (a
 // [RemoteAgentOption]).
-type DescriptionOption[State any] interface {
-	AgentOption[State]
+type DescriptionOption interface {
+	AgentOption
 	RemoteAgentOption
 }
 
-// descriptionOption is a [DescriptionOption]. Its remote method does not
-// mention State, which is what lets one value serve both kinds of agent.
-type descriptionOption[State any] string
+type descriptionOption string
 
-func (d descriptionOption[State]) applyAgent(opts *agentOptions[State]) error {
+func (d descriptionOption) applyAgent(opts *rawAgentOptions) error {
 	opts.description = string(d)
 	return nil
 }
 
-func (d descriptionOption[State]) applyPromptAgent(opts *promptAgentOptions[State]) error {
-	return d.applyAgent(&opts.agentOptions)
+func (d descriptionOption) applyPromptAgent(opts *rawPromptAgentOptions) error {
+	return d.applyAgent(&opts.rawAgentOptions)
 }
 
-func (d descriptionOption[State]) applyRemoteAgent(opts *remoteAgentOptions) {
+func (d descriptionOption) applyRemoteAgent(opts *remoteAgentOptions) {
 	opts.description = string(d)
+}
+
+// WithMetadata attaches arbitrary metadata to the agent's action descriptor.
+// Repeating this option replaces the metadata rather than merging it.
+// Framework keys ("agent", "description", "bidi", and "remoteAgent") win over
+// matching keys given here. For remote agents, this metadata applies to the
+// action descriptor registered by [DefineRemoteAgent] and has no observable
+// effect on an unregistered [NewRemoteAgent] handle.
+func WithMetadata(metadata map[string]any) MetadataOption {
+	return metadataOption(metadata)
+}
+
+// MetadataOption is the option [WithMetadata] returns: it attaches arbitrary
+// metadata to an agent defined in this process (an [AgentOption]) or a remote
+// one (a [RemoteAgentOption]).
+type MetadataOption interface {
+	AgentOption
+	RemoteAgentOption
+}
+
+type metadataOption map[string]any
+
+func (m metadataOption) applyAgent(opts *rawAgentOptions) error {
+	if m != nil {
+		opts.metadata = m
+	}
+	return nil
+}
+
+func (m metadataOption) applyPromptAgent(opts *rawPromptAgentOptions) error {
+	return m.applyAgent(&opts.rawAgentOptions)
+}
+
+func (m metadataOption) applyRemoteAgent(opts *remoteAgentOptions) {
+	if m != nil {
+		opts.actionMetadata = m
+	}
 }
 
 // WithMaxSnapshotWait bounds how long one request to the agent's
@@ -251,8 +369,8 @@ func (d descriptionOption[State]) applyRemoteAgent(opts *remoteAgentOptions) {
 // between clients and this server. d must be positive; without this option the
 // limit is 25 seconds. A wait in process ([Agent.WaitForSnapshot]) is not
 // limited.
-func WithMaxSnapshotWait[State any](d time.Duration) AgentOption[State] {
-	return &agentOptions[State]{maxSnapshotWait: d, maxSnapshotWaitSet: true}
+func WithMaxSnapshotWait(d time.Duration) AgentOption {
+	return &rawAgentOptions{maxSnapshotWait: d, maxSnapshotWaitSet: true}
 }
 
 // WithNamedPrompt points a [DefinePromptAgent] at the prompt registered under
@@ -272,19 +390,21 @@ func WithMaxSnapshotWait[State any](d time.Duration) AgentOption[State] {
 //
 // This option applies only to [DefinePromptAgent]. Passing it to [DefineAgent]
 // or [DefineCustomAgent] is a compile-time error.
-func WithNamedPrompt[State any](name string, input any) PromptAgentOption[State] {
-	return &promptAgentOptions[State]{promptName: name, promptInput: input, promptSet: true}
+func WithNamedPrompt(name string, input any) PromptAgentOption {
+	return &rawPromptAgentOptions{promptName: name, promptInput: input, promptSet: true}
 }
 
 // --- InvocationOption ---
 
-// InvocationOption configures an agent invocation (Connect, Run, or RunText).
-type InvocationOption[State any] interface {
-	applyInvocation(*invocationOptions[State]) error
+// InvocationOption configures an agent invocation (Connect, Run, RunText, or
+// RunDetached).
+type InvocationOption interface {
+	applyInvocation(*rawInvocationOptions) error
 }
 
-type invocationOptions[State any] struct {
-	state      *SessionState[State]
+type rawInvocationOptions struct {
+	stateType  reflect.Type // agent's State type (or json.RawMessage for AgentHandle)
+	state      any          // verified *SessionState[State]
 	snapshotID string
 	sessionID  string
 	// sessionIDSet records that WithSessionID was used, independent of the
@@ -295,22 +415,33 @@ type invocationOptions[State any] struct {
 	sessionIDSet bool
 }
 
-// applyInvocation merges o into opts, last-wins per option. Mutual exclusivity (WithState versus WithSessionID/WithSnapshotID) is
-// checked once, after all options are applied, in
-// resolveInvocationInit.
-func (o *invocationOptions[State]) applyInvocation(opts *invocationOptions[State]) error {
-	if o.state != nil {
-		opts.state = o.state
-	}
+// applyInvocation merges o into opts, last-wins per option. Mutual exclusivity
+// (WithState versus WithSessionID/WithSnapshotID) is checked once, after all
+// options are applied, in resolveInvocationInit.
+func (o *rawInvocationOptions) applyInvocation(opts *rawInvocationOptions) error {
 	if o.snapshotID != "" {
 		opts.snapshotID = o.snapshotID
 	}
 	if o.sessionIDSet {
 		if o.sessionID == "" {
-			return errors.New("session ID is empty (WithSessionID); an empty AgentOutput.SessionID means the invocation had no session, check before resuming")
+			return status.Errorf(status.ErrInvalidArgument, "session ID is empty (WithSessionID); an empty AgentOutput.SessionID means the invocation had no session, check before resuming")
 		}
 		opts.sessionID = o.sessionID
 		opts.sessionIDSet = true
+	}
+	return nil
+}
+
+type stateOption[State any] struct {
+	state *SessionState[State]
+}
+
+func (o stateOption[State]) applyInvocation(opts *rawInvocationOptions) error {
+	if got := reflect.TypeFor[State](); got != opts.stateType {
+		return status.Errorf(status.ErrInvalidArgument, "state type %v does not match agent state type %v (WithState)", got, opts.stateType)
+	}
+	if o.state != nil {
+		opts.state = o.state
 	}
 	return nil
 }
@@ -321,9 +452,11 @@ func (o *invocationOptions[State]) applyInvocation(opts *invocationOptions[State
 // the first invocation and echoes it on the output, so resending the state
 // keeps the identity. The state is deep-copied at the start, so the caller may
 // reuse the object freely. Mutually exclusive with [WithSessionID] and
-// [WithSnapshotID].
-func WithState[State any](state *SessionState[State]) InvocationOption[State] {
-	return &invocationOptions[State]{state: state}
+// [WithSnapshotID]. State must match the agent's State type (or
+// [json.RawMessage] for [AgentHandle]), or the invocation fails with
+// INVALID_ARGUMENT.
+func WithState[State any](state *SessionState[State]) InvocationOption {
+	return stateOption[State]{state: state}
 }
 
 // WithSnapshotID loads state from a persisted snapshot by ID.
@@ -331,8 +464,8 @@ func WithState[State any](state *SessionState[State]) InvocationOption[State] {
 // Combine with [WithSessionID] to assert which session the snapshot
 // belongs to; a mismatch is rejected. Mutually exclusive with
 // [WithState].
-func WithSnapshotID[State any](id string) InvocationOption[State] {
-	return &invocationOptions[State]{snapshotID: id}
+func WithSnapshotID(id string) InvocationOption {
+	return &rawInvocationOptions{snapshotID: id}
 }
 
 // WithSessionID resumes the conversation with the given ID from its latest
@@ -353,24 +486,25 @@ func WithSnapshotID[State any](id string) InvocationOption[State] {
 // If history was forked, the most recently created
 // branch wins; use [WithSnapshotID] for a specific branch. An empty ID is an
 // error, not a no-op.
-func WithSessionID[State any](id string) InvocationOption[State] {
-	return &invocationOptions[State]{sessionID: id, sessionIDSet: true}
+func WithSessionID(id string) InvocationOption {
+	return &rawInvocationOptions{sessionID: id, sessionIDSet: true}
 }
 
 // resolveInvocationInit merges opts into the invocation's [AgentInit],
-// enforcing the empty-session-ID check and the mutual-exclusivity rules:
-// WithState excludes both WithSessionID and WithSnapshotID (a client-managed
-// conversation's identity rides inside the state itself), while WithSessionID
-// and WithSnapshotID compose as an assertion. Shared by [Agent.Connect] and
-// [AgentHandle.Run], so typed and untyped callers reject the same inputs with
-// the same wording; name is the agent's, woven into the errors.
+// enforcing state-type matching, the empty-session-ID check, and the
+// mutual-exclusivity rules: WithState excludes both WithSessionID and
+// WithSnapshotID (a client-managed conversation's identity rides inside the
+// state itself), while WithSessionID and WithSnapshotID compose as an
+// assertion. Shared by [Agent.Connect] and [AgentHandle.Run], so typed and
+// untyped callers reject the same inputs with the same wording; name is the
+// agent's, woven into the errors.
 //
 // It returns (nil, nil) when no option set anything: "no init" is decided
 // here, next to the merge a new option must extend, so a caller-side field
 // check cannot silently drop a future [AgentInit] field. A nil init runs the
 // invocation with a fresh session, identical to a zero-valued one.
-func resolveInvocationInit[State any](name string, opts []InvocationOption[State]) (*AgentInit[State], error) {
-	invOpts := &invocationOptions[State]{}
+func resolveInvocationInit[State any](name string, opts []InvocationOption) (*AgentInit[State], error) {
+	invOpts := &rawInvocationOptions{stateType: reflect.TypeFor[State]()}
 	for _, opt := range opts {
 		if base.IsNil(opt) {
 			continue
@@ -381,20 +515,24 @@ func resolveInvocationInit[State any](name string, opts []InvocationOption[State
 	}
 
 	if invOpts.state != nil && invOpts.snapshotID != "" {
-		return nil, fmt.Errorf("Agent %q: WithState and WithSnapshotID are mutually exclusive", name)
+		return nil, status.Errorf(status.ErrInvalidArgument, "Agent %q: WithState and WithSnapshotID are mutually exclusive", name)
 	}
 	if invOpts.state != nil && invOpts.sessionIDSet {
-		return nil, fmt.Errorf("Agent %q: WithState and WithSessionID are mutually exclusive; the conversation's identity rides inside the state (SessionState.SessionID)", name)
+		return nil, status.Errorf(status.ErrInvalidArgument, "Agent %q: WithState and WithSessionID are mutually exclusive; the conversation's identity rides inside the state (SessionState.SessionID)", name)
 	}
 
 	if invOpts.state == nil && invOpts.snapshotID == "" && !invOpts.sessionIDSet {
 		return nil, nil
 	}
 
+	var state *SessionState[State]
+	if invOpts.state != nil {
+		state = invOpts.state.(*SessionState[State])
+	}
 	return &AgentInit[State]{
 		SessionID:  invOpts.sessionID,
 		SnapshotID: invOpts.snapshotID,
-		State:      invOpts.state,
+		State:      state,
 	}, nil
 }
 
