@@ -64,10 +64,10 @@ type FlowContext struct {
 var FlowContextKey = NewContextKey[*FlowContext]()
 
 // ToolChunkSenderKey is the context key for streaming raw model response chunks
-// from within a tool. Set by ai/generate.go (handleToolRequests), read by
-// ai/tool (SendChunk). The any value is *ai.ModelResponseChunk (typed as any
+// from within a tool. Set by generate.go (handleToolRequests), read by
+// tool (SendChunk). The any value is *genkit.ModelResponseChunk (typed as any
 // to avoid a circular import).
-var ToolChunkSenderKey = NewContextKey[func(context.Context, any)]()
+var ToolChunkSenderKey = NewContextKey[func(context.Context, any) error]()
 
 // ToolResumeKey is the context key holding the data a caller sent when
 // restarting an interrupted tool call, as the caller gave it: a map[string]any

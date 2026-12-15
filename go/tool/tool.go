@@ -110,20 +110,25 @@ func Fail(ctx context.Context, err error) error {
 	return &base.ToolFailError{Err: err, Scope: scope}
 }
 
-// SendChunk streams an [genkit.ModelResponseChunk] during tool execution, e.g.
+// SendChunk streams a [genkit.ModelResponseChunk] during tool execution, e.g.
 // progress for a slow tool. The tool builds the chunk itself and has full
 // control over its contents; set its Role to [genkit.RoleTool] so the client can
 // tell it from the model's own output.
 //
-// This is best-effort: if no streaming callback is available (e.g., the
-// tool is called via a non-streaming Generate), the call is a no-op.
-// The tool's final return value is always the authoritative response.
-func SendChunk(ctx context.Context, chunk *genkit.ModelResponseChunk) {
+// If no streaming callback is available (e.g., a non-streaming Generate) or
+// chunk is nil, SendChunk is a no-op and returns nil. Otherwise it returns any
+// error from the streaming callback (e.g., when a stream consumer stops early),
+// so the tool can decide whether to abort or continue. The tool's final return
+// value is always the authoritative response.
+func SendChunk(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
+	if chunk == nil {
+		return nil
+	}
 	send := base.ToolChunkSenderKey.FromContext(ctx)
 	if send == nil {
-		return
+		return nil
 	}
-	send(ctx, chunk)
+	return send(ctx, chunk)
 }
 
 // AttachParts attaches additional content parts (e.g., media) to the tool's

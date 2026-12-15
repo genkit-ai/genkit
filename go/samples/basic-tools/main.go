@@ -222,7 +222,7 @@ func main() {
 // marks the chunk as the tool's, which is how deployFlow tells it from the
 // model's own text.
 func sendProgress(ctx context.Context, line string) {
-	tool.SendChunk(ctx, &genkit.ModelResponseChunk{
+	_ = tool.SendChunk(ctx, &genkit.ModelResponseChunk{
 		Role:    genkit.RoleTool,
 		Content: []*genkit.Part{genkit.NewTextPart(line)},
 	})

@@ -193,15 +193,39 @@ func TestResumeDataAs_RoundTrip(t *testing.T) {
 
 func TestSendChunk_InvokesSenderWhenPresent(t *testing.T) {
 	var got *genkit.ModelResponseChunk
+	var sendErr error
 	ctx := base.ToolChunkSenderKey.NewContext(context.Background(),
-		func(_ context.Context, chunk any) { got, _ = chunk.(*genkit.ModelResponseChunk) })
+		func(_ context.Context, chunk any) error {
+			got, _ = chunk.(*genkit.ModelResponseChunk)
+			return sendErr
+		})
 	want := &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("hi")}}
-	SendChunk(ctx, want)
+	if err := SendChunk(ctx, want); err != nil {
+		t.Fatalf("SendChunk returned %v, want nil", err)
+	}
 	if got != want {
 		t.Errorf("sender received %v, want %v", got, want)
 	}
+
+	// Sender error is returned to the caller.
+	sendErr = errors.New("stream closed")
+	if err := SendChunk(ctx, want); !errors.Is(err, sendErr) {
+		t.Errorf("SendChunk error = %v, want %v", err, sendErr)
+	}
+
+	// Nil chunk is a no-op and does not invoke the sender.
+	got = nil
+	if err := SendChunk(ctx, nil); err != nil {
+		t.Errorf("SendChunk(ctx, nil) = %v, want nil", err)
+	}
+	if got != nil {
+		t.Errorf("sender invoked for nil chunk: %v", got)
+	}
+
 	// No sender wired: no-op, no panic.
-	SendChunk(context.Background(), want)
+	if err := SendChunk(context.Background(), want); err != nil {
+		t.Errorf("SendChunk without sender = %v, want nil", err)
+	}
 }
 
 func TestHintsMetadata(t *testing.T) {

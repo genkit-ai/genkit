@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/logger"
 	"genkit.dev/genkit/v2/tool"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -738,6 +739,8 @@ func (r *progressRoutes) notify(p *sdk.ProgressNotificationParams) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if !rt.done {
-		tool.SendChunk(rt.ctx, &genkit.ModelResponseChunk{Role: genkit.RoleTool, Content: []*genkit.Part{part}})
+		if err := tool.SendChunk(rt.ctx, &genkit.ModelResponseChunk{Role: genkit.RoleTool, Content: []*genkit.Part{part}}); err != nil {
+			logger.Debug(rt.ctx, "MCP progress chunk dropped", "error", err)
+		}
 	}
 }

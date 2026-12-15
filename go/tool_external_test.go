@@ -189,7 +189,9 @@ func TestTool_SendChunkNoOpWithoutStreaming(t *testing.T) {
 	reg := newToolTestRegistry(t)
 	tl := defineTestTool(reg, "noop", "streams when it can",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			tool.SendChunk(ctx, progressChunk("halfway"))
+			if err := tool.SendChunk(ctx, progressChunk("halfway")); err != nil {
+				return "", err
+			}
 			return "ok", nil
 		})
 
@@ -361,7 +363,9 @@ func TestSendChunk_StreamsFromATool(t *testing.T) {
 	defineToolThenFinishModel(reg, genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "progressTool", Input: map[string]any{}}))
 	defineTestTool(reg, "progressTool", "streams progress",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			tool.SendChunk(ctx, progressChunk("halfway"))
+			if err := tool.SendChunk(ctx, progressChunk("halfway")); err != nil {
+				return "", err
+			}
 			return "complete", nil
 		})
 
@@ -371,6 +375,107 @@ func TestSendChunk_StreamsFromATool(t *testing.T) {
 		genkit.WithTools(genkit.ToolName("progressTool")))
 	if diff := cmp.Diff([]string{"halfway"}, got); diff != "" {
 		t.Errorf("tool chunks mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestSendChunk_ReturnsCallbackError verifies SendChunk returns errors from the
+// streaming callback and lets the tool choose whether to continue.
+func TestSendChunk_ReturnsCallbackError(t *testing.T) {
+	reg := newToolTestRegistry(t)
+	defineToolThenFinishModel(reg, genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "progressTool", Input: map[string]any{}}))
+
+	streamErr := errors.New("sink broken")
+	var gotErr error
+	defineTestTool(reg, "progressTool", "streams progress",
+		func(ctx context.Context, _ struct{}) (string, error) {
+			gotErr = tool.SendChunk(ctx, progressChunk("halfway"))
+			return "complete", nil
+		})
+
+	resp, err := reg.Generate(context.Background(),
+		genkit.WithModelName("test/model"),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(genkit.ToolName("progressTool")),
+		genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
+			if chunk.Role == genkit.RoleTool && len(chunk.ToolResponses()) == 0 {
+				return streamErr
+			}
+			return nil
+		}))
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if !errors.Is(gotErr, streamErr) {
+		t.Errorf("SendChunk error = %v, want %v", gotErr, streamErr)
+	}
+	if resp.Text() != "done" {
+		t.Errorf("Text() = %q, want %q", resp.Text(), "done")
+	}
+}
+
+// TestSendChunk_StopsLoopOnStreamBreak verifies that breaking out of
+// GenerateStream causes SendChunk to return an error, and returning that error
+// stops the tool loop without another model turn.
+func TestSendChunk_StopsLoopOnStreamBreak(t *testing.T) {
+	reg := newToolTestRegistry(t)
+	modelCalls := 0
+	defineTestModel(reg, "test/model",
+		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
+		func(ctx context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			modelCalls++
+			if modelCalls > 1 {
+				return &genkit.ModelResponse{
+					Request:      req,
+					Message:      genkit.NewModelTextMessage("unexpected second turn"),
+					FinishReason: genkit.FinishReasonStop,
+				}, nil
+			}
+			return &genkit.ModelResponse{
+				Request: req,
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "progressTool", Input: map[string]any{}}),
+					},
+				},
+				FinishReason: genkit.FinishReasonStop,
+			}, nil
+		})
+
+	sent := 0
+	defineTestTool(reg, "progressTool", "streams progress",
+		func(ctx context.Context, _ struct{}) (string, error) {
+			for i := range 10 {
+				sent++
+				if err := tool.SendChunk(ctx, progressChunk(fmt.Sprint(i))); err != nil {
+					return "", err
+				}
+			}
+			return "complete", nil
+		})
+
+	var got []string
+	for val, err := range reg.GenerateStream(context.Background(),
+		genkit.WithModelName("test/model"),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(genkit.ToolName("progressTool"))) {
+		if err != nil {
+			t.Fatalf("GenerateStream: %v", err)
+		}
+		if !val.Done && val.Chunk.Role == genkit.RoleTool {
+			got = append(got, val.Chunk.Text())
+			break
+		}
+	}
+
+	if diff := cmp.Diff([]string{"0"}, got); diff != "" {
+		t.Errorf("received chunks mismatch (-want +got):\n%s", diff)
+	}
+	if sent != 1 {
+		t.Errorf("tool attempted %d SendChunk calls, want 1", sent)
+	}
+	if modelCalls != 1 {
+		t.Errorf("model called %d times, want 1 (loop must stop on stream break)", modelCalls)
 	}
 }
 
@@ -385,7 +490,9 @@ func TestSendChunk_StreamsFromARestartedTool(t *testing.T) {
 			if _, ok := tool.ResumeDataAs[confirmation](ctx); !ok {
 				return "", tool.Interrupt(ctx, nil)
 			}
-			tool.SendChunk(ctx, progressChunk("halfway"))
+			if err := tool.SendChunk(ctx, progressChunk("halfway")); err != nil {
+				return "", err
+			}
 			return "complete", nil
 		})
 
@@ -425,7 +532,9 @@ func TestConcurrentStreamingTools_NoDataRace(t *testing.T) {
 		ready.Done()
 		<-start
 		for i := 0; i < 200; i++ {
-			tool.SendChunk(ctx, progressChunk(fmt.Sprint(i)))
+			if err := tool.SendChunk(ctx, progressChunk(fmt.Sprint(i))); err != nil {
+				return "", err
+			}
 		}
 		return "ok", nil
 	}

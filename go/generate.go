@@ -1960,9 +1960,9 @@ func runToolRecovered(ctx context.Context, tool AnyTool, input any) (resp *ToolR
 // [genkit.dev/genkit/v2/tool.SendChunk]. cb, the wrapped stream
 // callback, mutates shared role and index state and writes the single stream
 // sink, neither of which is safe for concurrent use, so every tool-originated
-// send is serialized under one mutex. Streaming is best effort, so a sink
-// error is logged and dropped rather than failing the tool's authoritative
-// return value. The zero value with a nil cb installs no senders.
+// send is serialized under one mutex. Errors from cb are returned to the
+// caller of SendChunk so the tool can decide whether to abort or continue.
+// The zero value with a nil cb installs no senders.
 type toolStreamer struct {
 	cb     ModelStreamCallback
 	mu     sync.Mutex
@@ -1981,15 +1981,16 @@ func (s *toolStreamer) close() {
 }
 
 // send streams chunk through cb.
-func (s *toolStreamer) send(ctx context.Context, chunk *ModelResponseChunk) {
+func (s *toolStreamer) send(ctx context.Context, chunk *ModelResponseChunk) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return
+		if ctx != nil {
+			return ctx.Err()
+		}
+		return nil
 	}
-	if err := s.cb(ctx, chunk); err != nil {
-		logger.Debug(ctx, "tool stream callback failed, dropping chunk", "error", err)
-	}
+	return s.cb(ctx, chunk)
 }
 
 // context returns ctx with the chunk sender installed, or ctx itself when
@@ -1998,10 +1999,11 @@ func (s *toolStreamer) context(ctx context.Context) context.Context {
 	if s == nil || s.cb == nil {
 		return ctx
 	}
-	return base.ToolChunkSenderKey.NewContext(ctx, func(sendCtx context.Context, chunk any) {
+	return base.ToolChunkSenderKey.NewContext(ctx, func(sendCtx context.Context, chunk any) error {
 		if c, ok := chunk.(*ModelResponseChunk); ok {
-			s.send(sendCtx, c)
+			return s.send(sendCtx, c)
 		}
+		return nil
 	})
 }
 
@@ -2026,15 +2028,15 @@ func answerToolError(ctx context.Context, name string, resp *ToolResult, err err
 // with err, in the shape [Part.IsToolError] recognizes, or nil when err must
 // fail the loop instead. By default, tool and WrapTool errors answer the call
 // so the model can recover. Interrupts, caller cancellation (ctx.Err() != nil),
-// errors made with [base.ToolFailError], and any error when failOnToolError is
-// true stop the loop instead.
+// early stream termination (errStop), errors made with [base.ToolFailError],
+// and any error when failOnToolError is true stop the loop instead.
 //
 // Only a [toolCallError] no hook wrapped loses the tool-name prefix the
 // response already carries; context a hook added by wrapping stays.
 func toolErrorAnswer(ctx context.Context, name string, err error, failOnToolError bool) *ToolResult {
 	var tie *base.ToolInterruptError
 	scope := base.ToolFailScopeKey.FromContext(ctx)
-	if failOnToolError || ctx.Err() != nil || errors.As(err, &tie) || isToolFailError(err, scope) {
+	if failOnToolError || ctx.Err() != nil || errors.Is(err, errStop) || errors.As(err, &tie) || isToolFailError(err, scope) {
 		return nil
 	}
 	msg := err.Error()
