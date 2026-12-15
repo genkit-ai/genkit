@@ -1,0 +1,9 @@
+---
+input:
+  schema:
+    city: string
+    unit?: string
+  default:
+    city: Cambridge
+---
+Weather in {{city}}{{#if unit}} in {{unit}}{{/if}}
