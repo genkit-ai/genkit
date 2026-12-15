@@ -19,7 +19,7 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/genkit-ai/genkit.git",
-    "directory": "js/plugins/compat-oai"
+    "directory": "js/plugins/openai"
   },
   "author": "genkit",
   "license": "Apache-2.0",

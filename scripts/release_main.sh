@@ -48,7 +48,7 @@ JS_PACKAGES=(
   js/plugins/ollama
   js/plugins/vertexai
   js/plugins/mcp
-  js/plugins/compat-oai
+  js/plugins/openai
   js/plugins/google-genai
   js/plugins/anthropic
   js/plugins/fastify

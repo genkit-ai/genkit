@@ -73,7 +73,7 @@ next-env.d.ts
 .tox/
 
 # Code Coverage
-js/plugins/compat-oai/coverage/
+js/plugins/openai/coverage/
 
 scratch/
 
