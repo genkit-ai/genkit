@@ -20,5 +20,7 @@ export default defineConfig({
   test: {
     include: ['tests/**/*_test.ts'],
     clearMocks: true,
+    // The OpenAI SDK reads OPENAI_BASE_URL; the tests assume OpenAI's own host.
+    env: { OPENAI_BASE_URL: '' },
   },
 });
