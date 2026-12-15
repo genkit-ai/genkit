@@ -742,30 +742,33 @@ ai.defineFlow('file-search', async () => {
   // Use the google/genai SDK to upload the story BLOB to a new
   // file search store
   const storeName = await createFileSearchStore();
-  await uploadBlobToFileSearchStore(storeName);
+  try {
+    await uploadBlobToFileSearchStore(storeName);
 
-  // Use the file search store in your generate request
-  const response = await ai.generate({
-    model: googleGenAI.model('gemini-flash-latest'),
-    prompt: "What is the character's name in the story?",
-    config: {
-      fileSearch: {
-        fileSearchStoreNames: [storeName],
-        metadataFilter: 'author=foo',
-      },
-    },
-  });
+    // Use the file search store in your generate request
+    const { text, message } = (
+      await ai.generate({
+        model: googleGenAI.model('gemini-flash-latest'),
+        prompt: "What is the character's name in the story?",
+        config: {
+          fileSearch: {
+            fileSearchStoreNames: [storeName],
+            metadataFilter: 'author=foo',
+          },
+        },
+      })
+    ).throwIfError();
 
-  // Clean up the file search store again (before throwing on a failure)
-  await deleteFileSearchStore(storeName);
-  const { text, message } = response.throwIfError();
-
-  return {
-    text,
-    annotations: message?.content.flatMap((p): unknown[] =>
-      Array.isArray(p.metadata?.annotations) ? p.metadata.annotations : []
-    ),
-  };
+    return {
+      text,
+      annotations: message?.content.flatMap((p): unknown[] =>
+        Array.isArray(p.metadata?.annotations) ? p.metadata.annotations : []
+      ),
+    };
+  } finally {
+    // Clean up the file search store again, also when something failed
+    await deleteFileSearchStore(storeName);
+  }
 });
 
 const getWeather = ai.defineTool(
@@ -2101,31 +2104,31 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
 // and code execution are listed alongside file search.
 ai.defineFlow('deep-research-combined-tools', async () => {
   const storeName = await createFileSearchStore();
-  await uploadBlobToFileSearchStore(storeName);
-
-  const { operation } = (
-    await ai.generate({
-      model: googleGenAI.model('deep-research-preview-04-2026'),
-      background: true,
-      prompt:
-        'Analyze the differences between the character in the provided document and modern quantum computing principles. Create a chart to visualize the comparison.',
-      config: {
-        visualization: 'AUTO',
-        tools: [
-          { googleSearch: {} },
-          { urlContext: {} },
-          { codeExecution: {} },
-          { fileSearch: { fileSearchStoreNames: [storeName] } },
-        ],
-      },
-    })
-  ).throwIfError();
-
-  if (!operation) {
-    throw new Error('Expected the model to return an operation');
-  }
-
   try {
+    await uploadBlobToFileSearchStore(storeName);
+
+    const { operation } = (
+      await ai.generate({
+        model: googleGenAI.model('deep-research-preview-04-2026'),
+        background: true,
+        prompt:
+          'Analyze the differences between the character in the provided document and modern quantum computing principles. Create a chart to visualize the comparison.',
+        config: {
+          visualization: 'AUTO',
+          tools: [
+            { googleSearch: {} },
+            { urlContext: {} },
+            { codeExecution: {} },
+            { fileSearch: { fileSearchStoreNames: [storeName] } },
+          ],
+        },
+      })
+    ).throwIfError();
+
+    if (!operation) {
+      throw new Error('Expected the model to return an operation');
+    }
+
     const response = (
       await operation.wait({ intervalMs: 30_000 })
     ).throwIfError();
