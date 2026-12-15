@@ -288,28 +288,6 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
-  plugins/compat-oai:
-    dependencies:
-      genkit:
-        specifier: workspace:^
-        version: link:../../genkit
-      openai:
-        specifier: ^4.104.0
-        version: 4.104.0(encoding@0.1.13)(ws@8.23.0)(zod@3.25.76)
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 22.20.5
-      rimraf:
-        specifier: 'catalog:'
-        version: 6.1.4
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
-      vitest:
-        specifier: ^4.1.0
-        version: 4.1.11(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(msw@2.14.6(@types/node@22.20.5)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1))
-
   plugins/fastify:
     devDependencies:
       '@types/node':
@@ -508,6 +486,28 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
+  plugins/openai:
+    dependencies:
+      genkit:
+        specifier: workspace:^
+        version: link:../../genkit
+      openai:
+        specifier: ^4.104.0
+        version: 4.104.0(encoding@0.1.13)(ws@8.23.0)(zod@3.25.76)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: ^4.1.0
+        version: 4.1.11(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(msw@2.14.6(@types/node@22.20.5)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1))
+
   plugins/otel:
     dependencies:
       '@opentelemetry/api':
@@ -577,7 +577,7 @@ importers:
         version: 0.97.1(zod@4.6.7)
       '@anthropic-ai/vertex-sdk':
         specifier: ^0.16.1
-        version: 0.16.1(encoding@0.1.13)(zod@4.6.7)
+        version: 0.16.1(zod@4.6.7)
       '@mistralai/mistralai-gcp':
         specifier: ^2.1.0
         version: 2.1.0
@@ -688,7 +688,7 @@ importers:
         version: link:../../plugins/middleware
       '@genkit-ai/openai':
         specifier: workspace:*
-        version: link:../../plugins/compat-oai
+        version: link:../../plugins/openai
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai
@@ -882,7 +882,7 @@ importers:
         version: link:../../plugins/mcp
       '@genkit-ai/openai':
         specifier: workspace:*
-        version: link:../../plugins/compat-oai
+        version: link:../../plugins/openai
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai
@@ -910,7 +910,7 @@ importers:
     dependencies:
       '@genkit-ai/openai':
         specifier: workspace:*
-        version: link:../../plugins/compat-oai
+        version: link:../../plugins/openai
       dotenv:
         specifier: 'catalog:'
         version: 18.0.10
@@ -1050,7 +1050,7 @@ importers:
         version: link:../../plugins/mcp
       '@genkit-ai/openai':
         specifier: workspace:*
-        version: link:../../plugins/compat-oai
+        version: link:../../plugins/openai
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai
@@ -1287,7 +1287,7 @@ importers:
         version: link:../../plugins/google-genai
       '@genkit-ai/openai':
         specifier: workspace:*
-        version: link:../../plugins/compat-oai
+        version: link:../../plugins/openai
       colorette:
         specifier: ^2.0.20
         version: 2.0.20
@@ -12180,7 +12180,7 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@anthropic-ai/vertex-sdk@0.16.1(encoding@0.1.13)(zod@4.6.7)':
+  '@anthropic-ai/vertex-sdk@0.16.1(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.97.1(zod@4.6.7)
       google-auth-library: 9.15.1(encoding@0.1.13)
