@@ -258,7 +258,7 @@ describe('getDevEnvVars', () => {
     );
   });
 
-  it('skips telemetry server resolution and telemetry env vars when telemetry is false', async () => {
+  it('skips telemetry server resolution and blanks GENKIT_TELEMETRY_SERVER when telemetry is false', async () => {
     delete process.env.GENKIT_TELEMETRY_SERVER;
     const startTelemetrySpy = vi
       .spyOn(telemetryServer, 'startTelemetryServer')
@@ -270,7 +270,10 @@ describe('getDevEnvVars', () => {
 
     expect(startTelemetrySpy).not.toHaveBeenCalled();
     expect(telemetryServerUrl).toBeUndefined();
-    expect(envVars).toEqual({ GENKIT_ENV: 'dev' });
+    expect(envVars).toEqual({
+      GENKIT_ENV: 'dev',
+      GENKIT_TELEMETRY_SERVER: '',
+    });
     vi.restoreAllMocks();
   });
 });
@@ -336,64 +339,69 @@ describe('experimentalUseOtel -> suppressRuntimeTelemetry', () => {
       );
     }
   );
+});
 
-  it('startManager skips telemetry server when telemetry is false', async () => {
-    const prevTelemetry = process.env.GENKIT_TELEMETRY_SERVER;
+describe('telemetry: false', () => {
+  let createSpy: MockInstance<typeof RuntimeManager.create>;
+  let startTelemetrySpy: MockInstance<
+    typeof telemetryServer.startTelemetryServer
+  >;
+  let prevTelemetry: string | undefined;
+
+  beforeEach(() => {
+    prevTelemetry = process.env.GENKIT_TELEMETRY_SERVER;
     delete process.env.GENKIT_TELEMETRY_SERVER;
-    const startTelemetrySpy = vi
+    createSpy = vi
+      .spyOn(RuntimeManager, 'create')
+      .mockResolvedValue({} as BaseRuntimeManager);
+    startTelemetrySpy = vi
       .spyOn(telemetryServer, 'startTelemetryServer')
       .mockResolvedValue(undefined);
-
-    try {
-      await startManager({
-        projectRoot: '/root',
-        telemetry: false,
-      });
-
-      expect(startTelemetrySpy).not.toHaveBeenCalled();
-      expect(createSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          telemetryServerUrl: undefined,
-        })
-      );
-    } finally {
-      if (prevTelemetry !== undefined) {
-        process.env.GENKIT_TELEMETRY_SERVER = prevTelemetry;
-      }
-    }
   });
 
-  it('startDevProcessManager skips telemetry server when telemetry is false', async () => {
-    const prevTelemetry = process.env.GENKIT_TELEMETRY_SERVER;
-    delete process.env.GENKIT_TELEMETRY_SERVER;
-    const startTelemetrySpy = vi
-      .spyOn(telemetryServer, 'startTelemetryServer')
-      .mockResolvedValue(undefined);
-
-    try {
-      const { processPromise } = await startDevProcessManager(
-        '/root',
-        'node',
-        ['-e', ''],
-        {
-          envVars: { GENKIT_ENV: 'dev' },
-          telemetry: false,
-          nonInteractive: true,
-        }
-      );
-      await processPromise;
-
-      expect(startTelemetrySpy).not.toHaveBeenCalled();
-      expect(createSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          telemetryServerUrl: undefined,
-        })
-      );
-    } finally {
-      if (prevTelemetry !== undefined) {
-        process.env.GENKIT_TELEMETRY_SERVER = prevTelemetry;
-      }
+  afterEach(() => {
+    if (prevTelemetry === undefined) {
+      delete process.env.GENKIT_TELEMETRY_SERVER;
+    } else {
+      process.env.GENKIT_TELEMETRY_SERVER = prevTelemetry;
     }
+    vi.restoreAllMocks();
+  });
+
+  it('startManager skips telemetry server when telemetry is false', async () => {
+    await startManager({
+      projectRoot: '/root',
+      telemetry: false,
+    });
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        telemetryServerUrl: undefined,
+      })
+    );
+  });
+
+  it('startDevProcessManager skips telemetry server and ignores telemetryServerUrl when telemetry is false', async () => {
+    const { processPromise } = await startDevProcessManager(
+      '/root',
+      'node',
+      ['-e', ''],
+      {
+        envVars: { GENKIT_ENV: 'dev' },
+        telemetryServerUrl: 'http://localhost:4033',
+        telemetry: false,
+        nonInteractive: true,
+      }
+    );
+    await processPromise;
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        telemetryServerUrl: undefined,
+      })
+    );
   });
 });
 

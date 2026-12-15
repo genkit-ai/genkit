@@ -119,8 +119,8 @@ export async function startManager(options: {
   reflectionV2Host?: string;
   telemetryServerUrl?: string;
   /**
-   * Whether to resolve/start a local telemetry server when `telemetryServerUrl`
-   * is not provided. Defaults to `true`.
+   * Whether to resolve/start a local telemetry server and pass it to the
+   * manager. When `false`, `telemetryServerUrl` is ignored. Defaults to `true`.
    */
   telemetry?: boolean;
   /**
@@ -249,6 +249,10 @@ export async function getDevEnvVars(
         envVars.GENKIT_ENABLE_REALTIME_TELEMETRY = 'true';
       }
     }
+  } else {
+    // Blank GENKIT_TELEMETRY_SERVER so the spawned child does not inherit a
+    // shell-exported value from process.env when telemetry is disabled.
+    envVars.GENKIT_TELEMETRY_SERVER = '';
   }
 
   if (experimentalReflectionV2) {
@@ -280,7 +284,10 @@ export async function startDevProcessManager(
       ? {
           envVars: options.envVars,
           reflectionV2Port: options.reflectionV2Port,
-          telemetryServerUrl: options.telemetryServerUrl,
+          telemetryServerUrl:
+            options.telemetry === false
+              ? undefined
+              : options.telemetryServerUrl,
         }
       : await getDevEnvVars(projectRoot, options);
 
