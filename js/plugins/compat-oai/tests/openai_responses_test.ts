@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { genkit, z } from 'genkit';
+import { genkit, z, type Part } from 'genkit';
 import { logger } from 'genkit/logging';
 import type { ModelAction } from 'genkit/model';
 import type { Fetch } from 'openai/core';
@@ -135,6 +135,13 @@ function fakeFetch(
     });
   };
   return { fetch, requests };
+}
+
+/** The parts of a result without their `metadata`. */
+function bareContent(result: { message?: { content: Part[] } }) {
+  return (result.message?.content ?? []).map(
+    ({ metadata: _m, ...part }) => part
+  );
 }
 
 const USER_HI = [{ role: 'user' as const, content: [{ text: 'hi' }] }];
@@ -347,6 +354,7 @@ describe('toOpenAIResponsesRequestBody', () => {
       temperature: 0,
       top_p: 0,
       store: false,
+      include: ['reasoning.encrypted_content'],
     });
   });
 
@@ -389,9 +397,29 @@ describe('toOpenAIResponsesRequestBody', () => {
     ).toBe(true);
   });
 
-  it('sends no include', () => {
-    const body = toOpenAIResponsesRequestBody('o3-pro', { messages: [] });
-    expect(body).not.toHaveProperty('include');
+  it('asks for encrypted reasoning only when store is false', () => {
+    expect(
+      toOpenAIResponsesRequestBody('o3-pro', { messages: [] }).include
+    ).toEqual(['reasoning.encrypted_content']);
+    expect(
+      toOpenAIResponsesRequestBody('o3-pro', {
+        messages: [],
+        config: { store: true },
+      })
+    ).not.toHaveProperty('include');
+  });
+
+  it('merges caller include entries with encrypted reasoning once', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: [],
+      config: {
+        include: ['file_search_call.results', 'reasoning.encrypted_content'],
+      },
+    });
+    expect(body.include).toEqual([
+      'file_search_call.results',
+      'reasoning.encrypted_content',
+    ]);
   });
 
   it('drops config keys with no Responses equivalent', () => {
@@ -409,7 +437,12 @@ describe('toOpenAIResponsesRequestBody', () => {
         transport: 'responses',
       },
     });
-    expect(Object.keys(body).sort()).toEqual(['input', 'model', 'store']);
+    expect(Object.keys(body).sort()).toEqual([
+      'include',
+      'input',
+      'model',
+      'store',
+    ]);
   });
 
   it('warns once, naming the keys it drops', () => {
@@ -456,7 +489,10 @@ describe('toOpenAIResponsesRequestBody', () => {
       config: { topLogProbs: 2, logProbs: true },
     });
     expect(body).toHaveProperty('top_logprobs', 2);
-    expect(body.include).toEqual(['message.output_text.logprobs']);
+    expect(body.include).toEqual([
+      'message.output_text.logprobs',
+      'reasoning.encrypted_content',
+    ]);
     expect(body).not.toHaveProperty('logprobs');
   });
 
@@ -476,6 +512,15 @@ describe('toOpenAIResponsesRequestBody', () => {
       'message.output_text.logprobs',
       'reasoning.encrypted_content',
     ]);
+  });
+
+  it('rejects a caller include that is not an array', () => {
+    expect(() =>
+      toOpenAIResponsesRequestBody('o3-pro', {
+        messages: [],
+        config: { include: 'reasoning.encrypted_content' },
+      })
+    ).toThrow(expect.objectContaining({ status: 'INVALID_ARGUMENT' }));
   });
 
   it('leaves include alone without top_logprobs', () => {
@@ -498,7 +543,6 @@ describe('toOpenAIResponsesRequestBody', () => {
   it.each([
     [{ stream: true }, 'INVALID_ARGUMENT'],
     [{ background: true }, 'INVALID_ARGUMENT'],
-    [{ tools: [{ type: 'web_search' }] }, 'UNIMPLEMENTED'],
   ])('rejects config %j', (config, status) => {
     expect(() =>
       toOpenAIResponsesRequestBody('o3-pro', { messages: [], config })
@@ -620,7 +664,7 @@ describe('fromOpenAIResponse', () => {
       })
     );
     expect(result.finishReason).toBe('stop');
-    expect(result.message?.content).toEqual([
+    expect(bareContent(result)).toEqual([
       { reasoning: 'a' },
       { reasoning: 'b' },
       { text: 'hello' },
@@ -636,21 +680,25 @@ describe('fromOpenAIResponse', () => {
 
   it('parses json output, including truncated json', () => {
     expect(
-      fromOpenAIResponse(textResponse('{"a":1}'), { jsonMode: true }).message
-        ?.content
+      bareContent(
+        fromOpenAIResponse(textResponse('{"a":1}'), { jsonMode: true })
+      )
     ).toEqual([{ data: { a: 1 } }]);
     expect(
-      fromOpenAIResponse(textResponse('{"a":[1,2'), { jsonMode: true }).message
-        ?.content
+      bareContent(
+        fromOpenAIResponse(textResponse('{"a":[1,2'), { jsonMode: true })
+      )
     ).toEqual([{ data: { a: [1, 2] } }]);
   });
 
   it('unwraps a wrapped scalar root', () => {
     expect(
-      fromOpenAIResponse(textResponse('{"value":3}'), {
-        jsonMode: true,
-        unwrapRoot: true,
-      }).message?.content
+      bareContent(
+        fromOpenAIResponse(textResponse('{"value":3}'), {
+          jsonMode: true,
+          unwrapRoot: true,
+        })
+      )
     ).toEqual([{ data: 3 }]);
   });
 
@@ -724,12 +772,13 @@ describe('fromOpenAIResponse', () => {
   });
 
   it.each([
-    'web_search_call',
-    'code_interpreter_call',
-    'image_generation_call',
     'computer_call',
-    'future_call',
-  ])('rejects a %s output item', (type) => {
+    'local_shell_call',
+    'shell_call',
+    'apply_patch_call',
+    'mcp_approval_request',
+    'custom_tool_call',
+  ])('rejects a %s output item, which needs the caller to act', (type) => {
     const item = { id: 'x_1', type } as unknown as OpenAIResponse['output'][0];
     expect(() => fromOpenAIResponse(fakeResponse({ output: [item] }))).toThrow(
       expect.objectContaining({ status: 'UNIMPLEMENTED' })
@@ -786,6 +835,7 @@ describe('openAI plugin with Responses-only models', () => {
       model: 'o3-pro',
       input: [{ role: 'user', content: [{ type: 'input_text', text: 'hi' }] }],
       store: false,
+      include: ['reasoning.encrypted_content'],
     });
   });
 
@@ -1459,17 +1509,15 @@ describe('Responses function tools', () => {
   });
 
   it('maps a function_call item to a tool request', () => {
-    expect(fromOpenAIResponse(functionCallResponse()).message?.content).toEqual(
-      [
-        {
-          toolRequest: {
-            name: 'getWeather',
-            ref: 'call_1',
-            input: { city: 'Paris' },
-          },
+    expect(bareContent(fromOpenAIResponse(functionCallResponse()))).toEqual([
+      {
+        toolRequest: {
+          name: 'getWeather',
+          ref: 'call_1',
+          input: { city: 'Paris' },
         },
-      ]
-    );
+      },
+    ]);
   });
 
   /** A Response cut by the token cap inside a function call. */
@@ -1575,8 +1623,10 @@ describe('Responses function tools', () => {
         content: [{ type: 'input_text', text: 'Weather in Paris?' }],
       },
       {
+        id: 'fc_1',
         type: 'function_call',
         call_id: 'call_1',
+        status: 'completed',
         name: 'getWeather',
         arguments: '{"city":"Paris"}',
       },

@@ -81,6 +81,11 @@ import {
   WhisperConfigSchema,
 } from './whisper.js';
 
+export type {
+  OpenAIMessageMetadata,
+  OpenAIPartMetadata,
+} from '../responses-items.js';
+
 export type OpenAIPluginOptions = Omit<
   PluginOptions,
   'name' | 'tokenCapField' | 'baseURL'
