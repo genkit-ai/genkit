@@ -376,6 +376,10 @@ func (o *OpenAI) Init(ctx context.Context) ([]action.Any, error) {
 	for model := range supportedModels {
 		actions = append(actions, o.newModel(model, o.modelOptions(model)))
 	}
+	// Elsewhere a gateway may serve them over Chat Completions.
+	for _, model := range servedResponsesOnlyModels {
+		actions = append(actions, o.resolveModel(model))
+	}
 
 	// define default embedders
 	for name := range supportedEmbeddingModels {
@@ -469,27 +473,45 @@ func NewEmbedderRef(id string, config *TextEmbeddingConfig) genkit.EmbedderRef {
 // described by the SDK config schema and the capabilities the plugin resolves
 // for each ID, a caller's [OpenAI.Models] entry included. OpenAI's endpoint
 // also reports image, speech (TTS), transcription, realtime, embedding,
-// moderation, legacy completions and Responses-only models, which Chat
-// Completions cannot serve; those are left out (see [isChatModel]). IDs
+// moderation and legacy completions models, which neither API the plugin
+// speaks serves; those are left out (see [isChatModel]). Responses-only models
+// are listed on any host: over the Responses API on OpenAI's own host, and
+// over Chat Completions elsewhere, where a gateway may serve them. IDs
 // outside OpenAI's naming, as a proxy or self-hosted server behind a custom
 // base URL may report, are listed, except IDs named after OpenAI's legacy
 // completion models, such as davinci-coder-7b or curie:7b, which are left out
 // on any host. If the endpoint cannot be listed, the error is logged and
 // nothing is listed.
 func (o *OpenAI) ListActions(ctx context.Context) ([]action.Desc, error) {
-	actions, err := compat_oai.ListModelActions(ctx, &o.openAICompatible, o.modelOptions)
+	actions, err := compat_oai.ListActionsFunc(ctx, &o.openAICompatible, func(id string) action.Desc {
+		return o.resolveModel(id).Desc()
+	})
 	if err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(actions, func(a action.Desc) bool {
-		return !isChatModel(strings.TrimPrefix(a.Name, provider+"/"))
+		id := strings.TrimPrefix(a.Name, provider+"/")
+		return !isResponsesOnlyModel(id) && !isChatModel(id)
 	}), nil
 }
 
 // ResolveAction dynamically builds a model the OpenAI endpoint exposes,
 // described the same way [OpenAI.ListActions] describes it.
 func (o *OpenAI) ResolveAction(atype action.Type, id string) action.Any {
-	return compat_oai.ResolveModelAction(&o.openAICompatible, atype, id, o.modelOptions)
+	if atype != action.TypeModel {
+		return nil
+	}
+	return o.resolveModel(id)
+}
+
+// resolveModel builds the model id names: over the Responses API for a
+// Responses-only model on OpenAI's own host, and over Chat Completions for
+// every other.
+func (o *OpenAI) resolveModel(id string) *genkit.Model {
+	if o.servesResponses(id) {
+		return o.newResponsesModel(id)
+	}
+	return o.newModel(id, o.modelOptions(id))
 }
 
 // nonChatPrefixes start the IDs of OpenAI's models that are not chat models
@@ -520,13 +542,6 @@ var nonChatMarkers = map[string]bool{
 	"daybreak":   true,
 }
 
-// responsesOnlyModels are single Responses-only IDs whose family is otherwise
-// served by Chat Completions: gpt-6-cyber takes Chat Completions, gpt-5.6-cyber
-// does not.
-var responsesOnlyModels = map[string]bool{
-	"gpt-5.6-cyber": true,
-}
-
 // isChatModel reports whether an ID from the models list names a model Chat
 // Completions serves. The filter only denies: it drops OpenAI's non-chat
 // models and passes every other ID, so a proxy or self-hosted server behind a
@@ -542,7 +557,9 @@ func isChatModel(id string) bool {
 			return false
 		}
 	}
-	if responsesOnlyModels[id] || legacyCompletionID.MatchString(id) {
+	// A Responses-only model can be in a family Chat Completions otherwise
+	// serves: gpt-6-cyber takes Chat Completions, gpt-5.6-cyber does not.
+	if isResponsesOnlyModel(id) || legacyCompletionID.MatchString(id) {
 		return false
 	}
 	if !strings.HasPrefix(id, "gpt-") && !strings.HasPrefix(id, "chatgpt-") && !isOSeries(id) {

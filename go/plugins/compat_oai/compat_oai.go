@@ -23,8 +23,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"genkit.dev/genkit/v2/schema"
@@ -261,6 +263,10 @@ type OpenAICompatible struct {
 	// model on every reflection poll is wasteful. A plugin instance lists
 	// through one config type, so the cache never mixes schemas.
 	descs sync.Map
+
+	// baseURL is the URL the client sends requests under, as Init resolved
+	// it from the options; nil if it could not be resolved.
+	baseURL *url.URL
 }
 
 // Init implements genkit.Plugin.
@@ -293,9 +299,51 @@ func (o *OpenAICompatible) Init(ctx context.Context) ([]action.Any, error) {
 	// client aborts RequestConfig construction before any middleware or I/O runs.
 	_ = client.Execute(ctx, http.MethodGet, "", nil, nil, option.WithHTTPClient(nil))
 	o.client = &client
+	o.baseURL = resolveBaseURL(ctx, o.Opts)
 	o.initted = true
 
 	return nil, nil
+}
+
+// errBaseURLProbe ends the request [resolveBaseURL] sends to read its URL.
+var errBaseURLProbe = errors.New("base URL probe")
+
+// resolveBaseURL is the URL a client built from opts sends requests under.
+// The options are opaque, and the base URL may come from any of them or from
+// the environment, so it is read off a request that a middleware placed ahead
+// of every other one stops before any I/O; no middleware in opts sees it.
+func resolveBaseURL(ctx context.Context, opts []option.RequestOption) *url.URL {
+	var base *url.URL
+	probe := option.WithMiddleware(func(r *http.Request, _ option.MiddlewareNext) (*http.Response, error) {
+		base = r.URL
+		return nil, errBaseURLProbe
+	})
+	client := openai.NewClient(append([]option.RequestOption{probe}, opts...)...)
+	_ = client.Execute(ctx, http.MethodGet, "", nil, nil, option.WithMaxRetries(0))
+	return base
+}
+
+// onOpenAIHost reports whether the plugin sends requests to OpenAI's own API:
+// api.openai.com or a regional *.api.openai.com host, over HTTPS on the
+// default port, named or not. A gateway or proxy in between may not serve everything
+// OpenAI does, such as the Responses API. It reads the base URL the options
+// configure, so a middleware or HTTP client in Opts that sends requests
+// elsewhere is not seen. It panics before Init.
+func (o *OpenAICompatible) onOpenAIHost() bool {
+	o.checkInitted()
+	return isOpenAIHost(o.baseURL)
+}
+
+// isOpenAIHost reports whether u points at OpenAI's own API host.
+func isOpenAIHost(u *url.URL) bool {
+	if u == nil || u.Scheme != "https" {
+		return false
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "api.openai.com" || strings.HasSuffix(host, ".api.openai.com")
 }
 
 // clearInheritedOpenAIIdentity returns the options that undo the OpenAI
@@ -719,6 +767,15 @@ func ModelOptionsFor(provider, id string, curated map[string]genkit.ModelOptions
 		return opts.Overlay(override)
 	}
 	return opts
+}
+
+// ListActionsFunc is [ListModelActions] for a plugin that describes models
+// itself, such as one that serves some models over another API: it lists the
+// models the endpoint reports, each described by desc. Descriptors are cached
+// per ID, so desc runs once for each and must describe an ID the same way
+// every time.
+func ListActionsFunc(ctx context.Context, o *OpenAICompatible, desc func(id string) action.Desc) ([]action.Desc, error) {
+	return listActions(ctx, o, desc)
 }
 
 // ListModelActions lists the models the provider's API reports, each described

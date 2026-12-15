@@ -18,6 +18,8 @@
 // that are not part of its public API.
 package hooks
 
+import "genkit.dev/genkit/v2"
+
 // SetObjectSchemaRoot records that a provider's json_schema response format
 // accepts only an object at the schema root, as OpenAI's does. A JSON output
 // schema with any other root is then sent wrapped in an object, and the reply
@@ -25,3 +27,16 @@ package hooks
 // installs the function when it is loaded, so it is set wherever the type
 // can be used.
 var SetObjectSchemaRoot func(o any)
+
+// OnOpenAIHost reports whether a *compat_oai.OpenAICompatible sends requests
+// to OpenAI's own API: api.openai.com or a regional *.api.openai.com host,
+// over HTTPS on the default port. It panics before Init.
+var OnOpenAIHost func(o any) bool
+
+// NewResponsesModel creates an unregistered model served over OpenAI's
+// Responses API for a *compat_oai.OpenAICompatible.
+var NewResponsesModel func(o any, id string, opts genkit.ModelOptions) *genkit.Model
+
+// ResponsesSupports returns what a model served over the Responses API
+// supports. Each call returns a fresh value.
+var ResponsesSupports func() genkit.ModelSupports

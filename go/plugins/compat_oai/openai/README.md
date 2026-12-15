@@ -88,8 +88,8 @@ models (`gpt-5`, `gpt-5.1`, `gpt-5.2`, `o3`) take tools at any effort.
 The catalog is not a ceiling: any model ID the API serves resolves on demand,
 and the chat models the endpoint reports are listed dynamically. The listing
 leaves out the image, speech (TTS), transcription, realtime, embedding,
-moderation, legacy completions, and Responses-only models OpenAI's endpoint
-also reports. An ID the listing leaves out still resolves by name, and a
+moderation, and legacy completions models OpenAI's endpoint also reports. An
+ID the listing leaves out still resolves by name, and a
 `Models` entry does not bring it back into the listing. IDs that don't follow
 OpenAI's naming, as a proxy or self-hosted server behind a custom base URL may
 report, are listed, except IDs named after OpenAI's legacy completion models,
@@ -109,9 +109,42 @@ plugin := &oai.OpenAI{Models: map[string]genkit.ModelOptions{
 The current model list and capabilities are at
 https://developers.openai.com/api/docs/models.
 
-Models served only by the Responses API (the `-pro` variants) are not part of
-this plugin, which speaks the Chat Completions API; naming one still resolves
-it and fails at request time.
+### Responses-only models
+
+OpenAI serves some models only over the Responses API (`/v1/responses`): the
+codex models, the `-pro` models, `codex-mini-latest` and `gpt-5.6-cyber`. The
+plugin serves these over the Responses API, and every other model over Chat
+Completions. `gpt-5.2-pro`, `gpt-5.4-pro`, `gpt-5.5-pro` and `gpt-5.3-codex`
+register at `Init`; the others, and dated snapshots such as
+`o3-pro-2025-06-10`, resolve by name.
+
+```go
+import "github.com/openai/openai-go/responses"
+
+response, err := g.Generate(ctx,
+    genkit.WithModel(oai.ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{
+        MaxOutputTokens: openai.Int(2048),
+    })),
+    genkit.WithPrompt("Write a function that reverses a string."),
+)
+```
+
+Their config is the SDK's `responses.ResponseNewParams`. `Store` defaults to
+`false`, and `Model` pins a dated snapshot. Leading system messages become the
+request's `instructions`, followed by any `Instructions` the config sets. The
+fields Genkit builds from the request (`input`, `tools`, `tool_choice`, and the
+`text` format) are rejected, as are `background` and, for now,
+`previous_response_id`. The Responses API takes no audio or video. Besides
+images and PDFs it reads text, code, CSV, Word, Excel and PowerPoint files,
+which must be inline as `data:` URLs.
+
+This happens only on OpenAI's own host: `api.openai.com` or a regional
+`*.api.openai.com` host, over HTTPS on the default port. A gateway or proxy may
+not serve `/v1/responses`, so behind a custom base URL these models are served
+over Chat Completions, which a gateway may serve them on.
+
+Tools and streamed output are not available on these models yet; a streaming
+request gets the whole reply as one chunk.
 
 ## Config
 
