@@ -112,7 +112,9 @@ export const agentRun = addActionRunOptions(
                 content: [{ text: options.prompt }],
               },
             }
-          : undefined;
+          : actualData === undefined
+            ? {}
+            : undefined;
 
       await executeActionRun(
         resolveActionKey(name, 'agent'),

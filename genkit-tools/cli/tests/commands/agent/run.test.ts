@@ -263,4 +263,29 @@ describe('agent run command', () => {
       expect.any(Function)
     );
   });
+
+  it('defaults input to an empty object when neither --prompt nor [data] is given', async () => {
+    mockManager.runAction.mockResolvedValue({
+      result: { finishReason: 'stop' },
+    });
+
+    await agentRun.parseAsync([
+      'node',
+      'run',
+      'supportAgent',
+      '--session-id',
+      'sess_1',
+    ]);
+
+    expect(mockManager.runAction).toHaveBeenCalledWith(
+      {
+        key: '/agent/supportAgent',
+        input: {},
+        init: { sessionId: 'sess_1' },
+        context: undefined,
+      },
+      undefined,
+      expect.any(Function)
+    );
+  });
 });

@@ -34,7 +34,7 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
 - `agent list [flags] [-- <command...>]`, `agent view [flags] <name> [-- <command...>]`, `agent run [flags] <name> [data] [-- <command...>]`
 
-  list, inspect, and run registered Genkit agents (supports `--prompt`, `--session-id`, and `--snapshot-id`)
+  list, inspect, and run registered Genkit agents (supports `--prompt`, `--session-id`, `--snapshot-id`, and `--state`)
 
 - `flow list [flags] [-- <command...>]`, `flow view [flags] <name> [-- <command...>]`, `flow run [flags] <flowName> [data] [-- <command...>]`
 
