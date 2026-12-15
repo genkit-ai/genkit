@@ -19,6 +19,7 @@ import { findProjectRoot } from '@genkit-ai/tools-common/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flowList } from '../../../src/commands/flow/list.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
+import { formatTable } from '../../../src/utils/output-format.js';
 import * as output from '../../../src/utils/output.js';
 import { makeAction } from '../../fixtures/actions.js';
 
@@ -79,10 +80,12 @@ describe('flow list command', () => {
 
     await flowList.parseAsync(['node', 'list']);
 
-    const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(tableOutput).toContain('summarize');
-    expect(tableOutput).toContain('Summarizes articles');
-    expect(tableOutput).not.toContain('getWeather');
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      formatTable(
+        ['NAME', 'DESCRIPTION'],
+        [['summarize', 'Summarizes articles']]
+      )
+    );
     expect(output.writeStderr).toHaveBeenCalledWith(
       expect.stringContaining('genkit flow view <name>')
     );

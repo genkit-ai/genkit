@@ -18,6 +18,7 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flowView } from '../../../src/commands/flow/view.js';
+import { formatActionDetail } from '../../../src/utils/action-cli.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
 import { makeAction } from '../../fixtures/actions.js';
@@ -82,11 +83,16 @@ describe('flow view command', () => {
 
     await flowView.parseAsync(['node', 'view', 'myFlow']);
 
-    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(rendered).toContain('/flow/myFlow');
-    expect(rendered).toContain('Demo flow');
-    expect(rendered).toContain('Input Schema:');
-    expect(rendered).toContain('Output Schema:');
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      formatActionDetail({
+        key: '/flow/myFlow',
+        type: 'flow',
+        name: 'myFlow',
+        description: 'Demo flow',
+        inputSchema: { type: 'string' },
+        outputSchema: { type: 'object' },
+      })
+    );
   });
 
   it('supports --json --fields and full /flow/ key input', async () => {
