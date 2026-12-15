@@ -162,8 +162,7 @@ function gptModelInfo(spec: GptModelSpec): ModelInfo {
     supports: {
       ...spec.supports,
       tools: spec.tools !== 'never',
-      // The request body carries no `tool_choice`.
-      toolChoice: false,
+      toolChoice: spec.tools !== 'never',
     },
     ...(spec.shutdownDate ? { stage: 'deprecated' as const } : {}),
   };

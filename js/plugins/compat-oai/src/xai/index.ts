@@ -41,7 +41,10 @@ import {
   xaiModelRef,
 } from './grok.js';
 
-export type XAIPluginOptions = Omit<PluginOptions, 'name' | 'baseURL'>;
+export type XAIPluginOptions = Omit<
+  PluginOptions,
+  'name' | 'tokenCapField' | 'baseURL'
+>;
 
 function createResolver(pluginOptions: PluginOptions) {
   return async (client: OpenAI, actionType: ActionType, actionName: string) => {
@@ -98,7 +101,11 @@ export function xAIPlugin(options?: XAIPluginOptions): GenkitPluginInstance {
         'Please pass in the API key or set the XAI_API_KEY environment variable.',
     });
   }
-  const pluginOptions = { name: 'xai', ...options };
+  const pluginOptions = {
+    name: 'xai',
+    ...options,
+    tokenCapField: 'max_completion_tokens' as const,
+  };
   return openAICompatible({
     name: 'xai',
     baseURL: 'https://api.x.ai/v1',

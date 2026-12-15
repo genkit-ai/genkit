@@ -53,7 +53,10 @@ const MISTRAL_BASE_URL = 'https://api.mistral.ai/v1';
  * Options for the Mistral plugin. `baseURL` defaults to
  * `https://api.mistral.ai/v1`; set it to go through a proxy.
  */
-export type MistralPluginOptions = Omit<PluginOptions, 'name'>;
+export type MistralPluginOptions = Omit<
+  PluginOptions,
+  'name' | 'tokenCapField'
+>;
 
 function defineMistralModel(
   client: OpenAI,

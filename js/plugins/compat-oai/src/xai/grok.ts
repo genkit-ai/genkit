@@ -29,6 +29,7 @@ const XAI_LANGUGAGE_MODEL_INFO: ModelInfo = {
   supports: {
     multiturn: true,
     tools: true,
+    toolChoice: true,
     media: false,
     systemRole: true,
     output: ['text', 'json'],
@@ -85,6 +86,7 @@ export const SUPPORTED_LANGUAGE_MODELS = {
       supports: {
         multiturn: false,
         tools: true,
+        toolChoice: true,
         media: true,
         systemRole: false,
         output: ['text', 'json'],

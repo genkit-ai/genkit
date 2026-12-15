@@ -187,6 +187,26 @@ const result = await ai.generate({
 console.log(result.text);
 ```
 
+### Request and response mapping
+
+- `maxOutputTokens` is sent as `max_completion_tokens` by the `openAI` and
+  `xAI` plugins and as `max_tokens` by the `deepSeek` plugin. DeepSeek's
+  `maxTokens` wins over it. `openAICompatible` sends it only when
+  `tokenCapField` is set in the plugin options: `max_tokens`, or
+  `max_completion_tokens` for OpenAI or Azure OpenAI reasoning models.
+  Without `tokenCapField`, it logs a warning and drops `maxOutputTokens`.
+- `toolChoice` is sent as `tool_choice` when the request has tools.
+  `required` applies to the first turn only: after a tool response it is sent
+  as `auto`, so the tool loop can end.
+- `openAI` and `openAICompatible` forward raw `max_tokens`,
+  `max_completion_tokens` and `tool_choice` keys in `config`. `toolChoice`
+  wins over a raw `tool_choice`. `maxOutputTokens` wins over a raw token cap
+  key only when `tokenCapField` is set, as it is for `openAI`. `xAI`,
+  `deepSeek` and `mistral` drop these raw keys.
+- A refusal ends the response with `finishReason: 'blocked'` and the refusal
+  text in `finishMessage`. `ai.generate` returns this response with `error`
+  set. Call `.throwIfError()` on it to throw a `GenerationBlockedError`.
+
 ### Mistral
 
 The `mistral` plugin uses Mistral's OpenAI-compatible API at
@@ -229,6 +249,7 @@ Mistral's own field names:
 - `temperature` (0 to 1.5), `topP` (above 0, at most 1) and `seed` (0 or
   more) are checked against Mistral's ranges before the request goes out.
 - `toolChoice` (`auto`, `required` or `none`) is sent as `tool_choice`.
+  After a tool response, `required` is sent as `auto`.
 - These Mistral-only fields are passed through as they are, under Mistral's
   names: `safe_prompt`, `parallel_tool_calls`, `min_tokens`, `prompt_mode`,
   `repetition_penalty`, `prediction`, `guardrails`, `prompt_cache_key`,

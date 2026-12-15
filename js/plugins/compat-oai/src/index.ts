@@ -67,6 +67,12 @@ export interface PluginOptions extends Partial<Omit<ClientOptions, 'apiKey'>> {
     actionName: string
   ) => Promise<ResolvableAction | undefined> | ResolvableAction | undefined;
   listActions?: (client: OpenAI) => Promise<ActionMetadata[]>;
+  /**
+   * The request field that carries `maxOutputTokens` on chat models. Unset,
+   * `maxOutputTokens` is not sent and a warning is logged. Set `max_completion_tokens` for OpenAI or
+   * Azure OpenAI reasoning models, which reject `max_tokens`.
+   */
+  tokenCapField?: 'max_tokens' | 'max_completion_tokens';
 }
 
 /**

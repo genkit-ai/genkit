@@ -36,7 +36,10 @@ import {
   SUPPORTED_DEEPSEEK_MODELS,
 } from './deepseek.js';
 
-export type DeepSeekPluginOptions = Omit<PluginOptions, 'name' | 'baseURL'>;
+export type DeepSeekPluginOptions = Omit<
+  PluginOptions,
+  'name' | 'tokenCapField' | 'baseURL'
+>;
 
 function createResolver(pluginOptions: PluginOptions) {
   return async (client: OpenAI, actionType: ActionType, actionName: string) => {
@@ -88,7 +91,11 @@ export function deepSeekPlugin(
         'Please pass in the API key or set the DEEPSEEK_API_KEY environment variable.',
     });
   }
-  const pluginOptions = { name: 'deepseek', ...options };
+  const pluginOptions = {
+    name: 'deepseek',
+    ...options,
+    tokenCapField: 'max_tokens' as const,
+  };
   return openAICompatible({
     name: 'deepseek',
     baseURL: 'https://api.deepseek.com',
