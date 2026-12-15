@@ -593,7 +593,7 @@ Choose the backend based on your project's scale, infrastructure, and feature re
 - **Unified `googleGenAI()` plugin:** Replace `googleAI()` with `googleGenAI()` and `vertexAI()` with `googleGenAI({ enterprise: true })` (models move from `googleai/...` and `vertexai/...` to `googlegenai/...`, also in `.prompt` files). `googleAI()` and `vertexAI()` remain available as deprecated aliases and log a deprecation warning once per process.
 - **Backend checks:** `googleGenAI()` checks that what you use exists on the selected backend:
   - Plugin options for the other backend throw `INVALID_ARGUMENT` when the plugin is created: `baseUrl` and `customHeaders` are only for the Gemini Developer API; `projectId`, `location` and `googleAuth` need `enterprise: true`. `apiKey` works on both.
-  - Models that only exist on the other backend fail with `NOT_FOUND` when used: Imagen, Veo and `lyria-002` need `enterprise: true`; Gemma, Antigravity and transcribe models need the Gemini Developer API.
+  - Models and embedders that only exist on the other backend fail with `NOT_FOUND` when used: Imagen, Veo, `lyria-002` and platform-only embedders (such as `text-embedding-005` and `multimodalembedding@001`) need `enterprise: true`; Gemma, Antigravity and transcribe models need the Gemini Developer API.
   - Config fields for the other backend (for example `location` or `vertexRetrieval` on the Gemini Developer API, `baseUrl` on the Gemini Enterprise Agent Platform) fail with `INVALID_ARGUMENT` before the request is sent.
 
   The deprecated `googleAI()` and `vertexAI()` plugins don't make these checks. To pick the backend from the environment, set `GOOGLE_GENAI_USE_ENTERPRISE=true`; `GOOGLE_GENAI_USE_VERTEXAI` isn't read.
