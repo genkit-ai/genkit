@@ -89,7 +89,7 @@ describe('model-metadata', () => {
         output: ['text', 'json'],
         emptyList: [],
       })
-    ).toBe('multiturn, tools, constrained:all, output(text,json)');
+    ).toBe('multiturn,tools,constrained=all,output=text,output=json');
   });
 
   it('returns an empty string when capabilities are undefined', () => {

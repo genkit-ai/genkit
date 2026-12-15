@@ -68,8 +68,9 @@ export function extractModelMetadata(action: Action): ExtractedModelMetadata {
 }
 
 /**
- * Formats a model's `supports` capability map into a concise comma-separated
- * summary for table and detail views.
+ * Formats a model's `supports` capability map into a flat, whitespace-free,
+ * comma-separated list (`flag` / `key=value`, expanding arrays to repeated
+ * `key=item` tokens) so `CAPABILITIES` stays a single shell-parseable field.
  */
 export function formatModelCapabilities(
   supports?: Record<string, unknown>
@@ -81,15 +82,20 @@ export function formatModelCapabilities(
   for (const [key, value] of Object.entries(supports)) {
     if (value === true) {
       tokens.push(key);
-    } else if (Array.isArray(value) && value.length > 0) {
-      tokens.push(`${key}(${value.map(String).join(',')})`);
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        const str = String(item);
+        if (str.length > 0) {
+          tokens.push(`${key}=${str}`);
+        }
+      }
     } else if (
       typeof value === 'string' &&
       value.length > 0 &&
       value !== 'none'
     ) {
-      tokens.push(`${key}:${value}`);
+      tokens.push(`${key}=${value}`);
     }
   }
-  return tokens.join(', ');
+  return tokens.join(',');
 }

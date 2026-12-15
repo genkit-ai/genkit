@@ -93,7 +93,7 @@ describe('model view command', () => {
     expect(rendered).toContain('Gemini 4 Hydrogen');
     expect(rendered).toContain('stable');
     expect(rendered).toContain('gemini-4-hydrogen-001');
-    expect(rendered).toContain('multiturn, tools');
+    expect(rendered).toContain('multiturn,tools');
     expect(rendered).toContain('Config Schema:');
     expect(rendered).toContain('temperature');
     expect(rendered).not.toContain('Metadata:');
