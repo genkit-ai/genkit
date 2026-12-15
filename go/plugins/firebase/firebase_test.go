@@ -11,23 +11,22 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
 
 package firebase
 
 import (
 	"context"
-	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	firebasev4 "firebase.google.com/go/v4"
 	"genkit.dev/genkit/v2"
 	"google.golang.org/api/option"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
+	"google.golang.org/api/transport"
 )
 
 func TestInit(t *testing.T) {
@@ -35,7 +34,10 @@ func TestInit(t *testing.T) {
 
 	ctx := context.Background()
 
-	firebaseApp, _ := firebasev4.NewApp(ctx, nil)
+	firebaseApp, err := firebasev4.NewApp(ctx, nil)
+	if err != nil {
+		t.Fatalf("firebasev4.NewApp: %v", err)
+	}
 
 	tests := []struct {
 		name      string
@@ -60,56 +62,36 @@ func TestInit(t *testing.T) {
 				ProjectId: tt.projectId,
 				App:       tt.app,
 			}
-			f.Init(ctx)
+			if _, err := f.Init(ctx); err != nil {
+				t.Fatalf("Init() error = %v", err)
+			}
 		})
 	}
 }
 
 func TestDefaultAppOptionsSetUserAgent(t *testing.T) {
-	// With the emulator, Firestore dials its own connection and ignores the
-	// user agent option.
-	t.Setenv("FIRESTORE_EMULATOR_HOST", "")
+	t.Parallel()
 
-	// A local gRPC server that records request metadata and fails the call.
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mdc := make(chan metadata.MD, 1)
-	srv := grpc.NewServer(grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
-		md, _ := metadata.FromIncomingContext(stream.Context())
-		select {
-		case mdc <- md:
-		default:
-		}
-		return status.Error(codes.PermissionDenied, "recorded by test")
+	var gotUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusOK)
 	}))
-	go srv.Serve(lis)
-	t.Cleanup(srv.Stop)
+	t.Cleanup(srv.Close)
 
-	ctx := context.Background()
-	opts := append(defaultAppOptions(),
-		option.WithEndpoint(lis.Addr().String()),
-		option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
-	)
-	app, err := firebasev4.NewApp(ctx, &firebasev4.Config{ProjectID: "test-project"}, opts...)
+	opts := append(defaultAppOptions(), option.WithoutAuthentication())
+	client, _, err := transport.NewHTTPClient(context.Background(), opts...)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("transport.NewHTTPClient: %v", err)
 	}
-	client, err := app.Firestore(ctx)
+	resp, err := client.Get(srv.URL)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("client.Get: %v", err)
 	}
-	t.Cleanup(func() { client.Close() })
+	resp.Body.Close()
 
-	if _, err := client.Collection("c").Doc("d").Get(ctx); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("Get() error = %v, want PermissionDenied from the test server", err)
-	}
-	md := <-mdc
-	// gRPC appends its own token, e.g. "genkit-go/1.2.3 grpc-go/1.73.0".
-	want := "genkit-go/" + genkit.Version() + " "
-	if ua := md.Get("user-agent"); len(ua) != 1 || !strings.HasPrefix(ua[0], want) {
-		t.Errorf("user-agent = %q, want prefix %q", ua, want)
+	want := "genkit-go/" + genkit.Version()
+	if !strings.Contains(gotUA, want) {
+		t.Errorf("User-Agent = %q, want substring %q", gotUA, want)
 	}
 }

@@ -3,10 +3,12 @@ module genkit.dev/genkit/samples
 go 1.27.0
 
 require (
+	cloud.google.com/go/firestore v1.21.0
 	genkit.dev/genkit/plugins/a2ui v0.0.0-00010101000000-000000000000
 	genkit.dev/genkit/plugins/anthropic v0.0.0-00010101000000-000000000000
 	genkit.dev/genkit/plugins/compat_oai v0.0.0-00010101000000-000000000000
 	genkit.dev/genkit/plugins/firebase v0.0.0-00010101000000-000000000000
+	genkit.dev/genkit/plugins/googlecloud/firestore v0.0.0-00010101000000-000000000000
 	genkit.dev/genkit/plugins/googlegenai v0.0.0-00010101000000-000000000000
 	genkit.dev/genkit/plugins/mcp v0.0.0-00010101000000-000000000000
 	genkit.dev/genkit/plugins/ollama v0.0.0-00010101000000-000000000000
@@ -35,7 +37,6 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
 	cloud.google.com/go/cloudsqlconn v1.17.2 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
-	cloud.google.com/go/firestore v1.21.0 // indirect
 	cloud.google.com/go/iam v1.5.3 // indirect
 	cloud.google.com/go/logging v1.13.1 // indirect
 	cloud.google.com/go/longrunning v0.8.0 // indirect
@@ -148,6 +149,8 @@ replace genkit.dev/genkit/plugins/compat_oai => ../plugins/compat_oai
 replace genkit.dev/genkit/plugins/firebase => ../plugins/firebase
 
 replace genkit.dev/genkit/plugins/googlecloud => ../plugins/googlecloud
+
+replace genkit.dev/genkit/plugins/googlecloud/firestore => ../plugins/googlecloud/firestore
 
 replace genkit.dev/genkit/plugins/googlegenai => ../plugins/googlegenai
 

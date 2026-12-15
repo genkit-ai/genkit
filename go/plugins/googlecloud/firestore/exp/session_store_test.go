@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package firebasex
+package firestorex
 
 import (
 	"context"
@@ -25,8 +25,6 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"genkit.dev/genkit/plugins/firebase"
-	"genkit.dev/genkit/v2"
 	genkitx "genkit.dev/genkit/v2/exp"
 	"genkit.dev/genkit/v2/exp/sessionstoretest"
 	"github.com/google/uuid"
@@ -58,16 +56,13 @@ func newEmulatorClient(t *testing.T) *firestore.Client {
 // newEmulatorStore creates a store backed by the Firestore emulator, isolated to
 // a unique collection per call. Pass options (e.g. a small shard size or
 // checkpoint interval) to exercise the sharding and checkpoint paths.
-func newEmulatorStore(t *testing.T, opts ...SessionStoreOption) *FirestoreSessionStore[testState] {
+func newEmulatorStore(t *testing.T, opts ...SessionStoreOption) *SessionStore[testState] {
 	t.Helper()
 	client := newEmulatorClient(t)
-	// Tests build directly from a client (the unexported builder) so the store
-	// logic runs against the emulator without standing up the Firebase plugin; the
-	// public genkit-based constructor is covered separately.
 	all := append([]SessionStoreOption{WithCollection("sessions-" + uuid.NewString())}, opts...)
-	store, err := newFirestoreSessionStore[testState](client, all...)
+	store, err := NewSessionStore[testState](client, all...)
 	if err != nil {
-		t.Fatalf("newFirestoreSessionStore: %v", err)
+		t.Fatalf("NewSessionStore: %v", err)
 	}
 	return store
 }
@@ -79,17 +74,17 @@ func tenantFromContext(ctx context.Context) string {
 	return tenant
 }
 
-func TestFirestoreSessionStore(t *testing.T) {
+func TestSessionStore(t *testing.T) {
 	sessionstoretest.Run(t, func(t *testing.T) genkitx.SessionStore[testState] {
 		return newEmulatorStore(t)
 	}, &sessionstoretest.Options[testState]{
 		// A store on its own client over the same collection stands in for
 		// another process.
 		Reopen: func(t *testing.T, store genkitx.SessionStore[testState]) genkitx.SessionStore[testState] {
-			reopened, err := newFirestoreSessionStore[testState](newEmulatorClient(t),
-				WithCollection(store.(*FirestoreSessionStore[testState]).collection))
+			reopened, err := NewSessionStore[testState](newEmulatorClient(t),
+				WithCollection(store.(*SessionStore[testState]).collection))
 			if err != nil {
-				t.Fatalf("newFirestoreSessionStore: %v", err)
+				t.Fatalf("NewSessionStore: %v", err)
 			}
 			return reopened
 		},
@@ -102,10 +97,10 @@ func TestFirestoreSessionStore(t *testing.T) {
 	})
 }
 
-// TestFirestoreSessionStore_FrequentCheckpoints runs the suite with a checkpoint
+// TestSessionStore_FrequentCheckpoints runs the suite with a checkpoint
 // every three turns, so its chains cross many checkpoint boundaries and every
 // kind of write lands on both sides of one.
-func TestFirestoreSessionStore_FrequentCheckpoints(t *testing.T) {
+func TestSessionStore_FrequentCheckpoints(t *testing.T) {
 	sessionstoretest.Run(t, func(t *testing.T) genkitx.SessionStore[testState] {
 		return newEmulatorStore(t, WithCheckpointInterval(3))
 	}, nil)
@@ -113,7 +108,7 @@ func TestFirestoreSessionStore_FrequentCheckpoints(t *testing.T) {
 
 // saveRow saves a fresh row with caller-managed timestamps stamped now, the way
 // the runtime does.
-func saveRow(t *testing.T, store *FirestoreSessionStore[testState], id, sessionID, parentID string, status genkitx.SnapshotStatus, counter int) *genkitx.SessionSnapshot[testState] {
+func saveRow(t *testing.T, store *SessionStore[testState], id, sessionID, parentID string, status genkitx.SnapshotStatus, counter int) *genkitx.SessionSnapshot[testState] {
 	t.Helper()
 	now := time.Now()
 	saved, err := store.SaveSnapshot(context.Background(), id,
@@ -139,43 +134,19 @@ func tick() { time.Sleep(2 * time.Millisecond) }
 
 // --- Pure unit tests (no emulator) ---
 
-func TestNewFirestoreSessionStoreNilClient(t *testing.T) {
-	if _, err := newFirestoreSessionStore[testState](nil); err == nil {
+func TestNewSessionStoreNilClient(t *testing.T) {
+	if _, err := NewSessionStore[testState](nil); err == nil {
 		t.Error("expected error for nil client")
 	}
 }
 
-func TestNewFirestoreSessionStorePluginNotFound(t *testing.T) {
-	// Without the Firebase plugin registered, the public constructor surfaces a
-	// clear error instead of resolving a client.
-	g := genkit.MustInit(context.Background())
-	if _, err := NewFirestoreSessionStore[testState](context.Background(), g); err == nil {
-		t.Error("expected error when the Firebase plugin is not registered")
-	}
-}
-
-func TestNewFirestoreSessionStorePublic(t *testing.T) {
-	// Exercises the public, plugin-resolving constructor end to end against the
-	// emulator (the logic tests use the unexported client-based builder).
-	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {
-		t.Skip("Skipping: FIRESTORE_EMULATOR_HOST not set")
-	}
-	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: testProjectID}))
-	store, err := NewFirestoreSessionStore[testState](ctx, g, WithCollection("sessions-"+uuid.NewString()))
+func TestNewSessionStoreSkipsNilOptions(t *testing.T) {
+	store, err := NewSessionStore[testState](&firestore.Client{}, nil, WithCollection("custom"), nil)
 	if err != nil {
-		t.Fatalf("NewFirestoreSessionStore: %v", err)
+		t.Fatalf("NewSessionStore with nil options: %v", err)
 	}
-	now := time.Now()
-	saved, err := store.SaveSnapshot(ctx, "x",
-		func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{SessionID: "s", CreatedAt: now, UpdatedAt: now}, nil
-		})
-	if err != nil {
-		t.Fatalf("SaveSnapshot: %v", err)
-	}
-	if saved == nil || saved.SnapshotID != "x" {
-		t.Errorf("saved = %+v, want snapshot x", saved)
+	if store.collection != "custom" {
+		t.Errorf("collection = %q, want %q", store.collection, "custom")
 	}
 }
 
@@ -183,14 +154,21 @@ func TestOptionValidation(t *testing.T) {
 	// The default for every option is to omit it; an explicit invalid value
 	// (empty/zero/negative/nil) is rejected rather than silently defaulted. Options
 	// scoped to the wrong service are a compile error, not a runtime one: e.g.
-	// WithTTL(...) cannot be passed to NewFirestoreSessionStore, and WithShardSize(...)
-	// cannot be passed to NewFirestoreStreamManager.
+	// WithTTL(...) cannot be passed to NewSessionStore, and WithShardSize(...)
+	// cannot be passed to NewStreamManager.
 	t.Run("session store rejects invalid values", func(t *testing.T) {
 		cases := []struct {
 			name string
 			opt  SessionStoreOption
 		}{
 			{"empty collection", WithCollection("")},
+			{"even segment collection", WithCollection("app/sessions")},
+			{"leading slash collection", WithCollection("/sessions")},
+			{"trailing slash collection", WithCollection("sessions/")},
+			{"double slash collection", WithCollection("a//b")},
+			{"dot collection", WithCollection(".")},
+			{"dotdot collection", WithCollection("..")},
+			{"dot segment collection", WithCollection("a/./b")},
 			{"zero checkpoint interval", WithCheckpointInterval(0)},
 			{"negative checkpoint interval", WithCheckpointInterval(-1)},
 			{"zero shard size", WithShardSize(0)},
@@ -211,6 +189,8 @@ func TestOptionValidation(t *testing.T) {
 			opt  StreamManagerOption
 		}{
 			{"empty collection", WithCollection("")},
+			{"even segment collection", WithCollection("app/streams")},
+			{"leading slash collection", WithCollection("/streams")},
 			{"zero timeout", WithTimeout(0)},
 			{"negative timeout", WithTimeout(-time.Second)},
 			{"zero ttl", WithTTL(0)},
@@ -221,6 +201,17 @@ func TestOptionValidation(t *testing.T) {
 			if err := tc.opt.applyStreamManager(&cfg); err == nil {
 				t.Errorf("%s: expected error", tc.name)
 			}
+		}
+	})
+
+	t.Run("nested subcollection path with odd segments is accepted", func(t *testing.T) {
+		var ss sessionStoreOptions
+		if err := WithCollection("tenants/t1/sessions").applySessionStore(&ss); err != nil {
+			t.Errorf("applySessionStore: %v", err)
+		}
+		var sm streamManagerOptions
+		if err := WithCollection("tenants/t1/streams").applyStreamManager(&sm); err != nil {
+			t.Errorf("applyStreamManager: %v", err)
 		}
 	})
 
@@ -273,7 +264,7 @@ func TestOptionValidation(t *testing.T) {
 // path error deep in a transaction.
 func TestInvalidPrefixRejected(t *testing.T) {
 	ctx := context.Background()
-	store := &FirestoreSessionStore[testState]{
+	store := &SessionStore[testState]{
 		collection: "c",
 		prefixFn:   func(context.Context) string { return "tenant/evil" },
 	}
@@ -301,7 +292,7 @@ func TestInvalidPrefixRejected(t *testing.T) {
 // WithSnapshotPathPrefix, not by returning an empty value from it.
 func TestEmptyPrefixRejected(t *testing.T) {
 	ctx := context.Background()
-	store := &FirestoreSessionStore[testState]{
+	store := &SessionStore[testState]{
 		collection: "c",
 		prefixFn:   func(context.Context) string { return "" },
 	}
@@ -412,7 +403,7 @@ func TestOversizedDiffPromotion(t *testing.T) {
 	}
 }
 
-func countDocs(t *testing.T, store *FirestoreSessionStore[testState], collection, sub string) int {
+func countDocs(t *testing.T, store *SessionStore[testState], collection, sub string) int {
 	t.Helper()
 	docs, err := store.client.Collection(collection).Doc(defaultPrefix).Collection(sub).Documents(context.Background()).GetAll()
 	if err != nil {
@@ -425,10 +416,10 @@ func TestDeleteSession(t *testing.T) {
 	ctx := context.Background()
 	// Small shards and a short checkpoint interval force several checkpoints,
 	// each sharded across many documents.
-	newStore := func(t *testing.T) *FirestoreSessionStore[testState] {
+	newStore := func(t *testing.T) *SessionStore[testState] {
 		return newEmulatorStore(t, WithShardSize(64), WithCheckpointInterval(2))
 	}
-	chain := func(t *testing.T, store *FirestoreSessionStore[testState], sessionID string, n int) {
+	chain := func(t *testing.T, store *SessionStore[testState], sessionID string, n int) {
 		t.Helper()
 		parent := ""
 		for i := range n {
@@ -554,7 +545,7 @@ func TestDeleteSession(t *testing.T) {
 	// interrupt performs step 1 of DeleteSession (tombstone the pointer) and
 	// removes the shards, as a delete that crashed before removing the snapshot
 	// documents would leave things.
-	interrupt := func(t *testing.T, store *FirestoreSessionStore[testState], sessionID string) {
+	interrupt := func(t *testing.T, store *SessionStore[testState], sessionID string) {
 		t.Helper()
 		p, err := store.readPointer(directGet(ctx), defaultPrefix, sessionID)
 		if err != nil || p == nil {

@@ -23,7 +23,6 @@ import (
 	"os"
 	"sync"
 
-	"cloud.google.com/go/firestore"
 	firebasev4 "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
 	"genkit.dev/genkit/v2"
@@ -38,7 +37,7 @@ var genkitUserAgent = fmt.Sprintf("genkit-go/%s", genkit.Version())
 
 // defaultAppOptions returns the client options for the Firebase app that Init
 // creates when no App is provided. The user agent is sent on the app's Google
-// API requests, including Firestore's gRPC calls.
+// API requests.
 func defaultAppOptions() []option.ClientOption {
 	return []option.ClientOption{option.WithUserAgent(genkitUserAgent)}
 }
@@ -51,7 +50,7 @@ var errPluginNotFound = errors.New("firebase: plugin not found. " + pluginInstru
 var errCredentials = "Ensure you have proper credentials. For local development, run: gcloud auth application-default login"
 
 // Firebase is the Genkit plugin for Firebase services.
-// It provides integration with Firebase Auth, Firestore, and durable streaming.
+// It provides integration with Firebase Auth and telemetry.
 //
 // Usage:
 //
@@ -73,10 +72,9 @@ type Firebase struct {
 	// App is an existing Firebase app instance. Provide either ProjectId or App, not both.
 	App *firebasev4.App
 
-	mu              sync.Mutex
-	initted         bool
-	firestoreClient *firestore.Client
-	authClient      *auth.Client
+	mu         sync.Mutex
+	initted    bool
+	authClient *auth.Client
 }
 
 // Name returns the name of the plugin.
@@ -120,30 +118,6 @@ func (f *Firebase) Init(ctx context.Context) ([]action.Any, error) {
 
 	f.initted = true
 	return nil, nil
-}
-
-// Firestore returns a cached Firestore client for the Firebase project.
-// The client is created lazily on first call and reused for subsequent calls.
-// This client is shared across all Firebase plugin features (session stores, stream managers, etc.).
-func (f *Firebase) Firestore(ctx context.Context) (*firestore.Client, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	if !f.initted {
-		return nil, errPluginNotInitialized
-	}
-
-	if f.firestoreClient != nil {
-		return f.firestoreClient, nil
-	}
-
-	client, err := f.App.Firestore(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("firebase: failed to create Firestore client: %w. %s", err, errCredentials)
-	}
-
-	f.firestoreClient = client
-	return client, nil
 }
 
 // Auth returns a cached Firebase Auth client for the Firebase project.

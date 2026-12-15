@@ -14,11 +14,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package firebasex
+package firestorex
 
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -48,13 +50,13 @@ const (
 // [genkit.dev/genkit/v2] options: each option carrier implements only
 // the apply method(s) for the services it is valid for, so passing an option to
 // the wrong constructor is a compile error (e.g. WithTTL is a stream-manager-only
-// option and cannot be passed to [NewFirestoreSessionStore]). Every option also
+// option and cannot be passed to [NewSessionStore]). Every option also
 // rejects an invalid value: the way to request a default is to omit the option,
 // not to pass a zero or empty value.
 
 // --- Resolved option accumulators ---
 
-// streamManagerOptions is the resolved configuration a [FirestoreStreamManager]
+// streamManagerOptions is the resolved configuration a [StreamManager]
 // is built from. Fields left zero take their default in the constructor.
 type streamManagerOptions struct {
 	collection string
@@ -62,7 +64,7 @@ type streamManagerOptions struct {
 	ttl        time.Duration
 }
 
-// sessionStoreOptions is the resolved configuration a [FirestoreSessionStore] is
+// sessionStoreOptions is the resolved configuration a [SessionStore] is
 // built from. Fields left zero take their default in the constructor.
 type sessionStoreOptions struct {
 	collection         string
@@ -73,13 +75,13 @@ type sessionStoreOptions struct {
 
 // --- Option interfaces ---
 
-// StreamManagerOption configures a [FirestoreStreamManager]. A later option of
+// StreamManagerOption configures a [StreamManager]. A later option of
 // the same kind replaces an earlier one.
 type StreamManagerOption interface {
 	applyStreamManager(*streamManagerOptions) error
 }
 
-// SessionStoreOption configures a [FirestoreSessionStore]. A later option of
+// SessionStoreOption configures a [SessionStore]. A later option of
 // the same kind replaces an earlier one.
 type SessionStoreOption interface {
 	applySessionStore(*sessionStoreOptions) error
@@ -102,6 +104,15 @@ type collectionOption struct{ collection string }
 func (o collectionOption) set(dst *string) error {
 	if o.collection == "" {
 		return errors.New("collection name must not be empty (WithCollection)")
+	}
+	parts := strings.Split(o.collection, "/")
+	if len(parts)%2 == 0 {
+		return fmt.Errorf("invalid collection path %q: must have an odd number of path segments (WithCollection)", o.collection)
+	}
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." {
+			return fmt.Errorf("invalid collection path %q: segments must be non-empty valid Firestore IDs (WithCollection)", o.collection)
+		}
 	}
 	*dst = o.collection
 	return nil
@@ -158,7 +169,7 @@ func (o ttlOption) applyStreamManager(opts *streamManagerOptions) error {
 // WithTTL sets how long stream documents are retained before Firestore
 // auto-deletes them. Requires a TTL policy on the collection for the "expiresAt"
 // field. Defaults to 5 minutes when omitted.
-// See: https://firebase.google.com/docs/firestore/ttl
+// See: https://cloud.google.com/firestore/docs/ttl
 func WithTTL(ttl time.Duration) StreamManagerOption {
 	return ttlOption{ttl}
 }

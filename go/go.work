@@ -9,6 +9,7 @@ use (
 	./plugins/compat_oai
 	./plugins/firebase
 	./plugins/googlecloud
+	./plugins/googlecloud/firestore
 	./plugins/googlegenai
 	./plugins/internal
 	./plugins/mcp
