@@ -1,17 +1,17 @@
 # Model Tester
 
 Automated conformance test suite that runs Genkit's built-in model tests
-against multiple providers — Google AI, Vertex AI, Vertex AI Model Garden,
-and Ollama. Reports pass/fail/skip for each model.
+against both Gemini backends. Reports pass/fail/skip for each model.
 
 ## Models Tested
 
-| Provider | Models |
-|----------|--------|
-| Google AI | `gemini-4-carbon`, `gemini-4-hydrogen` |
-| Vertex AI | `gemini-4-carbon`, `gemini-4-hydrogen` |
-| Vertex AI Model Garden | `claude-sonnet-4@20250514`, `meta/llama-4-maverick-17b-128e-instruct-maas` |
-| Ollama | `gemma2` |
+| Backend | Models |
+|---------|--------|
+| Gemini Developer API (`googleGenAI({ enterprise: false })`) | `googlegenai/gemini-4-carbon`, `googlegenai/gemini-4-hydrogen` |
+| Gemini platform API (`googleGenAI({ enterprise: true })`) | `googlegenai/gemini-4-carbon`, `googlegenai/gemini-4-hydrogen` |
+
+The app has one Genkit instance per backend; the model names are the same on
+both.
 
 ## Setup
 
@@ -22,21 +22,24 @@ and Ollama. Reports pass/fail/skip for each model.
 
 ### API Keys
 
-For Google AI models:
+For the Gemini Developer API:
 
 ```bash
 export GEMINI_API_KEY='<your-api-key>'
 ```
 
-For Vertex AI models:
+For the Gemini platform API:
 
 ```bash
 gcloud auth application-default login
+export GOOGLE_CLOUD_PROJECT='<your-project-id>'
 ```
 
 ### Ollama (optional)
 
-For Ollama models, install and start Ollama:
+The Ollama plugin is commented out in `src/index.ts`. To test `gemma2`,
+install and start Ollama, then uncomment it and add `ollama/gemma2` to the
+models:
 
 ```bash
 ollama serve

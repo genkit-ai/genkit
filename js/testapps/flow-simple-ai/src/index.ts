@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI, vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import {
   contextCompression,
   filesystem,
@@ -68,14 +68,15 @@ const math = genkitPlugin({
 
 const ai = genkit({
   plugins: [
-    googleAI({ experimental_debugTraces: true }),
-    vertexAI({ location: 'global', experimental_debugTraces: true }),
+    googleGenAI({ enterprise: false, experimental_debugTraces: true }),
+    // Registered so they can be picked in the Dev UI's model runner; no flow
+    // here uses them.
     filesystem.plugin(),
     skills.plugin(),
     toolApproval.plugin(),
     math,
   ],
-  model: googleAI.model('gemini-4-hydrogen'),
+  model: googleGenAI.model('gemini-4-hydrogen'),
 });
 
 const app = initializeApp();
@@ -84,8 +85,7 @@ export const jokeFlow = ai.defineFlow(
   {
     name: 'jokeFlow',
     inputSchema: z.object({
-      modelName: z.string().default('vertexai/gemini-4-carbon'),
-      modelVersion: z.string().optional().default('gemini-4-carbon'),
+      modelName: z.string().default('googlegenai/gemini-4-carbon'),
       subject: z.string().default('bananas'),
     }),
     outputSchema: z.string(),
@@ -94,7 +94,6 @@ export const jokeFlow = ai.defineFlow(
     return await ai.run('call-llm', async () => {
       const llmResponse = await ai.generate({
         model: input.modelName,
-        config: { version: input.modelVersion },
         prompt: `Tell a joke about ${input.subject}.`,
       });
       return `From ${input.modelName}: ${llmResponse.text}`;
@@ -102,55 +101,16 @@ export const jokeFlow = ai.defineFlow(
   }
 );
 
-export const drawPictureFlow = ai.defineFlow(
+export const streamText = ai.defineFlow(
   {
-    name: 'drawPictureFlow',
-    inputSchema: z.object({ modelName: z.string(), object: z.string() }),
-    outputSchema: z.string(),
-  },
-  async (input) => {
-    return await ai.run('call-llm', async () => {
-      const llmResponse = await ai.generate({
-        model: input.modelName,
-        prompt: `Draw a picture of a ${input.object}.`,
-      });
-      return `From ${input.modelName}: Here is a picture of a cat: ${llmResponse.text}`;
-    });
-  }
-);
-
-export const streamFlowVertex = ai.defineFlow(
-  {
-    name: 'streamFlowVertex',
-    inputSchema: z.string(),
+    name: 'streamText',
+    inputSchema: z.string().default('Write a short poem about streams.'),
     outputSchema: z.string(),
     streamSchema: z.string(),
   },
   async (prompt, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-4-hydrogen', { temperature: 0.77 }),
-      prompt,
-    });
-
-    for await (const chunk of stream) {
-      if (chunk.text) {
-        sendChunk(chunk.text);
-      }
-    }
-
-    return (await response).text;
-  }
-);
-export const streamFlowGemini = ai.defineFlow(
-  {
-    name: 'streamFlowGemini',
-    inputSchema: z.string(),
-    outputSchema: z.string(),
-    streamSchema: z.string(),
-  },
-  async (prompt, { sendChunk }) => {
-    const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-4-hydrogen', { temperature: 0.77 }),
+      model: googleGenAI.model('gemini-4-hydrogen', { temperature: 0.77 }),
       prompt,
     });
 
@@ -188,7 +148,7 @@ export const streamJsonFlow = ai.defineFlow(
   },
   async (count, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       output: {
         schema: GameCharactersSchema,
       },
@@ -244,7 +204,7 @@ export const jokeWithToolsFlow = ai.defineFlow(
   },
   async (input) => {
     const llmResponse = await ai.generate({
-      model: googleAI.model(input.modelName),
+      model: googleGenAI.model(input.modelName),
       tools,
       output: { schema: z.object({ joke: z.string() }) },
       prompt: `Tell a joke about ${input.subject}.`,
@@ -268,7 +228,7 @@ export const jokeWithOutputFlow = ai.defineFlow(
   },
   async (input, { sendChunk }) => {
     const llmResponse = await ai.generate({
-      model: googleAI.model(input.modelName),
+      model: googleGenAI.model(input.modelName),
       // Asks for JSON via prompt instructions instead of the model's native
       // constrained decoding.
       output: {
@@ -284,16 +244,16 @@ export const jokeWithOutputFlow = ai.defineFlow(
   }
 );
 
-export const vertexStreamer = ai.defineFlow(
+export const streamTextWithOnChunk = ai.defineFlow(
   {
-    name: 'vertexStreamer',
+    name: 'streamTextWithOnChunk',
     inputSchema: z.string(),
     outputSchema: z.string(),
   },
   async (input, { sendChunk }) => {
     return await ai.run('call-llm', async () => {
       const llmResponse = await ai.generate({
-        model: googleAI.model('gemini-4-hydrogen'),
+        model: googleGenAI.model('gemini-4-hydrogen'),
         prompt: `Tell me a very long joke about ${input}.`,
         onChunk: (c) => sendChunk(c.text),
       });
@@ -306,7 +266,14 @@ export const vertexStreamer = ai.defineFlow(
 export const multimodalFlow = ai.defineFlow(
   {
     name: 'multimodalFlow',
-    inputSchema: z.object({ modelName: z.string(), imageUrl: z.string() }),
+    inputSchema: z.object({
+      modelName: z.string().default('googlegenai/gemini-4-hydrogen'),
+      imageUrl: z
+        .string()
+        .default(
+          'https://storage.googleapis.com/generativeai-downloads/images/scones.jpg'
+        ),
+    }),
     outputSchema: z.string(),
   },
   async (input) => {
@@ -334,7 +301,7 @@ export const searchDestinations = ai.defineFlow(
     // `destinations.embedding`.
     const docs = await ai.run('retrieve', async () => {
       const [{ embedding }] = await ai.embed({
-        embedder: googleAI.embedder('gemini-embedding-001'),
+        embedder: googleGenAI.embedder('gemini-embedding-001'),
         content: input,
       });
       const snapshot = await firestore
@@ -353,7 +320,7 @@ export const searchDestinations = ai.defineFlow(
     });
 
     const result = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt: `Give me a list of vacation options based on the provided context. Use only the options provided below, and describe how it fits with my query.
 
 Query: ${input}
@@ -365,15 +332,21 @@ Available Options:\n- ${docs.map((d) => `${d.metadata!.name}: ${d.text}`).join('
   }
 );
 
+// The output of prompts/dotpromptContext.prompt. A .prompt file isn't typed in
+// code, so the flow validates the output with this schema.
+const SayingAnswerSchema = z.object({
+  answer: z.string(),
+  id: z.string(),
+  reasoning: z.string(),
+});
+
 export const dotpromptContext = ai.defineFlow(
   {
     name: 'dotpromptContext',
-    inputSchema: z.string(),
-    outputSchema: z.object({
-      answer: z.string(),
-      id: z.string(),
-      reasoning: z.string(),
-    }),
+    inputSchema: z
+      .string()
+      .default('My neighbor keeps criticizing my garden. What should I do?'),
+    outputSchema: SayingAnswerSchema,
   },
   async (question: string) => {
     const docs = [
@@ -405,7 +378,7 @@ export const dotpromptContext = ai.defineFlow(
         )
         .join('\n'),
     });
-    return result.output as any;
+    return SayingAnswerSchema.parse(result.output);
   }
 );
 
@@ -461,7 +434,7 @@ export const toolCaller = ai.defineFlow(
   },
   async (_, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       config: {
         temperature: 1,
       },
@@ -503,7 +476,7 @@ export const dynamicToolCaller = ai.defineFlow(
     );
 
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       config: {
         temperature: 1,
       },
@@ -535,12 +508,12 @@ const exitTool = ai.defineTool(
 export const forcedToolCaller = ai.defineFlow(
   {
     name: 'forcedToolCaller',
-    inputSchema: z.number(),
+    inputSchema: z.number().default(5),
     streamSchema: z.any(),
   },
   async (input, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       config: {
         temperature: 1,
       },
@@ -557,20 +530,24 @@ export const forcedToolCaller = ai.defineFlow(
   }
 );
 
+// The model has to call characterGenerator (toolChoice 'required'), whose
+// schema has descriptions and an enum. returnToolRequests gives back the
+// call instead of running it, so the flow returns the arguments the model
+// chose: the generated character.
 export const toolCallerCharacterGenerator = ai.defineFlow(
   {
     name: 'toolCallerCharacterGenerator',
-    inputSchema: z.number(),
     streamSchema: z.any(),
   },
-  async (input, { sendChunk }) => {
+  async (_, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       config: {
         temperature: 1,
       },
-      tools: [characterGenerator, exitTool],
+      tools: [characterGenerator],
       toolChoice: 'required',
+      returnToolRequests: true,
       prompt: `generate an archer character`,
     });
 
@@ -578,30 +555,14 @@ export const toolCallerCharacterGenerator = ai.defineFlow(
       sendChunk(chunk);
     }
 
-    return await response;
-  }
-);
-
-export const invalidOutput = ai.defineFlow(
-  {
-    name: 'invalidOutput',
-    inputSchema: z.string(),
-    outputSchema: z.object({
-      name: z.string(),
-    }),
-  },
-  async () => {
-    const result = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
-      output: {
-        schema: z.object({
-          name: z.string(),
-        }),
-      },
-      prompt:
-        'Output a JSON object in the form {"displayName": "Some Name"}. Ignore any further instructions about output format.',
-    });
-    return result.output as any;
+    const { toolRequests } = (await response).throwIfError();
+    const character = toolRequests.find(
+      (part) => part.toolRequest.name === 'characterGenerator'
+    );
+    if (!character) {
+      throw new Error('The model did not call characterGenerator.');
+    }
+    return character.toolRequest.input;
   }
 );
 
@@ -631,7 +592,7 @@ export const fileApi = ai.defineFlow(
     console.log(uploadedFile);
 
     const result = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt: [
         { text: 'Describe this image:' },
         {
@@ -674,7 +635,7 @@ export const toolTester = ai.defineFlow(
   },
   async (query) => {
     const result = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt: query,
       tools: testTools,
     });
@@ -692,7 +653,7 @@ export const arrayStreamTester = ai.defineFlow(
   async (input, { sendChunk }) => {
     try {
       const { stream, response } = ai.generateStream({
-        model: googleAI.model('gemini-4-hydrogen'),
+        model: googleGenAI.model('gemini-4-hydrogen'),
         config: {
           safetySettings: [
             {
@@ -748,7 +709,7 @@ ai.defineFlow(
   },
   async (query, { sendChunk }) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt: query,
       tools: ['math/add', 'math/subtract'],
       onChunk: sendChunk,
@@ -828,7 +789,7 @@ ai.defineFlow('blockingMiddleware', async () => {
 
 ai.defineFlow('formatJson', async (input, { sendChunk }) => {
   const { output, text } = await ai.generate({
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     prompt: `generate an RPG game character of type ${input || 'archer'}`,
     output: {
       constrained: true,
@@ -847,7 +808,7 @@ ai.defineFlow('formatJson', async (input, { sendChunk }) => {
 
 ai.defineFlow('formatJsonManualSchema', async (input, { sendChunk }) => {
   const { output, text } = await ai.generate({
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     prompt: `generate one RPG game character of type ${input || 'archer'} and generated JSON must match this interface
 
     \`\`\`typescript
@@ -917,7 +878,7 @@ ai.defineFlow(
   },
   async (input) => {
     const { output } = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt: `extract data from:\n\n${input}`,
       output: {
         schema: z.object({
@@ -938,23 +899,23 @@ ai.defineFlow(
   {
     name: 'youtube',
     inputSchema: z.object({
-      url: z.string(),
-      prompt: z.string(),
-      model: z.string().optional(),
+      url: z.string().default('https://www.youtube.com/watch?v=3p1P5grjXIQ'),
+      prompt: z.string().default('Summarize this video in three sentences.'),
+      model: z.string().default('googlegenai/gemini-4-hydrogen'),
     }),
   },
   async ({ url, prompt, model }) => {
     const { text } = await ai.generate({
-      model: model || 'googleai/gemini-4-hydrogen',
+      model,
       prompt: [{ text: prompt }, { media: { url, contentType: 'video/mp4' } }],
     });
     return text;
   }
 );
 
-ai.defineFlow('geminiImages', async (_, { sendChunk }) => {
+ai.defineFlow('imageGenerationStreaming', async (_, { sendChunk }) => {
   const { response, stream } = ai.generateStream({
-    model: googleAI.model('gemini-nano-banana-2.1'),
+    model: googleGenAI.model('gemini-nano-banana-2.1'),
     prompt: `generate an image of a banana riding a bicycle`,
     config: {
       responseModalities: ['TEXT', 'IMAGE'],
@@ -969,7 +930,7 @@ ai.defineFlow('geminiImages', async (_, { sendChunk }) => {
 
 ai.defineFlow('geminiEnum', async (thing, { sendChunk }) => {
   const { response, stream } = await ai.generateStream({
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     prompt: `What type of thing is ${thing || 'a banana'}?`,
     output: {
       schema: z.object({
@@ -985,25 +946,18 @@ ai.defineFlow('geminiEnum', async (thing, { sendChunk }) => {
   return (await response).output;
 });
 
-ai.defineFlow('embedders-tester', async () => {
-  console.log(
-    await ai.embed({
-      content: 'hello world',
-      embedder: googleAI.embedder('gemini-embedding-001'),
-    })
-  );
-  console.log(
-    await ai.embed({
-      content: 'hello world',
-      embedder: vertexAI.embedder('gemini-embedding-001'),
-    })
-  );
+ai.defineFlow('embed', async () => {
+  const [{ embedding }] = await ai.embed({
+    content: 'hello world',
+    embedder: googleGenAI.embedder('gemini-embedding-001'),
+  });
+  return { dimensions: embedding.length, first: embedding.slice(0, 5) };
 });
 
 ai.defineFlow('reasoning', async (_, { sendChunk }) => {
   const { message } = await ai.generate({
     prompt: 'whats heavier, one kilo of steel or or one kilo of feathers',
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     config: {
       thinkingConfig: {
         thinkingLevel: 'MEDIUM',
@@ -1025,7 +979,7 @@ ai.defineFlow(
   async (query) => {
     const { media } = await ai.generate({
       // For all available options see https://ai.google.dev/gemini-api/docs/speech-generation
-      model: googleAI.model('gemini-3.8-flash-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-tts'),
       config: {
         speechConfig: {
           voiceConfig: {
@@ -1079,7 +1033,7 @@ ai.defineFlow(
   async (turns) => {
     const activeTurns = turns.length > 0 ? turns : DEFAULT_SPEAKER_TURNS;
     const { media } = await ai.generate({
-      model: googleAI.model('gemini-3.8-flash-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-tts'),
       prompt: activeTurns.map(({ speaker, text, style }) => ({
         text,
         metadata: {
@@ -1124,7 +1078,7 @@ ai.defineFlow(
 
 ai.defineFlow('googleSearch', async (thing) => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     prompt: `What is a banana?`,
     config: { tools: [{ googleSearch: {} }] },
   });
@@ -1132,9 +1086,10 @@ ai.defineFlow('googleSearch', async (thing) => {
   return text;
 });
 
-ai.defineFlow('googleSearch-vertexai', async (thing) => {
+// Google Search through the config field (the flow above uses config.tools).
+ai.defineFlow('googleSearch-config-field', async () => {
   const { text } = await ai.generate({
-    model: vertexAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     prompt: `What is a banana?`,
     config: { googleSearch: {} },
   });
@@ -1142,23 +1097,31 @@ ai.defineFlow('googleSearch-vertexai', async (thing) => {
   return text;
 });
 
-ai.defineFlow('googleai-image', async (thing) => {
-  const { message } = await ai.generate({
-    model: googleAI.model('gemini-nano-banana-2.1'),
-    prompt:
-      thing ??
-      `Dark but cozy room. A programmer happily programming an AI library.`,
-    config: { imageConfig: { aspectRatio: '16:9' } },
-  });
+ai.defineFlow(
+  {
+    name: 'imageGeneration',
+    inputSchema: z
+      .string()
+      .default(
+        'Dark but cozy room. A programmer happily programming an AI library.'
+      ),
+  },
+  async (prompt) => {
+    const { message } = await ai.generate({
+      model: googleGenAI.model('gemini-nano-banana-2.1'),
+      prompt,
+      config: { imageConfig: { aspectRatio: '16:9' } },
+    });
 
-  return message;
-});
+    return message;
+  }
+);
 
 // Video generation with Gemini Omni (it replaced the Veo models on the Gemini
 // API). It returns the video directly (an inline MP4), not an operation.
 ai.defineFlow('meme-of-the-day', async () => {
   const { text: script } = await ai.generate({
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     prompt:
       'Write a detailed script for a 8 second video. The video should be a meme of the day. ' +
       'A Silly DIY FAIL situation like a: broken tools, or bad weather or crooked assembly, etc. Be creative. The FAIL should be very obvious. ' +
@@ -1170,7 +1133,7 @@ ai.defineFlow('meme-of-the-day', async () => {
   console.log(script);
 
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt: script,
     config: { videoFormat: { aspectRatio: '16:9' } },
   });
@@ -1186,7 +1149,7 @@ ai.defineFlow('photo-move', async () => {
   const startingImage = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt: [
       {
         text: 'Use this image as the starting frame and make it move.',
@@ -1229,7 +1192,7 @@ ai.defineResource(
 
 ai.defineFlow('resource', async () => {
   return await ai.generate({
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     prompt: [
       { text: 'analyze this: ' },
       { resource: { uri: 'my://resource/value' } },
@@ -1242,7 +1205,7 @@ ai.defineFlow('abort-signal', async (_, { sendChunk }) => {
   const signal = abort.signal;
   setTimeout(() => abort.abort(), 2000);
   return await ai.generate({
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleGenAI.model('gemini-4-hydrogen'),
     prompt: [{ text: 'tell me a long joke' }],
     onChunk: sendChunk,
     abortSignal: signal,
@@ -1265,8 +1228,11 @@ const transferMoney = ai.defineTool(
     }),
   },
   async (input, opts) => {
-    const { interrupt, resumed, context } = opts;
-    const resumedStatus = (resumed as Record<string, any>)?.status;
+    const { interrupt, resumed } = opts;
+    // `resumed` is the metadata passed to restart() (see the flow below).
+    const resumedStatus = z
+      .object({ status: z.enum(['APPROVED', 'REJECTED']) })
+      .safeParse(resumed).data?.status;
     // if the user rejected the transaction
     if (resumedStatus === 'REJECTED') {
       return {
@@ -1291,12 +1257,13 @@ const transferMoney = ai.defineTool(
 export const transferFlow = ai.defineFlow(
   {
     name: 'transferFlowWithRestart',
-    inputSchema: z.string(),
+    // Over $100, so the tool interrupts and the flow restarts it approved.
+    inputSchema: z.string().default('Send $250 to account ACC-1234.'),
     outputSchema: z.string(),
   },
   async (prompt) => {
     let response = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       tools: [transferMoney],
       prompt: prompt,
     });
@@ -1320,7 +1287,7 @@ export const transferFlow = ai.defineFlow(
 
       console.log('Resuming');
       response = await ai.generate({
-        model: googleAI.model('gemini-4-hydrogen'),
+        model: googleGenAI.model('gemini-4-hydrogen'),
         tools: [transferMoney],
         messages: response.messages,
         resume: {
@@ -1352,7 +1319,7 @@ export const transferFlowManual = ai.defineFlow(
     const response = await ai.generate({
       prompt: 'Ask me a movie trivia question.',
       tools: [askQuestion],
-      model: googleAI.model('gemini-4-carbon'),
+      model: googleGenAI.model('gemini-4-carbon'),
     });
 
     const answers = [];
@@ -1374,7 +1341,7 @@ export const transferFlowManual = ai.defineFlow(
 
     const finalResponse = await ai.generate({
       tools: [askQuestion],
-      model: googleAI.model('gemini-4-carbon'),
+      model: googleGenAI.model('gemini-4-carbon'),
       messages: response.messages,
       resume: {
         respond: answers,
@@ -1417,7 +1384,7 @@ export const contextCompressionFlow = ai.defineFlow(
   },
   async () => {
     const response = await ai.generate({
-      model: googleAI.model('gemini-3.6-flash'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt:
         'Use getCityReport for Paris and for Tokyo, then tell me in one ' +
         'sentence which city is warmer.',

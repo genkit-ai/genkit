@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import fileTypeChecker from 'file-type-checker';
 import fs from 'fs';
 import { Document, z } from 'genkit';
@@ -32,7 +32,9 @@ import { augmentedMultimodalPrompt } from './prompt.js';
 export const pdfStore = vectraStore({
   ai,
   indexName: 'multiModalIndex',
-  embedder: vertexAI.embedder('multimodalembedding@001'),
+  embedder: googleGenAI.embedder('multimodalembedding@001', {
+    location: 'us-central1',
+  }),
 });
 
 // Define a multimodal PDF QA flow
@@ -40,7 +42,10 @@ export const pdfStore = vectraStore({
 export const multimodalPdfQAFlow = ai.defineFlow(
   {
     name: 'multimodalPdfQuestions',
-    inputSchema: z.string(),
+    inputSchema: z
+      .string()
+      .describe('A question about the indexed PDF')
+      .default('Who is wearing which hat?'),
     outputSchema: z.string(),
   },
   async (query: string, { sendChunk }) => {

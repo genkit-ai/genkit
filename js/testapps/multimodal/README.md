@@ -23,11 +23,12 @@ local [vectra](https://www.npmjs.com/package/vectra) index (see
 
 ### API Keys
 
-This sample uses Vertex AI (models and `multimodalembedding@001`):
+This sample uses the Gemini platform API (`googleGenAI({ enterprise: true })`
+for the models and `multimodalembedding@001`):
 
 ```bash
 gcloud auth application-default login
-export GCLOUD_PROJECT='<your-project-id>'
+export GOOGLE_CLOUD_PROJECT='<your-project-id>'
 ```
 
 ### Build and Install

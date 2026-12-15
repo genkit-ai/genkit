@@ -16,11 +16,13 @@ and reports pass/fail results.
 
 ## Models Tested (default)
 
-- `vertexai/gemini-4-carbon`
-- `vertexai/gemini-4-hydrogen`
-- `googleai/gemini-4-carbon`
-- `googleai/gemini-4-hydrogen`
-- Vertex AI Model Garden: Claude 3.5 Sonnet (v1 and v2)
+- `googlegenai/gemini-4-carbon`
+- `googlegenai/gemini-4-hydrogen`
+
+Each model runs on both backends: the app has one Genkit instance with
+`googleGenAI({ enterprise: false })` (Gemini Developer API) and one with
+`googleGenAI({ enterprise: true })` (Gemini platform API). The model names are
+the same on both.
 
 ## Setup
 
@@ -35,10 +37,11 @@ and reports pass/fail results.
 export GEMINI_API_KEY='<your-api-key>'
 ```
 
-For Vertex AI models, also configure GCP credentials:
+For the Gemini platform API, also configure GCP credentials and the project:
 
 ```bash
 gcloud auth application-default login
+export GOOGLE_CLOUD_PROJECT='<your-project-id>'
 ```
 
 ### Build and Install
@@ -58,10 +61,10 @@ pnpm build && pnpm start
 
 ### Custom models
 
-Pass model names as command-line arguments:
+Pass model names as command-line arguments (each runs on both backends):
 
 ```bash
-pnpm build && node lib/index.js googleai/gemini-4-hydrogen vertexai/gemini-4-carbon
+pnpm build && node lib/index.js googlegenai/gemini-4-hydrogen
 ```
 
 ## Expected Behavior

@@ -16,13 +16,13 @@
 
 // This sample is referenced by the genkit docs. Changes should be made to
 // both.
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit, z } from 'genkit';
 import { genkitRouter } from 'genkit/http';
 import { serve } from 'genkit/http/node';
 
 const ai = genkit({
-  plugins: [googleAI()],
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
 });
 
 export const menuSuggestionFlow = ai.defineFlow(
@@ -34,7 +34,7 @@ export const menuSuggestionFlow = ai.defineFlow(
   async (subject) => {
     const llmResponse = await ai.generate({
       prompt: `Suggest an item for the menu of a ${subject} themed restaurant`,
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       config: {
         temperature: 1,
       },

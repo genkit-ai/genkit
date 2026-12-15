@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { GenAiInstrumentation } from '@genkit-ai/otel';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { genkit, z } from 'genkit';
@@ -38,7 +38,9 @@ configureInstrumentation(
   })
 );
 
-const ai = genkit({ plugins: [googleAI()] });
+const ai = genkit({
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
+});
 
 // With emitToolSpans enabled, each call becomes an `execute_tool getWeather`
 // span nested under the flow.
@@ -62,7 +64,7 @@ export const weatherFlow = ai.defineFlow(
   },
   async (city) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       prompt: `What's the weather in ${city}? Answer in one sentence.`,
       tools: [getWeather],
     });

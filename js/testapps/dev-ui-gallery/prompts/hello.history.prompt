@@ -1,9 +1,8 @@
 ---
-model: googleai/gemini-flash-latest
+model: googlegenai/gemini-flash-latest
 config:
   maxOutputTokens: 2048
   temperature: 0.6
-  topK: 16
   topP: 0.95
   safetySettings:
     - category: HARM_CATEGORY_HATE_SPEECH

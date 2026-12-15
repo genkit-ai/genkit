@@ -40,9 +40,10 @@ import { RpgCharacterSchema } from './types.js';
 
 const ai = genkit({
   plugins: [
-    // The Gemini Developer API (the default backend). Provide the key via the
-    // GEMINI_API_KEY environment variable or { apiKey: 'yourkey' }.
-    googleGenAI({ experimental_debugTraces: true }),
+    // The Gemini Developer API. It's the default backend; enterprise: false
+    // keeps it even when GOOGLE_GENAI_USE_ENTERPRISE=true is set. Provide the
+    // key via the GEMINI_API_KEY environment variable or { apiKey: 'yourkey' }.
+    googleGenAI({ enterprise: false, experimental_debugTraces: true }),
     // The deprecated plugin still works (models named googleai/...); it logs
     // a deprecation warning. See the deprecated-googleai-plugin flow.
     googleAI(),
@@ -403,7 +404,7 @@ ai.defineFlow('tool-failure-on-response', async () => {
 ai.defineFlow('tool-failure-throw', async () => {
   const { text } = (
     await ai.generate({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       prompt: 'What time is it in Tokyo? Use the flakyLookup tool.',
       tools: [flakyLookup],
       failOnToolError: true,

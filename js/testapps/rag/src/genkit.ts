@@ -14,16 +14,16 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
 
 export const ai = genkit({
   plugins: [
-    googleAI(),
+    googleGenAI({ enterprise: false, experimental_debugTraces: true }),
     vertexModelGarden({
       location: 'us-central1',
     }),
   ],
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
 });

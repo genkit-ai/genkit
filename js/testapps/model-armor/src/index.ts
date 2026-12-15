@@ -15,12 +15,12 @@
  */
 
 import { modelArmor } from '@genkit-ai/google-cloud/model-armor';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit, GenkitError, z } from 'genkit';
 
 const ai = genkit({
   plugins: [
-    googleAI(),
+    googleGenAI({ enterprise: false, experimental_debugTraces: true }),
     // Instance-level Model Armor settings (client, endpoint) go in the plugin;
     // per-call settings go in `use: [modelArmor({...})]`.
     modelArmor.plugin({
@@ -49,7 +49,7 @@ ai.defineFlow(
     }
     try {
       const { text } = await ai.generate({
-        model: googleAI.model('gemini-flash-latest'),
+        model: googleGenAI.model('gemini-flash-latest'),
         prompt: input,
         use: [
           modelArmor({

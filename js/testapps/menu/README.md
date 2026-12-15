@@ -4,11 +4,11 @@ This sample demonstrates an application that can understand a restaurant menu an
 
 There are 5 iterations of this sample application, growing in complexity and demonstrating utilization of many different Genkit features.
 
-To test each one out, open the Developer UI and exercise the prompts and flows. Each step contains one or more `example.json` files which you can use as inputs.
+To test each one out, open the Developer UI and exercise the prompts and flows. Every flow input has a default, so each one runs with one click; each step also contains one or more `example.json` files with other inputs.
 
 ### Prerequisites
 
-This example uses Vertex AI for language models and embeddings.
+This example uses the Gemini Developer API (`googleGenAI`) for language models and embeddings. Set `GEMINI_API_KEY`.
 
 ### Prompts and Flows
 

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import fileTypeChecker from 'file-type-checker';
 import fs from 'fs';
 import { Document, z } from 'genkit';
@@ -30,7 +30,9 @@ import { augmentedVideoPrompt } from './prompt.js';
 export const videoStore = vectraStore({
   ai,
   indexName: 'localMultiModalIndex',
-  embedder: vertexAI.embedder('multimodalembedding@001'),
+  embedder: googleGenAI.embedder('multimodalembedding@001', {
+    location: 'us-central1',
+  }),
 });
 
 const VideoSegmentSchema = z.object({

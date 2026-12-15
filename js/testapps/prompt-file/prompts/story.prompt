@@ -1,5 +1,5 @@
 ---
-model: googleai/gemini-pro-latest
+model: googlegenai/gemini-pro-latest
 input:
   schema:
     subject: string

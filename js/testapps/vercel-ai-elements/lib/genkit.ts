@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { googleAI } from "@genkit-ai/google-genai";
+import { googleGenAI } from "@genkit-ai/google-genai";
 import { genkit } from "genkit/beta";
 
 export const ai = genkit({
-  plugins: [googleAI()],
-  model: "googleai/gemini-flash-latest",
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
+  model: "googlegenai/gemini-flash-latest",
 });

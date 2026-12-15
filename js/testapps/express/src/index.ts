@@ -14,29 +14,18 @@
  * limitations under the License.
  */
 
-import { googleAI, vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import express, { type Request, type Response } from 'express';
 import { UserFacingError, genkit, z } from 'genkit';
 import type { ContextProvider, RequestData } from 'genkit/context';
 import { actionHandler, genkitRouter } from 'genkit/http';
 import { toNodeHandler } from 'genkit/http/node';
 import { logger } from 'genkit/logging';
-import { ollama } from 'genkitx-ollama';
 
 logger.setLogLevel('debug');
 
 const ai = genkit({
-  plugins: [
-    googleAI(),
-    vertexAI(),
-    ollama({
-      models: [
-        { name: 'llama2', type: 'generate' },
-        { name: 'gemma', type: 'chat' },
-      ],
-      serverAddress: 'http://127.0.0.1:11434', // default local address
-    }),
-  ],
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
 });
 
 export const jokeFlow = ai.defineFlow(
@@ -53,7 +42,7 @@ export const jokeFlow = ai.defineFlow(
     return await ai.run('call-llm', async () => {
       const llmResponse = await ai.generate({
         prompt: `tell me long joke about ${subject}`,
-        model: googleAI.model('gemini-flash-latest'),
+        model: googleGenAI.model('gemini-flash-latest'),
         config: {
           temperature: 1,
         },
@@ -118,7 +107,11 @@ app.get('/jokeWithFlow', async (req: Request, res: Response) => {
     res.status(400).send('provide subject query param');
     return;
   }
-  res.send(await jokeFlow(subject));
+  // A flow called directly gets no context from the request, so pass it
+  // here. A real app would derive it from the request (e.g. with auth()).
+  res.send(
+    await jokeFlow(subject, { context: { auth: { username: 'Ali Baba' } } })
+  );
 });
 
 // curl http://localhost:5000/jokeStream?subject=banana
@@ -135,7 +128,7 @@ app.get('/jokeStream', async (req: Request, res: Response) => {
   });
   await ai.generate({
     prompt: `Tell me a long joke about ${subject}`,
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     config: {
       temperature: 1,
     },
