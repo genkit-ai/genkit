@@ -17,6 +17,7 @@
 import type { NestedSpanData, Part, TraceData } from '@genkit-ai/tools-common';
 import { MessageSchema } from '@genkit-ai/tools-common';
 import {
+  extractSessionIdFromTrace,
   formatDuration,
   getSpanStatus,
   getSpanType,
@@ -382,6 +383,7 @@ export function cleanTraceJson(
  */
 export interface TraceSummary {
   traceId: string;
+  sessionId?: string;
   displayName?: string;
   type?: string;
   status?: string;
@@ -414,8 +416,10 @@ export function summarizeTrace(trace: TraceData): TraceSummary {
       ? trace.endTime - trace.startTime
       : undefined;
 
+  const sessionId = extractSessionIdFromTrace(trace);
   return {
     traceId: trace.traceId,
+    ...(sessionId ? { sessionId } : {}),
     displayName: trace.displayName,
     type,
     status,

@@ -34,6 +34,7 @@ import { summarizeTrace } from '../../utils/trace-formatter.js';
 
 export const TRACE_LIST_JSON_FIELDS = [
   'traceId',
+  'sessionId',
   'displayName',
   'type',
   'status',
@@ -161,6 +162,7 @@ export const traceList = addJsonOutputOption(
           const outputStr = formatTruncated(summary.output);
 
           writeStdout(`ID:       ${summary.traceId}`);
+          if (summary.sessionId) writeStdout(`Session:  ${summary.sessionId}`);
           writeStdout(`Type:     ${summary.type || 'unknown'}`);
           writeStdout(`Name:     ${summary.displayName || 'unknown'}`);
           writeStdout(`Status:   ${summary.status || 'unknown'}`);

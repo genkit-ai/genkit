@@ -194,6 +194,27 @@ describe('trace-formatter', () => {
       });
     });
 
+    it('includes sessionId when present on the trace root span', () => {
+      const trace = {
+        traceId: 'trace-sess',
+        displayName: '/agent/assistant',
+        spans: {
+          root: {
+            spanId: 'root',
+            displayName: '/agent/assistant',
+            attributes: {
+              'genkit:metadata:agent:sessionId': 'sess-123',
+            },
+          },
+        },
+      } as unknown as TraceData;
+
+      expect(summarizeTrace(trace)).toMatchObject({
+        traceId: 'trace-sess',
+        sessionId: 'sess-123',
+      });
+    });
+
     it('falls back to status.code and genkit:type and omits durationMs for in-progress traces', () => {
       const trace = {
         traceId: 'trace-2',

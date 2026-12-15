@@ -15,6 +15,7 @@
  */
 
 import {
+  extractSessionIdFromTrace,
   findProjectRoot,
   logger,
   parseSpanJson,
@@ -125,6 +126,52 @@ describe('trace list command', () => {
     );
     expect(output.writeStdout).toHaveBeenCalledWith(
       'Output:   my output string'
+    );
+  });
+
+  it('prints session ID when present on a trace', async () => {
+    mockManager.listTraces.mockResolvedValue({
+      traces: [{ traceId: 'trace-sess', displayName: '/agent/assistant' }],
+    });
+    vi.mocked(extractSessionIdFromTrace).mockReturnValueOnce('sess-abc');
+
+    await traceList.parseAsync(['node', 'list']);
+
+    expect(output.writeStdout).toHaveBeenCalledWith('Session:  sess-abc');
+  });
+
+  it('omits session ID line when absent on a trace', async () => {
+    mockManager.listTraces.mockResolvedValue({
+      traces: [{ traceId: 'trace-no-sess', displayName: 'myFlow' }],
+    });
+
+    await traceList.parseAsync(['node', 'list']);
+
+    expect(output.writeStdout).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^Session:/)
+    );
+  });
+
+  it('includes sessionId in --json output when present on a trace', async () => {
+    mockManager.listTraces.mockResolvedValue({
+      traces: [{ traceId: 'trace-sess', displayName: '/agent/assistant' }],
+    });
+    vi.mocked(extractSessionIdFromTrace).mockReturnValueOnce('sess-abc');
+
+    await traceList.parseAsync([
+      'node',
+      'list',
+      '--json',
+      '--fields',
+      'traceId,sessionId',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        [{ traceId: 'trace-sess', sessionId: 'sess-abc' }],
+        undefined,
+        2
+      )
     );
   });
 
