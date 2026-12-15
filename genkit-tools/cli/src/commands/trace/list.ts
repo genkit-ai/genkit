@@ -16,11 +16,7 @@
 
 import type { TraceQueryFilter } from '@genkit-ai/tools-common';
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import {
-  findProjectRoot,
-  logger,
-  stackTraceSpans,
-} from '@genkit-ai/tools-common/utils';
+import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -28,7 +24,25 @@ import {
   parsePositiveInt,
   parseTraceStatus,
 } from '../../utils/option-parsers.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
+import { summarizeTrace } from '../../utils/trace-formatter.js';
+
+export const TRACE_LIST_JSON_FIELDS = [
+  'traceId',
+  'displayName',
+  'type',
+  'status',
+  'startTime',
+  'endTime',
+  'durationMs',
+  'input',
+  'output',
+] as const;
 
 function formatTruncated(val: unknown, maxLen = 100): string {
   if (val === undefined) return '';
@@ -38,7 +52,7 @@ function formatTruncated(val: unknown, maxLen = 100): string {
     : parsed;
 }
 
-export interface TraceListOptions {
+export interface TraceListOptions extends JsonOutputOptions {
   limit: number;
   status?: number;
   type?: string;
@@ -51,24 +65,31 @@ export interface TraceListOptions {
  * Command to list traces. By default, traces are returned in reverse
  * chronological order.
  */
-export const traceList = new Command('list')
-  .description('List recorded traces')
-  .option(
-    '-l, --limit <number>',
-    'Limit the number of returned traces',
-    parsePositiveInt,
-    15
-  )
-  .option('--status <status>', 'Filter by root span status', parseTraceStatus)
-  .option('--type <type>', 'Filter by root span type')
-  .option('--name <name>', 'Filter by root span name')
-  .option('--session-id <sessionId>', 'Filter by agent session ID')
-  .option('--continuation-token <token>', 'Continuation token for pagination')
+export const traceList = addJsonOutputOption(
+  new Command('list')
+    .description('List recorded traces')
+    .option(
+      '-l, --limit <number>',
+      'Limit the number of returned traces',
+      parsePositiveInt,
+      15
+    )
+    .option('--status <status>', 'Filter by root span status', parseTraceStatus)
+    .option('--type <type>', 'Filter by root span type')
+    .option('--name <name>', 'Filter by root span name')
+    .option('--session-id <sessionId>', 'Filter by agent session ID')
+    .option(
+      '--continuation-token <token>',
+      'Continuation token for pagination'
+    ),
+  TRACE_LIST_JSON_FIELDS
+)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit trace list --limit 10',
       '$ genkit trace list --status error --name myFlow',
+      '$ genkit trace list --json --fields traceId,displayName,status',
     ])
   )
   .action(async (options: TraceListOptions) => {
@@ -104,50 +125,45 @@ export const traceList = new Command('list')
         const response = await manager.listTraces(listRequest);
 
         if (!response || !response.traces || response.traces.length === 0) {
-          writeStderr('No traces found.');
+          if (options.json) {
+            writeJsonOutput([], options);
+          } else {
+            writeStderr('No traces found.');
+          }
+          return;
+        }
+
+        const summaries = response.traces.map(summarizeTrace);
+
+        if (options.json) {
+          writeJsonOutput(summaries, options);
+          if (response.continuationToken) {
+            writeStderr(
+              `To get the next page, use: --continuation-token ${response.continuationToken}`
+            );
+          }
           return;
         }
 
         writeStderr(
-          `Found ${response.traces.length} trace${response.traces.length === 1 ? '' : 's'}:\n`
+          `Found ${summaries.length} trace${summaries.length === 1 ? '' : 's'}:\n`
         );
 
-        response.traces.forEach((trace) => {
-          let duration = 'unknown';
-          let time = 'unknown';
-          if (trace.startTime) {
-            time = new Date(trace.startTime).toLocaleString();
-            if (trace.endTime) {
-              duration = `${trace.endTime - trace.startTime}ms`;
-            }
-          }
+        summaries.forEach((summary) => {
+          const time = summary.startTime
+            ? new Date(summary.startTime).toLocaleString()
+            : 'unknown';
+          const duration =
+            summary.durationMs !== undefined
+              ? `${summary.durationMs}ms`
+              : 'unknown';
+          const inputStr = formatTruncated(summary.input);
+          const outputStr = formatTruncated(summary.output);
 
-          let status = 'unknown';
-          let type = 'unknown';
-          let inputStr = '';
-          let outputStr = '';
-
-          const rootSpan = stackTraceSpans(trace);
-          if (rootSpan) {
-            const attrs = rootSpan.attributes || {};
-            status =
-              (attrs['genkit:state'] as string) ||
-              (rootSpan.status?.code !== undefined
-                ? String(rootSpan.status.code)
-                : 'unknown');
-            type =
-              (attrs['genkit:metadata:subtype'] as string) ||
-              (attrs['genkit:type'] as string) ||
-              'unknown';
-
-            inputStr = formatTruncated(attrs['genkit:input']);
-            outputStr = formatTruncated(attrs['genkit:output']);
-          }
-
-          writeStdout(`ID:       ${trace.traceId}`);
-          writeStdout(`Type:     ${type}`);
-          writeStdout(`Name:     ${trace.displayName || 'unknown'}`);
-          writeStdout(`Status:   ${status}`);
+          writeStdout(`ID:       ${summary.traceId}`);
+          writeStdout(`Type:     ${summary.type || 'unknown'}`);
+          writeStdout(`Name:     ${summary.displayName || 'unknown'}`);
+          writeStdout(`Status:   ${summary.status || 'unknown'}`);
           writeStdout(`Time:     ${time}`);
           writeStdout(`Duration: ${duration}`);
           if (inputStr) writeStdout(`Input:    ${inputStr}`);

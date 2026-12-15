@@ -27,10 +27,15 @@ describe('docs list command', () => {
   beforeEach(() => {
     stdoutLines = [];
     stderrLines = [];
+    docsList.setOptionValue('json', undefined);
+    docsList.setOptionValue('fields', undefined);
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
     vi.spyOn(outputUtils, 'writeStdout').mockImplementation((text = '') => {
       stdoutLines.push(text);
     });
+    docsList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
     vi.spyOn(outputUtils, 'writeStderr').mockImplementation((text = '') => {
       stderrLines.push(text);
     });
@@ -63,5 +68,48 @@ describe('docs list command', () => {
       'Genkit Documentation Index (dart):\n',
       "Use 'genkit docs view <path>' to read a document.",
     ]);
+  });
+
+  it('outputs full JSON doc entries when --json is specified without --fields', async () => {
+    await docsList.parseAsync(['node', 'list', '--json', 'python']);
+
+    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+      {
+        path: 'python/flows.md',
+        title: 'Defining Flows (Python)',
+        description: 'Define flows in Python with @ai.flow.',
+        lang: 'python',
+      },
+    ]);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('outputs structured JSON with optional field selection to stdout', async () => {
+    await docsList.parseAsync([
+      'node',
+      'list',
+      '--json',
+      'python',
+      '--fields',
+      'path,title',
+    ]);
+
+    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+      { path: 'python/flows.md', title: 'Defining Flows (Python)' },
+    ]);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('outputs an empty JSON array when no docs match under --json', async () => {
+    await docsList.parseAsync(['node', 'list', '--json', 'rust']);
+
+    expect(stdoutLines).toEqual(['[]']);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('rejects invalid --fields with the valid field schema', async () => {
+    await expect(
+      docsList.parseAsync(['node', 'list', '--json', '--fields', 'invalid'])
+    ).rejects.toThrow(/Unknown JSON field: invalid/);
   });
 });

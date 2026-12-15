@@ -25,9 +25,16 @@ import {
   runWithManager,
 } from '../../utils/manager-utils.js';
 import { parseJson } from '../../utils/option-parsers.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
 
-interface FlowRunOptions {
+export const FLOW_RUN_JSON_FIELDS = ['result', 'traceId'] as const;
+
+interface FlowRunOptions extends JsonOutputOptions {
   /** --experimental-auth. */
   experimentalAuth?: boolean;
   output?: string;
@@ -36,18 +43,21 @@ interface FlowRunOptions {
 }
 
 /** Command to run a flow with provided input data. */
-export const flowRun = new Command('run')
-  .allowExcessArguments(true)
-  .usage('[flags] <flowName> [data] [-- <command...>]')
-  .description('Run a flow using provided data')
-  .argument('<flowName>', 'Name of the flow to run')
-  .argument('[data]', 'JSON data to use to start the flow')
-  .option('-s, --stream', 'Stream output')
-  .option('-c, --context <JSON>', 'JSON object passed to context', parseJson)
-  .option(
-    '--output <filename>',
-    'Name of the output file to write the flow result'
-  )
+export const flowRun = addJsonOutputOption(
+  new Command('run')
+    .allowExcessArguments(true)
+    .usage('[flags] <flowName> [data] [-- <command...>]')
+    .description('Run a flow using provided data')
+    .argument('<flowName>', 'Name of the flow to run')
+    .argument('[data]', 'JSON data to use to start the flow')
+    .option('-s, --stream', 'Stream output')
+    .option('-c, --context <JSON>', 'JSON object passed to context', parseJson)
+    .option(
+      '--output <filename>',
+      'Name of the output file to write the flow result'
+    ),
+  FLOW_RUN_JSON_FIELDS
+)
   .optionsGroup('Experimental Flags')
   .option('--experimental-auth', EXPERIMENTAL_AUTH_OPTION_HELP)
   .addHelpText('after', RUNTIME_HELP_SECTION)
@@ -55,6 +65,7 @@ export const flowRun = new Command('run')
     'after',
     formatHelpSection('EXAMPLES', [
       `$ genkit flow run myFlow '{"topic": "pizza"}'`,
+      `$ genkit flow run myFlow '{"topic": "pizza"}' --json --fields result,traceId`,
       `$ genkit flow run myFlow --stream '{"topic": "pizza"}'`,
       `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm start`,
     ])
@@ -86,6 +97,12 @@ export const flowRun = new Command('run')
           }
           actualData = commandArgs.length > 1 ? commandArgs[1] : undefined;
         }
+      }
+
+      if (options.stream && options.json) {
+        logger.error('--stream is not supported with --json.');
+        process.exitCode = 1;
+        return;
       }
 
       let parsedInput: unknown;
@@ -121,14 +138,24 @@ export const flowRun = new Command('run')
 
         const result = response.result;
 
-        writeStderr(clc.green('Result:'));
-        const resultOutput =
-          typeof result === 'string'
-            ? result
-            : JSON.stringify(result, undefined, '  ');
-        writeStdout(resultOutput);
-        if (traceId) {
-          writeStderr(`${clc.cyan('Trace ID:')} ${traceId}`);
+        if (options.json) {
+          writeJsonOutput(
+            {
+              result,
+              traceId: traceId ?? response.telemetry?.traceId,
+            },
+            options
+          );
+        } else {
+          writeStderr(clc.green('Result:'));
+          const resultOutput =
+            typeof result === 'string'
+              ? result
+              : JSON.stringify(result, undefined, '  ');
+          writeStdout(resultOutput);
+          if (traceId) {
+            writeStderr(`${clc.cyan('Trace ID:')} ${traceId}`);
+          }
         }
 
         if (options.output && result !== undefined) {

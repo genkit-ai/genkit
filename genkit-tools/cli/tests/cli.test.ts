@@ -439,7 +439,7 @@ describe('startCLI', () => {
     );
   });
 
-  it('renders grouped help with CORE COMMANDS, ADDITIONAL COMMANDS, EXAMPLES, and LEARN MORE on --help', async () => {
+  it('renders grouped help with CORE COMMANDS, ADDITIONAL COMMANDS, EXAMPLES, JSON OUTPUT, and LEARN MORE on --help', async () => {
     let stdout = '';
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
       stdout += String(chunk);
@@ -468,6 +468,7 @@ describe('startCLI', () => {
         'ADDITIONAL COMMANDS',
         'FLAGS',
         'EXAMPLES',
+        'JSON OUTPUT',
         'LEARN MORE',
       ],
       hasDocsLink: true,
