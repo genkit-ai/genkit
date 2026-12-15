@@ -71,16 +71,17 @@ describe('agent list command', () => {
         { stateManagement: 'server', abortable: true },
         { description: 'Handles support requests' }
       ),
+      '/agent/minimalAgent': makeAgentAction('minimalAgent', {}),
       '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
     });
 
     await agentList.parseAsync(['node', 'list']);
 
     const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(tableOutput).toContain('supportAgent');
-    expect(tableOutput).toContain('server');
-    expect(tableOutput).toContain('yes');
-    expect(tableOutput).toContain('Handles support requests');
+    expect(tableOutput).toMatch(
+      /supportAgent\s+server\s+yes\s+Handles support requests/
+    );
+    expect(tableOutput).toMatch(/minimalAgent\s+-\s+-/);
     expect(tableOutput).not.toContain('myFlow');
     expect(output.writeStderr).toHaveBeenCalledWith(
       expect.stringContaining('genkit agent view <name>')

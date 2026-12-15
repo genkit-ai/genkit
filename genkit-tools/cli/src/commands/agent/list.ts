@@ -107,8 +107,8 @@ export const agentList = addRuntimeCommandOptions(
           ['NAME', 'STATE', 'ABORTABLE', 'DESCRIPTION'],
           agents.map((a) => [
             a.name,
-            a.stateManagement ?? '',
-            a.abortable === undefined ? '' : a.abortable ? 'yes' : 'no',
+            a.stateManagement ?? '-',
+            a.abortable === undefined ? '-' : a.abortable ? 'yes' : 'no',
             a.description ?? '',
           ])
         );
