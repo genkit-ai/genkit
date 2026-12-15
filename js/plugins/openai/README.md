@@ -270,7 +270,8 @@ console.log(result.text);
   `deepSeek` and `mistral` drop these raw keys.
 - A refusal ends the response with `finishReason: 'blocked'` and the refusal
   text in `finishMessage`. `ai.generate` returns this response with `error`
-  set. Call `.throwIfError()` on it to throw a `GenerationBlockedError`.
+  set to a `GenerationBlockedError` (throw it with `if (error) throw error;` or
+  call `.throwIfError()`).
 
 ### Mistral
 

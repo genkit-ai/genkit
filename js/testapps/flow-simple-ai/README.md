@@ -15,7 +15,7 @@ model.
 | Output formats | `formatJson`, `formatJsonManualSchema`, `testArray`, `arrayStreamTester`, `formatEnum`, `formatJsonl` |
 | Tools | `toolCaller`, `toolTester`, `jokeWithToolsFlow`, `dynamicToolCaller`, `forcedToolCaller` (`toolChoice: 'required'` with an exit tool), `toolCallerCharacterGenerator` (`returnToolRequests`), `math` (plugin tools) |
 | Interrupts | `transferFlowWithRestart`, `transferFlowManual` |
-| Error handling | `toolFailureRetry` (checks `res.error` and sends `res.messages` again); every other flow calls `throwIfError()` |
+| Error handling | `toolFailureRetry` (checks `res.error` and sends `res.messages` again); every other flow throws `error` directly or calls `throwIfError()` |
 | Multimodal input | `multimodalFlow` (image URL), `youtube`, `fileApi` (Files API upload) |
 | Media generation | `imageGeneration`, `imageGenerationStreaming`, `audioSimple`, `audioMultipleSpeakers`, `meme-of-the-day`, `photo-move` |
 | Reasoning | `reasoning` |

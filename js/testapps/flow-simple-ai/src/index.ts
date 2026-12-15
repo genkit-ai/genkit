@@ -601,7 +601,8 @@ export const toolCallerCharacterGenerator = ai.defineFlow(
       sendChunk(chunk);
     }
 
-    const { toolRequests } = (await response).throwIfError();
+    const { toolRequests, error } = await response;
+    if (error) throw error;
     const character = toolRequests.find(
       (part) => part.toolRequest.name === 'characterGenerator'
     );
@@ -738,7 +739,8 @@ export const arrayStreamTester = ai.defineFlow(
         sendChunk({ text, output });
       }
 
-      const result = (await response).throwIfError();
+      const result = await response;
+      result.throwIfError();
       console.log(result.parser);
       return result.output;
     } catch (e: any) {
@@ -754,14 +756,13 @@ ai.defineFlow(
     outputSchema: z.string(),
   },
   async (query, { sendChunk }) => {
-    const { text } = (
-      await ai.generate({
-        model: googleGenAI.model('gemini-4-hydrogen'),
-        prompt: query,
-        tools: ['math/add', 'math/subtract'],
-        onChunk: sendChunk,
-      })
-    ).throwIfError();
+    const { text, error } = await ai.generate({
+      model: googleGenAI.model('gemini-4-hydrogen'),
+      prompt: query,
+      tools: ['math/add', 'math/subtract'],
+      onChunk: sendChunk,
+    });
+    if (error) throw error;
     return text;
   }
 );
@@ -826,36 +827,34 @@ const blockingMiddleware = generateMiddleware(
   })
 );
 
-// Fails on purpose: throwIfError() throws the blocked response's error.
+// Fails on purpose: throws the blocked response's error.
 ai.defineFlow('blockingMiddleware', async () => {
-  const { text } = (
-    await ai.generate({
-      prompt: 'hi',
-      model: 'hiModel',
-      use: [blockingMiddleware()],
-    })
-  ).throwIfError();
+  const { text, error } = await ai.generate({
+    prompt: 'hi',
+    model: 'hiModel',
+    use: [blockingMiddleware()],
+  });
+  if (error) throw error;
   return text;
 });
 
 ai.defineFlow('formatJson', async (input, { sendChunk }) => {
-  const { output, text } = (
-    await ai.generate({
-      model: googleGenAI.model('gemini-4-hydrogen'),
-      prompt: `generate an RPG game character of type ${input || 'archer'}`,
-      output: {
-        constrained: true,
-        instructions: true,
-        schema: z
-          .object({
-            name: z.string(),
-            weapon: z.string(),
-          })
-          .strict(),
-      },
-      onChunk: (c) => sendChunk(c.output),
-    })
-  ).throwIfError();
+  const { output, text, error } = await ai.generate({
+    model: googleGenAI.model('gemini-4-hydrogen'),
+    prompt: `generate an RPG game character of type ${input || 'archer'}`,
+    output: {
+      constrained: true,
+      instructions: true,
+      schema: z
+        .object({
+          name: z.string(),
+          weapon: z.string(),
+        })
+        .strict(),
+    },
+    onChunk: (c) => sendChunk(c.output),
+  });
+  if (error) throw error;
   return { output, text };
 });
 
@@ -888,46 +887,43 @@ ai.defineFlow('formatJsonManualSchema', async (input, { sendChunk }) => {
 });
 
 ai.defineFlow('testArray', async (input, { sendChunk }) => {
-  const { output } = (
-    await ai.generate({
-      prompt: `10 different weapons for ${input}`,
-      output: {
-        format: 'array',
-        schema: z.array(z.string()),
-      },
-      onChunk: (c) => sendChunk(c.output),
-    })
-  ).throwIfError();
+  const { output, error } = await ai.generate({
+    prompt: `10 different weapons for ${input}`,
+    output: {
+      format: 'array',
+      schema: z.array(z.string()),
+    },
+    onChunk: (c) => sendChunk(c.output),
+  });
+  if (error) throw error;
   return output;
 });
 
 ai.defineFlow('formatEnum', async (input, { sendChunk }) => {
-  const { output } = (
-    await ai.generate({
-      prompt: `classify the danger level of sky diving`,
-      output: {
-        format: 'enum',
-        schema: z.enum(['safe', 'dangerous', 'medium']),
-      },
-      onChunk: (c) => sendChunk(c.output),
-    })
-  ).throwIfError();
+  const { output, error } = await ai.generate({
+    prompt: `classify the danger level of sky diving`,
+    output: {
+      format: 'enum',
+      schema: z.enum(['safe', 'dangerous', 'medium']),
+    },
+    onChunk: (c) => sendChunk(c.output),
+  });
+  if (error) throw error;
   return output;
 });
 
 ai.defineFlow('formatJsonl', async (input, { sendChunk }) => {
-  const { output } = (
-    await ai.generate({
-      prompt: `generate 5 random persons`,
-      output: {
-        format: 'jsonl',
-        schema: z.array(
-          z.object({ name: z.string(), surname: z.string() }).strict()
-        ),
-      },
-      onChunk: (c) => sendChunk(c.output),
-    })
-  ).throwIfError();
+  const { output, error } = await ai.generate({
+    prompt: `generate 5 random persons`,
+    output: {
+      format: 'jsonl',
+      schema: z.array(
+        z.object({ name: z.string(), surname: z.string() }).strict()
+      ),
+    },
+    onChunk: (c) => sendChunk(c.output),
+  });
+  if (error) throw error;
   return output;
 });
 
@@ -937,18 +933,17 @@ ai.defineFlow(
     inputSchema: z.string().default('Glorb is 42 years old'),
   },
   async (input) => {
-    const { output } = (
-      await ai.generate({
-        model: googleGenAI.model('gemini-4-hydrogen'),
-        prompt: `extract data from:\n\n${input}`,
-        output: {
-          schema: z.object({
-            name: z.string(),
-            age: z.number(),
-          }),
-        },
-      })
-    ).throwIfError();
+    const { output, error } = await ai.generate({
+      model: googleGenAI.model('gemini-4-hydrogen'),
+      prompt: `extract data from:\n\n${input}`,
+      output: {
+        schema: z.object({
+          name: z.string(),
+          age: z.number(),
+        }),
+      },
+    });
+    if (error) throw error;
     return output;
   }
 );
@@ -967,15 +962,11 @@ ai.defineFlow(
     }),
   },
   async ({ url, prompt, model }) => {
-    const { text } = (
-      await ai.generate({
-        model,
-        prompt: [
-          { text: prompt },
-          { media: { url, contentType: 'video/mp4' } },
-        ],
-      })
-    ).throwIfError();
+    const { text, error } = await ai.generate({
+      model,
+      prompt: [{ text: prompt }, { media: { url, contentType: 'video/mp4' } }],
+    });
+    if (error) throw error;
     return text;
   }
 );
@@ -1022,19 +1013,18 @@ ai.defineFlow('embed', async () => {
 });
 
 ai.defineFlow('reasoning', async (_, { sendChunk }) => {
-  const { message } = (
-    await ai.generate({
-      prompt: 'whats heavier, one kilo of steel or or one kilo of feathers',
-      model: googleGenAI.model('gemini-4-hydrogen'),
-      config: {
-        thinkingConfig: {
-          thinkingLevel: 'MEDIUM',
-          includeThoughts: true,
-        },
+  const { message, error } = await ai.generate({
+    prompt: 'whats heavier, one kilo of steel or or one kilo of feathers',
+    model: googleGenAI.model('gemini-4-hydrogen'),
+    config: {
+      thinkingConfig: {
+        thinkingLevel: 'MEDIUM',
+        includeThoughts: true,
       },
-      onChunk: sendChunk,
-    })
-  ).throwIfError();
+    },
+    onChunk: sendChunk,
+  });
+  if (error) throw error;
 
   return message;
 });
@@ -1046,20 +1036,19 @@ ai.defineFlow(
     outputSchema: z.object({ media: z.string() }),
   },
   async (query) => {
-    const { media } = (
-      await ai.generate({
-        // For all available options see https://ai.google.dev/gemini-api/docs/speech-generation
-        model: googleGenAI.model('gemini-3.8-flash-tts'),
-        config: {
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Algenib' },
-            },
+    const { media, error } = await ai.generate({
+      // For all available options see https://ai.google.dev/gemini-api/docs/speech-generation
+      model: googleGenAI.model('gemini-3.8-flash-tts'),
+      config: {
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: 'Algenib' },
           },
         },
-        prompt: query,
-      })
-    ).throwIfError();
+      },
+      prompt: query,
+    });
+    if (error) throw error;
     if (!media) {
       throw new Error('no media returned');
     }
@@ -1149,26 +1138,24 @@ ai.defineFlow(
 );
 
 ai.defineFlow('googleSearch', async (thing) => {
-  const { text } = (
-    await ai.generate({
-      model: googleGenAI.model('gemini-4-hydrogen'),
-      prompt: `What is a banana?`,
-      config: { tools: [{ googleSearch: {} }] },
-    })
-  ).throwIfError();
+  const { text, error } = await ai.generate({
+    model: googleGenAI.model('gemini-4-hydrogen'),
+    prompt: `What is a banana?`,
+    config: { tools: [{ googleSearch: {} }] },
+  });
+  if (error) throw error;
 
   return text;
 });
 
 // Google Search through the config field (the flow above uses config.tools).
 ai.defineFlow('googleSearch-config-field', async () => {
-  const { text } = (
-    await ai.generate({
-      model: googleGenAI.model('gemini-4-hydrogen'),
-      prompt: `What is a banana?`,
-      config: { googleSearch: {} },
-    })
-  ).throwIfError();
+  const { text, error } = await ai.generate({
+    model: googleGenAI.model('gemini-4-hydrogen'),
+    prompt: `What is a banana?`,
+    config: { googleSearch: {} },
+  });
+  if (error) throw error;
 
   return text;
 });
@@ -1183,13 +1170,12 @@ ai.defineFlow(
       ),
   },
   async (prompt) => {
-    const { message } = (
-      await ai.generate({
-        model: googleGenAI.model('gemini-nano-banana-2.1'),
-        prompt,
-        config: { imageConfig: { aspectRatio: '16:9' } },
-      })
-    ).throwIfError();
+    const { message, error } = await ai.generate({
+      model: googleGenAI.model('gemini-nano-banana-2.1'),
+      prompt,
+      config: { imageConfig: { aspectRatio: '16:9' } },
+    });
+    if (error) throw error;
 
     return message;
   }
@@ -1211,13 +1197,12 @@ ai.defineFlow('meme-of-the-day', async () => {
 
   console.log(script);
 
-  const { media } = (
-    await ai.generate({
-      model: googleGenAI.model('gemini-omni-1.2-flash'),
-      prompt: script,
-      config: { videoFormat: { aspectRatio: '16:9' } },
-    })
-  ).throwIfError();
+  const { media, error } = await ai.generate({
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
+    prompt: script,
+    config: { videoFormat: { aspectRatio: '16:9' } },
+  });
+  if (error) throw error;
   if (!media) {
     throw new Error('Failed to find the generated video');
   }
@@ -1229,23 +1214,22 @@ ai.defineFlow('meme-of-the-day', async () => {
 ai.defineFlow('photo-move', async () => {
   const startingImage = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
-  const { media } = (
-    await ai.generate({
-      model: googleGenAI.model('gemini-omni-1.2-flash'),
-      prompt: [
-        {
-          text: 'Use this image as the starting frame and make it move.',
+  const { media, error } = await ai.generate({
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
+    prompt: [
+      {
+        text: 'Use this image as the starting frame and make it move.',
+      },
+      {
+        media: {
+          contentType: 'image/jpeg',
+          url: `data:image/jpeg;base64,${startingImage}`,
         },
-        {
-          media: {
-            contentType: 'image/jpeg',
-            url: `data:image/jpeg;base64,${startingImage}`,
-          },
-        },
-      ],
-      config: { videoFormat: { aspectRatio: '9:16' } },
-    })
-  ).throwIfError();
+      },
+    ],
+    config: { videoFormat: { aspectRatio: '9:16' } },
+  });
+  if (error) throw error;
   if (!media) {
     throw new Error('Failed to find the generated video');
   }
@@ -1274,15 +1258,15 @@ ai.defineResource(
 );
 
 ai.defineFlow('resource', async () => {
-  return (
-    await ai.generate({
-      model: googleGenAI.model('gemini-4-hydrogen'),
-      prompt: [
-        { text: 'analyze this: ' },
-        { resource: { uri: 'my://resource/value' } },
-      ],
-    })
-  ).throwIfError();
+  const response = await ai.generate({
+    model: googleGenAI.model('gemini-4-hydrogen'),
+    prompt: [
+      { text: 'analyze this: ' },
+      { resource: { uri: 'my://resource/value' } },
+    ],
+  });
+  response.throwIfError();
+  return response;
 });
 
 // Returns the aborted response on purpose, to show what an abort leaves
@@ -1349,13 +1333,12 @@ export const transferFlow = ai.defineFlow(
     outputSchema: z.string(),
   },
   async (prompt) => {
-    let response = (
-      await ai.generate({
-        model: googleGenAI.model('gemini-4-hydrogen'),
-        tools: [transferMoney],
-        prompt: prompt,
-      })
-    ).throwIfError();
+    let response = await ai.generate({
+      model: googleGenAI.model('gemini-4-hydrogen'),
+      tools: [transferMoney],
+      prompt: prompt,
+    });
+    response.throwIfError();
 
     while (response.interrupts.length) {
       console.log('Interrupted, resuming with approval in 5 seconds...');
@@ -1375,16 +1358,15 @@ export const transferFlow = ai.defineFlow(
       }
 
       console.log('Resuming');
-      response = (
-        await ai.generate({
-          model: googleGenAI.model('gemini-4-hydrogen'),
-          tools: [transferMoney],
-          messages: response.messages,
-          resume: {
-            restart: confirmations,
-          },
-        })
-      ).throwIfError();
+      response = await ai.generate({
+        model: googleGenAI.model('gemini-4-hydrogen'),
+        tools: [transferMoney],
+        messages: response.messages,
+        resume: {
+          restart: confirmations,
+        },
+      });
+      response.throwIfError();
     }
     // no more interrupts, we can see the final response
     return response.text;
@@ -1407,13 +1389,12 @@ export const transferFlowManual = ai.defineFlow(
     outputSchema: z.string(),
   },
   async () => {
-    const response = (
-      await ai.generate({
-        prompt: 'Ask me a movie trivia question.',
-        tools: [askQuestion],
-        model: googleGenAI.model('gemini-4-carbon'),
-      })
-    ).throwIfError();
+    const response = await ai.generate({
+      prompt: 'Ask me a movie trivia question.',
+      tools: [askQuestion],
+      model: googleGenAI.model('gemini-4-carbon'),
+    });
+    response.throwIfError();
 
     const answers = [];
     if (response.interrupts.length > 0) {
@@ -1432,16 +1413,15 @@ export const transferFlowManual = ai.defineFlow(
       }
     }
 
-    const finalResponse = (
-      await ai.generate({
-        tools: [askQuestion],
-        model: googleGenAI.model('gemini-4-carbon'),
-        messages: response.messages,
-        resume: {
-          respond: answers,
-        },
-      })
-    ).throwIfError();
+    const finalResponse = await ai.generate({
+      tools: [askQuestion],
+      model: googleGenAI.model('gemini-4-carbon'),
+      messages: response.messages,
+      resume: {
+        respond: answers,
+      },
+    });
+    finalResponse.throwIfError();
 
     return finalResponse.text;
   }
@@ -1478,21 +1458,20 @@ export const contextCompressionFlow = ai.defineFlow(
     }),
   },
   async () => {
-    const response = (
-      await ai.generate({
-        model: googleGenAI.model('gemini-4-hydrogen'),
-        prompt:
-          'Use getCityReport for Paris and for Tokyo, then tell me in one ' +
-          'sentence which city is warmer.',
-        tools: [getCityReport],
-        use: [
-          contextCompression({
-            maxInputTokens: 300,
-            toolResponses: { maxChars: 200, preserveRecent: 0 },
-          }),
-        ],
-      })
-    ).throwIfError();
+    const response = await ai.generate({
+      model: googleGenAI.model('gemini-4-hydrogen'),
+      prompt:
+        'Use getCityReport for Paris and for Tokyo, then tell me in one ' +
+        'sentence which city is warmer.',
+      tools: [getCityReport],
+      use: [
+        contextCompression({
+          maxInputTokens: 300,
+          toolResponses: { maxChars: 200, preserveRecent: 0 },
+        }),
+      ],
+    });
+    response.throwIfError();
 
     const stats = response.metadata?.contextCompressionStats;
     if (stats === undefined) {

@@ -34,7 +34,7 @@ import {
   definePromptAgent,
   type Agent,
 } from '../../src/ai/agent.js';
-import { GenerationResponseError, generate } from '../../src/ai/generate.js';
+import { generate } from '../../src/ai/generate.js';
 import { definePrompt } from '../../src/ai/prompt.js';
 import { InMemorySessionStore } from '../../src/ai/session-stores.js';
 import {
@@ -406,13 +406,7 @@ describe('Agent', () => {
             // The turn's state is worth continuing from: commit it, with the
             // failure the response reports.
             if (res.error) {
-              throw new CommittedTurnError(
-                new GenerationResponseError(
-                  res,
-                  res.error.message,
-                  res.error.status as any
-                )
-              );
+              throw new CommittedTurnError(res.error);
             }
           });
           return {};

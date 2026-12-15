@@ -98,13 +98,11 @@ export const recommendDish = ai.defineFlow(
     outputSchema: DishResultSchema,
   },
   async (input) => {
-    // A failed generation comes back on `error` rather than rejecting;
-    // throwIfError() turns it into a thrown error.
-    const { output } = (
-      await recommendPrompt(input, {
-        output: { schema: RecommendationSchema },
-      })
-    ).throwIfError();
+    // A failed generation comes back on `error` rather than rejecting.
+    const { output, error } = await recommendPrompt(input, {
+      output: { schema: RecommendationSchema },
+    });
+    if (error) throw error;
     if (!output) {
       throw new Error('Model did not return a structured recommendation.');
     }

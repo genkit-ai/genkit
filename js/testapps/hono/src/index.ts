@@ -39,12 +39,11 @@ const authContextProvider: ContextProvider<{ userId: string }> = (req) => {
 
 // Actions (flows) served over HTTP via genkit/http
 const helloFlow = ai.defineFlow('hello', async (input: string) => {
-  const { text } = (
-    await ai.generate({
-      model: googleGenAI.model('gemini-flash-latest'),
-      prompt: `Say hello to: ${input}`,
-    })
-  ).throwIfError();
+  const { text, error } = await ai.generate({
+    model: googleGenAI.model('gemini-flash-latest'),
+    prompt: `Say hello to: ${input}`,
+  });
+  if (error) throw error;
   return text;
 });
 
@@ -54,12 +53,11 @@ const greetingFlow = ai.defineFlow(
     inputSchema: z.object({ name: z.string() }),
   },
   async (input) => {
-    const { text } = (
-      await ai.generate({
-        model: googleGenAI.model('gemini-flash-latest'),
-        prompt: `Write a short greeting for someone named ${input.name}.`,
-      })
-    ).throwIfError();
+    const { text, error } = await ai.generate({
+      model: googleGenAI.model('gemini-flash-latest'),
+      prompt: `Write a short greeting for someone named ${input.name}.`,
+    });
+    if (error) throw error;
     return text;
   }
 );
@@ -92,12 +90,11 @@ const secureGreetingFlow = ai.defineFlow(
     inputSchema: z.object({ name: z.string() }),
   },
   async (input, { context }) => {
-    const { text } = (
-      await ai.generate({
-        model: googleGenAI.model('gemini-flash-latest'),
-        prompt: `Say a short greeting to ${input.name} (user ${context?.userId}).`,
-      })
-    ).throwIfError();
+    const { text, error } = await ai.generate({
+      model: googleGenAI.model('gemini-flash-latest'),
+      prompt: `Say a short greeting to ${input.name} (user ${context?.userId}).`,
+    });
+    if (error) throw error;
     return text?.trim() ?? '';
   }
 );

@@ -44,7 +44,8 @@ export const TRANSIENT_STATUSES: readonly StatusName[] = [
  * An error that includes the {@link GenerateResponse} that triggered it, on
  * `detail.response`.
  *
- * Thrown by {@link GenerateResponse.throwIfError} and
+ * Exposed as {@link GenerateResponse.error}, thrown by
+ * {@link GenerateResponse.throwIfError} and
  * {@link GenerateResponse.assertValid}, and seen by `generate` middleware hooks
  * when the loop rejects a blocked or empty response or hits `maxTurns`.
  *
@@ -117,7 +118,8 @@ export class GenerationResponseError extends GenkitError {
 
 /**
  * Reports that the generate loop stopped because the caller stopped it rather
- * than because something broke. Thrown by {@link GenerateResponse.throwIfError}
+ * than because something broke. Exposed as {@link GenerateResponse.error} and
+ * thrown by {@link GenerateResponse.throwIfError}
  * on an `aborted` response, and seen inside `generate` middleware hooks when
  * the loop hits `maxTurns` (with status `ABORTED`).
  *
@@ -193,14 +195,14 @@ export function runtimeErrorOf(
   };
 }
 
-// The error behind a response's `error`, in-process only: `throwIfError` chains
-// it as `cause` and takes the client-safe text from it. A WeakMap rather than
-// a field so it never serializes and doesn't take part in comparisons.
+// The error behind a response's `error`, in-process only: `GenerateResponse.error`
+// chains it as `cause` and takes the client-safe text from it. A WeakMap rather
+// than a field so it never serializes and doesn't take part in comparisons.
 const errorCauses = new WeakMap<object, unknown>();
 
 /**
  * Sets `response.error` to `cause` classified (see {@link runtimeErrorOf}) and
- * remembers `cause` for {@link GenerateResponse.throwIfError}.
+ * remembers `cause` for {@link GenerateResponse.error}.
  */
 export function setResponseError<O>(
   response: GenerateResponse<O>,
@@ -208,13 +210,13 @@ export function setResponseError<O>(
   abortSignal?: AbortSignal
 ): RuntimeError {
   const error = runtimeErrorOf(cause, abortSignal);
-  response.error = error;
   errorCauses.set(response, cause);
+  response.error = error;
   return error;
 }
 
 /**
- * The cause and client-safe text for the error `throwIfError` throws. A
+ * The cause and client-safe text for {@link GenerateResponse.error}. A
  * GenkitError's own `publicMessage` applies (unset means its message is
  * safe). Any other cause, such as a provider SDK's or a hook's exception, is
  * arbitrary in-process text, so the client gets a generic message, as the

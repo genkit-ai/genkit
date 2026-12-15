@@ -133,17 +133,18 @@ if (res.finishReason === 'failed' || res.finishReason === 'aborted') {
 }
 ```
 
-If you would rather throw on failure, call `throwIfError()`:
+If you would rather throw on failure, destructure `error` and throw it directly (it is a `GenerationResponseError`, or `GenerationBlockedError` / `GenerationAbortedError`):
 
 ```ts
-const { text } = (
-  await ai.generate({
-    model: googleGenAI.model('gemini-flash-latest'),
-    prompt: 'What should I wear in Tokyo today?',
-    tools: [getWeather],
-  })
-).throwIfError();
+const { text, error } = await ai.generate({
+  model: googleGenAI.model('gemini-flash-latest'),
+  prompt: 'What should I wear in Tokyo today?',
+  tools: [getWeather],
+});
+if (error) throw error;
 ```
+
+You can also call `throwIfError()` when keeping the response object (`res.throwIfError()`) or chaining (for example, `return (await response).throwIfError().text`).
 
 Other failures are not for sending again as they are: a blocked response and structured output that does not match the schema keep the model's own reply beside `res.error` (with `res.output` set to `null`). A restarted tool that interrupts again reports `interrupted` with no error, which you answer with `resume`. An unknown model or tool, invalid options, and a middleware hook that fails before the first turn still throw, since there is no response to return.
 
@@ -523,7 +524,7 @@ Key breaking changes when upgrading from Genkit 1.x:
 - **Unified `googleGenAI` plugin:** In `@genkit-ai/google-genai`, use `googleGenAI()` (or `googleGenAI({ enterprise: true })` for Gemini Enterprise Agent Platform / Vertex AI). `googleAI()` and `vertexAI()` remain available as deprecated aliases.
 - **OpenAI plugin renamed:** `@genkit-ai/compat-oai` is now `@genkit-ai/openai`. Import `openAI` from the package root; the `/openai` subpath was removed. See the [plugin README](https://github.com/genkit-ai/genkit/blob/main/js/plugins/openai/README.md#migrating-from-1x-to-2x).
 - **Options-only `generate` / `generateStream`:** String shorthand (`ai.generate('hello')`) was removed; always pass an options object (`ai.generate({ prompt: 'hello' })`).
-- **Generation errors returned on response:** Failed generations resolve with `res.error` and `res.finishReason` (`'failed'`, `'aborted'`, or `'blocked'`) instead of throwing. Call `(await ai.generate(...)).throwIfError()` for throw-on-error behavior.
+- **Generation errors returned on response:** Failed generations resolve with `res.error` (a `GenerationResponseError`) and `res.finishReason` (`'failed'`, `'aborted'`, or `'blocked'`) instead of throwing. Throw it directly (`if (error) throw error;`) or call `res.throwIfError()` when chaining.
 - **Tool errors soft-fail by default:** Errors thrown by tools during generation are caught and returned to the model as tool error responses so the model can recover. Pass `failOnToolError: true` on `generate` to fail the turn with `finishReason: 'failed'` instead.
 - **Response fields:** `response.custom` was replaced by `response.raw`, and `response.metadata` was added.
 - **Background models & operation handles:** Long-running models require explicit `background: true` on `ai.generate(...)` and return an `OperationHandle` with `.wait()`, `.check()`, `.cancel()`, and `ai.operation(saved)` for cross-process resumption.

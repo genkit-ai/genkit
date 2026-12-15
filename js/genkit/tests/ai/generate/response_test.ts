@@ -231,6 +231,42 @@ describe('GenerateResponse', () => {
       );
     });
 
+    it('throws the same instance exposed on error', () => {
+      const response = new GenerateResponse({
+        finishReason: 'failed',
+        error: { status: 'UNAVAILABLE', message: 'model melted' },
+      });
+      const err = response.error;
+      assert.ok(err instanceof GenerationResponseError);
+      assert.strictEqual(response.error, err);
+      assert.throws(
+        () => response.throwIfError(),
+        (thrown: unknown) => thrown === err
+      );
+    });
+
+    it('accepts assigning a GenerationResponseError or clearing error', () => {
+      const response = new GenerateResponse({ finishReason: 'failed' });
+      const custom = new GenerationBlockedError(
+        response,
+        'policy violation',
+        'PERMISSION_DENIED',
+        { rule: 'r1' }
+      );
+      response.error = custom;
+      assert.strictEqual(response.error, custom);
+      assert.strictEqual(response.output, null);
+      assert.deepStrictEqual(response.toJSON().error, {
+        status: 'PERMISSION_DENIED',
+        message: 'policy violation',
+        details: { rule: 'r1' },
+      });
+
+      response.error = undefined;
+      assert.strictEqual(response.error, undefined);
+      assert.strictEqual('error' in response.toJSON(), false);
+    });
+
     it('falls back to INTERNAL for unrecognized error statuses and preserves non-object details', () => {
       const response = new GenerateResponse({
         finishReason: 'failed',
@@ -537,7 +573,10 @@ describe('GenerateResponse partials', () => {
       finishMessage: 'model melted',
       error,
     });
-    assert.deepStrictEqual(response.error, error);
+    assert.ok(response.error instanceof GenerationResponseError);
+    assert.strictEqual(response.error.status, 'UNAVAILABLE');
+    assert.strictEqual(response.error.originalMessage, 'model melted');
+    assert.strictEqual(response.error.message, 'UNAVAILABLE: model melted');
     assert.deepStrictEqual(response.toJSON().error, error);
     assert.strictEqual(
       'error' in new GenerateResponse({ finishReason: 'stop' }).toJSON(),
