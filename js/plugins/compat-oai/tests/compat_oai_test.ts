@@ -24,7 +24,11 @@ import type {
   Role,
 } from 'genkit';
 import { logger } from 'genkit/logging';
-import OpenAI, { APIError } from 'openai';
+import OpenAI, {
+  APIConnectionTimeoutError,
+  APIError,
+  APIUserAbortError,
+} from 'openai';
 import type {
   ChatCompletion,
   ChatCompletionChunk,
@@ -2673,14 +2677,18 @@ describe('openAIModelRunner', () => {
 
   describe('request scoping with fake server', () => {
     let server: FakeOpenAIServer;
+    const savedBaseUrl = process.env.OPENAI_BASE_URL;
 
     beforeEach(async () => {
+      delete process.env.OPENAI_BASE_URL;
       server = new FakeOpenAIServer('scoped-key');
       await server.start();
     });
 
     afterEach(() => {
       server.stop();
+      if (savedBaseUrl === undefined) delete process.env.OPENAI_BASE_URL;
+      else process.env.OPENAI_BASE_URL = savedBaseUrl;
     });
 
     it('should use request scoped client when apiKey is provided', async () => {
@@ -2878,6 +2886,16 @@ describe('openAIModelRunner', () => {
           {}
         ),
         expectedStatus: 'UNAVAILABLE',
+      },
+      {
+        name: 'client timeout',
+        error: new APIConnectionTimeoutError(),
+        expectedStatus: 'DEADLINE_EXCEEDED',
+      },
+      {
+        name: 'caller abort',
+        error: new APIUserAbortError(),
+        expectedStatus: 'CANCELLED',
       },
     ];
 

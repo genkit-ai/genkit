@@ -39,7 +39,11 @@ import { parsePartialJson } from 'genkit/extract';
 import { logger } from 'genkit/logging';
 import type { ModelAction, ModelInfo, ToolDefinition } from 'genkit/model';
 import { model } from 'genkit/plugin';
-import OpenAI, { APIError } from 'openai';
+import OpenAI, {
+  APIConnectionTimeoutError,
+  APIError,
+  APIUserAbortError,
+} from 'openai';
 import type {
   ChatCompletion,
   ChatCompletionAssistantMessageParam,
@@ -54,6 +58,7 @@ import type {
   ChatCompletionTool,
 } from 'openai/resources/index.mjs';
 import { PluginOptions } from './index.js';
+import { parseTransport } from './openai/transport.js';
 import {
   WrapperStreamUnwrapper,
   hasObjectRoot,
@@ -62,7 +67,13 @@ import {
 } from './schema-root.js';
 import { closeObjectSchemas } from './strict-schema.js';
 import { effectiveToolChoice } from './tool-choice.js';
-import { maybeCreateRequestScopedOpenAIClient, toModelName } from './utils.js';
+import {
+  extractDataFromBase64Url,
+  generateFilenameFromContentType,
+  isImageContentType,
+  maybeCreateRequestScopedOpenAIClient,
+  toModelName,
+} from './utils.js';
 
 /**
  * Parses a `Retry-After` header value into milliseconds.
@@ -158,56 +169,6 @@ export function toOpenAITool(tool: ToolDefinition): ChatCompletionTool {
       parameters: tool.inputSchema !== null ? tool.inputSchema : undefined,
     },
   };
-}
-
-/**
- * Checks if a content type is an image type.
- * @param contentType The content type to check.
- * @returns True if the content type is an image type.
- */
-function isImageContentType(contentType?: string): boolean {
-  if (!contentType) return false;
-  return contentType.startsWith('image/');
-}
-
-/**
- * Extracts the base64 data and content type from a data URL.
- * @param url The data URL to parse.
- * @returns The base64 data and content type, or null if invalid.
- */
-function extractDataFromBase64Url(url: string): {
-  data: string;
-  contentType: string;
-} | null {
-  const match = url.match(/^data:([^;]+);base64,(.+)$/);
-  return (
-    match && {
-      contentType: match[1],
-      data: match[2],
-    }
-  );
-}
-
-/**
- * Map of content types to file extensions.
- */
-const FILE_EXTENSIONS: Record<string, string> = {
-  'application/pdf': 'pdf',
-  'application/msword': 'doc',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
-    'docx',
-  'text/plain': 'txt',
-  'text/csv': 'csv',
-};
-
-/**
- * Generates a filename from a content type.
- * @param contentType The content type.
- * @returns A filename with appropriate extension.
- */
-function generateFilenameFromContentType(contentType: string): string {
-  const ext = FILE_EXTENSIONS[contentType] || '';
-  return ext ? `file.${ext}` : 'file';
 }
 
 /**
@@ -828,6 +789,11 @@ export interface InternalModelOptions {
    * object (OpenAI), so other roots are wrapped and the reply unwrapped.
    */
   objectSchemaRoot?: boolean;
+  /**
+   * `transport` in request config selects the OpenAI API, so it is validated
+   * and never sent.
+   */
+  transportConfig?: boolean;
 }
 
 /**
@@ -882,8 +848,19 @@ export function toOpenAIRequestBody(
     apiKey,
     strict,
     visualDetailLevel,
-    ...restOfConfig
+    ...passthroughConfig
   } = request.config ?? {};
+  let restOfConfig = passthroughConfig;
+  if (pluginOptions?.transportConfig) {
+    const { transport, ...rest } = passthroughConfig;
+    restOfConfig = rest;
+    if (parseTransport(transport, 'config') === 'responses') {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message: `The 'responses' transport is not supported by ${modelVersion ?? modelName}; it is served over the Chat Completions API.`,
+      });
+    }
+  }
 
   const tools: ChatCompletionTool[] = request.tools?.map(toOpenAITool) ?? [];
   if (toolsFromConfig) {
@@ -1047,14 +1024,15 @@ function markReasoningSource(parts: Part[] | undefined, source?: string) {
 
 /**
  * Classifies an API error from a provider, see
- * {@link ModelRunnerOptions.errorStatus}. Returns `undefined` to use the status
- * from the HTTP status code.
+ * {@link ModelRunnerOptions.errorStatus}. Returns `undefined` to use the
+ * default status of {@link toGenkitError}.
  */
 export type ErrorStatusClassifier = (e: APIError) => StatusName | undefined;
 
 /**
  * Converts an OpenAI SDK API error to a {@link GenkitError}, with a status
- * from `errorStatus` when it returns one, or else from the HTTP status code.
+ * from `errorStatus` when it returns one, or else from the HTTP status code,
+ * or DEADLINE_EXCEEDED for a client timeout and CANCELLED for an abort.
  */
 export function toGenkitError(
   e: APIError,
@@ -1082,6 +1060,8 @@ export function toGenkitError(
       status = 'UNAVAILABLE';
       break;
   }
+  if (e instanceof APIConnectionTimeoutError) status = 'DEADLINE_EXCEEDED';
+  if (e instanceof APIUserAbortError) status = 'CANCELLED';
   // `headers` is a plain object in openai 4.x and a `Headers` in later
   // versions.
   const headers = e.headers as any;
@@ -1128,6 +1108,8 @@ export function openAIModelRunner(
       streamingRequested?: boolean;
       sendChunk?: StreamingCallback<GenerateResponseChunkData>;
       abortSignal?: AbortSignal;
+      /** Timeout in ms, sent as an OpenAI SDK request option. */
+      timeout?: number;
     }
   ): Promise<GenerateResponseData> => {
     const client = maybeCreateRequestScopedOpenAIClient(
@@ -1135,6 +1117,10 @@ export function openAIModelRunner(
       request,
       defaultClient
     );
+    const requestOptions = {
+      signal: options?.abortSignal,
+      ...(options?.timeout !== undefined ? { timeout: options.timeout } : {}),
+    };
     try {
       let response: ChatCompletion;
       const body = toOpenAIRequestBody(
@@ -1152,7 +1138,7 @@ export function openAIModelRunner(
             stream: true,
             ...(streamOptions ? { stream_options: streamOptions } : {}),
           },
-          { signal: options?.abortSignal }
+          requestOptions
         );
         // Tracks streamed tool-call argument fragments per choice index so we
         // can accumulate them and emit `partial` tool requests with parsed
@@ -1234,9 +1220,7 @@ export function openAIModelRunner(
           }
         }
       } else {
-        response = await client.chat.completions.create(body, {
-          signal: options?.abortSignal,
-        });
+        response = await client.chat.completions.create(body, requestOptions);
       }
       const standardResponse: GenerateResponseData = {
         usage: {

@@ -1,5 +1,5 @@
 {
-  "description": "Model ids as /v1/models returns them: OpenAI's, plus custom ids a compatible host may serve. 'chat': listed as a chat model. 'hidden': not listed at all. 'other': listed under its own non-chat kind (embedder, tts, stt, image), not as a chat model. 'tools': chat ids by when Chat Completions accepts function tools.",
+  "description": "Model ids as /v1/models returns them: OpenAI's, plus custom ids a compatible host may serve. 'chat': listed as a chat model. 'responses': listed as a Responses API model. 'hidden': not listed at all. 'other': listed under its own non-chat kind (embedder, tts, stt, image), not as a chat model. 'tools': chat ids by when Chat Completions accepts function tools.",
   "chat": [
     "chat-latest",
     "gpt-4.1",
@@ -52,7 +52,7 @@
     "llama-3-davinci",
     "marie-curie-7b"
   ],
-  "hidden": [
+  "responses": [
     "gpt-5-pro",
     "gpt-5-pro-2025-10-06",
     "gpt-5.2-pro",
@@ -64,7 +64,9 @@
     "o3-pro",
     "o3-pro-2025-06-10",
     "gpt-5.3-codex",
-    "gpt-5.6-cyber",
+    "gpt-5.6-cyber"
+  ],
+  "hidden": [
     "gpt-6-rosalind",
     "gpt-rosalind-research",
     "gpt-daybreak-1",
