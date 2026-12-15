@@ -15,7 +15,11 @@
  */
 
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
+import {
+  extractSessionIdFromTrace,
+  findProjectRoot,
+  logger,
+} from '@genkit-ai/tools-common/utils';
 import { yellow } from 'colorette';
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
@@ -33,6 +37,7 @@ import {
 
 export const TRACE_VIEW_JSON_FIELDS = [
   'traceId',
+  'sessionId',
   'displayName',
   'startTime',
   'endTime',
@@ -75,18 +80,22 @@ export const traceView = addJsonOutputOption(
           return;
         }
 
+        const sessionId = extractSessionIdFromTrace(response);
         const keepBase64 = !!options.keepBase64;
         const processedTrace = cleanTraceJson(response, keepBase64);
 
         if (options.json) {
-          writeJsonOutput(processedTrace, options);
+          writeJsonOutput(
+            sessionId ? { ...processedTrace, sessionId } : processedTrace,
+            options
+          );
         } else {
           writeStderr(
             yellow(
               'Hint: pass `--json` flag to get trace data in JSON format\n'
             )
           );
-          writeStdout(formatTraceTree(processedTrace));
+          writeStdout(formatTraceTree(processedTrace, sessionId));
         }
       } catch (e) {
         logger.error(`Error retrieving trace: ${String(e)}`);

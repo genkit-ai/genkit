@@ -17,6 +17,7 @@
 import type { NestedSpanData, Part, TraceData } from '@genkit-ai/tools-common';
 import { MessageSchema } from '@genkit-ai/tools-common';
 import {
+  extractSessionIdFromTrace,
   formatDuration,
   getSpanStatus,
   getSpanType,
@@ -332,9 +333,13 @@ function renderSpanTree(
  * Formats a complete TraceData payload into a full execution tree string.
  * This sets up the trace metadata header and orchestrates rendering the root span tree.
  */
-export function formatTraceTree(trace: TraceData): string {
+export function formatTraceTree(
+  trace: TraceData,
+  sessionId: string | undefined = extractSessionIdFromTrace(trace)
+): string {
   const lines: string[] = [];
   lines.push(`Trace ID: ${trace.traceId}`);
+  if (sessionId) lines.push(`Session:  ${sessionId}`);
   if (trace.displayName) lines.push(`Name:     ${trace.displayName}`);
   if (trace.startTime) {
     lines.push(`Time:     ${new Date(trace.startTime).toLocaleString()}`);

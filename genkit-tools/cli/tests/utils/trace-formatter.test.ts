@@ -134,6 +134,47 @@ describe('trace-formatter', () => {
       expect(output).toMatch(/- a: 1\s*- b: 2/s);
     });
 
+    it('includes Session line in header when trace has a sessionId', () => {
+      const trace = {
+        traceId: 'test-id',
+        displayName: '/agent/assistant',
+        spans: {
+          root: {
+            spanId: 'root',
+            displayName: '/agent/assistant',
+            attributes: {
+              'genkit:metadata:agent:sessionId': 'sess-123',
+            },
+          },
+        },
+      };
+      const output = formatTraceTree(trace as any);
+      expect(output.split('\n').slice(0, 3)).toEqual([
+        'Trace ID: test-id',
+        'Session:  sess-123',
+        'Name:     /agent/assistant',
+      ]);
+    });
+
+    it('omits Session line in header when trace has no sessionId', () => {
+      const trace = {
+        traceId: 'test-id',
+        displayName: 'myFlow',
+        spans: {
+          root: {
+            spanId: 'root',
+            displayName: 'myFlow',
+            attributes: {},
+          },
+        },
+      };
+      const output = formatTraceTree(trace as any);
+      expect(output.split('\n').slice(0, 2)).toEqual([
+        'Trace ID: test-id',
+        'Name:     myFlow',
+      ]);
+    });
+
     it('should cleanly fallback an empty message content to a generic Role placeholder', () => {
       const trace = {
         traceId: 'test-id',
