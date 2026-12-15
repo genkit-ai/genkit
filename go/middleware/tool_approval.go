@@ -114,7 +114,7 @@ type ToolApproval struct {
 	// the Judge when one is set. An empty list covers no tools.
 	AllowedTools []string `json:"allowedTools,omitempty" jsonschema_description:"Tool names pre-approved to run without interruption. Any other tool triggers an interrupt, or goes to the judge when one is set. An empty list covers no tools."`
 	// AllowReadOnly pre-approves the tools whose metadata under
-	// [ai.ToolHintsMetadataKey] carries [ai.ToolHints] with ReadOnly true.
+	// [tool.HintsMetadataKey] carries [tool.Hints] with ReadOnly true.
 	// Hints are what the tool's author declares; the MCP plugin sets them for
 	// a server's tools only when told to trust that server.
 	AllowReadOnly bool `json:"allowReadOnly,omitempty" jsonschema_description:"Pre-approve tools whose hints say they are read-only."`

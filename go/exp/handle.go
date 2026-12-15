@@ -155,10 +155,10 @@ type AgentHandleOptions struct {
 // nil.
 func NewAgentHandle(name string, opts *AgentHandleOptions, t AgentTransport) *AgentHandle {
 	if name == "" {
-		panic("aix.NewAgentHandle: name is required")
+		panic("genkitx.NewAgentHandle: name is required")
 	}
 	if t == nil {
-		panic(fmt.Sprintf("aix.NewAgentHandle: agent %q: transport is required", name))
+		panic(fmt.Sprintf("genkitx.NewAgentHandle: agent %q: transport is required", name))
 	}
 	h := &AgentHandle{name: name, transport: t}
 	if opts != nil {

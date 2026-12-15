@@ -653,3 +653,30 @@ func defineStreamingAction[In, Out, Stream any](r *genkit.Genkit, name string, a
 	r.RegisterActions(a)
 	return a
 }
+
+func TestParseKey(t *testing.T) {
+	tests := []struct {
+		key          string
+		wantType     action.Type
+		wantProvider string
+		wantID       string
+	}{
+		{action.NewKey(action.TypeFlow, "", "greet"), action.TypeFlow, "", "greet"},
+		{action.NewKey(action.TypeBackgroundModel, "", "my-bg"), action.TypeBackgroundModel, "", "my-bg"},
+		{action.NewKey(action.TypeModel, "googlegenai", "gemini"), action.TypeModel, "googlegenai", "gemini"},
+		{action.NewKey(action.TypeModel, "vertexai", "a/b/c"), action.TypeModel, "vertexai", "a/b/c"},
+		{"", "", "", ""},
+		{"flow/greet", "", "", ""},
+		{"/flow", "", "", ""},
+		{"/flow/", "", "", ""},
+		{"//greet", "", "", ""},
+		{"/model//gemini", "", "", ""},
+	}
+	for _, tc := range tests {
+		gotType, gotProvider, gotID := action.ParseKey(tc.key)
+		if gotType != tc.wantType || gotProvider != tc.wantProvider || gotID != tc.wantID {
+			t.Errorf("ParseKey(%q) = (%q, %q, %q), want (%q, %q, %q)",
+				tc.key, gotType, gotProvider, gotID, tc.wantType, tc.wantProvider, tc.wantID)
+		}
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/internal/base"
 	"genkit.dev/genkit/v2/status"
+	"github.com/google/dotprompt/go/dotprompt"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"os"
@@ -29,6 +30,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type InputOutput struct {
@@ -2147,4 +2149,322 @@ func TestDefinePromptMetadataCloning(t *testing.T) {
 	if d := forged.Desc(); d.Description != "" || d.Metadata["description"] != nil {
 		t.Errorf("forged Desc = {Description:%q Metadata:%v}, want empty Description and stripped Metadata[description]", d.Description, d.Metadata)
 	}
+}
+
+func TestDotpromptYAMLToolChoiceAndMaxTurns(t *testing.T) {
+	dir := t.TempDir()
+	promptFile := filepath.Join(dir, "tools.prompt")
+	src := `---
+toolChoice: required
+maxTurns: 4
+---
+Use a tool.`
+	if err := os.WriteFile(promptFile, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	g := MustInit(context.Background())
+	if err := g.LoadPrompt(promptFile); err != nil {
+		t.Fatal(err)
+	}
+	p := g.LookupPrompt("tools")
+	if p == nil {
+		t.Fatal("prompt not loaded")
+	}
+	req, err := p.Render(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.ToolChoice != ToolChoiceRequired {
+		t.Errorf("ToolChoice = %q, want %q", req.ToolChoice, ToolChoiceRequired)
+	}
+	if req.MaxTurns != 4 {
+		t.Errorf("MaxTurns = %d, want 4", req.MaxTurns)
+	}
+}
+
+type ptrZeroFlag struct {
+	set bool
+}
+
+func (p *ptrZeroFlag) IsZero() bool { return !p.set }
+
+type testUnexportedPromptBase struct {
+	Promoted string `json:"promoted"`
+	Shadowed string `json:"shadowed"`
+}
+
+func TestBuildVariablesStructTagsAndEmbedding(t *testing.T) {
+	type PtrBase struct {
+		FromPtr string `json:"fromPtr"`
+	}
+	type NilBase struct {
+		Never string `json:"never"`
+	}
+	type input struct {
+		testUnexportedPromptBase
+		*PtrBase
+		*NilBase
+		Shadowed   string    `json:"shadowed"`
+		Skipped    string    `json:"-"`
+		LiteralKey string    `json:"-,"`
+		ZeroTime   time.Time `json:"zeroTime,omitzero"`
+		SetTime    time.Time `json:"setTime,omitzero"`
+		ZeroCount  int       `json:"zeroCount,omitzero"`
+	}
+
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	got, err := buildVariables(input{
+		testUnexportedPromptBase: testUnexportedPromptBase{Promoted: "yes", Shadowed: "inner"},
+		PtrBase:                  &PtrBase{FromPtr: "ptr"},
+		Shadowed:                 "outer",
+		Skipped:                  "secret",
+		LiteralKey:               "dash",
+		SetTime:                  now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"promoted": "yes",
+		"fromPtr":  "ptr",
+		"shadowed": "outer",
+		"-":        "dash",
+		"setTime":  now,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("buildVariables mismatch (-want +got):\n%s", diff)
+	}
+
+	t.Run("breadth-first precedence and cyclic embedded pointer", func(t *testing.T) {
+		type Deep struct {
+			X string `json:"x"`
+			D string `json:"d"`
+		}
+		type BranchA struct {
+			Deep
+		}
+		type BranchB struct {
+			X string `json:"x"`
+		}
+		type bfsInput struct {
+			BranchA
+			BranchB
+		}
+		bfsGot, err := buildVariables(bfsInput{
+			BranchA: BranchA{Deep: Deep{X: "deep", D: "only-deep"}},
+			BranchB: BranchB{X: "shallow"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bfsGot["x"] != "shallow" || bfsGot["d"] != "only-deep" {
+			t.Errorf("BFS variables = %v, want x=shallow d=only-deep", bfsGot)
+		}
+
+		type cyclicNode struct {
+			*cyclicNode
+			Label string `json:"label"`
+		}
+		n := &cyclicNode{Label: "root"}
+		n.cyclicNode = n
+		cycGot, err := buildVariables(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cycGot["label"] != "root" {
+			t.Errorf("cyclic variables = %v, want label=root", cycGot)
+		}
+	})
+
+	t.Run("offset-0 embedded pointer is not skipped as a cycle", func(t *testing.T) {
+		type Inner struct {
+			Promoted string `json:"promoted"`
+		}
+		type Outer struct {
+			First Inner `json:"first"`
+			*Inner
+		}
+		o := Outer{First: Inner{Promoted: "from-offset-0"}}
+		o.Inner = &o.First
+		got, err := buildVariables(&o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got["promoted"] != "from-offset-0" {
+			t.Errorf("variables = %v, want promoted=from-offset-0", got)
+		}
+	})
+
+	t.Run("omitempty omits empty slices/maps and omitzero honors pointer-receiver IsZero", func(t *testing.T) {
+		type optsInput struct {
+			EmptySlice  []string       `json:"emptySlice,omitempty"`
+			EmptyMap    map[string]any `json:"emptyMap,omitempty"`
+			FullSlice   []string       `json:"fullSlice,omitempty"`
+			ZeroPtrRecv ptrZeroFlag    `json:"zeroPtrRecv,omitzero"`
+			SetPtrRecv  ptrZeroFlag    `json:"setPtrRecv,omitzero"`
+		}
+		in := optsInput{
+			EmptySlice: []string{},
+			EmptyMap:   map[string]any{},
+			FullSlice:  []string{"a"},
+			SetPtrRecv: ptrZeroFlag{set: true},
+		}
+		for _, tc := range []struct {
+			name string
+			arg  any
+		}{
+			{"by value", in},
+			{"by pointer", &in},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := buildVariables(tc.arg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, exists := got["emptySlice"]; exists {
+					t.Errorf("emptySlice should be omitted under omitempty, got %v", got)
+				}
+				if _, exists := got["emptyMap"]; exists {
+					t.Errorf("emptyMap should be omitted under omitempty, got %v", got)
+				}
+				if _, exists := got["zeroPtrRecv"]; exists {
+					t.Errorf("zeroPtrRecv should be omitted via pointer-receiver IsZero, got %v", got)
+				}
+				if _, exists := got["setPtrRecv"]; !exists {
+					t.Errorf("setPtrRecv should be kept, got %v", got)
+				}
+				if _, exists := got["fullSlice"]; !exists {
+					t.Errorf("fullSlice should be kept, got %v", got)
+				}
+			})
+		}
+	})
+}
+
+func TestParsePromptIntBounds(t *testing.T) {
+	if v, ok := parsePromptInt(float64(uint64(1) << 63)); ok {
+		t.Errorf("parsePromptInt(2^63) = (%d, true), want (_, false)", v)
+	}
+	if v, ok := parsePromptInt(float64(42)); !ok || v != 42 {
+		t.Errorf("parsePromptInt(42.0) = (%d, %v), want (42, true)", v, ok)
+	}
+	if v, ok := parsePromptInt(float64(3.5)); ok {
+		t.Errorf("parsePromptInt(3.5) = (%d, true), want (_, false)", v)
+	}
+}
+
+func TestConvertToPartPointersSkipsEmptyText(t *testing.T) {
+	parts, err := convertToPartPointers([]dotprompt.Part{
+		&dotprompt.TextPart{Text: ""},
+		&dotprompt.TextPart{Text: "hello"},
+		&dotprompt.TextPart{Text: ""},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) != 1 || parts[0] == nil || parts[0].Text != "hello" {
+		t.Errorf("parts = %+v, want single text part %q", parts, "hello")
+	}
+}
+
+func TestPromptExecuteHistoryDoesNotDuplicateSystemMessage(t *testing.T) {
+	countSystem := func(msgs []*Message) int {
+		n := 0
+		for _, m := range msgs {
+			if m.Role == RoleSystem {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("WithSystem prompt across three turns", func(t *testing.T) {
+		r := newTestRegistry(t)
+		var captured *ModelRequest
+		m := defineFakeModel(t, r, fakeModelConfig{
+			name:    "test/sys-dedup-1",
+			handler: capturingModelHandler(&captured),
+		})
+		p := r.DefinePrompt[struct {
+			Q string `json:"q"`
+		}]("chat",
+			WithModel(m),
+			WithSystem("You are helpful."),
+			WithPrompt("{{q}}"),
+		)
+
+		var history []*Message
+		for turn := 1; turn <= 3; turn++ {
+			var opts []PromptExecuteOption
+			if len(history) > 0 {
+				opts = append(opts, WithMessages(history...))
+			}
+			_, resp, err := p.Execute(context.Background(), struct {
+				Q string `json:"q"`
+			}{Q: fmt.Sprintf("turn %d", turn)}, opts...)
+			if err != nil {
+				t.Fatalf("turn %d: %v", turn, err)
+			}
+			if got := countSystem(captured.Messages); got != 1 {
+				t.Errorf("turn %d: system message count = %d, want 1", turn, got)
+			}
+			history = resp.History()
+		}
+	})
+
+	t.Run("WithMessagesTemplate system role across three turns", func(t *testing.T) {
+		r := newTestRegistry(t)
+		var captured *ModelRequest
+		m := defineFakeModel(t, r, fakeModelConfig{
+			name:    "test/sys-dedup-2",
+			handler: capturingModelHandler(&captured),
+		})
+		p := r.DefinePrompt[struct {
+			Q string `json:"q"`
+		}]("chatTpl",
+			WithModel(m),
+			WithMessagesTemplate("{{role \"system\"}}You are a chef.\n{{role \"user\"}}{{q}}"),
+		)
+
+		var history []*Message
+		for turn := 1; turn <= 3; turn++ {
+			var opts []PromptExecuteOption
+			if len(history) > 0 {
+				opts = append(opts, WithMessages(history...))
+			}
+			_, resp, err := p.Execute(context.Background(), struct {
+				Q string `json:"q"`
+			}{Q: fmt.Sprintf("turn %d", turn)}, opts...)
+			if err != nil {
+				t.Fatalf("turn %d: %v", turn, err)
+			}
+			if got := countSystem(captured.Messages); got != 1 {
+				t.Errorf("turn %d: system message count = %d, want 1", turn, got)
+			}
+			history = resp.History()
+		}
+	})
+
+	t.Run("prompt without system message preserves caller history system message", func(t *testing.T) {
+		r := newTestRegistry(t)
+		var captured *ModelRequest
+		m := defineFakeModel(t, r, fakeModelConfig{
+			name:    "test/sys-keep",
+			handler: capturingModelHandler(&captured),
+		})
+		p := r.DefinePrompt[any]("noSys", WithModel(m), WithPrompt("next"))
+
+		_, _, err := p.Execute(context.Background(), nil, WithMessages(
+			NewSystemTextMessage("caller system"),
+			NewUserTextMessage("prev"),
+			NewModelTextMessage("reply"),
+		))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := countSystem(captured.Messages); got != 1 {
+			t.Errorf("system message count = %d, want 1", got)
+		}
+	})
 }

@@ -1016,6 +1016,24 @@ func TestFilesystemWriteFileRequiresReadOnOverwrite(t *testing.T) {
 	}
 }
 
+func TestFilesystemCloseReleasesRoot(t *testing.T) {
+	root := makeFS(t)
+	hooks, err := (&Filesystem{RootDir: root}).New(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hooks.Close == nil {
+		t.Fatal("Filesystem.New returned nil Close hook")
+	}
+	if err := hooks.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	// After Close, using the list_files tool must fail because the os.Root FD is closed.
+	if _, err := hooks.Tools[0].RunRaw(ctx, map[string]any{}); err == nil {
+		t.Error("list_files succeeded after Hooks.Close(); expected closed root error")
+	}
+}
+
 // TestFilesystemReadFileOffsetLimit verifies that line-windowed reads return
 // only the requested slice.
 func TestFilesystemReadFileOffsetLimit(t *testing.T) {

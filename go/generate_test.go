@@ -2324,6 +2324,56 @@ func TestArgContractsAreDisjoint(t *testing.T) {
 	}
 }
 
+func TestMessageAndChunkAccessorSymmetry(t *testing.T) {
+	reasonPart := NewReasoningPart("thinking", nil)
+	reqPart := NewToolRequestPart(&ToolRequest{Name: "search", Ref: "r1"})
+	respPart := NewToolResponsePart(&ToolResponse{Name: "search", Ref: "r1", Output: "ok"})
+	interruptPart := NewToolRequestPart(&ToolRequest{Name: "confirm", Ref: "r2"})
+	interruptPart.Metadata = map[string]any{"interrupt": map[string]any{"prompt": "sure?"}}
+	media1 := NewMediaPart("image/png", "data:image/png;base64,a")
+	media2 := NewMediaPart("image/jpeg", "data:image/jpeg;base64,b")
+
+	parts := []*Part{reasonPart, reqPart, respPart, interruptPart, media1, media2}
+	msg := &Message{Role: RoleModel, Content: parts}
+	chunk := &ModelResponseChunk{Role: RoleModel, Content: parts}
+
+	if got := msg.Reasoning(); got != "thinking" {
+		t.Errorf("Message.Reasoning() = %q, want %q", got, "thinking")
+	}
+	if got := msg.ToolRequests(); len(got) != 2 {
+		t.Errorf("len(Message.ToolRequests()) = %d, want 2", len(got))
+	}
+	if got := msg.ToolResponses(); len(got) != 1 || got[0] != respPart {
+		t.Errorf("Message.ToolResponses() = %v, want [%v]", got, respPart)
+	}
+	if got := msg.Interrupts(); len(got) != 1 || got[0] != interruptPart {
+		t.Errorf("Message.Interrupts() = %v, want [%v]", got, interruptPart)
+	}
+	if got := msg.Media(); got != media1.Text {
+		t.Errorf("Message.Media() = %q, want %q", got, media1.Text)
+	}
+
+	if got := chunk.ToolRequests(); len(got) != 2 {
+		t.Errorf("len(Chunk.ToolRequests()) = %d, want 2", len(got))
+	}
+	if got := chunk.Media(); got != media1.Text {
+		t.Errorf("Chunk.Media() = %q, want %q", got, media1.Text)
+	}
+	if got := chunk.MediaParts(); len(got) != 2 || got[0] != media1 || got[1] != media2 {
+		t.Errorf("Chunk.MediaParts() = %v, want 2 media parts", got)
+	}
+
+	// Nil receivers return zero values without panicking.
+	var nilMsg *Message
+	if nilMsg.Reasoning() != "" || nilMsg.Media() != "" || len(nilMsg.ToolRequests()) != 0 || len(nilMsg.ToolResponses()) != 0 || len(nilMsg.Interrupts()) != 0 {
+		t.Error("nil *Message accessors returned non-empty values")
+	}
+	var nilChunk *ModelResponseChunk
+	if nilChunk.Media() != "" || len(nilChunk.ToolRequests()) != 0 || len(nilChunk.MediaParts()) != 0 {
+		t.Error("nil *ModelResponseChunk accessors returned non-empty values")
+	}
+}
+
 type specSuite struct {
 	Tests []testCase `yaml:"tests"`
 }

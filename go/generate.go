@@ -537,6 +537,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 	if err != nil {
 		return nil, err
 	}
+	defer closeMiddlewares(ctx, mws)
 
 	// Tools contributed by middleware bundles are registered on a child
 	// registry so this Generate() call sees them while outer callers do not.
@@ -677,11 +678,63 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 		Output:     &outputCfg,
 	}
 
-	var fn modelFunc
+	var initialModel ModelArg
+	var initialRun modelFunc
 	if bm != nil {
-		fn = bareToolNames()(backgroundModelToModelFn(bm.Start))
+		initialModel = bm
+		initialRun = bareToolNames()(backgroundModelToModelFn(bm.Start))
 	} else {
-		fn = fillRequest()(bareToolNames()(m.Generate))
+		initialModel = m
+		initialRun = fillRequest()(bareToolNames()(m.Generate))
+	}
+	terminal := func(ctx context.Context, params *ModelParams) (*ModelResponse, error) {
+		if params == nil {
+			return nil, status.Errorf(status.ErrInvalidArgument, "middleware: model params is nil")
+		}
+		target := params.Model
+		if base.IsNil(target) || target == initialModel {
+			return initialRun(ctx, params.Request, params.Callback)
+		}
+		tm, tbm, err := resolveModel(g, target.Name(), target, opts.Background)
+		if err != nil {
+			return nil, err
+		}
+		if (tbm != nil && tbm == bm) || (tm != nil && tm == m) {
+			return initialRun(ctx, params.Request, params.Callback)
+		}
+		callReq := params.Request
+		if callReq != nil && callReq.Output != nil && callReq.Output.Constrained && formatHandler != nil && opts.Output != nil {
+			var targetDesc action.Desc
+			if tbm != nil {
+				targetDesc = tbm.Desc()
+			} else if tm != nil {
+				targetDesc = tm.Desc()
+			}
+			if !descSupportsConstrained(targetDesc, len(callReq.Tools) > 0) {
+				cp := *callReq
+				out := *callReq.Output
+				out.Constrained = false
+				out.Schema = nil
+				cp.Output = &out
+				var instructions string
+				if opts.Output.Instructions != nil {
+					instructions = *opts.Output.Instructions
+				} else {
+					instructions = formatHandler.Instructions()
+				}
+				if instructions != "" {
+					cp.Messages = injectInstructions(cp.Messages, instructions)
+				}
+				callReq = &cp
+			}
+		}
+		var run modelFunc
+		if tbm != nil {
+			run = bareToolNames()(backgroundModelToModelFn(tbm.Start))
+		} else {
+			run = fillRequest()(bareToolNames()(tm.Generate))
+		}
+		return run(ctx, callReq, params.Callback)
 	}
 
 	// The run's total counts every model action call made under it: model
@@ -710,7 +763,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 	// WrapModel hooks from middleware, and wrapping the generate iteration
 	// with WrapGenerate hooks. These chains are reused across every tool-loop
 	// iteration rather than rebuilt each turn.
-	fn = buildModelChain(mws, fn)
+	fn := buildModelChain(mws, terminal)
 
 	// middlewareCb is the callback given to WrapGenerate hooks. It attaches the
 	// format handler, which middleware- and model-emitted chunks share so that
@@ -824,7 +877,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 		}
 
 		logger.Debug(ctx, "calling model", "model", opts.Model, "turn", currentTurn, "messages", len(req.Messages))
-		resp, err := fn(ctx, req, wrappedCb)
+		resp, err := fn(ctx, &ModelParams{Model: initialModel, Request: req, Callback: wrappedCb})
 		if err != nil {
 			// The model's own output is dropped, complete or not: only the
 			// conversation entering this turn survives. Chunks already
@@ -1108,7 +1161,7 @@ func buildGenerateChain(mws []namedHooks, run func(ctx context.Context, params *
 // buildModelChain composes the WrapModel hooks from mws (outer-to-inner)
 // around fn. Middleware with a nil WrapModel hook is skipped. Hook
 // invocations are logged as in [buildGenerateChain].
-func buildModelChain(mws []namedHooks, fn modelFunc) modelFunc {
+func buildModelChain(mws []namedHooks, fn ModelNext) ModelNext {
 	chain := fn
 	for i := len(mws) - 1; i >= 0; i-- {
 		mw := mws[i]
@@ -1118,20 +1171,33 @@ func buildModelChain(mws []namedHooks, fn modelFunc) modelFunc {
 		hook := mw.hooks.WrapModel
 		name := mw.name
 		next := chain
-		chain = func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			nextFn := func(ctx context.Context, params *ModelParams) (*ModelResponse, error) {
-				return next(ctx, params.Request, params.Callback)
+		chain = func(ctx context.Context, params *ModelParams) (*ModelResponse, error) {
+			if params == nil {
+				return nil, status.Errorf(status.ErrInvalidArgument, "middleware: model params is nil")
+			}
+			// Each hook invocation gets its own ModelParams copy so a hook that
+			// mutates params.Request (e.g. compression) does not overwrite the
+			// params an outer retry or fallback hook holds across attempts.
+			callParams := *params
+			incomingModel := callParams.Model
+			nextFn := func(ctx context.Context, p *ModelParams) (*ModelResponse, error) {
+				if p != nil && base.IsNil(p.Model) && !base.IsNil(incomingModel) {
+					cp := *p
+					cp.Model = incomingModel
+					p = &cp
+				}
+				return next(ctx, p)
 			}
 			if !logger.FromContext(ctx).Enabled(ctx, slog.LevelDebug) {
-				return hook(ctx, &ModelParams{Request: req, Callback: cb}, nextFn)
+				return hook(ctx, &callParams, nextFn)
 			}
 			logger.Debug(ctx, "middleware hook started", "middleware", name, "hook", "model")
 			start := time.Now()
 			var nextCalled atomic.Bool
-			resp, err := hook(ctx, &ModelParams{Request: req, Callback: cb},
-				func(ctx context.Context, params *ModelParams) (*ModelResponse, error) {
+			resp, err := hook(ctx, &callParams,
+				func(ctx context.Context, p *ModelParams) (*ModelResponse, error) {
 					nextCalled.Store(true)
-					return nextFn(ctx, params)
+					return nextFn(ctx, p)
 				})
 			logger.Debug(ctx, "middleware hook finished",
 				hookLogArgs(name, "model", start, nextCalled.Load(), err)...)
@@ -1615,12 +1681,22 @@ func (g *Genkit) GenerateData[Out any](ctx context.Context, opts ...GenerateOpti
 	// (what a turn holding tool requests, interrupts, or media looks like), have
 	// nothing to extract but are not failures. The response goes back unparsed
 	// rather than as a schema error naming the wrong cause.
-	if resp.FinishReason.isAbnormal() || resp.Text() == "" {
+	if resp.FinishReason.isAbnormal() || !hasExtractableContent(resp) {
 		return value, resp, nil
 	}
 
 	out, err := resp.OutputAs[Out]()
 	return out, resp, err
+}
+
+// hasExtractableContent reports whether resp carries content the configured
+// output format can extract: text for text/structured formats, or media for
+// OutputFormatMedia.
+func hasExtractableContent(resp *ModelResponse) bool {
+	if resp.Text() != "" {
+		return true
+	}
+	return resp.formatHandler != nil && resp.formatHandler.Config().Format == OutputFormatMedia && resp.Media() != ""
 }
 
 // GenerateStreamValue is either a streamed chunk or the final response of a generate request.
@@ -1805,7 +1881,7 @@ func (g *Genkit) GenerateDataStream[Out any](ctx context.Context, opts ...Genera
 		// (what a turn holding tool requests, interrupts, or media looks like), have
 		// nothing to extract but are not failures. The response goes back unparsed
 		// rather than as a schema error naming the wrong cause.
-		if resp.FinishReason.isAbnormal() || resp.Text() == "" {
+		if resp.FinishReason.isAbnormal() || !hasExtractableContent(resp) {
 			yield(GenerateStreamValue[Out, Out]{Done: true, Response: resp}, nil)
 			return
 		}
@@ -2403,19 +2479,12 @@ func (mr *ModelResponse) History() []*Message {
 	return history
 }
 
-// Reasoning concatenates all reasoning parts present in the message
+// Reasoning concatenates all reasoning parts present in the message.
 func (mr *ModelResponse) Reasoning() string {
-	if mr == nil || mr.Message == nil {
+	if mr == nil {
 		return ""
 	}
-	var sb strings.Builder
-	for _, p := range mr.Message.Content {
-		if !p.IsReasoning() {
-			continue
-		}
-		sb.WriteString(p.Text)
-	}
-	return sb.String()
+	return mr.Message.Reasoning()
 }
 
 // OutputAs parses the structured output from the response into a value of type
@@ -2460,30 +2529,18 @@ func (mr *ModelResponse) OutputAs[Out any]() (Out, error) {
 
 // ToolRequests returns the tool requests from the response.
 func (mr *ModelResponse) ToolRequests() []*Part {
-	var parts []*Part
-	if mr == nil || mr.Message == nil {
-		return parts
+	if mr == nil {
+		return nil
 	}
-	for _, p := range mr.Message.Content {
-		if p.IsToolRequest() {
-			parts = append(parts, p)
-		}
-	}
-	return parts
+	return mr.Message.ToolRequests()
 }
 
 // Interrupts returns the interrupted tool request parts from the response.
 func (mr *ModelResponse) Interrupts() []*Part {
-	var parts []*Part
-	if mr == nil || mr.Message == nil {
-		return parts
+	if mr == nil {
+		return nil
 	}
-	for _, p := range mr.Message.Content {
-		if p.IsInterrupt() {
-			parts = append(parts, p)
-		}
-	}
-	return parts
+	return mr.Message.Interrupts()
 }
 
 // Media returns the media content of the [ModelResponse] as a string.
@@ -2492,15 +2549,10 @@ func (mr *ModelResponse) Interrupts() []*Part {
 // so a response carrying more than one image, or one whose content type is
 // needed to render it, is better read with [ModelResponse.MediaParts].
 func (mr *ModelResponse) Media() string {
-	if mr == nil || mr.Message == nil {
+	if mr == nil {
 		return ""
 	}
-	for _, part := range mr.Message.Content {
-		if part.IsMedia() {
-			return part.Text
-		}
-	}
-	return ""
+	return mr.Message.Media()
 }
 
 // MediaParts returns every media part of the [ModelResponse], each carrying its
@@ -2565,6 +2617,20 @@ func (c *ModelResponseChunk) Interrupts() []*Part {
 	return parts
 }
 
+// ToolRequests returns the tool request parts from the chunk.
+func (c *ModelResponseChunk) ToolRequests() []*Part {
+	var parts []*Part
+	if c == nil {
+		return parts
+	}
+	for _, p := range c.Content {
+		if p.IsToolRequest() {
+			parts = append(parts, p)
+		}
+	}
+	return parts
+}
+
 // ToolResponses returns the tool response parts from the chunk. Progress a
 // tool streams with [genkit.dev/genkit/v2/tool.SendChunk] is not
 // among them unless the tool builds it as a tool response itself: progress
@@ -2578,6 +2644,36 @@ func (c *ModelResponseChunk) ToolResponses() []*Part {
 	}
 	for _, p := range c.Content {
 		if p.IsToolResponse() {
+			parts = append(parts, p)
+		}
+	}
+	return parts
+}
+
+// Media returns the first media part's URL or data URI from the chunk, or ""
+// if the chunk has none. Use [ModelResponseChunk.MediaParts] when a chunk may
+// carry multiple media parts or when the content type is needed.
+func (c *ModelResponseChunk) Media() string {
+	if c == nil {
+		return ""
+	}
+	for _, p := range c.Content {
+		if p.IsMedia() {
+			return p.Text
+		}
+	}
+	return ""
+}
+
+// MediaParts returns every media part of the chunk, each carrying its content
+// type alongside its data. It returns nil if the chunk has none.
+func (c *ModelResponseChunk) MediaParts() []*Part {
+	if c == nil {
+		return nil
+	}
+	var parts []*Part
+	for _, p := range c.Content {
+		if p.IsMedia() {
 			parts = append(parts, p)
 		}
 	}
@@ -2632,12 +2728,11 @@ func (c *ModelResponseChunk) parseOutput[Out any]() (Out, bool, error) {
 // its text parts and skipping every other kind. It returns an empty string if
 // the message has none, which is what a message carrying only an image, only
 // raw data, or only a tool request comes back as; read those with
-// [Message.MediaParts] and ToolRequests instead.
+// [Message.MediaParts] and [Message.ToolRequests] instead.
 //
 // A data part is deliberately not text: it holds structured or binary data
 // rather than prose, so concatenating it here would splice raw data into text.
-// For reasoning parts, use [ModelResponse.Reasoning] or
-// [ModelResponseChunk.Reasoning].
+// For reasoning parts, use [Message.Reasoning].
 func (m *Message) Text() string {
 	if m == nil {
 		return ""
@@ -2664,6 +2759,77 @@ func (m *Message) Text() string {
 		}
 	}
 	return sb.String()
+}
+
+// Reasoning concatenates all reasoning parts present in the message.
+func (m *Message) Reasoning() string {
+	if m == nil {
+		return ""
+	}
+	var sb strings.Builder
+	for _, p := range m.Content {
+		if p.IsReasoning() {
+			sb.WriteString(p.Text)
+		}
+	}
+	return sb.String()
+}
+
+// ToolRequests returns the tool request parts from the message.
+func (m *Message) ToolRequests() []*Part {
+	if m == nil {
+		return nil
+	}
+	var parts []*Part
+	for _, p := range m.Content {
+		if p.IsToolRequest() {
+			parts = append(parts, p)
+		}
+	}
+	return parts
+}
+
+// ToolResponses returns the tool response parts from the message.
+func (m *Message) ToolResponses() []*Part {
+	if m == nil {
+		return nil
+	}
+	var parts []*Part
+	for _, p := range m.Content {
+		if p.IsToolResponse() {
+			parts = append(parts, p)
+		}
+	}
+	return parts
+}
+
+// Interrupts returns the interrupted tool request parts from the message.
+func (m *Message) Interrupts() []*Part {
+	if m == nil {
+		return nil
+	}
+	var parts []*Part
+	for _, p := range m.Content {
+		if p.IsInterrupt() {
+			parts = append(parts, p)
+		}
+	}
+	return parts
+}
+
+// Media returns the first media part's URL or data URI from the message, or ""
+// if the message has none. Use [Message.MediaParts] when a message may carry
+// multiple media parts or when the content type is needed.
+func (m *Message) Media() string {
+	if m == nil {
+		return ""
+	}
+	for _, p := range m.Content {
+		if p.IsMedia() {
+			return p.Text
+		}
+	}
+	return ""
 }
 
 // MediaParts returns every media part of a [Message], each carrying its content

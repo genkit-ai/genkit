@@ -726,6 +726,15 @@ func handleListValues(g *Genkit) func(w http.ResponseWriter, r *http.Request) er
 	}
 }
 
+func sortActionDescs(ads []action.Desc) {
+	sort.Slice(ads, func(i, j int) bool {
+		if ads[i].Name != ads[j].Name {
+			return ads[i].Name < ads[j].Name
+		}
+		return descDedupKey(ads[i]) < descDedupKey(ads[j])
+	})
+}
+
 // listActions lists all the registered actions.
 func listActions(g *Genkit) []action.Desc {
 	ads := []action.Desc{}
@@ -735,11 +744,16 @@ func listActions(g *Genkit) []action.Desc {
 		ads = append(ads, a.Desc())
 	}
 
-	sort.Slice(ads, func(i, j int) bool {
-		return ads[i].Name < ads[j].Name
-	})
+	sortActionDescs(ads)
 
 	return ads
+}
+
+func descDedupKey(d action.Desc) string {
+	if d.Key != "" {
+		return d.Key
+	}
+	return action.KeyFromName(d.Type, d.Name)
 }
 
 // listResolvableActions lists all the registered and resolvable actions.
@@ -749,7 +763,7 @@ func listResolvableActions(ctx context.Context, g *Genkit) []action.Desc {
 	ads := listActions(g)
 	keys := make(map[string]struct{}, len(ads))
 	for _, d := range ads {
-		keys[d.Name] = struct{}{}
+		keys[descDedupKey(d)] = struct{}{}
 	}
 
 	plugins := g.reg.listPlugins()
@@ -763,17 +777,16 @@ func listResolvableActions(ctx context.Context, g *Genkit) []action.Desc {
 		descs, err := dp.ListActions(ctx)
 		logListFailure(ctx, g, dp.Name(), err)
 		for _, desc := range descs {
-			if _, exists := keys[desc.Name]; !exists {
+			k := descDedupKey(desc)
+			if _, exists := keys[k]; !exists {
 				resolveDescSchemas(g.reg, &desc)
 				ads = append(ads, desc)
-				keys[desc.Name] = struct{}{}
+				keys[k] = struct{}{}
 			}
 		}
 	}
 
-	sort.Slice(ads, func(i, j int) bool {
-		return ads[i].Name < ads[j].Name
-	})
+	sortActionDescs(ads)
 
 	return ads
 }

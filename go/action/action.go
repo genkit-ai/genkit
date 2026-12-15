@@ -433,13 +433,24 @@ func NewKey(typ Type, provider, id string) string {
 }
 
 // ParseKey parses an action key into a type, provider, and name.
+// Both provider-qualified ("/<type>/<provider>/<id>") and providerless
+// ("/<type>/<id>") keys produced by [NewKey] are accepted; malformed keys
+// return empty values.
 func ParseKey(key string) (Type, string, string) {
 	parts := strings.Split(key, "/")
-	if len(parts) < 4 || parts[0] != "" {
-		// Return empty values if the key doesn't have the expected format.
+	if len(parts) < 3 || parts[0] != "" || parts[1] == "" {
 		return "", "", ""
 	}
+	if len(parts) == 3 {
+		if parts[2] == "" {
+			return "", "", ""
+		}
+		return Type(parts[1]), "", parts[2]
+	}
 	id := strings.Join(parts[3:], "/")
+	if parts[2] == "" || id == "" {
+		return "", "", ""
+	}
 	return Type(parts[1]), parts[2], id
 }
 

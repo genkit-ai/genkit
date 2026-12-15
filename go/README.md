@@ -180,7 +180,7 @@ Agents run multi-turn conversations. Each one owns its turn loop and session sta
 > [!WARNING]
 > This API is in preview and may experience breaking changes in minor releases.
 
-Constructors live in `exp` (`genkitx`) and types and options in `exp` (`aix`). Enable them with `genkit.WithExperimental()`.
+Experimental agent APIs live in `exp` (`genkitx`). Enable them with `genkit.WithExperimental()`.
 
 [Docs](https://genkit.dev/docs/go/agents/overview/)
 

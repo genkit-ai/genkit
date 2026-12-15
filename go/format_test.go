@@ -17,9 +17,11 @@ package genkit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"genkit.dev/genkit/v2/status"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -1173,6 +1175,94 @@ func TestInjectInstructions(t *testing.T) {
 
 		if got := content[:2][1]; got != nil {
 			t.Errorf("injected into the caller's backing array: %+v", got)
+		}
+	})
+}
+
+func TestMediaFormatterRegistered(t *testing.T) {
+	r := childRegistry(t)
+	if f := r.LookupFormatter(OutputFormatMedia); f == nil {
+		t.Fatalf("LookupFormatter(%q) = nil, want registered formatter", OutputFormatMedia)
+	}
+	const wantURI = "data:image/png;base64,abc"
+	mediaModel := defineModel(r, "test/mediaModel", &ModelOptions{
+		Supports: &ModelSupports{Output: []string{OutputFormatMedia}},
+	}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		part := NewMediaPart("image/png", wantURI)
+		if cb != nil {
+			if err := cb(ctx, &ModelResponseChunk{Content: []*Part{part}}); err != nil {
+				return nil, err
+			}
+		}
+		return &ModelResponse{
+			Request: req,
+			Message: NewModelMessage(part),
+		}, nil
+	})
+	textOnlyModel := defineModel(r, "test/textOnlyForMedia", &ModelOptions{
+		Supports: &ModelSupports{Output: []string{OutputFormatMedia}},
+	}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		return &ModelResponse{
+			Request: req,
+			Message: NewModelTextMessage("no media here"),
+		}, nil
+	})
+
+	resp, err := r.Generate(context.Background(), WithModel(mediaModel), WithPrompt("draw"), WithOutputFormat(OutputFormatMedia))
+	if err != nil {
+		t.Fatalf("Generate(WithOutputFormat(OutputFormatMedia)) error = %v", err)
+	}
+	if resp.Request.Output.Format != OutputFormatMedia {
+		t.Errorf("Output.Format = %q, want %q", resp.Request.Output.Format, OutputFormatMedia)
+	}
+	got, err := resp.OutputAs[string]()
+	if err != nil {
+		t.Fatalf("OutputAs[string]() error = %v", err)
+	}
+	if got != wantURI {
+		t.Errorf("OutputAs[string]() = %q, want %q", got, wantURI)
+	}
+
+	t.Run("GenerateData returns media URI for media-only response", func(t *testing.T) {
+		out, _, err := r.GenerateData[string](context.Background(), WithModel(mediaModel), WithPrompt("draw"), WithOutputFormat(OutputFormatMedia))
+		if err != nil {
+			t.Fatalf("GenerateData error = %v", err)
+		}
+		if out != wantURI {
+			t.Errorf("GenerateData output = %q, want %q", out, wantURI)
+		}
+	})
+
+	t.Run("GenerateDataStream yields media URI for media-only response", func(t *testing.T) {
+		var finalOut string
+		for v, err := range r.GenerateDataStream[string](context.Background(), WithModel(mediaModel), WithPrompt("draw"), WithOutputFormat(OutputFormatMedia)) {
+			if err != nil {
+				t.Fatalf("GenerateDataStream error = %v", err)
+			}
+			if v.Done {
+				finalOut = v.Output
+			}
+		}
+		if finalOut != wantURI {
+			t.Errorf("GenerateDataStream final output = %q, want %q", finalOut, wantURI)
+		}
+	})
+
+	t.Run("DataPrompt.Execute returns media URI for media-only response", func(t *testing.T) {
+		p := r.DefineDataPrompt[any, string]("mediaPrompt", WithModel(mediaModel), WithPrompt("draw"), WithOutputFormat(OutputFormatMedia))
+		out, _, err := p.Execute(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("DataPrompt.Execute error = %v", err)
+		}
+		if out != wantURI {
+			t.Errorf("DataPrompt.Execute output = %q, want %q", out, wantURI)
+		}
+	})
+
+	t.Run("rejects text-only response when OutputFormatMedia is requested with schema", func(t *testing.T) {
+		_, _, err := r.GenerateData[string](context.Background(), WithModel(textOnlyModel), WithPrompt("draw"), WithOutputFormat(OutputFormatMedia))
+		if !errors.Is(err, status.ErrInvalidOutput) {
+			t.Errorf("GenerateData(text-only) err = %v, want %v", err, status.ErrInvalidOutput)
 		}
 	})
 }
