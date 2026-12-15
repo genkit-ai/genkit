@@ -22,9 +22,13 @@ import {
   stackTraceSpans,
 } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
-import { runWithManager } from '../utils/manager-utils.js';
-import { parsePositiveInt, parseTraceStatus } from '../utils/option-parsers.js';
-import { writeStderr, writeStdout } from '../utils/output.js';
+import { formatHelpSection } from '../../utils/help.js';
+import { runWithManager } from '../../utils/manager-utils.js';
+import {
+  parsePositiveInt,
+  parseTraceStatus,
+} from '../../utils/option-parsers.js';
+import { writeStderr, writeStdout } from '../../utils/output.js';
 
 function formatTruncated(val: unknown, maxLen = 100): string {
   if (val === undefined) return '';
@@ -47,19 +51,26 @@ export interface TraceListOptions {
  * Command to list traces. By default, traces are returned in reverse
  * chronological order.
  */
-export const traceList = new Command('trace:list')
-  .description('list traces')
+export const traceList = new Command('list')
+  .description('List recorded traces')
   .option(
     '-l, --limit <number>',
-    'limit the number of returned traces',
+    'Limit the number of returned traces',
     parsePositiveInt,
     15
   )
-  .option('--status <status>', 'filter by root span status', parseTraceStatus)
-  .option('--type <type>', 'filter by root span type')
-  .option('--name <name>', 'filter by root span name')
-  .option('--session-id <sessionId>', 'filter by agent session ID')
-  .option('--continuation-token <token>', 'continuation token for pagination')
+  .option('--status <status>', 'Filter by root span status', parseTraceStatus)
+  .option('--type <type>', 'Filter by root span type')
+  .option('--name <name>', 'Filter by root span name')
+  .option('--session-id <sessionId>', 'Filter by agent session ID')
+  .option('--continuation-token <token>', 'Continuation token for pagination')
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit trace list --limit 10',
+      '$ genkit trace list --status error --name myFlow',
+    ])
+  )
   .action(async (options: TraceListOptions) => {
     const projectRoot = await findProjectRoot();
 
@@ -145,15 +156,16 @@ export const traceList = new Command('trace:list')
           writeStdout('---');
         });
 
+        const footerLines: string[] = [];
         if (response.continuationToken) {
-          writeStderr(
-            `\nTo get the next page, use: --continuation-token ${response.continuationToken}`
+          footerLines.push(
+            `To get the next page, use: --continuation-token ${response.continuationToken}`
           );
         }
-
-        writeStderr(
-          `\nTip: Use "genkit trace:get <traceId>" to view full trace details.`
+        footerLines.push(
+          'Tip: Use "genkit trace view <traceId>" to view full trace details.'
         );
+        writeStderr(`\n${footerLines.join('\n')}`);
       } catch (e) {
         logger.error(`Error listing traces: ${String(e)}`);
         process.exitCode = 1;

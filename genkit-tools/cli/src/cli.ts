@@ -30,16 +30,13 @@ import type { Command } from 'commander';
 import { Option, program } from 'commander';
 import { config } from './commands/config.js';
 import { devTestModel } from './commands/dev-test-model.js';
-import { docsList, docsRead, docsSearch } from './commands/docs.js';
-import { flowBatchRun } from './commands/flow-batch-run.js';
-import { flowRun } from './commands/flow-run.js';
-import { logList } from './commands/log-list.js';
+import { docs } from './commands/docs/index.js';
+import { flow } from './commands/flow/index.js';
+import { log } from './commands/log/index.js';
 import { mcp } from './commands/mcp.js';
 import { getPluginCommands, getPluginSubCommand } from './commands/plugins.js';
-import { startFlutter } from './commands/start-flutter.js';
 import { start } from './commands/start.js';
-import { traceGet } from './commands/trace-get.js';
-import { traceList } from './commands/trace-list.js';
+import { trace } from './commands/trace/index.js';
 import { applyHelpConfig, formatHelpSection } from './utils/help.js';
 import { warnIfLegacyGenkitContext } from './utils/legacy-context-warning.js';
 import { parseCliLogLevel } from './utils/option-parsers.js';
@@ -49,26 +46,58 @@ import { showUpdateNotification } from './utils/updates.js';
 import { version } from './utils/version.js';
 
 /**
- * All commands need to be directly registered in this list.
- *
- * To add a new command to the CLI, create a file under src/commands that
- * exports a Command constant, then add it to the list below
+ * Core user-facing commands displayed under CORE COMMANDS in root help.
  */
-const commands: Command[] = [
-  flowRun,
-  flowBatchRun,
-  config,
-  start,
-  startFlutter,
-  devTestModel,
-  mcp,
-  docsList,
-  docsRead,
-  docsSearch,
-  logList,
-  traceGet,
-  traceList,
-];
+const coreCommands: Command[] = [start, flow, trace, log];
+
+/**
+ * Additional user-facing commands displayed under ADDITIONAL COMMANDS in root help.
+ */
+const additionalCommands: Command[] = [config, docs, mcp];
+
+/**
+ * Internal/hidden built-in commands that remain invocable but omitted from root help.
+ */
+const hiddenCommands: Command[] = [devTestModel];
+
+const knownCommandNames = new Set(
+  [...coreCommands, ...additionalCommands, ...hiddenCommands].map((c) =>
+    c.name()
+  )
+);
+
+/**
+ * Migration hints for 1.x colon-delimited commands retired in 2.0.
+ */
+const RENAMED_COMMANDS: Record<string, string> = {
+  'start:flutter': 'genkit start --flutter',
+  'flow:run': 'genkit flow run',
+  'trace:list': 'genkit trace list',
+  'trace:get': 'genkit trace view',
+  'log:list': 'genkit log list',
+  'docs:list': 'genkit docs list',
+  'docs:read': 'genkit docs view',
+  'docs:search': 'genkit docs search',
+};
+
+/**
+ * Guidance for 1.x commands removed without a direct replacement in 2.0.
+ */
+const REMOVED_COMMANDS: Record<string, string> = {
+  'flow:batch-run':
+    "Run 'genkit flow run <flowName> [data]' in a loop instead.",
+  'flow:batchRun': "Run 'genkit flow run <flowName> [data]' in a loop instead.",
+};
+
+function getCommandPath(cmd: Command): string[] {
+  const path: string[] = [];
+  let current: Command | null = cmd;
+  while (current && current.parent) {
+    path.unshift(current.name());
+    current = current.parent;
+  }
+  return path;
+}
 
 interface RootCliOptions {
   nonInteractive?: boolean;
@@ -99,26 +128,20 @@ export async function startCLI(): Promise<void> {
     .hook('preAction', async (_command, actionCommand) => {
       // For now only record known command names, to avoid tools plugins causing
       // arbitrary text to get recorded. Once we launch tools plugins, we'll have
-      // to give this more thought
-      const commandNames = commands.map((c) => c.name());
-      let commandName: string;
-      if (commandNames.includes(actionCommand.name())) {
-        commandName = actionCommand.name();
-      } else if (
-        actionCommand.parent &&
-        commandNames.includes(actionCommand.parent.name())
-      ) {
-        commandName = actionCommand.parent.name();
-      } else {
-        commandName = 'unknown';
-      }
+      // to give this more thought.
+      const commandPath = getCommandPath(actionCommand);
+      const topLevelCommand = commandPath[0];
+      const commandName =
+        topLevelCommand && knownCommandNames.has(topLevelCommand)
+          ? commandPath.join(' ')
+          : 'unknown';
 
       const opts = program.opts<RootCliOptions>();
       if (
         isStderrTTY() &&
         !opts.nonInteractive &&
         opts.updateNotification !== false &&
-        commandName !== 'mcp'
+        topLevelCommand !== 'mcp'
       ) {
         try {
           await showUpdateNotification();
@@ -134,8 +157,8 @@ export async function startCLI(): Promise<void> {
 
       if (
         isInteractive() &&
-        commandName !== 'config' &&
-        commandName !== 'mcp'
+        topLevelCommand !== 'config' &&
+        topLevelCommand !== 'mcp'
       ) {
         await notifyAnalyticsIfFirstRun(projectRuntime);
       }
@@ -143,8 +166,8 @@ export async function startCLI(): Promise<void> {
       if (
         isStderrTTY() &&
         !opts.nonInteractive &&
-        commandName !== 'mcp' &&
-        commandName !== 'config'
+        topLevelCommand !== 'mcp' &&
+        topLevelCommand !== 'config'
       ) {
         try {
           await warnIfLegacyGenkitContext(projectRoot);
@@ -165,10 +188,24 @@ export async function startCLI(): Promise<void> {
   logger.level =
     program.opts<RootCliOptions>().logLevel ?? resolveInitialLogLevel();
 
-  for (const command of commands) {
+  program.commandsGroup('Core Commands');
+  for (const command of coreCommands) {
     program.addCommand(command);
   }
-  for (const command of await getPluginCommands()) program.addCommand(command);
+
+  program.commandsGroup('Additional Commands');
+  for (const command of additionalCommands) {
+    program.addCommand(command);
+  }
+
+  for (const command of hiddenCommands) {
+    program.addCommand(command, { hidden: true });
+  }
+
+  program.commandsGroup('Plugin Commands');
+  for (const command of await getPluginCommands()) {
+    program.addCommand(command);
+  }
 
   for (const cmd of ToolPluginSubCommandsSchema.keyof().options) {
     const command = await getPluginSubCommand(cmd);
@@ -177,7 +214,18 @@ export async function startCLI(): Promise<void> {
     }
   }
 
-  applyHelpConfig(program);
+  applyHelpConfig(program, {
+    renamedCommands: RENAMED_COMMANDS,
+    removedCommands: REMOVED_COMMANDS,
+  });
+  program.addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit start -- npm run dev',
+      `$ genkit flow run myFlow '{"topic": "pizza"}'`,
+      '$ genkit trace list --limit 10',
+    ])
+  );
   program.addHelpText(
     'after',
     formatHelpSection('LEARN MORE', [

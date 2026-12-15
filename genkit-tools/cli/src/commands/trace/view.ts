@@ -17,32 +17,39 @@
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { yellow } from 'colorette';
-import { Command, Option } from 'commander';
-import { runWithManager } from '../utils/manager-utils.js';
-import { writeStderr, writeStdout } from '../utils/output.js';
-import { cleanTraceJson, formatTraceTree } from '../utils/trace-formatter.js';
+import { Command } from 'commander';
+import { formatHelpSection } from '../../utils/help.js';
+import { runWithManager } from '../../utils/manager-utils.js';
+import { writeStderr, writeStdout } from '../../utils/output.js';
+import {
+  cleanTraceJson,
+  formatTraceTree,
+} from '../../utils/trace-formatter.js';
 
 /**
- * Options for the `trace:get` CLI command.
+ * Options for the `trace view` CLI command.
  */
-export interface TraceGetOptions {
-  /** Output format: 'tree' (default execution tree) or 'json' (parsed nested telemetry JSON). */
-  format: 'tree' | 'json';
+export interface TraceViewOptions {
+  /** If true, outputs parsed nested telemetry JSON instead of the execution tree. */
+  json?: boolean;
   /** If true, preserves raw base64 data instead of sanitizing them with placeholders. */
   keepBase64?: boolean;
 }
 
-/** Command to get a trace. */
-export const traceGet = new Command('trace:get')
-  .description('get a trace by id')
-  .argument('<traceId>', 'id of the trace to get')
-  .addOption(
-    new Option('-f, --format <format>', 'output format')
-      .choices(['tree', 'json'])
-      .default('tree')
+/** Command to view a trace by ID. */
+export const traceView = new Command('view')
+  .description('View a trace by ID')
+  .argument('<traceId>', 'ID of the trace to view')
+  .option('--json', 'Output trace data as JSON')
+  .option('--keep-base64', 'Do not strip base64 data URLs in output')
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit trace view <traceId>',
+      '$ genkit trace view <traceId> --json',
+    ])
   )
-  .option('--keep-base64', 'do not strip base64 data URLs in output', false)
-  .action(async (traceId: string, options: TraceGetOptions) => {
+  .action(async (traceId: string, options: TraceViewOptions) => {
     const projectRoot = await findProjectRoot();
 
     const runAction = async (manager: BaseRuntimeManager) => {
@@ -57,12 +64,12 @@ export const traceGet = new Command('trace:get')
         const keepBase64 = !!options.keepBase64;
         const processedTrace = cleanTraceJson(response, keepBase64);
 
-        if (options.format === 'json') {
+        if (options.json) {
           writeStdout(JSON.stringify(processedTrace, undefined, 2));
         } else {
           writeStderr(
             yellow(
-              'Hint: pass `--format json` flag to get trace data in JSON format\n'
+              'Hint: pass `--json` flag to get trace data in JSON format\n'
             )
           );
           writeStdout(formatTraceTree(processedTrace));

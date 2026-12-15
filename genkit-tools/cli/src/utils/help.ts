@@ -35,7 +35,10 @@ export class GenkitHelp extends Help {
   }
 
   override commandUsage(cmd: Command): string {
-    return super.commandUsage(cmd).replace(/\[options\]/g, '[flags]');
+    return super
+      .commandUsage(cmd)
+      .replace(/\[options\] \[command\]$/, '<subcommand> [flags]')
+      .replace(/\[options\]/g, '[flags]');
   }
 
   override optionDescription(option: Option): string {
@@ -51,9 +54,14 @@ export class GenkitHelp extends Help {
     }
     return super.optionDescription(option);
   }
-
   override subcommandTerm(cmd: Command): string {
     return cmd.name();
+  }
+
+  override visibleCommands(cmd: Command): Command[] {
+    return super
+      .visibleCommands(cmd)
+      .filter((sub) => cmd.commands.includes(sub));
   }
 
   override visibleGlobalOptions(cmd: Command): Option[] {
@@ -245,7 +253,12 @@ function getFullCommandName(cmd: Command): string {
  * applicable), the command's USAGE, and available subcommands (matching the
  * styling and color config of {@link GenkitHelp}).
  */
-export function formatUnknownCommand(cmd: Command, unknownArg: string): string {
+export function formatUnknownCommand(
+  cmd: Command,
+  unknownArg: string,
+  renamedCommands?: Record<string, string>,
+  removedCommands?: Record<string, string>
+): string {
   const helper = cmd.createHelp();
   const outputConfig = cmd.configureOutput();
   helper.prepareContext({
@@ -258,15 +271,32 @@ export function formatUnknownCommand(cmd: Command, unknownArg: string): string {
   const availableNames = helper
     .visibleCommands(cmd)
     .map((sub) => helper.subcommandTerm(sub));
-  const suggestions = suggestCommands(unknownArg, availableNames);
 
   const lines = [`unknown command '${unknownArg}' for '${cmdPath}'`];
-  if (suggestions.length > 0) {
+  const renamedTarget =
+    renamedCommands && Object.hasOwn(renamedCommands, unknownArg)
+      ? renamedCommands[unknownArg]
+      : undefined;
+  const removedHint =
+    removedCommands && Object.hasOwn(removedCommands, unknownArg)
+      ? removedCommands[unknownArg]
+      : undefined;
+  if (renamedTarget) {
     lines.push(
       '',
-      'Did you mean this?',
-      ...suggestions.map((name) => `  ${name}`)
+      `'${unknownArg}' has been renamed. Use '${renamedTarget}' instead.`
     );
+  } else if (removedHint) {
+    lines.push('', `'${unknownArg}' has been removed. ${removedHint}`);
+  } else {
+    const suggestions = suggestCommands(unknownArg, availableNames);
+    if (suggestions.length > 0) {
+      lines.push(
+        '',
+        'Did you mean this?',
+        ...suggestions.map((name) => `  ${name}`)
+      );
+    }
   }
   lines.push('', helper.styleTitle('USAGE'), `  ${helper.commandUsage(cmd)}`);
   if (availableNames.length > 0) {
@@ -287,18 +317,30 @@ export function formatUnknownCommand(cmd: Command, unknownArg: string): string {
 
 const configuredUnknownCommandHandlers = new WeakSet<Command>();
 
+export interface HelpConfigOptions {
+  /** Map of retired command names to their replacement usage hints (applied to `cmd` only). */
+  renamedCommands?: Record<string, string>;
+  /** Map of removed command names to migration guidance messages (applied to `cmd` only). */
+  removedCommands?: Record<string, string>;
+}
+
 /**
  * Recursively attaches {@link GenkitHelp} and scoped unknown-command handling
  * to a command and all of its registered subcommands (including nested
  * subcommands and plugin commands).
  */
-export function applyHelpConfig(cmd: Command): void {
+export function applyHelpConfig(
+  cmd: Command,
+  options?: HelpConfigOptions
+): void {
   cmd.addHelpOption(
     new Option('-h, --help', 'Show help for command').helpGroup('FLAGS')
   );
   cmd.createHelp = () => Object.assign(new GenkitHelp(), cmd.configureHelp());
   if (cmd.commands.length > 0 && !configuredUnknownCommandHandlers.has(cmd)) {
     configuredUnknownCommandHandlers.add(cmd);
+    const renamedCommands = options?.renamedCommands;
+    const removedCommands = options?.removedCommands;
     cmd.on('command:*', (operands: string[]) => {
       const outputConfig = cmd.configureOutput();
       const writeErr =
@@ -306,7 +348,9 @@ export function applyHelpConfig(cmd: Command): void {
         ((str: string) => {
           process.stderr.write(str);
         });
-      writeErr(formatUnknownCommand(cmd, operands[0]));
+      writeErr(
+        formatUnknownCommand(cmd, operands[0], renamedCommands, removedCommands)
+      );
       process.exit(1);
     });
   }
@@ -314,3 +358,10 @@ export function applyHelpConfig(cmd: Command): void {
     applyHelpConfig(sub);
   }
 }
+
+/** Shared help section explaining `-- <command...>` for runtime-backed commands. */
+export const RUNTIME_HELP_SECTION = formatHelpSection('RUNTIME', [
+  'Attaches to a running `genkit start` session by default. Pass `-- <command...>`',
+  'to launch your app runtime for a single invocation instead (e.g.',
+  '`-- npx tsx src/index.ts`, `-- go run .`, or `-- uv run main.py`).',
+]);
