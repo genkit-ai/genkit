@@ -70,6 +70,7 @@ import {
   generateContent,
   generateContentStream,
 } from './client.js';
+import { isDeepResearchModelName } from './deep-research.js';
 import {
   ClientOptions,
   CreateInteractionRequest,
@@ -91,6 +92,7 @@ import {
   cleanSchema,
   extractVersion,
   isObject,
+  modelName,
   removeClientOptionOverrides,
   type PluginNamespace,
 } from './utils.js';
@@ -1021,6 +1023,8 @@ export function listActions(
     models
       // Models without the list (e.g. genie-4) don't support generateContent.
       .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      // Deep Research models are background-only and listed by deepResearch.listActions().
+      .filter((m) => !isDeepResearchModelName(modelName(m.name)))
       // Filter out deprecated
       .filter((m) => !m.description || !m.description.includes('deprecated'))
       .map((m) => {

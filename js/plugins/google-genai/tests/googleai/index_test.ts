@@ -496,6 +496,37 @@ describe('GoogleAI Plugin', () => {
       );
     });
 
+    it('lists Deep Research models only as background-model without a phantom model entry', async () => {
+      const mockModels = [
+        {
+          name: 'models/deep-research-preview-04-2026',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-flash-latest',
+          supportedGenerationMethods: ['generateContent'],
+        },
+      ];
+      fetchMock.mock.mockImplementation(async () =>
+        createMockResponse(mockModels)
+      );
+      const plugin = googleAI();
+      const actions = await plugin.list!();
+      assert.deepStrictEqual(
+        actions.map((a) => ({ name: a.name, actionType: a.actionType })),
+        [
+          {
+            name: 'googleai/gemini-flash-latest',
+            actionType: 'model',
+          },
+          {
+            name: 'googleai/deep-research-preview-04-2026',
+            actionType: 'background-model',
+          },
+        ]
+      );
+    });
+
     it('should handle fetch errors gracefully', async () => {
       fetchMock.mock.mockImplementation(async () => {
         return Promise.resolve({
