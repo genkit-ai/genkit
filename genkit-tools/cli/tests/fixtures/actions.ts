@@ -48,3 +48,29 @@ export function makeModelAction(
     ...(metadata ? { metadata } : {}),
   });
 }
+
+/** Builds an agent `Action` with optional `metadata.agent` fields. */
+export function makeAgentAction(
+  name: string,
+  agentMetadata?: Record<string, unknown>,
+  options: {
+    description?: string;
+    metadata?: Record<string, unknown>;
+  } = {}
+): Action {
+  const metadata =
+    agentMetadata !== undefined || options.metadata !== undefined
+      ? {
+          ...options.metadata,
+          ...(agentMetadata !== undefined ? { agent: agentMetadata } : {}),
+        }
+      : undefined;
+  return makeAction({
+    key: `/agent/${name}`,
+    name,
+    ...(options.description !== undefined
+      ? { description: options.description }
+      : {}),
+    ...(metadata ? { metadata } : {}),
+  });
+}
