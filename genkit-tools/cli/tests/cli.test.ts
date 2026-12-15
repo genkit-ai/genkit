@@ -454,11 +454,16 @@ describe('startCLI', () => {
 
     const lines = stripVTControlCharacters(stdout).split('\n');
     const examplesIdx = lines.indexOf('EXAMPLES');
+    const examplesEndIdx =
+      examplesIdx === -1 ? -1 : lines.indexOf('', examplesIdx + 1);
     const examples =
       examplesIdx === -1
         ? []
         : lines
-            .slice(examplesIdx + 1, lines.indexOf('', examplesIdx + 1))
+            .slice(
+              examplesIdx + 1,
+              examplesEndIdx === -1 ? undefined : examplesEndIdx
+            )
             .map((line) => line.trim());
     expect({
       tagline: lines[0],
