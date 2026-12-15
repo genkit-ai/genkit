@@ -48,6 +48,22 @@ describe('logging consolidated api', () => {
     logger.init(originalLogger);
   });
 
+  it('should log through a method detached from the logger', () => {
+    const { info, debug } = logger;
+    const pick = (failed: boolean) => (failed ? logger.error : logger.warn);
+    logger.setLogLevel('debug');
+    info('detached info');
+    debug('detached debug');
+    pick(true)('detached error');
+    pick(false)('detached warn');
+    assert.deepStrictEqual(loggedArgs, [
+      ['info', 'detached info'],
+      ['debug', 'detached debug'],
+      ['error', 'detached error'],
+      ['warn', 'detached warn'],
+    ]);
+  });
+
   it('should support message only', () => {
     logger.info('Database connection established');
     assert.strictEqual(loggedArgs.length, 1);

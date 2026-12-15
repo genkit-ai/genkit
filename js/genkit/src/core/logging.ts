@@ -52,6 +52,18 @@ function getLogger() {
 class Logger {
   readonly defaultLogger = _defaultLogger;
 
+  constructor() {
+    // The level methods reach the logger through `this`, so a method taken off
+    // it and called later (`const warn = logger.warn`, or
+    // `(failed ? logger.error : logger.warn)(msg)`) would otherwise throw
+    // "Cannot read properties of undefined (reading '_log')" instead of
+    // logging, typically while reporting another error.
+    this.info = this.info.bind(this);
+    this.debug = this.debug.bind(this);
+    this.warn = this.warn.bind(this);
+    this.error = this.error.bind(this);
+  }
+
   private _emitToInstrumentations(
     level: string,
     args: any[],
