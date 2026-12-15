@@ -47,23 +47,27 @@ export const suggestMenu = ai.defineFlow(
     const resolvedTheme = theme || 'pirate';
 
     // First, generate a restaurant name
-    const nameResult = await ai.generate({
-      prompt: `Invent a short, creative restaurant name for a ${resolvedTheme}-themed restaurant. Return just the name, nothing else.`,
-    });
+    const nameResult = (
+      await ai.generate({
+        prompt: `Invent a short, creative restaurant name for a ${resolvedTheme}-themed restaurant. Return just the name, nothing else.`,
+      })
+    ).throwIfError();
     const restaurantName = nameResult.text.trim();
 
     // Generate one dish per category, streaming each as it completes
     const items: MenuItem[] = [];
     for (const category of categories) {
-      const result = await ai.generate({
-        prompt: `You are designing the menu for "${restaurantName}", a ${resolvedTheme}-themed restaurant.
+      const result = (
+        await ai.generate({
+          prompt: `You are designing the menu for "${restaurantName}", a ${resolvedTheme}-themed restaurant.
 Invent one creative ${category.toLowerCase()} that fits the theme perfectly.`,
-        output: { schema: MenuItemSchema },
-        config: {
-          // Lock the category so the model can't override it
-          stopSequences: [],
-        },
-      });
+          output: { schema: MenuItemSchema },
+          config: {
+            // Lock the category so the model can't override it
+            stopSequences: [],
+          },
+        })
+      ).throwIfError();
       const output = result.output;
       if (!output) {
         throw new Error(

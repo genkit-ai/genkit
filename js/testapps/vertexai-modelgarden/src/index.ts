@@ -380,7 +380,7 @@ export const geminiModel = ai.defineFlow(
       sendChunk(chunk);
     }
 
-    return (await response).text;
+    return (await response).throwIfError().text;
   }
 );
 

@@ -31,6 +31,6 @@ export const tellJoke = ai.defineFlow(
     for await (const chunk of stream) {
       sendChunk(chunk.text);
     }
-    return (await response).text;
+    return (await response).throwIfError().text;
   }
 );

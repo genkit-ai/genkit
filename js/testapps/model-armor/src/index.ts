@@ -48,16 +48,18 @@ ai.defineFlow(
       );
     }
     try {
-      const { text } = await ai.generate({
-        model: googleGenAI.model('gemini-flash-latest'),
-        prompt: input,
-        use: [
-          modelArmor({
-            templateName: templateName,
-            filters: ['pi_and_jailbreak', 'sdp'],
-          }),
-        ],
-      });
+      const { text } = (
+        await ai.generate({
+          model: googleGenAI.model('gemini-flash-latest'),
+          prompt: input,
+          use: [
+            modelArmor({
+              templateName: templateName,
+              filters: ['pi_and_jailbreak', 'sdp'],
+            }),
+          ],
+        })
+      ).throwIfError();
       return text;
     } catch (e) {
       console.log(e);

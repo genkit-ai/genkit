@@ -57,7 +57,7 @@ export const menuQAFlow = ai.defineFlow(
     `,
     });
 
-    const output = llmResponse.text;
+    const output = llmResponse.throwIfError().text;
     return output;
   }
 );

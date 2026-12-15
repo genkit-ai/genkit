@@ -132,7 +132,7 @@ export const pdfQAFirebase = ai.defineFlow(
     return {
       documentCount: `${docs.length} of 10`,
       distances: `min: ${Math.min(...distances)}, max: ${Math.max(...distances)}`,
-      response: llmResponse.text,
+      response: llmResponse.throwIfError().text,
     };
   }
 );

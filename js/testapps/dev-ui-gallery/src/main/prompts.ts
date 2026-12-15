@@ -87,7 +87,7 @@ ai.defineFlow(
     outputSchema: z.string(),
   },
   async (input) => {
-    const response = await codeDefinedPrompt(input);
+    const response = (await codeDefinedPrompt(input)).throwIfError();
     return response.text;
   }
 );
@@ -122,7 +122,7 @@ ai.defineFlow(
   },
   async (input) => {
     const hello = ai.prompt('functionalPrompt');
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
@@ -138,7 +138,7 @@ ai.defineFlow(
   },
   async (input) => {
     const hello = ai.prompt('hello');
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
@@ -156,7 +156,7 @@ ai.defineFlow(
     const hello = ai.prompt('hello', {
       variant: 'first-last-name',
     });
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
@@ -174,7 +174,7 @@ ai.defineFlow(
     const hello = ai.prompt('hello', {
       variant: 'json-output',
     });
-    return (await hello(input)).output;
+    return (await hello(input)).throwIfError().output;
   }
 );
 
@@ -192,7 +192,7 @@ ai.defineFlow(
     const hello = ai.prompt('hello', {
       variant: 'system',
     });
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
@@ -210,7 +210,7 @@ ai.defineFlow(
     const hello = ai.prompt('hello', {
       variant: 'history',
     });
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
