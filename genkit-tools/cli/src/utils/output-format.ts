@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as clc from 'colorette';
 import { InvalidArgumentError, Option, type Command } from 'commander';
 import { formatHelpSection } from './help.js';
 import { writeStdout } from './output.js';
@@ -178,4 +179,41 @@ export function writeJsonOutput(
   options?: FormatJsonOutputOptions
 ): void {
   writeStdout(formatJsonOutput(data, options));
+}
+
+/**
+ * Formats rows into an aligned plain-text table with a bold header row.
+ */
+export function formatTable(
+  headers: readonly string[],
+  rows: readonly (readonly string[])[]
+): string {
+  const sanitize = (cell: string): string =>
+    cell.replace(/[\r\n]+/g, ' ').trim();
+  const sanitizedHeaders = headers.map(sanitize);
+  const sanitizedRows = rows.map((row) => row.map((cell) => sanitize(cell)));
+
+  const widths = sanitizedHeaders.map((header, i) => {
+    let max = header.length;
+    for (const row of sanitizedRows) {
+      const cell = row[i] ?? '';
+      if (cell.length > max) {
+        max = cell.length;
+      }
+    }
+    return max;
+  });
+
+  const formatRow = (cells: readonly string[], bold = false): string => {
+    const formatted = cells.map((cell, i) => {
+      const text = i < cells.length - 1 ? cell.padEnd(widths[i]) : cell;
+      return bold ? clc.bold(text) : text;
+    });
+    return formatted.join('  ').trimEnd();
+  };
+
+  return [
+    formatRow(sanitizedHeaders, true),
+    ...sanitizedRows.map((row) => formatRow(row)),
+  ].join('\n');
 }
