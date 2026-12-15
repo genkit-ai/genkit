@@ -222,13 +222,13 @@ async function getAuthClient(
   AuthClass: typeof GoogleAuth,
   options?: VertexPluginOptions
 ): Promise<GoogleAuth> {
-  const providedProjectId =
-    options?.projectId || getProjectIdFromEnv() || parseFirebaseProjectId();
   // Credentials set in code win; the environment variable is for setups
   // without them (for example serverless hosts with no key file).
   if (options?.googleAuth) {
     return new AuthClass(options.googleAuth);
   }
+  const providedProjectId =
+    options?.projectId || getProjectIdFromEnv() || parseFirebaseProjectId();
   if (process.env.GCLOUD_SERVICE_ACCOUNT_CREDS) {
     const serviceAccountCreds = JSON.parse(
       process.env.GCLOUD_SERVICE_ACCOUNT_CREDS
