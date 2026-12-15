@@ -495,27 +495,28 @@ const embedder = ((
  * plugin system. It allows users to interact with various models by providing
  * an API key and optional configuration.
  *
- * The main export is the `openai` plugin, which can be configured with an API
+ * The main export is the `openAI` plugin, which can be configured with an API
  * key either directly or through environment variables. It initializes the
  * OpenAI client and makes available the models for use.
  *
  * Exports:
- * - openai: The main plugin function to interact with OpenAI.
+ * - openAI: The main plugin function to interact with OpenAI.
  *
  * Usage:
- * To use the models, initialize the openai plugin inside `configureGenkit` and
+ * To use the models, initialize the openAI plugin inside `genkit` and
  * pass the configuration options. If no API key is provided in the options, the
  * environment variable `OPENAI_API_KEY` must be set.
  *
  * Example:
  * ```
  * import { openAI } from '@genkit-ai/openai';
+ * import { genkit } from 'genkit';
  *
- * export default configureGenkit({
+ * const ai = genkit({
  *  plugins: [
- *    openai()
- *    ... // other plugins
- *  ]
+ *    openAI(),
+ *    // ... other plugins
+ *  ],
  * });
  * ```
  */
