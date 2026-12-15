@@ -58,7 +58,10 @@ export const start = new Command('start')
   .allowExcessArguments(true)
   .usage('[flags] [-- <command...>]')
   .description('Start your app in dev mode with the Developer UI')
-  .option('--flutter', 'Run a Flutter app in Genkit dev mode')
+  .option(
+    '--flutter',
+    'Run a Flutter app in Genkit dev mode (args after `--` are passed to `flutter run`, e.g. `-- -d chrome`)'
+  )
   .option('-p, --port <port>', 'Port for the Dev UI', parsePort)
   .option(
     '--host <host>',
