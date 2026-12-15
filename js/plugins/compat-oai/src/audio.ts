@@ -31,7 +31,7 @@ import type {
   Transcription,
   TranscriptionCreateParams,
 } from 'openai/resources/audio/index.mjs';
-import { PluginOptions } from './index.js';
+import { PluginOptions } from './plugin.js';
 import { maybeCreateRequestScopedOpenAIClient, toModelName } from './utils.js';
 
 export type SpeechRequestBuilder = (

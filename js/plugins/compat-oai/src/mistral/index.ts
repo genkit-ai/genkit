@@ -29,8 +29,8 @@ import { type GenkitPluginInstance } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import { defineCompatOpenAIEmbedder } from '../embedder.js';
-import { openAICompatible, PluginOptions } from '../index.js';
 import { defineCompatOpenAIModel } from '../model.js';
+import { openAICompatible, PluginOptions } from '../plugin.js';
 import { lookup } from '../utils.js';
 import {
   mistralEmbedderRef,
@@ -340,7 +340,7 @@ const embedder = ((
  *
  * Example:
  * ```
- * import { mistral } from '@genkit-ai/compat-oai/mistral';
+ * import { mistral } from '@genkit-ai/openai/mistral';
  *
  * const ai = genkit({
  *  plugins: [

@@ -36,12 +36,12 @@ import type {
   ResponseInputItem,
   Tool,
 } from 'openai/resources/responses/responses.mjs';
-import { PluginOptions } from './index.js';
 import {
   needsRootWrapper,
   toGenkitError,
   type InternalModelOptions,
 } from './model.js';
+import { PluginOptions } from './plugin.js';
 import { failureStatus } from './responses-errors.js';
 import {
   fromOutputItem,

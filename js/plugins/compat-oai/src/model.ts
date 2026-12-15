@@ -57,7 +57,7 @@ import type {
   ChatCompletionStreamOptions,
   ChatCompletionTool,
 } from 'openai/resources/index.mjs';
-import { PluginOptions } from './index.js';
+import { PluginOptions } from './plugin.js';
 import {
   WrapperStreamUnwrapper,
   hasObjectRoot,

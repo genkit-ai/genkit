@@ -1,5 +1,5 @@
 {
-  "name": "@genkit-ai/compat-oai",
+  "name": "@genkit-ai/openai",
   "description": "Genkit AI framework plugin for OpenAI APIs.",
   "keywords": [
     "genkit",
@@ -42,10 +42,6 @@
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
-    "./openai": {
-      "types": "./lib/openai/index.d.ts",
-      "default": "./lib/openai/index.js"
-    },
     "./deepseek": {
       "types": "./lib/deepseek/index.d.ts",
       "default": "./lib/deepseek/index.js"
@@ -61,9 +57,6 @@
   },
   "typesVersions": {
     "*": {
-      "openai": [
-        "lib/openai/index.d.ts"
-      ],
       "deepseek": [
         "lib/deepseek/index.d.ts"
       ],

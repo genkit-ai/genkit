@@ -30,8 +30,8 @@ import {
   defineCompatOpenAIImageModel,
   ImageGenerationCommonConfigSchema,
 } from '../image.js';
-import { openAICompatible, PluginOptions } from '../index.js';
 import { defineCompatOpenAIModel } from '../model.js';
+import { openAICompatible, PluginOptions } from '../plugin.js';
 import { lookup } from '../utils.js';
 import { SUPPORTED_IMAGE_MODELS, xaiImageModelRef } from './grok-image.js';
 import {
@@ -187,7 +187,7 @@ const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
  *
  * Example:
  * ```
- * import { xAI } from '@genkit-ai/compat-oai/xai';
+ * import { xAI } from '@genkit-ai/openai/xai';
  *
  * export default configureGenkit({
  *  plugins: [

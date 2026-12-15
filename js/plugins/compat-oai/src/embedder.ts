@@ -20,8 +20,8 @@ import type { EmbedRequest } from 'genkit/embedder';
 import { embedder } from 'genkit/plugin';
 import OpenAI, { APIError } from 'openai';
 import type { EmbeddingCreateParams } from 'openai/resources/index.mjs';
-import { PluginOptions } from './index.js';
 import { toGenkitError, type ErrorStatusClassifier } from './model.js';
+import { PluginOptions } from './plugin.js';
 import { maybeCreateRequestScopedOpenAIClient, toModelName } from './utils.js';
 
 /**
