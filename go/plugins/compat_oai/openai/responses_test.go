@@ -17,6 +17,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -308,7 +309,7 @@ func TestModelsOverrideAppliesToResponsesModels(t *testing.T) {
 	if got := model["label"]; got != "Codex (pinned)" {
 		t.Errorf("label = %v, want the Models entry's", got)
 	}
-	if supports, _ := model["supports"].(map[string]any); supports["tools"] == true {
+	if supports, _ := model["supports"].(map[string]any); fmt.Sprint(supports["constrained"]) != "all" || supports["tools"] != true {
 		t.Errorf("supports = %v, want the Responses capabilities kept under the override", supports)
 	}
 }
@@ -342,5 +343,20 @@ func TestResponsesModelRejectsTypedTools(t *testing.T) {
 	}
 	if got := host.lastPath(); got != "" {
 		t.Errorf("a request reached %s, want none", got)
+	}
+}
+
+func TestIsNonStreamingResponsesModel(t *testing.T) {
+	for id, want := range map[string]bool{
+		"o3-pro":            true,
+		"o3-pro-2025-06-10": true,
+		"openai/o1-pro":     true,
+		"gpt-5.3-codex":     false,
+		"gpt-5.5-pro":       false,
+		"o3":                false,
+	} {
+		if got := isNonStreamingResponsesModel(id); got != want {
+			t.Errorf("isNonStreamingResponsesModel(%q) = %v, want %v", id, got, want)
+		}
 	}
 }

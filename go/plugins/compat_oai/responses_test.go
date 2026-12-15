@@ -27,6 +27,8 @@ import (
 	"strings"
 	"testing"
 
+	"genkit.dev/genkit/plugins/compat_oai/internal/hooks"
+
 	"genkit.dev/genkit/v2"
 	"genkit.dev/genkit/v2/status"
 	"github.com/openai/openai-go"
@@ -38,7 +40,7 @@ import (
 // it as the JSON the API receives.
 func requestBody(t *testing.T, input *genkit.ModelRequest, config responses.ResponseNewParams) (map[string]any, bool) {
 	t.Helper()
-	params, wrapped, err := toResponsesRequest("gpt-5.3-codex", input, config, true, nil)
+	params, wrapped, err := toResponsesRequest("gpt-5.3-codex", input, config, true, nil, true)
 	if err != nil {
 		t.Fatalf("toResponsesRequest() error = %v", err)
 	}
@@ -126,10 +128,6 @@ func TestResponsesInput(t *testing.T) {
 
 func TestResponsesRequestRejects(t *testing.T) {
 	user := []*genkit.Message{genkit.NewUserTextMessage("hi")}
-	toolTurn := []*genkit.Message{
-		genkit.NewUserTextMessage("hi"),
-		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "t", Ref: "c1"})),
-	}
 	for _, tt := range []struct {
 		name   string
 		input  *genkit.ModelRequest
@@ -142,16 +140,13 @@ func TestResponsesRequestRejects(t *testing.T) {
 		{"text format in config", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Text: responses.ResponseTextConfigParam{Format: responses.ResponseFormatTextConfigUnionParam{OfText: &openai.ResponseFormatTextParam{}}}}, status.ErrInvalidArgument},
 		{"background", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{Background: openai.Bool(true)}, status.ErrInvalidArgument},
 		{"previous response id", &genkit.ModelRequest{Messages: user}, responses.ResponseNewParams{PreviousResponseID: openai.String("resp_1")}, status.ErrUnimplemented},
-		{"Genkit tools", &genkit.ModelRequest{Messages: user, Tools: []*genkit.ToolDefinition{{Name: "t"}}}, responses.ResponseNewParams{}, status.ErrUnimplemented},
-		{"tool request in history", &genkit.ModelRequest{Messages: toolTurn}, responses.ResponseNewParams{}, status.ErrUnimplemented},
-		{"tool message", &genkit.ModelRequest{Messages: append(toolTurn, genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "t", Ref: "c1"})))}, responses.ResponseNewParams{}, status.ErrUnimplemented},
 		{"audio", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("audio/wav", "data:audio/wav;base64,UklG"))}}, responses.ResponseNewParams{}, status.ErrInvalidArgument},
 		{"video", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("video/mp4", "https://example.com/a.mp4"))}}, responses.ResponseNewParams{}, status.ErrInvalidArgument},
 		{"file by URL", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("application/pdf", "https://example.com/a.pdf"))}}, responses.ResponseNewParams{}, status.ErrInvalidArgument},
 		{"system media", &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewMessage(genkit.RoleSystem, nil, genkit.NewMediaPart("image/png", "data:image/png;base64,iVBOR"))}}, responses.ResponseNewParams{}, status.ErrInvalidArgument},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := toResponsesRequest("gpt-5.3-codex", tt.input, tt.config, true, nil)
+			_, _, err := toResponsesRequest("gpt-5.3-codex", tt.input, tt.config, true, nil, true)
 			if !errors.Is(err, tt.want) {
 				t.Errorf("error = %v, want %v", err, tt.want)
 			}
@@ -308,7 +303,7 @@ func TestFromResponseErrors(t *testing.T) {
 		{"image error", `{"status":"failed","error":{"code":"invalid_image_url","message":"bad"}}`, status.ErrInvalidArgument},
 		{"vector store timeout", `{"status":"failed","error":{"code":"vector_store_timeout","message":"slow"}}`, status.ErrDeadlineExceeded},
 		{"no payload", `{"status":"failed"}`, status.ErrUnknown},
-		{"unsupported item", `{"status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"c1","name":"t","arguments":"{}"}]}`, status.ErrUnimplemented},
+		{"unsupported item", `{"status":"completed","output":[{"type":"web_search_call","id":"ws_1","status":"completed"}]}`, status.ErrUnimplemented},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := fromResponse(decodeResponse(t, tt.raw), false)
@@ -389,7 +384,7 @@ func TestResponsesModelOverHTTP(t *testing.T) {
 	if _, err := o.Init(ctx); err != nil {
 		t.Fatal(err)
 	}
-	m := newResponsesModel(o, "gpt-5.3-codex", genkit.ModelOptions{})
+	m := newResponsesModel(o, "gpt-5.3-codex", genkit.ModelOptions{}, hooks.ResponsesOptions{NoStreaming: true})
 	req := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}
 
 	var chunks []string
@@ -415,11 +410,11 @@ func TestResponsesModelOverHTTP(t *testing.T) {
 
 func TestResponsesMediaTypes(t *testing.T) {
 	input := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("application/zip", "data:application/zip;base64,UEsDB"))}}
-	if _, _, err := toResponsesRequest("gpt-5.3-codex", input, responses.ResponseNewParams{}, true, []string{"image/*", "application/pdf"}); !errors.Is(err, status.ErrInvalidArgument) {
+	if _, _, err := toResponsesRequest("gpt-5.3-codex", input, responses.ResponseNewParams{}, true, []string{"image/*", "application/pdf"}, true); !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("error = %v, want %v for a type outside MediaTypes", err, status.ErrInvalidArgument)
 	}
 	input.Messages[0].Content[0] = genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBER")
-	if _, _, err := toResponsesRequest("gpt-5.3-codex", input, responses.ResponseNewParams{}, true, []string{"image/*", "application/pdf"}); err != nil {
+	if _, _, err := toResponsesRequest("gpt-5.3-codex", input, responses.ResponseNewParams{}, true, []string{"image/*", "application/pdf"}, true); err != nil {
 		t.Errorf("error = %v, want nil for a listed type", err)
 	}
 }

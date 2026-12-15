@@ -33,9 +33,17 @@ var SetObjectSchemaRoot func(o any)
 // over HTTPS on the default port. It panics before Init.
 var OnOpenAIHost func(o any) bool
 
+// ResponsesOptions are the per-model settings of a model served over the
+// Responses API.
+type ResponsesOptions struct {
+	// NoStreaming marks a model that rejects streaming: a streaming request
+	// to it gets the whole reply as one chunk.
+	NoStreaming bool
+}
+
 // NewResponsesModel creates an unregistered model served over OpenAI's
 // Responses API for a *compat_oai.OpenAICompatible.
-var NewResponsesModel func(o any, id string, opts genkit.ModelOptions) *genkit.Model
+var NewResponsesModel func(o any, id string, opts genkit.ModelOptions, ro ResponsesOptions) *genkit.Model
 
 // ResponsesSupports returns what a model served over the Responses API
 // supports. Each call returns a fresh value.
