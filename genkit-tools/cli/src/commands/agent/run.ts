@@ -110,7 +110,7 @@ export const agentRun = addActionRunOptions(
         options,
         cmd,
         {
-          init: Object.keys(init).length > 0 ? init : undefined,
+          init,
           inputOverride,
         }
       );

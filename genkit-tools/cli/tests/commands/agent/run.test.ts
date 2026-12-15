@@ -152,6 +152,7 @@ describe('agent run command', () => {
       {
         key: '/agent/supportAgent',
         input: { message: { role: 'user', content: [{ text: 'Hi' }] } },
+        init: {},
         context: undefined,
       },
       undefined,
@@ -187,6 +188,7 @@ describe('agent run command', () => {
       {
         key: '/agent/supportAgent',
         input: { message: { role: 'user', content: [{ text: 'Hello' }] } },
+        init: {},
         context: undefined,
       },
       undefined,
