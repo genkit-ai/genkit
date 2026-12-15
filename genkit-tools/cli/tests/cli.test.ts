@@ -453,9 +453,22 @@ describe('startCLI', () => {
     await expect(startCLI()).rejects.toThrow('process.exit');
 
     const lines = stripVTControlCharacters(stdout).split('\n');
+    const examplesIdx = lines.indexOf('EXAMPLES');
+    const examplesEndIdx =
+      examplesIdx === -1 ? -1 : lines.indexOf('', examplesIdx + 1);
+    const examples =
+      examplesIdx === -1
+        ? []
+        : lines
+            .slice(
+              examplesIdx + 1,
+              examplesEndIdx === -1 ? undefined : examplesEndIdx
+            )
+            .map((line) => line.trim());
     expect({
       tagline: lines[0],
       headings: lines.filter((line) => /^[A-Z][A-Z ]+$/.test(line)),
+      examples,
       hasDocsLink: stdout.includes('https://genkit.dev/docs/devtools/'),
       showsHidden: stdout.includes('dev:test-model'),
       showsImplicitHelp: /^ {2}help\b/m.test(stdout),
@@ -470,6 +483,12 @@ describe('startCLI', () => {
         'EXAMPLES',
         'JSON OUTPUT',
         'LEARN MORE',
+      ],
+      examples: [
+        '$ genkit start -- npm run dev',
+        `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm run dev`,
+        '$ genkit trace list --limit 10',
+        '$ genkit docs search "streaming flows"',
       ],
       hasDocsLink: true,
       showsHidden: false,

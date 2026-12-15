@@ -225,8 +225,9 @@ export async function startCLI(): Promise<void> {
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit start -- npm run dev',
-      `$ genkit flow run myFlow '{"topic": "pizza"}'`,
+      `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm run dev`,
       '$ genkit trace list --limit 10',
+      '$ genkit docs search "streaming flows"',
     ])
   );
   program.addHelpText(
