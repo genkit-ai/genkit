@@ -53,9 +53,13 @@ information on using pull requests.
 
 Genkit supports JavaScript, Go, and Python. Before contributing in any of these languages, complete these prerequisites:
 
-1. Install Node.js 20 or later using [nvm](https://nodejs.org/en/download)
+1. Install Node.js 22.22 or later using [nvm](https://nodejs.org/en/download), then run `nvm use` from the repository root to activate the version specified in `.nvmrc`:
 
-   > **Note:** Node.js v20 or greater is required. Earlier versions may not work properly.
+   ```bash
+   nvm use
+   ```
+
+   > **Note:** Node.js v22.22 or greater is required. Earlier versions may not work properly.
 
 2. Install the Genkit CLI globally:
    ```bash
