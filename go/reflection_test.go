@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1467,6 +1468,44 @@ func TestAdvertisedReflectionAddr(t *testing.T) {
 		if got := advertisedReflectionAddr(in); got != want {
 			t.Errorf("advertisedReflectionAddr(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+type sameNameDynamicPlugin struct{}
+
+func (sameNameDynamicPlugin) Name() string                               { return "same" }
+func (sameNameDynamicPlugin) Init(context.Context) ([]action.Any, error) { return nil, nil }
+func (sameNameDynamicPlugin) ListActions(context.Context) ([]action.Desc, error) {
+	return []action.Desc{
+		{Type: action.TypeModel, Name: "same/dual", Key: "/model/same/dual"},
+		{Type: action.TypeBackgroundModel, Name: "same/dual", Key: "/background-model/same/dual"},
+	}, nil
+}
+func (sameNameDynamicPlugin) ResolveAction(action.Type, string) action.Any { return nil }
+
+func TestListResolvableActionsDeduplicatesByKey(t *testing.T) {
+	g := MustInit(context.Background(), WithPlugins(sameNameDynamicPlugin{}))
+	descs := listResolvableActions(context.Background(), g)
+	found := map[string]bool{}
+	for _, d := range descs {
+		found[d.Key] = true
+	}
+	for _, wantKey := range []string{"/model/same/dual", "/background-model/same/dual"} {
+		if !found[wantKey] {
+			t.Errorf("listResolvableActions missing %q; got keys %v", wantKey, found)
+		}
+	}
+
+	// Ordering for identical names must be deterministic (sorted by key).
+	var dualKeys []string
+	for _, d := range descs {
+		if d.Name == "same/dual" {
+			dualKeys = append(dualKeys, d.Key)
+		}
+	}
+	wantOrder := []string{"/background-model/same/dual", "/model/same/dual"}
+	if !slices.Equal(dualKeys, wantOrder) {
+		t.Errorf("same/dual key order = %v, want %v", dualKeys, wantOrder)
 	}
 }
 

@@ -23,6 +23,8 @@ import (
 	"iter"
 	"log/slog"
 	"maps"
+	"math"
+	"math/bits"
 	"os"
 	"path"
 	"path/filepath"
@@ -495,7 +497,7 @@ func promptOutput[Out, Stream any](resp *ModelResponse) (Out, error) {
 	// (what a turn holding tool requests, interrupts, or media looks like), have
 	// nothing to extract but are not failures. The response goes back unparsed
 	// rather than as a schema error naming the wrong cause.
-	if resp.FinishReason.isAbnormal() || resp.Text() == "" {
+	if resp.FinishReason.isAbnormal() || !hasExtractableContent(resp) {
 		return base.Zero[Out](), nil
 	}
 
@@ -806,6 +808,9 @@ func buildVariables(variables any) (map[string]any, error) {
 	}
 
 	v := reflect.Indirect(reflect.ValueOf(variables))
+	if !v.IsValid() {
+		return nil, nil
+	}
 	if v.Kind() == reflect.Map {
 		// ensure JSON tags are taken in consideration (allowing snake case fields)
 		jsonData, err := json.Marshal(variables)
@@ -821,43 +826,133 @@ func buildVariables(variables any) (map[string]any, error) {
 	if v.Kind() != reflect.Struct {
 		return nil, status.Errorf(status.ErrInvalidArgument, "prompt input must be a struct, a pointer to one, or a map")
 	}
-	vt := v.Type()
 
 	// TODO: Verify the struct with p.opts.Config.InputSchema.
 
 	m := make(map[string]any)
+	collectStructVariables(v, m)
+	return m, nil
+}
 
-fieldLoop:
-	for i := range vt.NumField() {
-		ft := vt.Field(i)
-		if ft.PkgPath != "" {
-			continue
-		}
+type visitedStructKey struct {
+	typ reflect.Type
+	ptr uintptr
+}
 
-		jsonTag := ft.Tag.Get("json")
-		jsonName, rest, _ := strings.Cut(jsonTag, ",")
-		if jsonName == "" {
-			jsonName = ft.Name
-		}
+var isZeroerType = reflect.TypeFor[interface{ IsZero() bool }]()
 
-		vf := v.Field(i)
+// collectStructVariables copies exported fields of struct value v into m using
+// JSON field names, skipping json:"-" fields, honoring omitempty/omitzero, and
+// promoting fields from anonymous embedded structs breadth-first so shallower
+// fields take precedence over deeper ones (matching encoding/json). Cyclic
+// embedded pointer structs are guarded by (type, address) pairs.
+func collectStructVariables(v reflect.Value, m map[string]any) {
+	seen := make(map[string]bool)
+	visitedPtrs := make(map[visitedStructKey]bool)
+	if v.CanAddr() {
+		visitedPtrs[visitedStructKey{typ: v.Type(), ptr: v.UnsafeAddr()}] = true
+	}
+	queue := []reflect.Value{v}
 
-		// If the field is the zero value, and omitempty is set,
-		// don't pass it as a prompt input variable.
-		if vf.IsZero() {
-			for rest != "" {
-				var key string
-				key, rest, _ = strings.Cut(rest, ",")
-				if key == "omitempty" {
-					continue fieldLoop
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		vt := cur.Type()
+
+		for i := range vt.NumField() {
+			ft := vt.Field(i)
+			jsonTag := ft.Tag.Get("json")
+			if jsonTag == "-" {
+				continue
+			}
+			jsonName, rest, _ := strings.Cut(jsonTag, ",")
+
+			if ft.Anonymous && jsonName == "" {
+				vf := cur.Field(i)
+				if vf.Kind() == reflect.Pointer {
+					if vf.IsNil() {
+						continue
+					}
+					elem := vf.Elem()
+					key := visitedStructKey{typ: elem.Type(), ptr: vf.Pointer()}
+					if visitedPtrs[key] {
+						continue
+					}
+					visitedPtrs[key] = true
+					vf = elem
+				}
+				if vf.Kind() == reflect.Struct {
+					queue = append(queue, vf)
+					continue
 				}
 			}
+
+			if ft.PkgPath != "" {
+				continue
+			}
+			if jsonName == "" {
+				jsonName = ft.Name
+			}
+			if seen[jsonName] {
+				continue
+			}
+			seen[jsonName] = true
+
+			vf := cur.Field(i)
+			if !vf.CanInterface() {
+				continue
+			}
+			if shouldOmitField(vf, rest) {
+				continue
+			}
+
+			m[jsonName] = vf.Interface()
 		}
-
-		m[jsonName] = vf.Interface()
 	}
+}
 
-	return m, nil
+func shouldOmitField(vf reflect.Value, tagOpts string) bool {
+	for tagOpts != "" {
+		var opt string
+		opt, tagOpts, _ = strings.Cut(tagOpts, ",")
+		switch opt {
+		case "omitempty":
+			if isEmptyPromptValue(vf) {
+				return true
+			}
+		case "omitzero":
+			if isZeroPromptValue(vf) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isEmptyPromptValue(vf reflect.Value) bool {
+	switch vf.Kind() {
+	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
+		return vf.Len() == 0
+	}
+	return vf.IsZero()
+}
+
+func isZeroPromptValue(vf reflect.Value) bool {
+	if vf.Kind() == reflect.Pointer && vf.IsNil() {
+		return true
+	}
+	if vf.Type().Implements(isZeroerType) {
+		return vf.Interface().(interface{ IsZero() bool }).IsZero()
+	}
+	if vf.Kind() != reflect.Pointer && reflect.PointerTo(vf.Type()).Implements(isZeroerType) {
+		if vf.CanAddr() {
+			return vf.Addr().Interface().(interface{ IsZero() bool }).IsZero()
+		}
+		cp := reflect.New(vf.Type())
+		cp.Elem().Set(vf)
+		return cp.Interface().(interface{ IsZero() bool }).IsZero()
+	}
+	return vf.IsZero()
 }
 
 // buildRequest prepares a [GenerateActionRequest] based on the prompt,
@@ -988,7 +1083,7 @@ func renderSingleMessage(ctx context.Context, opts promptOptions, text string, i
 			option, want)
 	}
 
-	rendered, err := renderPrompt(ctx, opts, text, input, nil, dp)
+	rendered, err := renderPrompt(ctx, opts, text, input, nil, false, dp)
 	if err != nil {
 		return nil, err
 	}
@@ -1047,8 +1142,12 @@ func renderUserPrompt(ctx context.Context, opts promptOptions, messages []*Messa
 // history containing literal braces passes through untouched.
 func renderMessages(ctx context.Context, opts promptOptions, messages []*Message, input map[string]any, raw any, dp *dotprompt.Dotprompt) ([]*Message, error) {
 	history := HistoryFromContext(ctx)
+	hasSystem := hasSystemMessage(messages)
 
 	if opts.MessagesFn == nil && opts.MessagesText == nil {
+		if hasSystem {
+			history = skipLeadingSystem(history)
+		}
 		return appendMessageClones(messages, history), nil
 	}
 
@@ -1056,7 +1155,7 @@ func renderMessages(ctx context.Context, opts promptOptions, messages []*Message
 	// one of these runs. Only the template places the caller's history, at
 	// {{history}}; a function reaches it through HistoryFromContext instead.
 	if opts.MessagesText != nil {
-		rendered, err := renderPrompt(ctx, opts, *opts.MessagesText, input, history, dp)
+		rendered, err := renderPrompt(ctx, opts, *opts.MessagesText, input, history, hasSystem, dp)
 		if err != nil {
 			return nil, err
 		}
@@ -1070,6 +1169,26 @@ func renderMessages(ctx context.Context, opts promptOptions, messages []*Message
 	messages = appendMessageClones(messages, compactMessages(msgs))
 
 	return messages, nil
+}
+
+func hasSystemMessage(msgs []*Message) bool {
+	for _, m := range msgs {
+		if m != nil && m.Role == RoleSystem {
+			return true
+		}
+	}
+	return false
+}
+
+// skipLeadingSystem drops leading RoleSystem messages so passing a previous
+// turn's resp.History() back into a prompt that defines its own system message
+// does not accumulate duplicate system prompts across turns.
+func skipLeadingSystem(msgs []*Message) []*Message {
+	i := 0
+	for i < len(msgs) && msgs[i] != nil && msgs[i].Role == RoleSystem {
+		i++
+	}
+	return msgs[i:]
 }
 
 // compactMessages returns src without its nil entries, or src itself when it
@@ -1115,13 +1234,13 @@ func appendMessageClones(dst []*Message, src []*Message) []*Message {
 // history is the conversation the template may place, at {{history}} or, absent
 // that, before the template's final user message. Only the conversation slot
 // passes it; the single-message slots have nowhere to put it.
-func renderPrompt(ctx context.Context, opts promptOptions, templateText string, input map[string]any, history []*Message, dp *dotprompt.Dotprompt) ([]*Message, error) {
+func renderPrompt(ctx context.Context, opts promptOptions, templateText string, input map[string]any, history []*Message, hasSystem bool, dp *dotprompt.Dotprompt) ([]*Message, error) {
 	renderedFunc, err := dp.Compile(templateText, &dotprompt.PromptMetadata{})
 	if err != nil {
 		return nil, err
 	}
 
-	return renderDotpromptToMessages(ctx, renderedFunc, input, history, &dotprompt.PromptMetadata{
+	return renderDotpromptToMessages(ctx, renderedFunc, input, history, hasSystem, &dotprompt.PromptMetadata{
 		Input: dotprompt.PromptMetadataInput{
 			Default: opts.DefaultInput,
 		},
@@ -1129,7 +1248,7 @@ func renderPrompt(ctx context.Context, opts promptOptions, templateText string, 
 }
 
 // renderDotpromptToMessages executes a dotprompt prompt function and converts the result to a slice of messages
-func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFunction, input map[string]any, history []*Message, additionalMetadata *dotprompt.PromptMetadata) ([]*Message, error) {
+func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFunction, input map[string]any, history []*Message, hasSystem bool, additionalMetadata *dotprompt.PromptMetadata) ([]*Message, error) {
 	// Prepare the context for rendering
 	templateContext := map[string]any{}
 	maps.Copy(templateContext, base.ActionContextTemplateValues(ctx))
@@ -1137,6 +1256,10 @@ func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFun
 	// Inject session state if available (accessible via {{@state.field}} in templates)
 	if state := base.PromptStateFromContext(ctx); state != nil {
 		templateContext["state"] = state
+	}
+
+	if hasSystem {
+		history = skipLeadingSystem(history)
 	}
 
 	// Call the prompt function with the input and context
@@ -1149,15 +1272,31 @@ func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFun
 		return nil, fmt.Errorf("failed to render prompt: %w", err)
 	}
 
+	stripHistorySystem := hasSystem
+	if !stripHistorySystem {
+		for _, message := range rendered.Messages {
+			if message.Metadata["purpose"] != "history" && Role(message.Role) == RoleSystem {
+				stripHistorySystem = true
+				break
+			}
+		}
+	}
+
 	convertedMessages := []*Message{}
 	historyIdx := 0
+	sawNonSystemHistory := false
 	for _, message := range rendered.Messages {
 		// Restore the original rather than converting the stand-in back: a
 		// message carries part kinds dotprompt cannot represent, such as tool
 		// requests and resources, which a round trip would drop.
 		if message.Metadata["purpose"] == "history" && historyIdx < len(history) {
-			convertedMessages = append(convertedMessages, history[historyIdx].Clone())
+			orig := history[historyIdx]
 			historyIdx++
+			if stripHistorySystem && !sawNonSystemHistory && orig != nil && orig.Role == RoleSystem {
+				continue
+			}
+			sawNonSystemHistory = true
+			convertedMessages = append(convertedMessages, orig.Clone())
 			continue
 		}
 		parts, err := convertToPartPointers(message.Content)
@@ -1205,21 +1344,21 @@ func toDotpromptMessages(history []*Message) []dotprompt.Message {
 	return msgs
 }
 
-// convertToPartPointers converts []dotprompt.Part to []*Part
+// convertToPartPointers converts []dotprompt.Part to []*Part.
 func convertToPartPointers(parts []dotprompt.Part) ([]*Part, error) {
-	result := make([]*Part, len(parts))
-	for i, part := range parts {
+	result := make([]*Part, 0, len(parts))
+	for _, part := range parts {
 		switch p := part.(type) {
 		case *dotprompt.TextPart:
 			if p.Text != "" {
-				result[i] = NewTextPart(p.Text)
+				result = append(result, NewTextPart(p.Text))
 			}
 		case *dotprompt.MediaPart:
 			ct, data, err := contentType(p.Media.ContentType, p.Media.URL)
 			if err != nil {
 				return nil, err
 			}
-			result[i] = NewMediaPart(ct, string(data))
+			result = append(result, NewMediaPart(ct, string(data)))
 		}
 	}
 	return result, nil
@@ -1413,27 +1552,21 @@ func loadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 		Description: metadata.Description,
 	}
 
-	if toolChoice, ok := metadata.Raw["toolChoice"].(ToolChoice); ok {
-		opts.ToolChoice = toolChoice
+	switch v := metadata.Raw["toolChoice"].(type) {
+	case ToolChoice:
+		opts.ToolChoice = v
+	case string:
+		if v != "" {
+			opts.ToolChoice = ToolChoice(v)
+		}
 	}
 
-	if maxTurns, ok := metadata.Raw["maxTurns"].(uint64); ok {
-		mt := int(maxTurns)
+	if mt, ok := parsePromptInt(metadata.Raw["maxTurns"]); ok {
 		opts.MaxTurns = &mt
 	}
 
-	if raw, ok := metadata.Raw["maxToolConcurrency"]; ok {
-		switch v := raw.(type) {
-		case uint64:
-			mc := int(v)
-			opts.MaxToolConcurrency = &mc
-		case int64:
-			mc := int(v)
-			opts.MaxToolConcurrency = &mc
-		case int:
-			mc := v
-			opts.MaxToolConcurrency = &mc
-		}
+	if mc, ok := parsePromptInt(metadata.Raw["maxToolConcurrency"]); ok {
+		opts.MaxToolConcurrency = &mc
 	}
 
 	if returnToolRequests, ok := metadata.Raw["returnToolRequests"].(bool); ok {
@@ -1507,6 +1640,31 @@ func loadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 	prompt := g.DefinePrompt[any](key, opts, WithMessagesTemplate(parsedPrompt.Template))
 
 	return prompt, nil
+}
+
+// parsePromptInt extracts an int from a YAML/JSON frontmatter number.
+func parsePromptInt(raw any) (int, bool) {
+	switch v := raw.(type) {
+	case int:
+		return v, true
+	case int64:
+		if v >= math.MinInt && v <= math.MaxInt {
+			return int(v), true
+		}
+	case uint64:
+		if v <= math.MaxInt {
+			return int(v), true
+		}
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) {
+			return 0, false
+		}
+		const maxIntPlusOne = float64(uint64(1) << (bits.UintSize - 1))
+		if v >= float64(math.MinInt) && v < maxIntPlusOne {
+			return int(v), true
+		}
+	}
+	return 0, false
 }
 
 // parseDotpromptUse converts the value of the dotprompt `use:` frontmatter

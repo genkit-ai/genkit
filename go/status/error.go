@@ -116,6 +116,9 @@ func newError(sentinel *Sentinel, public bool, format string, args ...any) *Erro
 // constructor. Details are serialized and reach clients, so keep them free of
 // internal information unless the error is public.
 func (e *Error) WithDetails(details map[string]any) *Error {
+	if e == nil {
+		return nil
+	}
 	e.Details = details
 	return e
 }
@@ -129,6 +132,9 @@ func (e *Error) WithDetails(details map[string]any) *Error {
 // Prefer %w in the format string when the cause belongs in the message. A nil
 // err, or a second call, is a no-op.
 func (e *Error) WithCause(err error) *Error {
+	if e == nil {
+		return nil
+	}
 	if err != nil && e.cause == nil {
 		e.cause = err
 	}
@@ -407,6 +413,9 @@ func formatStack(pcs []uintptr) string {
 // process internals to clients. Consumers that want the stack read
 // [Error.Stack] directly.
 func (e *Error) MarshalJSON() ([]byte, error) {
+	if e == nil {
+		return []byte("null"), nil
+	}
 	return json.Marshal(errorWire{
 		Status:  e.Status,
 		Message: e.Message,

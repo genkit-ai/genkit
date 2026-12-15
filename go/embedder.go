@@ -19,7 +19,6 @@ package genkit
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 
 	"genkit.dev/genkit/v2/action"
@@ -241,14 +240,14 @@ func (g *Genkit) Embed(ctx context.Context, opts ...EmbedderOption) (*EmbedRespo
 	// IsNil also catches a nil *Embedder, which a lookup that found nothing
 	// returns and which is not a nil EmbedderArg.
 	if base.IsNil(embedOpts.Embedder) {
-		return nil, fmt.Errorf("Embed: embedder must be set")
+		return nil, status.Errorf(status.ErrInvalidArgument, "Embed: embedder must be set")
 	}
 	e, ok := embedOpts.Embedder.(*Embedder)
 	if !ok {
 		e = g.LookupEmbedder(embedOpts.Embedder.Name())
 	}
 	if e == nil {
-		return nil, fmt.Errorf("Embed: embedder not found: %s", embedOpts.Embedder.Name())
+		return nil, status.Errorf(status.ErrNotFound, "Embed: embedder not found: %s", embedOpts.Embedder.Name())
 	}
 
 	if embedRef, ok := embedOpts.Embedder.(EmbedderRef); ok && embedOpts.Config == nil {

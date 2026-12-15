@@ -81,14 +81,11 @@ type Fallback struct {
 // Name implements [genkit.Middleware].
 func (f Fallback) Name() string { return provider + "/fallback" }
 
-// New implements [genkit.Middleware], hooking the model stage. It also hooks the
-// generate stage to learn the primary model's name, which the model stage
-// does not carry.
+// New implements [genkit.Middleware], hooking the model stage.
 func (f Fallback) New(ctx context.Context) (*genkit.Hooks, error) {
 	run := &fallbackRun{f: &f, failed: map[string]error{}}
 	return &genkit.Hooks{
-		WrapGenerate: run.wrapGenerate,
-		WrapModel:    run.wrapModel,
+		WrapModel: run.wrapModel,
 	}, nil
 }
 
@@ -114,39 +111,56 @@ var stickyFallbackStatuses = []status.Name{
 // calls the model one turn at a time, so it needs no synchronization.
 type fallbackRun struct {
 	f *Fallback
-	// primary is the name of the model the generate call targets.
-	primary string
 	// failed maps the name of each model skipped for the rest of the call to
 	// the error that put it there.
 	failed map[string]error
 }
 
-func (r *fallbackRun) wrapGenerate(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
-	r.primary = params.Options.Model
-	return next(ctx, params)
-}
-
 func (r *fallbackRun) wrapModel(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
+	if params == nil {
+		return nil, status.Errorf(status.ErrInvalidArgument, "fallback: params is nil")
+	}
 	statuses := r.f.statuses()
+	var primary string
+	if params.Model != nil {
+		primary = params.Model.Name()
+	}
+
+	callNext := func(p *genkit.ModelParams) (*genkit.ModelResponse, bool, error) {
+		var streamed bool
+		callParams := p
+		if p.Callback != nil {
+			origCb := p.Callback
+			cp := *p
+			cp.Callback = func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
+				streamed = true
+				return origCb(ctx, chunk)
+			}
+			callParams = &cp
+		}
+		resp, err := next(ctx, callParams)
+		return resp, streamed, err
+	}
+
 	// failedModel names the last model called in this turn that failed, and
 	// lastErr holds its error, or the first skipped model's error when no
 	// call has failed yet. A skip leaves failedModel empty, so the reroute
 	// warning fires only on the turn that recorded the failure.
 	var failedModel string
 	var lastErr error
-	if err, ok := r.failed[r.primary]; ok {
-		logger.Debug(ctx, "skipping model that failed earlier in this generate call", "model", r.primary, "error", err)
+	if err, ok := r.failed[primary]; ok {
+		logger.Debug(ctx, "skipping model that failed earlier in this generate call", "model", primary, "error", err)
 		lastErr = err
 	} else {
-		resp, err := next(ctx, params)
+		resp, streamed, err := callNext(params)
 		if err == nil {
 			return resp, nil
 		}
-		if !isFallbackRetryable(err, statuses) {
+		if streamed || !isFallbackRetryable(err, statuses) {
 			return nil, err
 		}
-		r.recordFailure(r.primary, err)
-		failedModel, lastErr = r.primary, err
+		r.recordFailure(primary, err)
+		failedModel, lastErr = primary, err
 	}
 
 	g := genkit.FromContext(ctx)
@@ -167,17 +181,33 @@ func (r *fallbackRun) wrapModel(ctx context.Context, params *genkit.ModelParams,
 			// so it warrants more than debug visibility.
 			logger.Warn(ctx, "model call failed, falling back", "model", failedModel, "fallbackModel", name, "error", lastErr)
 		}
-		m := g.LookupModel(name)
-		if m == nil {
-			return nil, status.Errorf(genkit.ErrModelNotFound, "fallback: model %q not found", name)
+		var target genkit.ModelArg
+		if _, isBg := params.Model.(*genkit.BackgroundModel); isBg {
+			bm := g.LookupBackgroundModel(name)
+			if bm == nil {
+				return nil, status.Errorf(genkit.ErrModelNotFound, "fallback: background model %q not found", name)
+			}
+			target = bm
+		} else {
+			m := g.LookupModel(name)
+			if m == nil {
+				return nil, status.Errorf(genkit.ErrModelNotFound, "fallback: model %q not found", name)
+			}
+			target = m
 		}
-		req := *params.Request
+		var req genkit.ModelRequest
+		if params.Request != nil {
+			req = *params.Request
+		}
 		req.Config = ref.Config()
-		resp, err := m.Generate(ctx, &req, params.Callback)
+		nextParams := *params
+		nextParams.Model = target
+		nextParams.Request = &req
+		resp, streamed, err := callNext(&nextParams)
 		if err == nil {
 			return resp, nil
 		}
-		if !isFallbackRetryable(err, statuses) {
+		if streamed || !isFallbackRetryable(err, statuses) {
 			return nil, err
 		}
 		r.recordFailure(name, err)

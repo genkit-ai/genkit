@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"genkit.dev/genkit/v2/status"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -160,14 +161,14 @@ func TestEmbedFunction(t *testing.T) {
 	// holds as a non-nil EmbedderArg.
 	t.Run("errors on missing or unset embedder", func(t *testing.T) {
 		r := newTestRegistry(t)
-		if _, err := r.Embed(context.Background(), WithTextDocs("test")); err == nil || !strings.Contains(err.Error(), "embedder must be set") {
-			t.Errorf("unset embedder err = %v, want embedder must be set", err)
+		if _, err := r.Embed(context.Background(), WithTextDocs("test")); !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "embedder must be set") {
+			t.Errorf("unset embedder err = %v, want status.ErrInvalidArgument with embedder must be set", err)
 		}
-		if _, err := r.Embed(context.Background(), WithEmbedder(r.LookupEmbedder("test/missing")), WithTextDocs("test")); err == nil || !strings.Contains(err.Error(), "embedder must be set") {
-			t.Errorf("nil lookup embedder err = %v, want embedder must be set", err)
+		if _, err := r.Embed(context.Background(), WithEmbedder(r.LookupEmbedder("test/missing")), WithTextDocs("test")); !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "embedder must be set") {
+			t.Errorf("nil lookup embedder err = %v, want status.ErrInvalidArgument with embedder must be set", err)
 		}
-		if _, err := r.Embed(context.Background(), WithEmbedderName("nonexistent"), WithTextDocs("test")); err == nil || !strings.Contains(err.Error(), "embedder not found") {
-			t.Errorf("unknown embedder err = %v, want embedder not found", err)
+		if _, err := r.Embed(context.Background(), WithEmbedderName("nonexistent"), WithTextDocs("test")); !errors.Is(err, status.ErrNotFound) || !strings.Contains(err.Error(), "embedder not found") {
+			t.Errorf("unknown embedder err = %v, want status.ErrNotFound with embedder not found", err)
 		}
 	})
 }

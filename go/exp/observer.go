@@ -50,8 +50,8 @@ import (
 //
 //	WrapGenerate: func(ctx context.Context, p *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 //		if p.Iteration == 0 {
-//			ctx = tracing.WithInstrumentation(ctx, aix.Observer{
-//				ModelDone: func(_ context.Context, call *aix.ModelCall) {
+//			ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{
+//				ModelDone: func(_ context.Context, call *genkitx.ModelCall) {
 //					if u := call.Response.Usage; u != nil {
 //						spent.Add(int64(u.TotalTokens))
 //					}

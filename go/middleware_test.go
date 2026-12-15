@@ -1395,7 +1395,7 @@ func (h *hookLogRecorder) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *hookLogRecorder) WithGroup(string) slog.Handler      { return h }
 
 func TestMiddlewareHookLogging(t *testing.T) {
-	base := func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+	base := func(ctx context.Context, params *ModelParams) (*ModelResponse, error) {
 		return &ModelResponse{}, nil
 	}
 	passThrough := namedHooks{name: "test/outer", hooks: &Hooks{
@@ -1412,7 +1412,7 @@ func TestMiddlewareHookLogging(t *testing.T) {
 
 	rec := &hookLogRecorder{min: slog.LevelDebug}
 	ctx := logger.WithContext(context.Background(), slog.New(rec))
-	if _, err := chain(ctx, &ModelRequest{}, nil); err != nil {
+	if _, err := chain(ctx, &ModelParams{Request: &ModelRequest{}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1447,7 +1447,7 @@ func TestMiddlewareHookLogging(t *testing.T) {
 
 func TestMiddlewareHookLoggingDisabled(t *testing.T) {
 	ran := false
-	base := func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+	base := func(ctx context.Context, params *ModelParams) (*ModelResponse, error) {
 		ran = true
 		return &ModelResponse{}, nil
 	}
@@ -1459,7 +1459,7 @@ func TestMiddlewareHookLoggingDisabled(t *testing.T) {
 
 	rec := &hookLogRecorder{min: slog.LevelInfo}
 	ctx := logger.WithContext(context.Background(), slog.New(rec))
-	if _, err := chain(ctx, &ModelRequest{}, nil); err != nil {
+	if _, err := chain(ctx, &ModelParams{Request: &ModelRequest{}}); err != nil {
 		t.Fatal(err)
 	}
 	if !ran {
@@ -1566,5 +1566,148 @@ func TestMiddlewareContributesResumableTool(t *testing.T) {
 	}
 	if resp.Text() != "done" {
 		t.Errorf("got %q, want %q", resp.Text(), "done")
+	}
+}
+
+func TestHooksClose(t *testing.T) {
+	t.Run("runs in reverse order on success and failure", func(t *testing.T) {
+		for _, failModel := range []bool{false, true} {
+			r := newTestRegistry(t)
+			defineFakeModel(t, r, fakeModelConfig{
+				name: "test/closeModel",
+				handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+					if failModel {
+						return nil, status.Errorf(status.ErrUnavailable, "down")
+					}
+					return &ModelResponse{Request: req, Message: NewModelTextMessage("ok")}, nil
+				},
+			})
+
+			var order []string
+			mk := func(label string, closeErr error) Middleware {
+				return MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+					order = append(order, "new:"+label)
+					return &Hooks{
+						Close: func() error {
+							order = append(order, "close:"+label)
+							return closeErr
+						},
+					}, nil
+				})
+			}
+
+			resp, err := r.Generate(testCtx, WithModelName("test/closeModel"), WithPrompt("hi"),
+				WithUse(mk("a", nil), mk("b", errors.New("close failed"))))
+			if failModel {
+				if err == nil {
+					t.Fatal("expected model error, got nil")
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("unexpected error (Close error must not fail Generate): %v", err)
+				}
+				if resp.Text() != "ok" {
+					t.Errorf("got %q, want %q", resp.Text(), "ok")
+				}
+			}
+			want := []string{"new:a", "new:b", "close:b", "close:a"}
+			if !slices.Equal(order, want) {
+				t.Errorf("failModel=%v: order = %v, want %v", failModel, order, want)
+			}
+		}
+	})
+
+	t.Run("closes already-built middlewares when a later New fails", func(t *testing.T) {
+		r := newTestRegistry(t)
+		defineFakeModel(t, r, fakeModelConfig{name: "test/closeBuildFail"})
+
+		closed := false
+		first := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+			return &Hooks{Close: func() error { closed = true; return nil }}, nil
+		})
+		second := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+			return nil, errors.New("bad config")
+		})
+
+		if _, err := r.Generate(testCtx, WithModelName("test/closeBuildFail"), WithPrompt("hi"), WithUse(first, second)); err == nil {
+			t.Fatal("expected build error, got nil")
+		}
+		if !closed {
+			t.Error("first middleware Close was not called when second middleware New failed")
+		}
+	})
+
+	t.Run("closes already-built middlewares when a later New panics", func(t *testing.T) {
+		r := newTestRegistry(t)
+		defineFakeModel(t, r, fakeModelConfig{name: "test/closeBuildPanic"})
+
+		closed := false
+		first := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+			return &Hooks{Close: func() error { closed = true; return nil }}, nil
+		})
+		second := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+			panic("boom in New")
+		})
+
+		var recovered any
+		func() {
+			defer func() { recovered = recover() }()
+			_, _ = r.Generate(testCtx, WithModelName("test/closeBuildPanic"), WithPrompt("hi"), WithUse(first, second))
+		}()
+		if recovered != "boom in New" {
+			t.Fatalf("recovered = %v, want %q", recovered, "boom in New")
+		}
+		if !closed {
+			t.Error("first middleware Close was not called when second middleware New panicked")
+		}
+	})
+}
+
+func TestModelParamsModelReroute(t *testing.T) {
+	r := newTestRegistry(t)
+	primary := defineFakeModel(t, r, fakeModelConfig{
+		name: "test/primaryModel",
+		handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			return &ModelResponse{Request: req, Message: NewModelTextMessage("primary")}, nil
+		},
+	})
+	secondary := defineFakeModel(t, r, fakeModelConfig{
+		name: "test/secondaryModel",
+		handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			return &ModelResponse{Request: req, Message: NewModelTextMessage("secondary")}, nil
+		},
+	})
+
+	var innerSeen string
+	reroute := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+		return &Hooks{
+			WrapModel: func(ctx context.Context, params *ModelParams, next ModelNext) (*ModelResponse, error) {
+				if params.Model == nil || params.Model.Name() != primary.Name() {
+					t.Errorf("outer WrapModel saw Model=%v, want %q", params.Model, primary.Name())
+				}
+				params.Model = secondary
+				return next(ctx, params)
+			},
+		}, nil
+	})
+	observer := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+		return &Hooks{
+			WrapModel: func(ctx context.Context, params *ModelParams, next ModelNext) (*ModelResponse, error) {
+				if params.Model != nil {
+					innerSeen = params.Model.Name()
+				}
+				// Rebuilding ModelParams without Model must preserve the rerouted model.
+				return next(ctx, &ModelParams{Request: params.Request, Callback: params.Callback})
+			},
+		}, nil
+	})
+
+	resp, err := r.Generate(testCtx, WithModel(primary), WithPrompt("hi"), WithUse(reroute, observer))
+	assertNoError(t, err)
+	if resp.Text() != "secondary" {
+		t.Errorf("got %q, want %q", resp.Text(), "secondary")
+	}
+	if innerSeen != secondary.Name() {
+		t.Errorf("inner WrapModel saw model %q, want %q", innerSeen, secondary.Name())
 	}
 }
