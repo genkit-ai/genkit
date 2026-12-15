@@ -27,6 +27,7 @@ import {
   resolveActionKey,
 } from '../../utils/actions.js';
 import { formatHelpSection } from '../../utils/help.js';
+import { parseJson } from '../../utils/option-parsers.js';
 
 export const AGENT_RUN_JSON_FIELDS = ACTION_RUN_JSON_FIELDS;
 
@@ -34,6 +35,7 @@ export interface AgentRunOptions extends ActionRunOptions {
   prompt?: string;
   sessionId?: string;
   snapshotId?: string;
+  state?: unknown;
 }
 
 /** Command to run a registered Genkit agent with a prompt or JSON AgentInput payload. */
@@ -54,6 +56,11 @@ export const agentRun = addActionRunOptions(
     .option(
       '--snapshot-id <snapshotId>',
       'Snapshot ID to resume from (server-managed agents)'
+    )
+    .option(
+      '--state <JSON>',
+      'JSON SessionState payload to resume from (client-managed agents)',
+      parseJson
     ),
   'agent'
 )
@@ -92,6 +99,9 @@ export const agentRun = addActionRunOptions(
       }
       if (options.snapshotId !== undefined) {
         init['snapshotId'] = options.snapshotId;
+      }
+      if (options.state !== undefined) {
+        init['state'] = options.state;
       }
 
       const inputOverride =

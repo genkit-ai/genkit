@@ -53,6 +53,7 @@ describe('agent run command', () => {
     agentRun.setOptionValue('prompt', undefined);
     agentRun.setOptionValue('sessionId', undefined);
     agentRun.setOptionValue('snapshotId', undefined);
+    agentRun.setOptionValue('state', undefined);
     agentRun.setOptionValue('stream', false);
     agentRun.setOptionValue('output', undefined);
     agentRun.setOptionValue('context', undefined);
@@ -223,5 +224,43 @@ describe('agent run command', () => {
     );
     expect(process.exitCode).toBe(1);
     expect(runWithManager).not.toHaveBeenCalled();
+  });
+
+  it('forwards parsed --state JSON in init for client-managed agents', async () => {
+    mockManager.runAction.mockResolvedValue({
+      result: { finishReason: 'stop' },
+    });
+    const stateJson = JSON.stringify({
+      messages: [{ role: 'user', content: [{ text: 'First turn' }] }],
+      data: { units: 'metric' },
+    });
+
+    await agentRun.parseAsync([
+      'node',
+      'run',
+      'weatherAgentStateless',
+      '--prompt',
+      'Follow up',
+      '--state',
+      stateJson,
+    ]);
+
+    expect(mockManager.runAction).toHaveBeenCalledWith(
+      {
+        key: '/agent/weatherAgentStateless',
+        input: {
+          message: { role: 'user', content: [{ text: 'Follow up' }] },
+        },
+        init: {
+          state: {
+            messages: [{ role: 'user', content: [{ text: 'First turn' }] }],
+            data: { units: 'metric' },
+          },
+        },
+        context: undefined,
+      },
+      undefined,
+      expect.any(Function)
+    );
   });
 });
