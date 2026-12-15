@@ -28,7 +28,7 @@ import {
   toActionDetail,
   toActionSummary,
 } from '../../src/utils/actions.js';
-import { makeAction } from '../fixtures/actions.js';
+import { makeAction, makeLargeSchema } from '../fixtures/actions.js';
 
 describe('actions', () => {
   describe('parseActionKey', () => {
@@ -336,16 +336,24 @@ describe('actions', () => {
   });
 
   describe('omitMetadataKeys', () => {
-    it('strips specified keys and returns undefined when no keys remain', () => {
-      expect(omitMetadataKeys(undefined, ['model'])).toBeUndefined();
-      expect(
-        omitMetadataKeys({ model: { label: 'Gemini' } }, ['model'])
-      ).toBeUndefined();
-      expect(
-        omitMetadataKeys({ model: { label: 'Gemini' }, custom: 'value' }, [
-          'model',
-        ])
-      ).toEqual({ custom: 'value' });
+    it.each([
+      {
+        name: 'returns undefined when metadata is undefined',
+        metadata: undefined,
+        expected: undefined,
+      },
+      {
+        name: 'returns undefined when all keys are stripped',
+        metadata: { model: { label: 'Gemini' } },
+        expected: undefined,
+      },
+      {
+        name: 'preserves remaining keys after stripping specified ones',
+        metadata: { model: { label: 'Gemini' }, custom: 'value' },
+        expected: { custom: 'value' },
+      },
+    ])('$name', ({ metadata, expected }) => {
+      expect(omitMetadataKeys(metadata, ['model'])).toEqual(expected);
     });
   });
 
@@ -390,10 +398,7 @@ describe('actions', () => {
 
   describe('compactViewJson', () => {
     const smallSchema = { type: 'string' };
-    const largeSchema = {
-      type: 'object',
-      properties: { body: { type: 'string', description: 'x'.repeat(200) } },
-    };
+    const largeSchema = makeLargeSchema(200, 'body');
 
     it('omits oversized schema fields while preserving small ones by default', () => {
       expect(
@@ -412,7 +417,7 @@ describe('actions', () => {
       });
     });
 
-    it('keeps oversized schema fields when full is true or explicitly requested via fields', () => {
+    it('keeps all oversized schema fields when full is true', () => {
       const payload = {
         key: '/model/demo',
         inputSchema: largeSchema,
@@ -425,6 +430,14 @@ describe('actions', () => {
           maxBytes: 100,
         })
       ).toEqual(payload);
+    });
+
+    it('keeps oversized schema fields explicitly requested via fields', () => {
+      const payload = {
+        key: '/model/demo',
+        inputSchema: largeSchema,
+        outputSchema: largeSchema,
+      };
 
       expect(
         compactViewJson(payload, ['inputSchema', 'outputSchema'], {

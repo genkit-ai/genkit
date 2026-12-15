@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actionView } from '../../../src/commands/action/view.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeAction } from '../../fixtures/actions.js';
+import { makeAction, makeLargeSchema } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -230,12 +230,7 @@ describe('action view command', () => {
   });
 
   it('omits oversized schemas by default in --json output', async () => {
-    const largeSchema = {
-      type: 'object',
-      properties: {
-        messages: { type: 'array', description: 'x'.repeat(5000) },
-      },
-    };
+    const largeSchema = makeLargeSchema();
     mockManager.listActions.mockResolvedValue({
       '/model/demo': makeAction({
         key: '/model/demo',
@@ -255,12 +250,7 @@ describe('action view command', () => {
   });
 
   it('includes oversized schemas when --full is passed', async () => {
-    const largeSchema = {
-      type: 'object',
-      properties: {
-        messages: { type: 'array', description: 'x'.repeat(5000) },
-      },
-    };
+    const largeSchema = makeLargeSchema();
     mockManager.listActions.mockResolvedValue({
       '/model/demo': makeAction({
         key: '/model/demo',
@@ -291,12 +281,7 @@ describe('action view command', () => {
   });
 
   it('includes oversized schemas when explicitly requested via --json --fields', async () => {
-    const largeSchema = {
-      type: 'object',
-      properties: {
-        messages: { type: 'array', description: 'x'.repeat(5000) },
-      },
-    };
+    const largeSchema = makeLargeSchema();
     mockManager.listActions.mockResolvedValue({
       '/model/demo': makeAction({
         key: '/model/demo',

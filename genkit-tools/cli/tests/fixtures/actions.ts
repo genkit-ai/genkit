@@ -74,3 +74,19 @@ export function makeAgentAction(
     ...(metadata ? { metadata } : {}),
   });
 }
+
+/** Builds an oversized JSON Schema object exceeding a byte cap for view tests. */
+export function makeLargeSchema(
+  descriptionLength: number = 5000,
+  propertyName: string = 'messages'
+): Record<string, unknown> {
+  return {
+    type: 'object',
+    properties: {
+      [propertyName]: {
+        type: 'array',
+        description: 'x'.repeat(descriptionLength),
+      },
+    },
+  };
+}

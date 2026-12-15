@@ -242,9 +242,9 @@ export function toActionDetail(action: Action): ActionDetail {
 }
 
 /**
- * Default per-field byte cap (4 KB pretty-printed) for schema/metadata blocks
- * in `view` commands. Keeps default output under common 10 KB shell/agent
- * truncation limits while displaying small user schemas inline.
+ * Default per-field byte cap (4 KB pretty-printed) for each schema/metadata
+ * block in `view` commands. Bounds individual oversized blocks while keeping
+ * small user schemas inline.
  */
 export const MAX_INLINE_SCHEMA_BYTES = 4096;
 

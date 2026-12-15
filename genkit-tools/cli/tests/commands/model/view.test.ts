@@ -21,7 +21,7 @@ import { modelView } from '../../../src/commands/model/view.js';
 import { formatActionDetail } from '../../../src/utils/action-cli.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeModelAction } from '../../fixtures/actions.js';
+import { makeLargeSchema, makeModelAction } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -289,12 +289,6 @@ describe('model view command', () => {
   });
 
   it('deduplicates metadata.model and omits oversized schemas in default --json output', async () => {
-    const largeSchema = {
-      type: 'object',
-      properties: {
-        messages: { type: 'array', description: 'x'.repeat(5000) },
-      },
-    };
     mockManager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': {
         ...makeModelAction(
@@ -306,7 +300,7 @@ describe('model view command', () => {
           },
           { metadata: { custom: 'value' } }
         ),
-        inputSchema: largeSchema,
+        inputSchema: makeLargeSchema(),
       },
     });
 
@@ -332,5 +326,46 @@ describe('model view command', () => {
         2
       )
     );
+  });
+
+  it('summarizes oversized configSchema in default plain-text output', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          customOptions: makeLargeSchema(5000, 'temperature'),
+        }
+      ),
+    });
+
+    await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
+
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0];
+    expect(rendered).toMatch(
+      /<omitted: .+ — properties: temperature; use --full or --json --fields configSchema>/
+    );
+    expect(rendered).not.toContain('x'.repeat(50));
+  });
+
+  it('prints oversized configSchema in full in plain-text output when --full is passed', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          customOptions: makeLargeSchema(5000, 'temperature'),
+        }
+      ),
+    });
+
+    await modelView.parseAsync([
+      'node',
+      'view',
+      'googleai/gemini-4-hydrogen',
+      '--full',
+    ]);
+
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0];
+    expect(rendered).toContain('x'.repeat(50));
+    expect(rendered).not.toContain('<omitted:');
   });
 });

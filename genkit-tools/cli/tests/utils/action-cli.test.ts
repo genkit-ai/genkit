@@ -28,6 +28,7 @@ import {
 } from '../../src/utils/action-cli.js';
 import { runWithManager } from '../../src/utils/manager-utils.js';
 import * as output from '../../src/utils/output.js';
+import { makeLargeSchema } from '../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -123,18 +124,12 @@ describe('action-cli', () => {
       );
     });
 
-    it('summarizes oversized schemas by default and prints them in full when full=true', () => {
-      const largeSchema = {
-        type: 'object',
-        properties: {
-          messages: { type: 'array', description: 'x'.repeat(200) },
-        },
-      };
+    it('summarizes oversized schemas by default', () => {
       const detail = {
         key: '/model/demo',
         type: 'model',
         name: 'demo',
-        inputSchema: largeSchema,
+        inputSchema: makeLargeSchema(200),
       };
 
       const compact = formatActionDetail(detail, [], { maxSchemaBytes: 100 });
@@ -142,6 +137,15 @@ describe('action-cli', () => {
         /<omitted: \d+ B — properties: messages; use --full or --json --fields inputSchema>/
       );
       expect(compact).not.toContain('x'.repeat(50));
+    });
+
+    it('prints oversized schemas in full when full=true', () => {
+      const detail = {
+        key: '/model/demo',
+        type: 'model',
+        name: 'demo',
+        inputSchema: makeLargeSchema(200),
+      };
 
       const full = formatActionDetail(detail, [], {
         full: true,

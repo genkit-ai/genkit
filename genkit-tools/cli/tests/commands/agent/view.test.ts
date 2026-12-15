@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentView } from '../../../src/commands/agent/view.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeAgentAction } from '../../fixtures/actions.js';
+import { makeAgentAction, makeLargeSchema } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -178,12 +178,6 @@ describe('agent view command', () => {
   });
 
   it('deduplicates metadata.agent and omits oversized schemas in default --json output', async () => {
-    const largeSchema = {
-      type: 'object',
-      properties: {
-        messages: { type: 'array', description: 'x'.repeat(5000) },
-      },
-    };
     mockManager.listActions.mockResolvedValue({
       '/agent/supportAgent': {
         ...makeAgentAction(
@@ -195,7 +189,7 @@ describe('agent view command', () => {
           },
           { metadata: { custom: 'value' } }
         ),
-        inputSchema: largeSchema,
+        inputSchema: makeLargeSchema(),
       },
     });
 
@@ -216,5 +210,35 @@ describe('agent view command', () => {
         2
       )
     );
+  });
+
+  it('summarizes oversized stateSchema in default plain-text output', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/agent/supportAgent': makeAgentAction('supportAgent', {
+        stateSchema: makeLargeSchema(5000, 'history'),
+      }),
+    });
+
+    await agentView.parseAsync(['node', 'view', 'supportAgent']);
+
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0];
+    expect(rendered).toMatch(
+      /<omitted: .+ — properties: history; use --full or --json --fields stateSchema>/
+    );
+    expect(rendered).not.toContain('x'.repeat(50));
+  });
+
+  it('prints oversized stateSchema in full in plain-text output when --full is passed', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/agent/supportAgent': makeAgentAction('supportAgent', {
+        stateSchema: makeLargeSchema(5000, 'history'),
+      }),
+    });
+
+    await agentView.parseAsync(['node', 'view', 'supportAgent', '--full']);
+
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0];
+    expect(rendered).toContain('x'.repeat(50));
+    expect(rendered).not.toContain('<omitted:');
   });
 });
