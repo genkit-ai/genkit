@@ -279,7 +279,7 @@ func TestContextCompressionLive(t *testing.T) {
 		// An inline middleware cannot ride in a prompt, whose rendered options
 		// must encode as JSON, so the session's messages show the compression.
 		ag := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: apiKey}}), genkit.WithExperimental())
-		agent := genkitx.DefineAgent(ag, "notes",
+		agent := genkitx.DefineAgent[any](ag, "notes",
 			genkitx.InlinePrompt{
 				genkit.WithModelName(liveModel),
 				genkit.WithSystem("You are a concise assistant. Acknowledge notes in one short sentence."),
@@ -298,9 +298,9 @@ func TestContextCompressionLive(t *testing.T) {
 		var sessionID string
 		var out *genkitx.AgentOutput[any]
 		for i, text := range turns {
-			var opts []genkitx.InvocationOption[any]
+			var opts []genkitx.InvocationOption
 			if sessionID != "" {
-				opts = append(opts, genkitx.WithSessionID[any](sessionID))
+				opts = append(opts, genkitx.WithSessionID(sessionID))
 			}
 			var err error
 			out, err = agent.RunText(ctx, text, opts...)

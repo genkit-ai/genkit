@@ -92,7 +92,7 @@ func defineBaristaAgent(g *genkit.Genkit) *genkitx.Agent[BaristaOrder] {
 			return "Added " + in.Drink + " to the order.", nil
 		})
 
-	return genkitx.DefineAgent(g, name,
+	return genkitx.DefineAgent[BaristaOrder](g, name,
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithTools(addToOrder),
@@ -119,6 +119,6 @@ func defineBaristaAgent(g *genkit.Genkit) *genkitx.Agent[BaristaOrder] {
 			}),
 		},
 		genkitx.WithSessionStore(mustStore[BaristaOrder](name)),
-		genkitx.WithDescription[BaristaOrder]("Coffee order taker (typed session state read back into the prompt)"),
+		genkitx.WithDescription("Coffee order taker (typed session state read back into the prompt)"),
 	)
 }

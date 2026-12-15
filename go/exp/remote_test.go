@@ -579,6 +579,67 @@ func TestDefineRemoteAgent(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("WithMetadata attaches metadata while keeping framework keys", func(t *testing.T) {
+		r := newTestRegistry(t)
+		meta := map[string]any{
+			"owner":                     "billing",
+			wire.RemoteAgentMetadataKey: false,
+			"agent":                     "spoofed",
+			"description":               "from-meta",
+		}
+		DefineRemoteAgent(r, "a", "https://h/agents/a",
+			WithAgentMetadata(&AgentMetadata{StateManagement: AgentStateManagementServer}),
+			WithDescription("Billing agent."),
+			WithMetadata(meta),
+		)
+		meta["owner"] = "mutated"
+
+		run := r.LookupAction(key(action.TypeAgent))
+		if run == nil {
+			t.Fatal("agent action = nil, want registered action")
+		}
+		desc := run.Desc()
+		if desc.Description != "Billing agent." {
+			t.Errorf("Description = %q, want %q", desc.Description, "Billing agent.")
+		}
+		if desc.Metadata["owner"] != "billing" {
+			t.Errorf("Metadata[owner] = %v, want %q", desc.Metadata["owner"], "billing")
+		}
+		if desc.Metadata[wire.RemoteAgentMetadataKey] != true {
+			t.Errorf("Metadata[remote] = %v, want true", desc.Metadata[wire.RemoteAgentMetadataKey])
+		}
+		if _, ok := desc.Metadata["agent"].(AgentMetadata); !ok {
+			t.Errorf("Metadata[agent] = %T, want AgentMetadata", desc.Metadata["agent"])
+		}
+	})
+
+	t.Run("WithMetadata cannot forge agent metadata or description when omitted", func(t *testing.T) {
+		r := newTestRegistry(t)
+		h := DefineRemoteAgent(r, "a", "https://h/agents/a",
+			WithMetadata(map[string]any{
+				"owner":       "billing",
+				"agent":       map[string]any{"stateManagement": "client", "abortable": false},
+				"description": "forged",
+			}),
+		)
+		if h.Metadata() != nil || h.Description() != "" {
+			t.Fatalf("handle = {Metadata:%+v Description:%q}, want nil and empty", h.Metadata(), h.Description())
+		}
+		lookedUp := LookupAgent(r, "a")
+		if lookedUp == nil {
+			t.Fatal("LookupAgent(a) = nil, want handle")
+		}
+		if lookedUp.Metadata() != nil {
+			t.Errorf("LookupAgent(a).Metadata() = %+v, want nil", lookedUp.Metadata())
+		}
+		if lookedUp.Description() != "" {
+			t.Errorf("LookupAgent(a).Description() = %q, want empty", lookedUp.Description())
+		}
+		if got := r.LookupAction(key(action.TypeAgent)).Desc().Metadata["owner"]; got != "billing" {
+			t.Errorf("Metadata[owner] = %v, want %q", got, "billing")
+		}
+	})
 }
 
 func TestAgentHandle_ForwardTurnsUsage(t *testing.T) {

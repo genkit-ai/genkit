@@ -303,9 +303,14 @@ func cloneMiddlewareDesc(d *MiddlewareDesc) *MiddlewareDesc {
 }
 
 // lookupMiddleware returns the registered middleware descriptor without cloning,
-// for internal read-only dispatch.
+// for internal read-only dispatch. Accepts a plain name or full
+// "/middleware/<name>" key.
 func (g *Genkit) lookupMiddleware(name string) *MiddlewareDesc {
-	v := g.reg.lookupValue(middlewareRegistryKey(name))
+	bare, ok := base.NormalizeLookupName(name, "middleware")
+	if !ok {
+		return nil
+	}
+	v := g.reg.lookupValue(middlewareRegistryKey(bare))
 	if v == nil {
 		return nil
 	}
@@ -314,9 +319,10 @@ func (g *Genkit) lookupMiddleware(name string) *MiddlewareDesc {
 }
 
 // LookupMiddleware returns a copy of the registered middleware descriptor with
-// the given name, or nil if no such descriptor exists in the registry or any
-// ancestor. Primarily useful for inspection and for the reflection API;
-// callers dispatching middleware should do so through [WithUse].
+// the given name (or full "/middleware/<name>" key), or nil if no such
+// descriptor exists in the registry or any ancestor. Primarily useful for
+// inspection and for the reflection API; callers dispatching middleware should
+// do so through [WithUse].
 func (g *Genkit) LookupMiddleware(name string) *MiddlewareDesc {
 	return cloneMiddlewareDesc(g.lookupMiddleware(name))
 }
@@ -434,7 +440,7 @@ func resolveRefs(ctx context.Context, g *Genkit, refs []*MiddlewareRef) ([]named
 			bundles = append(bundles, namedHooks{name: ref.Name, hooks: h})
 			continue
 		}
-		if ref.Name == inlineMiddlewareName {
+		if bare, ok := base.NormalizeLookupName(ref.Name, "middleware"); ok && bare == inlineMiddlewareName {
 			// Inline middleware (Hooks or MiddlewareFunc) that went through JSON
 			// (e.g. a prompt run from the Dev UI) arrives here as a name with no
 			// closure behind it. The name is checked before the registry so a

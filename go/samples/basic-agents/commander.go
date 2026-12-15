@@ -207,7 +207,7 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	// Both descriptions mention the latency, because they reach the
 	// commander's model in the injected <sub-agents> block and tell it which
 	// delegations are worth backgrounding.
-	logAnalyst := genkitx.DefineAgent(g, "log_analyst",
+	logAnalyst := genkitx.DefineAgent[any](g, "log_analyst",
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithTools(queryLogs),
@@ -221,10 +221,10 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			genkit.WithUse(&middleware.Retry{MaxRetries: 5}),
 		},
 		genkitx.WithSessionStore(mustStore[any]("log_analyst")),
-		genkitx.WithDescription[any]("Scans service logs and reports the failure signature. Slow: a scan takes tens of seconds."),
+		genkitx.WithDescription("Scans service logs and reports the failure signature. Slow: a scan takes tens of seconds."),
 	)
 
-	deployAuditor := genkitx.DefineAgent(g, "deploy_auditor",
+	deployAuditor := genkitx.DefineAgent[any](g, "deploy_auditor",
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithTools(recentDeploys),
@@ -235,10 +235,10 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			genkit.WithUse(&middleware.Retry{MaxRetries: 5}),
 		},
 		genkitx.WithSessionStore(mustStore[any]("deploy_auditor")),
-		genkitx.WithDescription[any]("Reviews recent deploys around an incident and names the likely culprit. Slow: a lookup takes several seconds."),
+		genkitx.WithDescription("Reviews recent deploys around an incident and names the likely culprit. Slow: a lookup takes several seconds."),
 	)
 
-	return genkitx.DefineAgent(g, "commander",
+	return genkitx.DefineAgent[any](g, "commander",
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithTools(postStatus, readStatusBoard),
@@ -284,7 +284,7 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			),
 		},
 		genkitx.WithSessionStore(mustStore[any]("commander")),
-		genkitx.WithDescription[any]("Incident commander (runs sub-agents in the background via the agents middleware)"),
+		genkitx.WithDescription("Incident commander (runs sub-agents in the background via the agents middleware)"),
 	)
 }
 

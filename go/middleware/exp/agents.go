@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"genkit.dev/genkit/v2"
-	"genkit.dev/genkit/v2/action"
 	genkitx "genkit.dev/genkit/v2/exp"
 	"genkit.dev/genkit/v2/logger"
 	"genkit.dev/genkit/v2/status"
@@ -140,7 +139,7 @@ func resolveAgent(g *genkit.Genkit, ref genkitx.AgentRef) (*genkitx.AgentHandle,
 //
 // Usage:
 //
-//	orchestrator := genkitx.DefineAgent(g, "orchestrator",
+//	orchestrator := genkitx.DefineAgent[any](g, "orchestrator",
 //	    genkitx.InlinePrompt{
 //	        genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //	        genkit.WithSystem("You are a helpful project assistant."),
@@ -561,7 +560,7 @@ func (a *Agents) runDelegation(ctx context.Context, ref genkitx.AgentRef, st *ag
 	logger.Debug(ctx, "delegating to sub-agent",
 		"agent", ref.Name, "invocation", invocationNum, "historyMessages", len(history))
 	start := time.Now()
-	var opts []genkitx.InvocationOption[json.RawMessage]
+	var opts []genkitx.InvocationOption
 	if len(history) > 0 {
 		opts = append(opts, genkitx.WithState(&genkitx.SessionState[json.RawMessage]{Messages: history}))
 	}
@@ -799,7 +798,7 @@ func subAgentFailureMessage(reason genkitx.AgentFinishReason, err *status.Error,
 // client-managed agents accept), [genkitx.WithSnapshotID] for a continuation.
 // Custom state is json.RawMessage throughout ([genkitx.AgentHandle]) since the
 // sub-agent's State is unknown here.
-func runSubAgent(ctx context.Context, agent *genkitx.AgentHandle, msg *genkit.Message, detach bool, opts ...genkitx.InvocationOption[json.RawMessage]) (*genkitx.AgentOutput[json.RawMessage], error) {
+func runSubAgent(ctx context.Context, agent *genkitx.AgentHandle, msg *genkit.Message, detach bool, opts ...genkitx.InvocationOption) (*genkitx.AgentOutput[json.RawMessage], error) {
 	return agent.Run(ctx, &genkitx.AgentInput{Detach: detach, Message: msg}, opts...)
 }
 
@@ -1010,16 +1009,16 @@ func (a *Agents) buildInstructions(g *genkit.Genkit, continuable bool) string {
 	return b.String()
 }
 
-// discoverDescription returns the agent's description from its action
-// descriptor, falling back to the backing prompt's description, or "" if none.
-// The agent key is built with [action.KeyFromName] rather than by hand. The prompt
-// goes through [genkit.Genkit.LookupPrompt], so it resolves the same way the agent's
-// own prompt does.
+// discoverDescription returns the agent's description from its handle, falling
+// back to the backing prompt's description, or "" if none. Both lookups go
+// through the typed Lookup helpers so prefixed "/agent/<name>" keys resolve
+// the same way as bare names.
 func discoverDescription(g *genkit.Genkit, name string) string {
-	if action := g.LookupAction(action.KeyFromName(action.TypeAgent, name)); action != nil {
-		if d := action.Desc().Description; d != "" {
+	if h := genkitx.LookupAgent(g, name); h != nil {
+		if d := h.Description(); d != "" {
 			return d
 		}
+		name = h.Name()
 	}
 	if p := g.LookupPrompt(name); p != nil {
 		return p.Desc().Description

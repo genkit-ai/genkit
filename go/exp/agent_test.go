@@ -25,6 +25,7 @@ import (
 	"genkit.dev/genkit/v2/action"
 	actionx "genkit.dev/genkit/v2/action/exp"
 	"genkit.dev/genkit/v2/internal/tracingtest"
+	"genkit.dev/genkit/v2/internal/wire"
 	"genkit.dev/genkit/v2/status"
 	"genkit.dev/genkit/v2/tracing"
 	"slices"
@@ -821,7 +822,7 @@ func TestAgent_TurnContext(t *testing.T) {
 	})
 }
 
-func defineCounterAgent(reg *genkit.Genkit, name string, opts ...AgentOption[testState]) *Agent[testState] {
+func defineCounterAgent(reg *genkit.Genkit, name string, opts ...AgentOption) *Agent[testState] {
 	return DefineCustomAgent(reg, name,
 		func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
 			return nil, sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
@@ -1447,7 +1448,7 @@ func TestAgent_Description(t *testing.T) {
 	t.Run("set via WithDescription", func(t *testing.T) {
 		reg := newTestRegistry(t)
 		const want = "A concise test agent."
-		af := DefineCustomAgent(reg, "described", noopFn, WithDescription[testState](want))
+		af := DefineCustomAgent(reg, "described", noopFn, WithDescription(want))
 		if got := af.Desc().Description; got != want {
 			t.Errorf("Desc().Description = %q, want %q", got, want)
 		}
@@ -1472,10 +1473,181 @@ func TestAgent_Description(t *testing.T) {
 	t.Run("later WithDescription wins", func(t *testing.T) {
 		reg := newTestRegistry(t)
 		af := DefineCustomAgent(reg, "twice", noopFn,
-			WithDescription[testState]("first"), WithDescription[testState]("second"))
+			WithDescription("first"), WithDescription("second"))
 		if got := af.Desc().Description; got != "second" {
 			t.Errorf("Desc().Description = %q, want %q", got, "second")
 		}
+	})
+}
+
+func TestAgent_Metadata(t *testing.T) {
+	noopFn := func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
+		return nil, nil
+	}
+
+	t.Run("DefineCustomAgent applies metadata and preserves framework keys", func(t *testing.T) {
+		reg := newTestRegistry(t)
+		meta := map[string]any{
+			"owner":       "team-a",
+			"agent":       "spoofed",
+			"bidi":        false,
+			"description": "from-meta",
+		}
+		af := DefineCustomAgent(reg, "meta-agent", noopFn,
+			WithMetadata(map[string]any{"old": true}),
+			WithMetadata(meta),
+			WithMetadata(nil),
+			WithDescription("explicit desc"),
+		)
+		meta["owner"] = "mutated"
+
+		desc := af.Desc()
+		if desc.Description != "explicit desc" {
+			t.Errorf("Description = %q, want %q", desc.Description, "explicit desc")
+		}
+		if desc.Metadata["owner"] != "team-a" {
+			t.Errorf("Metadata[owner] = %v, want %q", desc.Metadata["owner"], "team-a")
+		}
+		if _, hasOld := desc.Metadata["old"]; hasOld {
+			t.Errorf("Metadata = %v, want later WithMetadata to replace earlier map", desc.Metadata)
+		}
+		if _, ok := desc.Metadata["agent"].(AgentMetadata); !ok {
+			t.Errorf("Metadata[agent] = %T, want AgentMetadata", desc.Metadata["agent"])
+		}
+		if desc.Metadata["bidi"] != true {
+			t.Errorf("Metadata[bidi] = %v, want true", desc.Metadata["bidi"])
+		}
+		if desc.Metadata["description"] != "explicit desc" {
+			t.Errorf("Metadata[description] = %v, want %q", desc.Metadata["description"], "explicit desc")
+		}
+	})
+
+	t.Run("WithMetadata cannot forge description or remoteAgent when omitted", func(t *testing.T) {
+		reg := newTestRegistry(t)
+		af := DefineCustomAgent(reg, "no-desc", noopFn,
+			WithMetadata(map[string]any{
+				"description":               "spoofed",
+				wire.RemoteAgentMetadataKey: true,
+				"owner":                     "team-b",
+			}),
+		)
+		desc := af.Desc()
+		if desc.Description != "" {
+			t.Errorf("Description = %q, want empty", desc.Description)
+		}
+		if _, hasDesc := desc.Metadata["description"]; hasDesc {
+			t.Errorf("Metadata[description] = %v, want stripped", desc.Metadata["description"])
+		}
+		if _, hasRemote := desc.Metadata[wire.RemoteAgentMetadataKey]; hasRemote {
+			t.Errorf("Metadata[%s] = %v, want stripped", wire.RemoteAgentMetadataKey, desc.Metadata[wire.RemoteAgentMetadataKey])
+		}
+		if desc.Metadata["owner"] != "team-b" {
+			t.Errorf("Metadata[owner] = %v, want %q", desc.Metadata["owner"], "team-b")
+		}
+	})
+
+	t.Run("DefinePromptAgent accepts WithMetadata", func(t *testing.T) {
+		reg := newTestRegistry(t)
+		reg.DefinePrompt[any]("chef", genkit.WithPrompt("cook"))
+		af := DefinePromptAgent[testState](reg, "chef",
+			WithDescription("cooks"),
+			WithMetadata(map[string]any{"cuisine": "french"}),
+		)
+		desc := af.Desc()
+		if desc.Description != "cooks" || desc.Metadata["cuisine"] != "french" {
+			t.Errorf("Desc = {Description:%q Metadata:%v}, want cooks and cuisine=french", desc.Description, desc.Metadata)
+		}
+	})
+}
+
+func TestAgent_OptionStateTypeValidation(t *testing.T) {
+	type otherState struct{ Name string }
+
+	noopFn := func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
+		return nil, nil
+	}
+	wrongTransform := func(ctx context.Context, s *SessionState[otherState]) (*SessionState[otherState], error) {
+		return s, nil
+	}
+	anyTransform := func(ctx context.Context, s *SessionState[any]) (*SessionState[any], error) {
+		return s, nil
+	}
+
+	expectPanic := func(t *testing.T, want string, fn func()) {
+		t.Helper()
+		defer func() {
+			r := recover()
+			if r == nil || !strings.Contains(fmt.Sprint(r), want) {
+				t.Errorf("panic = %v, want one containing %q", r, want)
+			}
+		}()
+		fn()
+	}
+
+	t.Run("DefineCustomAgent rejects mismatched WithSessionStore", func(t *testing.T) {
+		expectPanic(t, "WithSessionStore", func() {
+			DefineCustomAgent(newTestRegistry(t), "badStore", noopFn,
+				WithSessionStore(newTestInMemStore[otherState]()))
+		})
+	})
+
+	t.Run("DefineCustomAgent rejects any store on typed agent", func(t *testing.T) {
+		expectPanic(t, "WithSessionStore", func() {
+			DefineCustomAgent(newTestRegistry(t), "anyStore", noopFn,
+				WithSessionStore(newTestInMemStore[any]()))
+		})
+	})
+
+	t.Run("DefineCustomAgent rejects nil store with wrong state type", func(t *testing.T) {
+		expectPanic(t, "WithSessionStore", func() {
+			DefineCustomAgent(newTestRegistry(t), "nilWrongStore", noopFn,
+				WithSessionStore[otherState](nil))
+		})
+	})
+
+	t.Run("DefineCustomAgent rejects mismatched store even when followed by matching store", func(t *testing.T) {
+		expectPanic(t, "WithSessionStore", func() {
+			DefineCustomAgent(newTestRegistry(t), "badThenGood", noopFn,
+				WithSessionStore(newTestInMemStore[otherState]()),
+				WithSessionStore(newTestInMemStore[testState]()))
+		})
+	})
+
+	t.Run("NewCustomAgent rejects mismatched WithStateTransform", func(t *testing.T) {
+		expectPanic(t, "WithStateTransform", func() {
+			NewCustomAgent("badTransform", noopFn, WithStateTransform(wrongTransform))
+		})
+	})
+
+	t.Run("NewCustomAgent rejects any transform on typed agent", func(t *testing.T) {
+		expectPanic(t, "WithStateTransform", func() {
+			NewCustomAgent("anyTransform", noopFn, WithStateTransform(anyTransform))
+		})
+	})
+
+	t.Run("NewCustomAgent rejects nil transform with wrong state type", func(t *testing.T) {
+		expectPanic(t, "WithStateTransform", func() {
+			NewCustomAgent("nilWrongTransform", noopFn, WithStateTransform[otherState](nil))
+		})
+	})
+
+	t.Run("DefineAgent rejects mismatched store before registering prompt", func(t *testing.T) {
+		reg := newTestRegistry(t)
+		expectPanic(t, "WithSessionStore", func() {
+			DefineAgent[testState](reg, "inlineBad", InlinePrompt{genkit.WithPrompt("hi")},
+				WithSessionStore(newTestInMemStore[any]()))
+		})
+		if reg.LookupPrompt("inlineBad") != nil {
+			t.Error("DefineAgent registered prompt before validating options")
+		}
+	})
+
+	t.Run("DefinePromptAgent rejects mismatched store", func(t *testing.T) {
+		reg := newTestRegistry(t)
+		reg.DefinePrompt[any]("p", genkit.WithPrompt("hi"))
+		expectPanic(t, "WithSessionStore", func() {
+			DefinePromptAgent[testState](reg, "p", WithSessionStore(newTestInMemStore[otherState]()))
+		})
 	})
 }
 
@@ -1487,11 +1659,11 @@ func TestWithMaxSnapshotWait_Rejects(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		opts []AgentOption[testState]
+		opts []AgentOption
 		want string
 	}{
-		{"zero", []AgentOption[testState]{WithMaxSnapshotWait[testState](0)}, "must be positive"},
-		{"negative", []AgentOption[testState]{WithMaxSnapshotWait[testState](-time.Second)}, "must be positive"},
+		{"zero", []AgentOption{WithMaxSnapshotWait(0)}, "must be positive"},
+		{"negative", []AgentOption{WithMaxSnapshotWait(-time.Second)}, "must be positive"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1765,7 +1937,7 @@ func TestAgent_ClientManagedState_WithSessionIDRejected(t *testing.T) {
 	reg := newTestRegistry(t)
 	af := defineLastGoodTestAgent(reg, "clientNoSessionLookupFlow")
 
-	_, err := af.RunText(ctx, "hi", WithSessionID[testState]("some-id"))
+	_, err := af.RunText(ctx, "hi", WithSessionID("some-id"))
 	if err == nil {
 		t.Fatal("expected error for WithSessionID on a client-managed agent")
 	}
@@ -1832,7 +2004,7 @@ func TestAgent_Usage(t *testing.T) {
 	// setup defines a model that reports 10 input tokens per call and an
 	// agent whose turns call it as many times as the user message says.
 	// A turn sent "fail" calls it once and then fails without committing.
-	setup := func(t *testing.T, opts ...AgentOption[testState]) (*genkit.Genkit, *Agent[testState]) {
+	setup := func(t *testing.T, opts ...AgentOption) (*genkit.Genkit, *Agent[testState]) {
 		t.Helper()
 		reg := newTestRegistry(t)
 		defineTestModel(reg, "test/usage", nil, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
@@ -2000,7 +2172,7 @@ func TestAgent_Usage(t *testing.T) {
 // defineQuickDeleteAgent registers a trivial agent that completes each turn at once.
 func defineQuickDeleteAgent(t *testing.T, name string, store SessionStore[testState]) *Agent[testState] {
 	t.Helper()
-	opts := []AgentOption[testState]{}
+	opts := []AgentOption{}
 	if store != nil {
 		opts = append(opts, WithSessionStore(store))
 	}
@@ -2040,10 +2212,10 @@ func TestAgent_DeleteSession_CompletedSession(t *testing.T) {
 		t.Errorf("second DeleteSession = %v, %v; want false, nil", removed, err)
 	}
 	// Resuming by snapshot ID now fails; by session ID it starts fresh.
-	if _, err := agent.Run(ctx, &AgentInput{Message: genkit.NewUserTextMessage("again")}, WithSnapshotID[testState](out.SnapshotID)); err == nil {
+	if _, err := agent.Run(ctx, &AgentInput{Message: genkit.NewUserTextMessage("again")}, WithSnapshotID(out.SnapshotID)); err == nil {
 		t.Error("resume by snapshot ID after delete succeeded, want an error")
 	}
-	fresh, err := agent.Run(ctx, &AgentInput{Message: genkit.NewUserTextMessage("again")}, WithSessionID[testState](out.SessionID))
+	fresh, err := agent.Run(ctx, &AgentInput{Message: genkit.NewUserTextMessage("again")}, WithSessionID(out.SessionID))
 	if err != nil {
 		t.Fatalf("resume by session ID: %v", err)
 	}

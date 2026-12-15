@@ -71,6 +71,6 @@ func defineCustomAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			return sess.Result(), nil
 		},
 		genkitx.WithSessionStore(mustStore[any](name)),
-		genkitx.WithDescription[any]("Concise code helper (custom per-turn loop)"),
+		genkitx.WithDescription("Concise code helper (custom per-turn loop)"),
 	)
 }

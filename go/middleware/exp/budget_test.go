@@ -214,7 +214,7 @@ func TestBudgetSessionScope(t *testing.T) {
 	}
 
 	before := calls.Load()
-	out, err = agent.RunText(ctx, "again", genkitx.WithSessionID[any](out.SessionID))
+	out, err = agent.RunText(ctx, "again", genkitx.WithSessionID(out.SessionID))
 	if err != nil {
 		t.Fatal(err)
 	}

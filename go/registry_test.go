@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/internal/base"
 	"genkit.dev/genkit/v2/status"
 	"github.com/google/go-cmp/cmp"
 )
@@ -883,4 +884,205 @@ func TestToolRunDoesNotLeakForeignSchemaLookupIntoContext(t *testing.T) {
 	if out != "from-g2" {
 		t.Errorf("got %q, want %q", out, "from-g2")
 	}
+}
+
+type lookupTestMiddleware struct{}
+
+func (lookupTestMiddleware) Name() string                        { return "test/mw" }
+func (lookupTestMiddleware) New(context.Context) (*Hooks, error) { return &Hooks{}, nil }
+
+type lookupDynModelPlugin struct{}
+
+func (lookupDynModelPlugin) Name() string { return "dynprov" }
+func (lookupDynModelPlugin) Init(context.Context) ([]action.Any, error) {
+	return nil, nil
+}
+func (lookupDynModelPlugin) ListActions(context.Context) ([]action.Desc, error) { return nil, nil }
+func (lookupDynModelPlugin) ResolveAction(atype action.Type, id string) action.Any {
+	if atype != action.TypeModel {
+		return nil
+	}
+	return NewModel("dynprov/"+id, nil, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+		return &ModelResponse{Message: NewModelTextMessage(id)}, nil
+	})
+}
+
+func TestLookupAcceptsPrefixedKeys(t *testing.T) {
+	g := MustInit(context.Background(), WithPlugins(lookupDynModelPlugin{}))
+
+	g.DefineModel("prov/m1", nil, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+		return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
+	})
+	// Model whose provider happens to be "tool" verifies that a mismatched
+	// "/tool/tricky" key is rejected rather than colliding with "/model/tool/tricky".
+	g.DefineModel("tool/tricky", nil, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+		return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
+	})
+	g.DefineBackgroundModel("prov/bg1", nil,
+		func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
+			return &ModelOperation{ID: "op"}, nil
+		},
+		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
+			return op, nil
+		},
+	)
+	g.DefineEmbedder("prov/e1", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+		return &EmbedResponse{}, nil
+	})
+	g.DefineTool("prov/t1", "test tool", func(ctx context.Context, in string) (string, error) {
+		return in, nil
+	})
+	g.reg.registerAction("/tool/legacyOnly", action.New(action.TypeTool, "legacyOnly", nil, func(ctx context.Context, in any) (any, error) {
+		return in, nil
+	}))
+	g.DefineResource("prov/r1", "test://r1", func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
+		return &ResourceOutput{}, nil
+	})
+	g.DefinePrompt[any]("sub/p1", WithPrompt("hi"))
+	g.reg.registerValue(promptFallbackPrefix+"p1", &promptFallback{name: "sub/p1"})
+	g.RegisterMiddlewares(NewMiddlewareDesc(lookupTestMiddleware{}))
+
+	t.Run("LookupModel", func(t *testing.T) {
+		if m := g.LookupModel("/model/prov/m1"); m == nil || m.Name() != "prov/m1" {
+			t.Errorf("LookupModel(/model/prov/m1) = %v, want prov/m1", m)
+		}
+		if m := g.LookupModel("/model/dynprov/lazy"); m == nil || m.Name() != "dynprov/lazy" {
+			t.Errorf("LookupModel(/model/dynprov/lazy) = %v, want dynprov/lazy", m)
+		}
+		for _, bad := range []string{"/embedder/prov/m1", "/tool/tricky", "/model/", "/model//prov/m1", "/"} {
+			if m := g.LookupModel(bad); m != nil {
+				t.Errorf("LookupModel(%q) = %v, want nil", bad, m)
+			}
+		}
+	})
+
+	t.Run("LookupBackgroundModel", func(t *testing.T) {
+		if m := g.LookupBackgroundModel("/background-model/prov/bg1"); m == nil || m.Name() != "prov/bg1" {
+			t.Errorf("LookupBackgroundModel(/background-model/prov/bg1) = %v, want prov/bg1", m)
+		}
+		if m := g.LookupBackgroundModel("/model/prov/bg1"); m != nil {
+			t.Errorf("LookupBackgroundModel(/model/prov/bg1) = %v, want nil", m)
+		}
+	})
+
+	t.Run("LookupEmbedder", func(t *testing.T) {
+		if e := g.LookupEmbedder("/embedder/prov/e1"); e == nil || e.Name() != "prov/e1" {
+			t.Errorf("LookupEmbedder(/embedder/prov/e1) = %v, want prov/e1", e)
+		}
+		if e := g.LookupEmbedder("/model/prov/e1"); e != nil {
+			t.Errorf("LookupEmbedder(/model/prov/e1) = %v, want nil", e)
+		}
+	})
+
+	t.Run("LookupTool", func(t *testing.T) {
+		if tl := g.LookupTool("/tool.v2/prov/t1"); tl == nil || tl.Name() != "prov/t1" {
+			t.Errorf("LookupTool(/tool.v2/prov/t1) = %v, want prov/t1", tl)
+		}
+		for _, bad := range []string{"/tool/prov/t1", "/tool/legacyOnly", "/tool.v2/legacyOnly", "/model/prov/t1"} {
+			if tl := g.LookupTool(bad); tl != nil {
+				t.Errorf("LookupTool(%q) = %v, want nil", bad, tl)
+			}
+		}
+	})
+
+	t.Run("LookupResource", func(t *testing.T) {
+		if r := g.LookupResource("/resource/prov/r1"); r == nil || r.Name() != "prov/r1" {
+			t.Errorf("LookupResource(/resource/prov/r1) = %v, want prov/r1", r)
+		}
+		if r := g.LookupResource("/tool/prov/r1"); r != nil {
+			t.Errorf("LookupResource(/tool/prov/r1) = %v, want nil", r)
+		}
+	})
+
+	t.Run("LookupPrompt and LookupDataPrompt", func(t *testing.T) {
+		if p := g.LookupPrompt("/executable-prompt/sub/p1"); p == nil || p.Name() != "sub/p1" {
+			t.Errorf("LookupPrompt(/executable-prompt/sub/p1) = %v, want sub/p1", p)
+		}
+		if p := g.LookupDataPrompt[any, string]("/executable-prompt/sub/p1"); p == nil || p.Name() != "sub/p1" {
+			t.Errorf("LookupDataPrompt(/executable-prompt/sub/p1) = %v, want sub/p1", p)
+		}
+		if p := g.LookupPrompt("/executable-prompt/p1"); p == nil || p.Name() != "sub/p1" {
+			t.Errorf("LookupPrompt(/executable-prompt/p1) = %v, want fallback sub/p1", p)
+		}
+		if p := g.LookupPrompt("/model/sub/p1"); p != nil {
+			t.Errorf("LookupPrompt(/model/sub/p1) = %v, want nil", p)
+		}
+		if p := g.LookupPrompt("/model/p1"); p != nil {
+			t.Errorf("LookupPrompt(/model/p1) = %v, want nil (must not hit fallback)", p)
+		}
+	})
+
+	t.Run("LookupMiddleware", func(t *testing.T) {
+		if d := g.LookupMiddleware("/middleware/test/mw"); d == nil || d.Name != "test/mw" {
+			t.Errorf("LookupMiddleware(/middleware/test/mw) = %v, want test/mw", d)
+		}
+		if d := g.LookupMiddleware("/format/test/mw"); d != nil {
+			t.Errorf("LookupMiddleware(/format/test/mw) = %v, want nil", d)
+		}
+	})
+
+	t.Run("LookupFormatter", func(t *testing.T) {
+		if f := g.LookupFormatter("/format/json"); f == nil || f.Name() != "json" {
+			t.Errorf("LookupFormatter(/format/json) = %v, want json", f)
+		}
+		if f := g.LookupFormatter("/middleware/json"); f != nil {
+			t.Errorf("LookupFormatter(/middleware/json) = %v, want nil", f)
+		}
+	})
+
+	t.Run("resolveRefs rejects prefixed inline name", func(t *testing.T) {
+		g.reg.registerValue(base.MiddlewareRegistryPrefix+inlineMiddlewareName, &MiddlewareDesc{
+			Name: inlineMiddlewareName,
+			buildFromJSON: func(context.Context, []byte) (*Hooks, error) {
+				return &Hooks{}, nil
+			},
+		})
+		_, err := resolveRefs(context.Background(), g, []*MiddlewareRef{{Name: "/middleware/" + inlineMiddlewareName}})
+		if !errors.Is(err, status.ErrFailedPrecondition) {
+			t.Errorf("resolveRefs(/middleware/inline) err = %v, want ErrFailedPrecondition", err)
+		}
+	})
+
+	t.Run("prefixed tool keys deduplicate and conflict with middleware tools", func(t *testing.T) {
+		myTool := g.DefineTool("myTool", "test", func(ctx context.Context, in string) (string, error) {
+			return in, nil
+		})
+		names, newTools, err := resolveUniqueTools(context.Background(), g, []ToolArg{ToolName("/tool.v2/myTool"), myTool})
+		if err != nil {
+			t.Fatalf("resolveUniqueTools() error = %v", err)
+		}
+		if len(names) != 1 || names[0] != "myTool" || len(newTools) != 0 {
+			t.Errorf("resolveUniqueTools() = (%v, %v), want ([myTool], [])", names, newTools)
+		}
+
+		var gotToolCount int
+		m := g.DefineModel("prov/toolCheck", &ModelOptions{Supports: &ModelSupports{Tools: true}}, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+			gotToolCount = len(req.Tools)
+			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
+		})
+		_, err = generateWithRequest(context.Background(), g, &GenerateActionRequest{
+			Model:    m.Name(),
+			Messages: []*Message{NewUserTextMessage("hi")},
+			Tools:    []string{"/tool.v2/myTool", "myTool"},
+		}, m, nil, nil, false)
+		if err != nil {
+			t.Fatalf("generateWithRequest() dedup error = %v", err)
+		}
+		if gotToolCount != 1 {
+			t.Errorf("model received %d tool definitions, want 1", gotToolCount)
+		}
+
+		mwTool := NewTool("myTool", "mw tool", func(ctx context.Context, in string) (string, error) {
+			return in, nil
+		})
+		_, err = generateWithRequest(context.Background(), g, &GenerateActionRequest{
+			Model:    m.Name(),
+			Messages: []*Message{NewUserTextMessage("hi")},
+			Tools:    []string{"/tool.v2/myTool"},
+			Use:      []*MiddlewareRef{{Name: inlineMiddlewareName, Config: Hooks{Tools: []AnyTool{mwTool}}}},
+		}, m, nil, nil, false)
+		if !errors.Is(err, status.ErrInvalidArgument) {
+			t.Errorf("generateWithRequest() prefixed tool vs middleware tool err = %v, want ErrInvalidArgument", err)
+		}
+	})
 }

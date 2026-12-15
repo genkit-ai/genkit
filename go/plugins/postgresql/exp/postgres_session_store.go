@@ -35,7 +35,7 @@
 //	store, err := postgresqlx.NewPostgresSessionStore[MyState](ctx, g)
 //	// handle err
 //
-//	agent := genkitx.DefineAgent(g, "assistant",
+//	agent := genkitx.DefineAgent[MyState](g, "assistant",
 //		genkitx.InlinePrompt{genkit.WithModelName("googlegenai/gemini-flash-latest")},
 //		genkitx.WithSessionStore(store))
 //

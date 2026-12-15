@@ -137,9 +137,9 @@ func defineBankerAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			}, nil
 		})
 
-	return genkitx.DefinePromptAgent(g, name,
+	return genkitx.DefinePromptAgent[any](g, name,
 		genkitx.WithSessionStore(mustStore[any](name)),
-		genkitx.WithDescription[any]("Money transfer assistant (resumable tool + human approval)"),
+		genkitx.WithDescription("Money transfer assistant (resumable tool + human approval)"),
 	)
 }
 

@@ -35,7 +35,7 @@
 //	store, err := firebasex.NewFirestoreSessionStore[MyState](ctx, g)
 //	// handle err
 //
-//	agent := genkitx.DefineAgent(g, "assistant",
+//	agent := genkitx.DefineAgent[MyState](g, "assistant",
 //		genkitx.InlinePrompt{
 //			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //			genkit.WithSystem("You are a helpful assistant."),

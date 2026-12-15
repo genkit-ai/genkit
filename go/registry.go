@@ -323,7 +323,11 @@ func (g *Genkit) resolveAction(key string) action.Any {
 // resolveActionFor returns the typed action for the given type and name in g,
 // or nil if there is none. It panics if the action is of the wrong type.
 func resolveActionFor[In, Out, Stream any](g *Genkit, atype action.Type, name string) *action.Action[In, Out, Stream] {
-	provider, id := action.ParseName(name)
+	bare, ok := base.NormalizeLookupName(name, string(atype))
+	if !ok {
+		return nil
+	}
+	provider, id := action.ParseName(bare)
 	key := action.NewKey(atype, provider, id)
 	a := g.resolveAction(key)
 	if a == nil {

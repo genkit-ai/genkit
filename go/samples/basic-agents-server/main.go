@@ -156,7 +156,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("creating session store: %v", err)
 	}
-	chatAgent := genkitx.DefineAgent(g, "chat",
+	chatAgent := genkitx.DefineAgent[any](g, "chat",
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),

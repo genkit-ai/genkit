@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"strings"
 )
 
 // An Environment is the execution context in which the program is running.
@@ -69,4 +70,22 @@ func IsNil[T any](v T) bool {
 	default:
 		return false
 	}
+}
+
+// NormalizeLookupName strips an optional "/<expectedType>/" key prefix from a
+// lookup name. Plain names (without a leading "/") pass through unchanged. A
+// leading "/" with a different type, or an empty or malformed key, returns
+// ok == false.
+func NormalizeLookupName(name, expectedType string) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+	if !strings.HasPrefix(name, "/") {
+		return name, true
+	}
+	typ, rest, found := strings.Cut(name[1:], "/")
+	if !found || typ != expectedType || rest == "" || strings.HasPrefix(rest, "/") {
+		return "", false
+	}
+	return rest, true
 }

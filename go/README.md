@@ -189,8 +189,8 @@ Constructors live in `exp` (`genkitx`) and types and options in `exp` (`aix`). E
 A prompt-backed agent with an inline prompt and a session store:
 
 ```go
-// *genkitx.Agent[ChatState]: the State type comes from the session store.
-chatAgent := genkitx.DefineAgent(g, "chat",
+// *genkitx.Agent[ChatState]
+chatAgent := genkitx.DefineAgent[ChatState](g, "chat",
     genkitx.InlinePrompt{
         genkit.WithModelName("googlegenai/gemini-flash-latest"),
         genkit.WithSystem("You are a sarcastic pirate. Keep responses concise."),
@@ -238,14 +238,13 @@ Every turn writes a snapshot: the conversation and its state at that point. Cont
 ```go
 plan, err := chatAgent.RunText(ctx, "Plan a day in Kyoto.")
 
-// Continue the session, in this process or another. Options are typed to the
-// agent's State, so an option for a different State type does not compile.
+// Continue the session, in this process or another.
 next, err := chatAgent.RunText(ctx, "Add a tea ceremony.",
-    genkitx.WithSessionID[ChatState](plan.SessionID))
+    genkitx.WithSessionID(plan.SessionID))
 
 // Branch from the first plan. The tea ceremony is not in this timeline.
 rainy, err := chatAgent.RunText(ctx, "Assume it rains.",
-    genkitx.WithSnapshotID[ChatState](plan.SnapshotID))
+    genkitx.WithSnapshotID(plan.SnapshotID))
 fmt.Println(rainy.Message.Text())
 ```
 
@@ -274,15 +273,15 @@ snap, err := chatAgent.WaitForSnapshot(ctx, out.SnapshotID)
 The `Agents` middleware (`middleware/exp`) gives an agent one `delegate_to_<name>` tool per sub-agent:
 
 ```go
-researcher := genkitx.DefineAgent(g, "researcher",
+researcher := genkitx.DefineAgent[any](g, "researcher",
     genkitx.InlinePrompt{
         genkit.WithModelName("googlegenai/gemini-flash-latest"),
         genkit.WithSystem("Research the topic and summarize well-sourced findings."),
     },
-    genkitx.WithDescription[any]("Researches a topic."),
+    genkitx.WithDescription("Researches a topic."),
 )
 
-orchestrator := genkitx.DefineAgent(g, "orchestrator",
+orchestrator := genkitx.DefineAgent[any](g, "orchestrator",
     genkitx.InlinePrompt{
         genkit.WithModelName("googlegenai/gemini-flash-latest"),
         genkit.WithSystem("Delegate research, then write the final answer."),
@@ -309,7 +308,7 @@ You are a Michelin-starred chef. Keep responses concise.
 ```
 
 ```go
-chatAgent := genkitx.DefinePromptAgent(g, "chat",
+chatAgent := genkitx.DefinePromptAgent[any](g, "chat",
     genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
@@ -360,9 +359,8 @@ With a typed `State`, `sess.UpdateCustom` changes your own state and streams the
 `WithStateTransform` rewrites session state before it leaves the server. Stored snapshots stay raw:
 
 ```go
-// The store and the transform both set State to ChatState.
-// If they disagree, the code does not compile.
-chatAgent := genkitx.DefineAgent(g, "chat",
+// The store and transform State types are checked against ChatState at definition time.
+chatAgent := genkitx.DefineAgent[ChatState](g, "chat",
     genkitx.InlinePrompt{genkit.WithModelName("googlegenai/gemini-flash-latest")},
     genkitx.WithSessionStore(store),
     genkitx.WithStateTransform(func(ctx context.Context, s *genkitx.SessionState[ChatState]) (*genkitx.SessionState[ChatState], error) {
@@ -404,7 +402,7 @@ researcher := genkitx.DefineRemoteAgent(g, "researcher", "https://research.inter
     genkitx.WithAgentMetadata(&genkitx.AgentMetadata{StateManagement: genkitx.AgentStateManagementServer, Abortable: true}),
 )
 
-orchestrator := genkitx.DefineAgent(g, "orchestrator",
+orchestrator := genkitx.DefineAgent[any](g, "orchestrator",
     genkitx.InlinePrompt{
         genkit.WithModelName("googlegenai/gemini-flash-latest"),
         genkit.WithUse(&middlewarex.Agents{Agents: []genkitx.AgentRef{researcher.Ref()}, Async: true}),

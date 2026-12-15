@@ -247,6 +247,7 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
+	delete(metadata, "description")
 	metadata["type"] = action.TypeExecutablePrompt
 
 	baseName, variant := splitVariant(name)
@@ -363,7 +364,8 @@ type promptFallback struct {
 }
 
 // LookupPrompt looks up a prompt registered by [Genkit.DefinePrompt] or
-// [Genkit.DefineDataPrompt], or loaded from a .prompt file. The prompt it returns is
+// [Genkit.DefineDataPrompt], or loaded from a .prompt file, by name (or full
+// "/executable-prompt/<name>" action key). The prompt it returns is
 // untyped: it accepts any input and returns the response text. Use
 // [Genkit.LookupDataPrompt] to look a prompt up with static types instead.
 // It returns nil if the prompt was not defined.
@@ -383,14 +385,18 @@ func (g *Genkit) LookupPrompt(name string) *TextPrompt[any] {
 // lookupPromptAction resolves the action of the prompt named name, with the
 // file-name fallback [Genkit.LookupPrompt] describes, or returns nil.
 func lookupPromptAction(g *Genkit, name string) *action.Action[any, *GenerateActionRequest, struct{}] {
-	act := resolveActionFor[any, *GenerateActionRequest, struct{}](g, action.TypeExecutablePrompt, name)
+	bare, ok := base.NormalizeLookupName(name, string(action.TypeExecutablePrompt))
+	if !ok {
+		return nil
+	}
+	act := resolveActionFor[any, *GenerateActionRequest, struct{}](g, action.TypeExecutablePrompt, bare)
 	if act == nil {
-		f, ok := g.reg.lookupValue(promptFallbackPrefix + name).(*promptFallback)
+		f, ok := g.reg.lookupValue(promptFallbackPrefix + bare).(*promptFallback)
 		if !ok {
 			return nil
 		}
 		f.warn.Do(func() {
-			slog.Warn("prompt looked up by its file name; use its full name, the file-name fallback is removed in the next major version", "name", name, "prompt", f.name)
+			slog.Warn("prompt looked up by its file name; use its full name, the file-name fallback is removed in the next major version", "name", bare, "prompt", f.name)
 		})
 		if act = resolveActionFor[any, *GenerateActionRequest, struct{}](g, action.TypeExecutablePrompt, f.name); act == nil {
 			return nil
@@ -399,7 +405,8 @@ func lookupPromptAction(g *Genkit, name string) *action.Action[any, *GenerateAct
 	return act
 }
 
-// LookupDataPrompt looks up a prompt by name, as [Genkit.LookupPrompt] does, and gives
+// LookupDataPrompt looks up a prompt by name (or full
+// "/executable-prompt/<name>" action key), as [Genkit.LookupPrompt] does, and gives
 // it static input and output types. It is how a prompt loaded from a .prompt
 // file is used with Go types. The types are not checked against the schemas
 // the prompt declares; the input is validated when the prompt runs.

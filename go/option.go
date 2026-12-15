@@ -510,15 +510,22 @@ func (o *promptOptions) applyPrompt(opts *promptOptions) {
 	}
 }
 
-// DescriptionOption sets the description of a prompt, a resource, or a
+// DescriptionOption sets the description of a flow, a prompt, a resource, or a
 // middleware descriptor.
 type DescriptionOption interface {
+	FlowOption
 	PromptOption
 	ResourceOption
 	MiddlewareOption
 }
 
 type descriptionOption string
+
+func (d descriptionOption) applyFlow(opts *flowOptions) {
+	if d != "" {
+		opts.Description = string(d)
+	}
+}
 
 func (d descriptionOption) applyPrompt(opts *promptOptions) {
 	if d != "" {
@@ -538,15 +545,16 @@ func (d descriptionOption) applyMiddleware(opts *middlewareOptions) {
 	}
 }
 
-// WithDescription sets the description of a prompt, a resource, or a
+// WithDescription sets the description of a flow, a prompt, a resource, or a
 // middleware descriptor. Repeating this option takes the last description set.
 func WithDescription(description string) DescriptionOption {
 	return descriptionOption(description)
 }
 
-// MetadataOption sets the metadata of a prompt, a tool, a resource, or a
-// middleware descriptor.
+// MetadataOption sets the metadata of a flow, a prompt, a tool, a resource, or
+// a middleware descriptor.
 type MetadataOption interface {
+	FlowOption
 	PromptOption
 	ToolOption
 	ResourceOption
@@ -554,6 +562,12 @@ type MetadataOption interface {
 }
 
 type metadataOption map[string]any
+
+func (m metadataOption) applyFlow(opts *flowOptions) {
+	if m != nil {
+		opts.Metadata = m
+	}
+}
 
 func (m metadataOption) applyPrompt(opts *promptOptions) {
 	if m != nil {
@@ -579,15 +593,30 @@ func (m metadataOption) applyMiddleware(opts *middlewareOptions) {
 	}
 }
 
-// WithMetadata sets arbitrary metadata for a prompt, a tool, a resource, or a
-// middleware descriptor. Repeating this option replaces the metadata rather
-// than merging it.
+// WithMetadata sets arbitrary metadata for a flow, a prompt, a tool, a
+// resource, or a middleware descriptor. Repeating this option replaces the
+// metadata rather than merging it.
 //
 // A tool's metadata is on its action and on [ToolDefinition.Metadata], where
 // middleware can read it, for example to decide which calls need approval.
 // The keys the framework sets win over the same keys given here.
 func WithMetadata(metadata map[string]any) MetadataOption {
 	return metadataOption(metadata)
+}
+
+// flowOptions holds configuration options for defining flows.
+type flowOptions struct {
+	Description string         // Human-readable description of the flow.
+	Metadata    map[string]any // Arbitrary metadata attached to the action descriptor.
+}
+
+// FlowOption is an option for defining a flow, accepted by [Genkit.DefineFlow],
+// [Genkit.DefineStreamingFlow], [NewFlow], and [NewStreamingFlow].
+//
+//   - [WithDescription]: Set a human-readable description
+//   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
+type FlowOption interface {
+	applyFlow(*flowOptions)
 }
 
 // middlewareOptions holds configuration options for constructing a [MiddlewareDesc].

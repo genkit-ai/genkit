@@ -333,7 +333,7 @@ func (a *Agents) runContinueFrom(ctx context.Context, ref genkitx.AgentRef, st *
 	logger.Debug(ctx, "continuing sub-agent task",
 		"agent", ref.Name, "taskId", in.TaskID, "invocation", invocationNum, "background", background)
 	out, err := runSubAgent(ctx, agent, continueMessage(in.Instructions, background), background,
-		genkitx.WithSnapshotID[json.RawMessage](snapshotID))
+		genkitx.WithSnapshotID(snapshotID))
 	if err != nil {
 		logger.Warn(ctx, "sub-agent continuation failed", "agent", ref.Name, "taskId", in.TaskID, "error", err)
 		// Matched by status name: an error from a remote agent carries no

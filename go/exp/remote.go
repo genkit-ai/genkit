@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -50,11 +51,12 @@ type RemoteAgentOption interface {
 }
 
 type remoteAgentOptions struct {
-	httpClient  *http.Client
-	headers     func(context.Context) (http.Header, error)
-	routes      *AgentRouteURLs
-	description string // set by WithDescription (see descriptionOption)
-	metadata    *AgentMetadata
+	httpClient     *http.Client
+	headers        func(context.Context) (http.Header, error)
+	routes         *AgentRouteURLs
+	description    string // set by WithDescription (see descriptionOption)
+	metadata       *AgentMetadata
+	actionMetadata map[string]any // set by WithMetadata (see metadataOption)
 }
 
 func (o *remoteAgentOptions) applyRemoteAgent(opts *remoteAgentOptions) {
@@ -136,6 +138,11 @@ func WithAgentMetadata(meta *AgentMetadata) RemoteAgentOption {
 // It panics if name is empty or url, or a URL [WithRouteURLs] sets, is not
 // an absolute http or https URL without user info, query, or fragment.
 func NewRemoteAgent(name, url string, opts ...RemoteAgentOption) *AgentHandle {
+	h, _ := newRemoteAgent(name, url, opts...)
+	return h
+}
+
+func newRemoteAgent(name, url string, opts ...RemoteAgentOption) (*AgentHandle, map[string]any) {
 	if name == "" {
 		panic("aix.NewRemoteAgent: name is required")
 	}
@@ -159,9 +166,10 @@ func NewRemoteAgent(name, url string, opts ...RemoteAgentOption) *AgentHandle {
 	if c.CheckRedirect == nil {
 		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
-	return NewAgentHandle(name,
+	h := NewAgentHandle(name,
 		&AgentHandleOptions{Description: o.description, Metadata: o.metadata},
 		&httpTransport{name: name, urls: urls, client: &c, headers: o.headers})
+	return h, o.actionMetadata
 }
 
 // routeURLs returns the URL of each route a remote agent's transport calls,
@@ -567,10 +575,11 @@ func olderGenkitError(mediaType string, body []byte) bool {
 // carries [wire.RemoteAgentMetadataKey] so tooling can distinguish remote
 // proxies from locally defined agents.
 //
-// Declare the agent's capabilities with [WithAgentMetadata] and its
-// description with [WithDescription]. Without metadata, callers treat its
-// capabilities as unknown: the agents middleware forwards it no history and
-// learns from the agent's refusal whether it can run in the background.
+// Declare the agent's capabilities with [WithAgentMetadata], its description
+// with [WithDescription], and any arbitrary action metadata with
+// [WithMetadata]. Without capability metadata, callers treat its capabilities
+// as unknown: the agents middleware forwards it no history and learns from the
+// agent's refusal whether it can run in the background.
 //
 // It panics if g already holds an agent by the same name, or on the inputs
 // [NewRemoteAgent] rejects.
@@ -579,7 +588,7 @@ func olderGenkitError(mediaType string, body []byte) bool {
 //
 //	billing := genkitx.DefineRemoteAgent(g, "billing", "https://billing.internal/agents/billing",
 //		genkitx.WithHTTPClient(idTokenClient),
-//		genkitx.WithDescription[any]("Answers billing questions."),
+//		genkitx.WithDescription("Answers billing questions."),
 //		genkitx.WithAgentMetadata(&genkitx.AgentMetadata{
 //			StateManagement: genkitx.AgentStateManagementServer,
 //			Abortable:       true,
@@ -587,17 +596,23 @@ func olderGenkitError(mediaType string, body []byte) bool {
 //	)
 func DefineRemoteAgent(g *genkit.Genkit, name, url string, opts ...RemoteAgentOption) *AgentHandle {
 	requireExperimental(g, "DefineRemoteAgent")
-	h := NewRemoteAgent(name, url, opts...)
-	h.register(g)
+	h, actionMeta := newRemoteAgent(name, url, opts...)
+	h.register(g, actionMeta)
 	return h
 }
 
 // register registers with g an agent action, plus the snapshot companions the
 // metadata allows (all three when it is unknown), that forward to the agent
 // through the handle's transport. See [DefineRemoteAgent], its only caller.
-func (h *AgentHandle) register(g *genkit.Genkit) {
+func (h *AgentHandle) register(g *genkit.Genkit, actionMeta map[string]any) {
 	meta := h.Metadata()
-	metadata := map[string]any{wire.RemoteAgentMetadataKey: true}
+	metadata := maps.Clone(actionMeta)
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	delete(metadata, "agent")
+	delete(metadata, "description")
+	metadata[wire.RemoteAgentMetadataKey] = true
 	if meta != nil {
 		metadata["agent"] = *meta
 	}

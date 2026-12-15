@@ -760,15 +760,17 @@ func (e *toolCallError) Error() string {
 
 func (e *toolCallError) Unwrap() error { return e.err }
 
-// LookupTool looks up the tool in the registry by provided name and returns it.
+// LookupTool looks up the tool in the registry by provided name (or full
+// "/tool.v2/<name>" action key) and returns it.
 // Since the types are not known at lookup time, it returns a type-erased tool;
 // an interrupt it raised is resolved on the part, with [Part.ToToolRestart] and
 // [Part.ToToolResponse].
 func (g *Genkit) LookupTool(name string) AnyTool {
-	if name == "" {
+	bare, ok := base.NormalizeLookupName(name, string(action.TypeToolV2))
+	if !ok {
 		return nil
 	}
-	provider, id := action.ParseName(name)
+	provider, id := action.ParseName(bare)
 	key := action.NewKey(action.TypeToolV2, provider, id)
 	act := g.resolveAction(key)
 	if act == nil {
@@ -1119,6 +1121,8 @@ func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (too
 		var act action.Any
 		if tool, ok := toolRef.(AnyTool); ok {
 			act = tool.toolAction()
+		} else if bare, ok := base.NormalizeLookupName(name, string(action.TypeToolV2)); ok {
+			name = bare
 		}
 		deduped, err := add(name, act)
 		if err != nil {

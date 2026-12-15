@@ -32,7 +32,7 @@ import (
 // middleware to persist output as named artifacts, which ArtifactStrategySession
 // merges into the orchestrator's session for its read_artifact tool.
 func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
-	researcher := genkitx.DefineAgent(g, "researcher",
+	researcher := genkitx.DefineAgent[any](g, "researcher",
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithSystem("You are a research assistant. Be brief. Answer the question " +
@@ -41,10 +41,10 @@ func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 				"named markdown artifact (for example \"findings.md\")."),
 			genkit.WithUse(&middlewarex.Artifacts{}),
 		},
-		genkitx.WithDescription[any]("Researches a topic and summarizes well-sourced findings."),
+		genkitx.WithDescription("Researches a topic and summarizes well-sourced findings."),
 	)
 
-	engineer := genkitx.DefineAgent(g, "engineer",
+	engineer := genkitx.DefineAgent[any](g, "engineer",
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithSystem("You are an expert programmer. Be brief. Write clean, " +
@@ -53,10 +53,10 @@ func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 				"named file artifact (for example \"main.go\")."),
 			genkit.WithUse(&middlewarex.Artifacts{}),
 		},
-		genkitx.WithDescription[any]("Writes and explains code, producing file artifacts."),
+		genkitx.WithDescription("Writes and explains code, producing file artifacts."),
 	)
 
-	return genkitx.DefineAgent(g, "orchestrator",
+	return genkitx.DefineAgent[any](g, "orchestrator",
 		genkitx.InlinePrompt{
 			genkit.WithModel(model),
 			genkit.WithSystem("You are a project coordinator. Be concise. Analyze the user's " +
@@ -83,6 +83,6 @@ func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			),
 		},
 		genkitx.WithSessionStore(mustStore[any]("orchestrator")),
-		genkitx.WithDescription[any]("Coordinates research and coding sub-agents via the agents middleware"),
+		genkitx.WithDescription("Coordinates research and coding sub-agents via the agents middleware"),
 	)
 }

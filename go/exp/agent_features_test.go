@@ -726,7 +726,7 @@ func TestStreamTransform_RedactsModelChunksOnWire(t *testing.T) {
 				return nil, nil
 			})
 		},
-		WithStreamTransform[testState](func(_ context.Context, c *AgentStreamChunk) (*AgentStreamChunk, error) {
+		WithStreamTransform(func(_ context.Context, c *AgentStreamChunk) (*AgentStreamChunk, error) {
 			if c.ModelChunk != nil {
 				for _, p := range c.ModelChunk.Content {
 					p.Text = strings.ReplaceAll(p.Text, "secret", "[REDACTED]")
@@ -785,7 +785,7 @@ func TestStreamTransform_NilDropsFromWireKeepsSideEffects(t *testing.T) {
 			return &AgentResult{Artifacts: sess.Artifacts()}, nil
 		},
 		// Drop every artifact chunk from the stream (intentional omit, not an error).
-		WithStreamTransform[testState](func(_ context.Context, c *AgentStreamChunk) (*AgentStreamChunk, error) {
+		WithStreamTransform(func(_ context.Context, c *AgentStreamChunk) (*AgentStreamChunk, error) {
 			if c.Artifact != nil {
 				return nil, nil
 			}
@@ -853,7 +853,7 @@ func TestStreamTransform_OwnsDeepCopy(t *testing.T) {
 			}
 			return &AgentResult{Artifacts: sess.Artifacts()}, nil
 		},
-		WithStreamTransform[testState](func(_ context.Context, c *AgentStreamChunk) (*AgentStreamChunk, error) {
+		WithStreamTransform(func(_ context.Context, c *AgentStreamChunk) (*AgentStreamChunk, error) {
 			if c.Artifact != nil {
 				c.Artifact.Name = "renamed.go"
 			}
@@ -920,7 +920,7 @@ func TestStreamTransform_ReshapesTurnEnd(t *testing.T) {
 		},
 		WithSessionStore(store),
 		// Hide the server-side snapshot ID from the streamed turn-end.
-		WithStreamTransform[testState](func(_ context.Context, c *AgentStreamChunk) (*AgentStreamChunk, error) {
+		WithStreamTransform(func(_ context.Context, c *AgentStreamChunk) (*AgentStreamChunk, error) {
 			if c.TurnEnd != nil {
 				c.TurnEnd.SnapshotID = ""
 			}
@@ -1000,7 +1000,7 @@ func assertStreamTransformFailsClosed(t *testing.T, transform StreamTransform, w
 				return nil, nil
 			})
 		},
-		WithStreamTransform[testState](transform),
+		WithStreamTransform(transform),
 	)
 
 	conn, err := af.Connect(ctx)
@@ -1046,7 +1046,7 @@ func TestStreamTransform_LaterOptionWins(t *testing.T) {
 			resp.SendArtifact(&Artifact{Name: "a", Parts: []*genkit.Part{genkit.NewTextPart("x")}})
 			return &AgentResult{}, nil
 		},
-		WithStreamTransform[testState](first), WithStreamTransform[testState](second))
+		WithStreamTransform(first), WithStreamTransform(second))
 	out, err := af.RunText(context.Background(), "go")
 	if err != nil {
 		t.Fatalf("RunText: %v", err)

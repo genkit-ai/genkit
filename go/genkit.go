@@ -708,7 +708,7 @@ func (g *Genkit) ListValues() map[string]any {
 // and returns a [Flow] handle callable from Go via [Flow.Run].
 //
 // Each run is traced; use [Run] inside fn to record traced sub-steps. For
-// unregistered flows, use [NewFlow].
+// unregistered flows, use [NewFlow]. See [FlowOption] for available options.
 //
 // Example:
 //
@@ -718,8 +718,8 @@ func (g *Genkit) ListValues() map[string]any {
 //		},
 //	)
 //	result, err := greetFlow.Run(ctx, "World")
-func (g *Genkit) DefineFlow[In, Out any](name string, fn func(context.Context, In) (Out, error)) *Flow[In, Out, struct{}] {
-	f := NewFlow(name, fn)
+func (g *Genkit) DefineFlow[In, Out any](name string, fn func(context.Context, In) (Out, error), opts ...FlowOption) *Flow[In, Out, struct{}] {
+	f := NewFlow(name, fn, opts...)
 	registerAction(g, f)
 	return f
 }
@@ -731,6 +731,7 @@ func (g *Genkit) DefineFlow[In, Out any](name string, fn func(context.Context, I
 // fn streams intermediate chunks of type Stream by invoking the callback,
 // then returns the final Out value (a no-op callback is supplied when called
 // via [Flow.Run]). For unregistered streaming flows, use [NewStreamingFlow].
+// See [FlowOption] for available options.
 //
 // Example:
 //
@@ -755,8 +756,8 @@ func (g *Genkit) DefineFlow[In, Out any](name string, fn func(context.Context, I
 //			fmt.Println("Chunk:", result.Chunk)
 //		}
 //	}
-func (g *Genkit) DefineStreamingFlow[In, Out, Stream any](name string, fn func(context.Context, In, StreamCallback[Stream]) (Out, error)) *Flow[In, Out, Stream] {
-	f := NewStreamingFlow(name, fn)
+func (g *Genkit) DefineStreamingFlow[In, Out, Stream any](name string, fn func(context.Context, In, StreamCallback[Stream]) (Out, error), opts ...FlowOption) *Flow[In, Out, Stream] {
+	f := NewStreamingFlow(name, fn, opts...)
 	registerAction(g, f)
 	return f
 }

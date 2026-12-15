@@ -225,7 +225,7 @@ func TestAgentsInjectsSystemPrompt(t *testing.T) {
 		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "researched"), nil
 		}))},
-		genkitx.WithDescription[any]("Searches the web and summarizes findings."),
+		genkitx.WithDescription("Searches the web and summarizes findings."),
 	)
 
 	var captured []*genkit.Message
@@ -240,6 +240,15 @@ func TestAgentsInjectsSystemPrompt(t *testing.T) {
 	}}
 	if _, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("hi"), genkit.WithUse(mw)); err != nil {
 		t.Fatal(err)
+	}
+
+	if got := discoverDescription(g, "/agent/researcher"); got != "Searches the web and summarizes findings." {
+		t.Errorf("discoverDescription(/agent/researcher) = %q, want %q", got, "Searches the web and summarizes findings.")
+	}
+	g.DefinePrompt[any]("promptOnlyAgent", genkit.WithDescription("From backing prompt."), genkit.WithPrompt("hi"))
+	genkitx.DefinePromptAgent[any](g, "promptOnlyAgent")
+	if got := discoverDescription(g, "/agent/promptOnlyAgent"); got != "From backing prompt." {
+		t.Errorf("discoverDescription(/agent/promptOnlyAgent) = %q, want %q", got, "From backing prompt.")
 	}
 
 	sys := findSystem(captured)
@@ -763,7 +772,7 @@ func TestAgentRefCapturesNameAndDescription(t *testing.T) {
 		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/writer", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "x"), nil
 		}))},
-		genkitx.WithDescription[any]("Writes things."),
+		genkitx.WithDescription("Writes things."),
 	)
 
 	ref := a.Ref()
@@ -802,7 +811,7 @@ func TestAgentsRefDescriptionTakesPrecedence(t *testing.T) {
 		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/writer", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "x"), nil
 		}))},
-		genkitx.WithDescription[any]("Original description."),
+		genkitx.WithDescription("Original description."),
 	)
 
 	ref := a.Ref()

@@ -179,12 +179,11 @@ func cloneAgentMetadata(m *AgentMetadata) *AgentMetadata {
 	return &c
 }
 
-// LookupAgent resolves the agent registered under name and returns its
-// [AgentHandle], or nil when name resolves to no agent. It is the caller-side
-// counterpart of [DefineAgent] and friends: definition hands back the typed
-// [Agent], and a later caller that holds only the name recovers this untyped
-// view, companion actions included. Callers holding a genkit instance should
-// use the genkitx package's LookupAgent instead.
+// LookupAgent resolves the agent registered under name (or full "/agent/<name>"
+// action key) and returns its [AgentHandle], or nil when name resolves to no
+// agent. It is the caller-side counterpart of [DefineAgent] and friends:
+// definition hands back the typed [Agent], and a later caller that holds only
+// the name recovers this untyped view, companion actions included.
 //
 // Nil covers both misses, matching every other Lookup in the framework: no
 // action under the agent key, and an action registered there that is not an
@@ -192,19 +191,23 @@ func cloneAgentMetadata(m *AgentMetadata) *AgentMetadata {
 // both is the same and the caller knows the name it asked for. Guard the
 // result, or call [AgentHandle.Run] and let its nil check report it.
 func LookupAgent(g *genkit.Genkit, name string) *AgentHandle {
-	run, ok := g.LookupAction(action.KeyFromName(action.TypeAgent, name)).(actionx.AnyBidi)
+	bare, ok := base.NormalizeLookupName(name, string(action.TypeAgent))
+	if !ok {
+		return nil
+	}
+	run, ok := g.LookupAction(action.KeyFromName(action.TypeAgent, bare)).(actionx.AnyBidi)
 	if !ok {
 		return nil
 	}
 	return &AgentHandle{
-		name: name,
+		name: bare,
 		src:  run,
 		transport: &actionTransport{
-			name:        name,
+			name:        bare,
 			run:         run,
-			getSnapshot: g.LookupAction(action.KeyFromName(action.TypeAgentSnapshot, name)),
-			wait:        g.LookupAction(action.KeyFromName(action.TypeAgentWait, name)),
-			abort:       g.LookupAction(action.KeyFromName(action.TypeAgentAbort, name)),
+			getSnapshot: g.LookupAction(action.KeyFromName(action.TypeAgentSnapshot, bare)),
+			wait:        g.LookupAction(action.KeyFromName(action.TypeAgentWait, bare)),
+			abort:       g.LookupAction(action.KeyFromName(action.TypeAgentAbort, bare)),
 		},
 	}
 }
@@ -335,21 +338,20 @@ func (h *AgentHandle) resolveInfo() {
 
 // Run starts a single-turn invocation with the given input and returns the
 // final output, with custom state as raw JSON. It is [Agent.Run] for callers
-// holding only the handle; the [InvocationOption] values instantiate at
-// [json.RawMessage] (e.g. WithSessionID[json.RawMessage](id)).
+// holding only the handle; [WithState] expects [json.RawMessage] state.
 //
 // In-band failures (e.g. a failed turn) resolve as a failed [AgentOutput]
 // rather than an error, exactly like [Agent.Run]; a non-nil error means the
 // invocation never started (a rejected init payload) or could not run to a
 // result.
-func (h *AgentHandle) Run(ctx context.Context, input *AgentInput, opts ...InvocationOption[json.RawMessage]) (*AgentOutput[json.RawMessage], error) {
+func (h *AgentHandle) Run(ctx context.Context, input *AgentInput, opts ...InvocationOption) (*AgentOutput[json.RawMessage], error) {
 	if h == nil {
 		return nil, nilHandleError("Run")
 	}
 	if input == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "agent %q: input must not be nil", h.name)
 	}
-	init, err := resolveInvocationInit(h.name, opts)
+	init, err := resolveInvocationInit[json.RawMessage](h.name, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +373,7 @@ func (h *AgentHandle) runTurn(ctx context.Context, input *AgentInput, init *Agen
 
 // RunText is [AgentHandle.Run] with a user text message as the input, the way
 // [Agent.RunText] is for [Agent.Run].
-func (h *AgentHandle) RunText(ctx context.Context, text string, opts ...InvocationOption[json.RawMessage]) (*AgentOutput[json.RawMessage], error) {
+func (h *AgentHandle) RunText(ctx context.Context, text string, opts ...InvocationOption) (*AgentOutput[json.RawMessage], error) {
 	if h == nil {
 		return nil, nilHandleError("RunText")
 	}
@@ -389,7 +391,7 @@ func (h *AgentHandle) RunText(ctx context.Context, text string, opts ...Invocati
 //
 // The rejection is decoded from the invocation's failed output, which keeps
 // only the status name, so match it with [status.Of] rather than errors.Is.
-func (h *AgentHandle) RunDetached(ctx context.Context, input *AgentInput, opts ...InvocationOption[json.RawMessage]) (*DetachedTask[json.RawMessage], error) {
+func (h *AgentHandle) RunDetached(ctx context.Context, input *AgentInput, opts ...InvocationOption) (*DetachedTask[json.RawMessage], error) {
 	if h == nil {
 		return nil, nilHandleError("RunDetached")
 	}

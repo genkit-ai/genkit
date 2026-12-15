@@ -225,7 +225,7 @@ func setupHarness(t *testing.T) *harness {
 	}
 
 	// newStore makes a fresh store for a server-managed agent and records it.
-	newStore := func(name string) genkitx.AgentOption[customState] {
+	newStore := func(name string) genkitx.AgentOption {
 		s := localstore.NewInMemorySessionStore[customState]()
 		h.stores[name] = s
 		return genkitx.WithSessionStore[customState](s)
@@ -556,13 +556,13 @@ func (h *harness) executeSend(t *testing.T, label string, agent *genkitx.Agent[c
 	}
 
 	// Build invocation options from init.
-	var opts []genkitx.InvocationOption[customState]
+	var opts []genkitx.InvocationOption
 	if initRaw, ok := resolved["init"].(map[string]any); ok {
 		if sid := asString(initRaw["snapshotId"]); sid != "" {
-			opts = append(opts, genkitx.WithSnapshotID[customState](sid))
+			opts = append(opts, genkitx.WithSnapshotID(sid))
 		}
 		if sess := asString(initRaw["sessionId"]); sess != "" {
-			opts = append(opts, genkitx.WithSessionID[customState](sess))
+			opts = append(opts, genkitx.WithSessionID(sess))
 		}
 		if st, ok := initRaw["state"]; ok {
 			var state genkitx.SessionState[customState]

@@ -1113,10 +1113,10 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *actionx.BidiJSONOp
 // declares messages of its own places it (see [InlinePrompt]); one that
 // declares none has it placed between the system message and the user prompt.
 //
-// State is inferred from the typed agent options (e.g. [WithSessionStore],
-// [WithStateTransform]); pass an explicit [State] only when no typed option is
-// provided. A typed option that disagrees with the inferred State fails at
-// compile time.
+// State is the shape of the conversation's custom state ([SessionState.Custom]);
+// pass [any] when the agent needs no custom state. Typed options
+// ([WithSessionStore], [WithStateTransform]) are validated at definition time
+// and panic if their State type does not match.
 //
 // The returned agent is a [actionx.AnyBidi]; mount the routes that
 // [genkit.dev/genkit/v2/genkithttp/exp.AgentRoutes] returns to
@@ -1130,10 +1130,12 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *actionx.BidiJSONOp
 //   - [WithSessionStore]: Enable snapshot persistence
 //   - [WithStateTransform]: Rewrite session state on its way out to the client
 //   - [WithStreamTransform]: Rewrite stream chunks on their way out to the client
+//   - [WithDescription]: Describe the agent to callers and the Dev UI
+//   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
 //
 // Example:
 //
-//	chatAgent := genkitx.DefineAgent(g, "chat",
+//	chatAgent := genkitx.DefineAgent[any](g, "chat",
 //		genkitx.InlinePrompt{
 //			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //			genkit.WithSystem("You are a helpful assistant."),
@@ -1144,11 +1146,17 @@ func DefineAgent[State any](
 	g *genkit.Genkit,
 	name string,
 	prompt InlinePrompt,
-	opts ...AgentOption[State],
+	opts ...AgentOption,
 ) *Agent[State] {
 	requireExperimental(g, "DefineAgent")
+	cfg, err := resolveAgentOptions[State](opts)
+	if err != nil {
+		panic(fmt.Errorf("DefineAgent %q: %w", name, err))
+	}
 	p := g.DefinePrompt[any](name, prompt...)
-	return DefineCustomAgent(g, name, agentLoop[State](g, p, nil), opts...)
+	a := newCustomAgent(name, agentLoop[State](g, p, nil), cfg)
+	a.register(g)
+	return a
 }
 
 // genkitContextSeed returns a context decorator that seeds the host Genkit
@@ -1186,9 +1194,10 @@ func genkitContextSeed(g *genkit.Genkit) func(context.Context) context.Context {
 // A .prompt file's body is a multi-turn template, so {{history}} works in it
 // directly.
 //
-// State is inferred from the typed agent options; pass an explicit [State] only
-// when no typed option provides it (e.g. only [WithNamedPrompt] and
-// [WithDescription], whose State cannot be deduced from their arguments).
+// State is the shape of the conversation's custom state ([SessionState.Custom]);
+// pass [any] when the agent needs no custom state. Typed options
+// ([WithSessionStore], [WithStateTransform]) are validated at definition time
+// and panic if their State type does not match.
 //
 // # Options
 //
@@ -1197,32 +1206,28 @@ func genkitContextSeed(g *genkit.Genkit) func(context.Context) context.Context {
 //   - [WithStateTransform]: Rewrite session state on its way out to the client
 //   - [WithStreamTransform]: Rewrite stream chunks on their way out to the client
 //   - [WithDescription]: Describe the agent to callers and the Dev UI
+//   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
 //
 // Example (same-named prompt loaded from ./prompts/chef.prompt):
 //
-//	chef := genkitx.DefinePromptAgent(g, "chef",
+//	chef := genkitx.DefinePromptAgent[any](g, "chef",
 //		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 //	)
 //
 // Example (a shared prompt, parameterized per agent):
 //
-//	pirate := genkitx.DefinePromptAgent(g, "pirate",
-//		genkitx.WithNamedPrompt[any]("chat", ChatInput{Personality: "a sarcastic pirate"}),
+//	pirate := genkitx.DefinePromptAgent[any](g, "pirate",
+//		genkitx.WithNamedPrompt("chat", ChatInput{Personality: "a sarcastic pirate"}),
 //	)
 func DefinePromptAgent[State any](
 	g *genkit.Genkit,
 	name string,
-	opts ...PromptAgentOption[State],
+	opts ...PromptAgentOption,
 ) *Agent[State] {
 	requireExperimental(g, "DefinePromptAgent")
-	cfg := &promptAgentOptions[State]{}
-	for _, opt := range opts {
-		if base.IsNil(opt) {
-			continue
-		}
-		if err := opt.applyPromptAgent(cfg); err != nil {
-			panic(fmt.Errorf("DefinePromptAgent %q: %w", name, err))
-		}
+	cfg, err := resolvePromptAgentOptions[State](opts)
+	if err != nil {
+		panic(fmt.Errorf("DefinePromptAgent %q: %w", name, err))
 	}
 
 	promptName := cfg.promptName
@@ -1261,16 +1266,11 @@ func DefinePromptAgent[State any](
 func NewCustomAgent[State any](
 	name string,
 	fn AgentFunc[State],
-	opts ...AgentOption[State],
+	opts ...AgentOption,
 ) *Agent[State] {
-	cfg := &agentOptions[State]{}
-	for _, opt := range opts {
-		if base.IsNil(opt) {
-			continue
-		}
-		if err := opt.applyAgent(cfg); err != nil {
-			panic(fmt.Errorf("NewCustomAgent %q: %w", name, err))
-		}
+	cfg, err := resolveAgentOptions[State](opts)
+	if err != nil {
+		panic(fmt.Errorf("NewCustomAgent %q: %w", name, err))
 	}
 	return newCustomAgent(name, fn, cfg)
 }
@@ -1295,7 +1295,13 @@ func newCustomAgent[State any](
 	// metadata["description"], if set, is lifted to the descriptor's
 	// top-level Description by core (see core.newAction), the standard
 	// place reflective tooling reads an action's description.
-	metadata := map[string]any{"agent": agentMetadataFor(cfg.store)}
+	metadata := maps.Clone(cfg.metadata)
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	delete(metadata, "description")
+	delete(metadata, wire.RemoteAgentMetadataKey)
+	metadata["agent"] = agentMetadataFor(cfg.store)
 	if cfg.description != "" {
 		metadata["description"] = cfg.description
 	}
@@ -1369,6 +1375,8 @@ func newCustomAgent[State any](
 //   - [WithSessionStore]: Enable snapshot persistence
 //   - [WithStateTransform]: Rewrite session state on its way out to the client
 //   - [WithStreamTransform]: Rewrite stream chunks on their way out to the client
+//   - [WithDescription]: Describe the agent to callers and the Dev UI
+//   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
 //
 // The State type parameter is the shape of the conversation's custom state
 // ([SessionState.Custom]); mutating it via [Session.UpdateCustom] streams an
@@ -1410,10 +1418,14 @@ func DefineCustomAgent[State any](
 	g *genkit.Genkit,
 	name string,
 	fn AgentFunc[State],
-	opts ...AgentOption[State],
+	opts ...AgentOption,
 ) *Agent[State] {
 	requireExperimental(g, "DefineCustomAgent")
-	a := NewCustomAgent(name, fn, opts...)
+	cfg, err := resolveAgentOptions[State](opts)
+	if err != nil {
+		panic(fmt.Errorf("DefineCustomAgent %q: %w", name, err))
+	}
+	a := newCustomAgent(name, fn, cfg)
 	a.register(g)
 	return a
 }
@@ -3559,11 +3571,11 @@ func agentLoop[State any](r *genkit.Genkit, prompt *genkit.TextPrompt[any], defa
 // for a single turn that keeps working after the call returns, RunDetached.
 func (a *Agent[State]) Connect(
 	ctx context.Context,
-	opts ...InvocationOption[State],
+	opts ...InvocationOption,
 ) (*AgentConnection[State], error) {
 	// The merge rules live in resolveInvocationInit (option.go), shared with
 	// the untyped [AgentHandle] surface.
-	init, err := resolveInvocationInit(a.action.Name(), opts)
+	init, err := resolveInvocationInit[State](a.action.Name(), opts)
 	if err != nil {
 		return nil, err
 	}
@@ -3584,7 +3596,7 @@ func (a *Agent[State]) Connect(
 func (a *Agent[State]) Run(
 	ctx context.Context,
 	input *AgentInput,
-	opts ...InvocationOption[State],
+	opts ...InvocationOption,
 ) (*AgentOutput[State], error) {
 	conn, err := a.Connect(ctx, opts...)
 	if err != nil {
@@ -3605,7 +3617,7 @@ func (a *Agent[State]) Run(
 func (a *Agent[State]) RunText(
 	ctx context.Context,
 	text string,
-	opts ...InvocationOption[State],
+	opts ...InvocationOption,
 ) (*AgentOutput[State], error) {
 	return a.Run(ctx, &AgentInput{
 		Message: genkit.NewUserTextMessage(text),
@@ -3636,7 +3648,7 @@ func (a *Agent[State]) RunText(
 func (a *Agent[State]) RunDetached(
 	ctx context.Context,
 	input *AgentInput,
-	opts ...InvocationOption[State],
+	opts ...InvocationOption,
 ) (*DetachedTask[State], error) {
 	if input == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "agent %q: input must not be nil", a.Name())
@@ -3865,7 +3877,7 @@ func requireExperimental(g *genkit.Genkit, fn string) {
 // [genkit.PromptOption] values that configure the agent's prompt. Pass one to
 // [DefineAgent], which registers the prompt under the agent's name:
 //
-//	agent := genkitx.DefineAgent(g, "pirate",
+//	agent := genkitx.DefineAgent[any](g, "pirate",
 //		genkitx.InlinePrompt{
 //			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //			genkit.WithSystem("You are a sarcastic pirate."),

@@ -557,15 +557,15 @@ func pickSession[State any](ctx context.Context, inputCh <-chan string, a *genki
 // orphaned tip stays on the snapshot pickSession settled on. Validating up
 // front keeps the chat from opening on a connection whose invocation already
 // failed, which would surface the error only after the user types a message.
-func resumeOption[State any](ctx context.Context, a *genkitx.Agent[State], resume *genkitx.SessionSnapshot[State]) genkitx.InvocationOption[State] {
+func resumeOption[State any](ctx context.Context, a *genkitx.Agent[State], resume *genkitx.SessionSnapshot[State]) genkitx.InvocationOption {
 	if resume.SessionID != "" {
 		tip, err := a.GetLatestSnapshot(ctx, resume.SessionID)
 		if err == nil && tip != nil && resumable(tip) {
-			return genkitx.WithSessionID[State](resume.SessionID)
+			return genkitx.WithSessionID(resume.SessionID)
 		}
 		fmt.Println(style("(this conversation's session can't be resumed as a whole; continuing from the selected snapshot)", ansiDim))
 	}
-	return genkitx.WithSnapshotID[State](resume.SnapshotID)
+	return genkitx.WithSnapshotID(resume.SnapshotID)
 }
 
 // runChat opens the bidi connection (optionally resuming from a
@@ -592,7 +592,7 @@ func runChat[State any](ctx context.Context, inputCh <-chan string, a *genkitx.A
 	}
 	fmt.Println()
 
-	var opts []genkitx.InvocationOption[State]
+	var opts []genkitx.InvocationOption
 	if resume != nil {
 		opts = append(opts, resumeOption(ctx, a, resume))
 	}

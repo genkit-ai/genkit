@@ -77,14 +77,14 @@ func main() {
 	// metadata declares what its server supports: it keeps the session and
 	// can stop background work. The middleware gates background tasks on it.
 	researcher := genkitx.DefineRemoteAgent(g, "researcher", "http://127.0.0.1:8081/agents/researcher",
-		genkitx.WithDescription[any]("Researches one question and answers in a few sentences."),
+		genkitx.WithDescription("Researches one question and answers in a few sentences."),
 		genkitx.WithAgentMetadata(&genkitx.AgentMetadata{
 			StateManagement: genkitx.AgentStateManagementServer,
 			Abortable:       true,
 		}),
 	)
 
-	orchestrator := genkitx.DefineAgent(g, "orchestrator",
+	orchestrator := genkitx.DefineAgent[any](g, "orchestrator",
 		genkitx.InlinePrompt{
 			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithSystem("You are a planning assistant. When a question has several parts, " +

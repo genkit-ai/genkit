@@ -271,11 +271,12 @@ func modelActionMetadata(actionType action.Type, opts *ModelOptions, configSchem
 }
 
 // LookupModel retrieves a registered [Model] by its "<provider>/<model-id>"
-// name (for example, "googlegenai/gemini-flash-latest"). It returns the model
-// instance if found, or nil if no model with the given identifier is
-// registered (e.g., via [Genkit.DefineModel] or a plugin). It will try to
-// resolve the model dynamically by matching the provider prefix; this does not
-// necessarily mean the model ID is valid.
+// name (for example, "googlegenai/gemini-flash-latest") or full "/model/<name>"
+// action key. It returns the model instance if found, or nil if no model with
+// the given identifier is registered (e.g., via [Genkit.DefineModel] or a
+// plugin) or if a key with a different action type prefix is passed. It will
+// try to resolve the model dynamically by matching the provider prefix; this
+// does not necessarily mean the model ID is valid.
 func (g *Genkit) LookupModel(name string) *Model {
 	act := resolveActionFor[*ModelRequest, *ModelResponse, *ModelResponseChunk](g, action.TypeModel, name)
 	if act == nil {
@@ -547,16 +548,17 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionReq
 	toolNames := make(map[string]bool)
 	toolDefs := make([]*ToolDefinition, 0, len(opts.Tools))
 	for _, t := range opts.Tools {
-		if toolNames[t] {
-			continue
-		}
-
 		tool := g.LookupTool(t)
 		if tool == nil {
 			return nil, status.Errorf(ErrToolNotFound, "GenerateWithRequest: tool %q not found", t)
 		}
 
-		toolNames[t] = true
+		canonical := tool.Name()
+		if toolNames[canonical] {
+			continue
+		}
+
+		toolNames[canonical] = true
 		toolDefs = append(toolDefs, tool.Definition())
 	}
 	var middlewareTools []AnyTool

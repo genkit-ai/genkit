@@ -448,8 +448,8 @@ func (g *Genkit) MatchResource(uri string) *Resource {
 	return nil
 }
 
-// LookupResource looks up a registered [Resource] by name and returns it, or
-// nil if none is registered.
+// LookupResource looks up a registered [Resource] by name (or full
+// "/resource/<name>" action key) and returns it, or nil if none is registered.
 func (g *Genkit) LookupResource(name string) *Resource {
 	act := resolveActionFor[*ResourceInput, *ResourceOutput, struct{}](g, action.TypeResource, name)
 	if act == nil {
