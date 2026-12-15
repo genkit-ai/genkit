@@ -88,6 +88,25 @@ const ACTION_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * Builds the ordered list of candidate action keys to check for a short
+ * resource name or already-prefixed key, expanding `actionType` through
+ * `ACTION_TYPE_ALIASES` (e.g. `model` -> `['/model/<name>', '/background-model/<name>']`).
+ */
+export function resolveActionCandidateKeys(
+  nameOrKey: string,
+  actionType: string
+): string[] {
+  const stripped = nameOrKey.startsWith('/') ? nameOrKey.slice(1) : nameOrKey;
+  const prefixes = Object.hasOwn(ACTION_TYPE_ALIASES, actionType)
+    ? ACTION_TYPE_ALIASES[actionType]
+    : [actionType];
+  if (prefixes.some((prefix) => stripped.startsWith(`${prefix}/`))) {
+    return [`/${stripped}`];
+  }
+  return prefixes.map((prefix) => `/${prefix}/${stripped}`);
+}
+
+/**
  * Resolves a short resource name or already-prefixed key into a canonical
  * `/<actionType>/<name>` action key, preserving already-prefixed variant keys
  * belonging to `actionType` (e.g. `background-model` under `model`, `tool.v2`
@@ -97,14 +116,7 @@ export function resolveActionKey(
   nameOrKey: string,
   actionType: string
 ): string {
-  const stripped = nameOrKey.startsWith('/') ? nameOrKey.slice(1) : nameOrKey;
-  const prefixes = Object.hasOwn(ACTION_TYPE_ALIASES, actionType)
-    ? ACTION_TYPE_ALIASES[actionType]
-    : [actionType];
-  if (prefixes.some((prefix) => stripped.startsWith(`${prefix}/`))) {
-    return `/${stripped}`;
-  }
-  return `/${actionType}/${stripped}`;
+  return resolveActionCandidateKeys(nameOrKey, actionType)[0];
 }
 
 /**
