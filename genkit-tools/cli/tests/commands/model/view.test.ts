@@ -18,6 +18,7 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelView } from '../../../src/commands/model/view.js';
+import { formatActionDetail } from '../../../src/utils/action-cli.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
 import { makeModelAction } from '../../fixtures/actions.js';
@@ -89,25 +90,31 @@ describe('model view command', () => {
     await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
 
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      [
-        'Key:         /model/googleai/gemini-4-hydrogen',
-        'Type:        model',
-        'Name:        googleai/gemini-4-hydrogen',
-        'Label:       Gemini 4 Hydrogen',
-        'Stage:       stable',
-        'Versions:    gemini-4-hydrogen-001',
-        'Capabilities: multiturn,tools',
-        '',
-        'Config Schema:',
-        JSON.stringify(
+      formatActionDetail(
+        {
+          key: '/model/googleai/gemini-4-hydrogen',
+          type: 'model',
+          name: 'googleai/gemini-4-hydrogen',
+        },
+        [
+          { label: 'Label', value: 'Gemini 4 Hydrogen' },
+          { label: 'Stage', value: 'stable' },
+          { label: 'Versions', value: 'gemini-4-hydrogen-001' },
+          { label: 'Capabilities', value: 'multiturn,tools' },
           {
-            type: 'object',
-            properties: { temperature: { type: 'number' } },
+            label: 'Config Schema',
+            value: JSON.stringify(
+              {
+                type: 'object',
+                properties: { temperature: { type: 'number' } },
+              },
+              undefined,
+              2
+            ),
+            multiline: true,
           },
-          undefined,
-          2
-        ),
-      ].join('\n')
+        ]
+      )
     );
   });
 
@@ -127,13 +134,15 @@ describe('model view command', () => {
     await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
 
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      [
-        'Key:         /model/googleai/gemini-4-hydrogen',
-        'Type:        model',
-        'Name:        googleai/gemini-4-hydrogen',
-        'Description: Gemini 4 Hydrogen',
-        'Capabilities: multiturn',
-      ].join('\n')
+      formatActionDetail(
+        {
+          key: '/model/googleai/gemini-4-hydrogen',
+          type: 'model',
+          name: 'googleai/gemini-4-hydrogen',
+          description: 'Gemini 4 Hydrogen',
+        },
+        [{ label: 'Capabilities', value: 'multiturn' }]
+      )
     );
   });
 
