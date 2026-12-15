@@ -50,37 +50,45 @@ export const mcpHost = defineMcpHost(ai, {
 });
 
 ai.defineFlow('git-commits', async (q) => {
-  const { text } = await ai.generate({
-    prompt: `summarize last 5 commits in '${path.resolve(process.cwd(), '../../..')}'`,
-    tools: await mcpHost.getActiveTools(ai),
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: `summarize last 5 commits in '${path.resolve(process.cwd(), '../../..')}'`,
+      tools: await mcpHost.getActiveTools(ai),
+    })
+  ).throwIfError();
 
   return text;
 });
 
 ai.defineFlow('dynamic-git-commits', async (q) => {
-  const { text } = await ai.generate({
-    prompt: `summarize last 5 commits in '${path.resolve(process.cwd(), '../../..')}'`,
-    tools: ['test-mcp-manager:tool/*'], // All the tools
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: `summarize last 5 commits in '${path.resolve(process.cwd(), '../../..')}'`,
+      tools: ['test-mcp-manager:tool/*'], // All the tools
+    })
+  ).throwIfError();
 
   return text;
 });
 
 ai.defineFlow('get-file', async (q) => {
-  const { text } = await ai.generate({
-    prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
-    tools: await mcpHost.getActiveTools(ai),
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
+      tools: await mcpHost.getActiveTools(ai),
+    })
+  ).throwIfError();
 
   return text;
 });
 
 ai.defineFlow('dynamic-get-file', async (q) => {
-  const { text } = await ai.generate({
-    prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
-    tools: ['test-mcp-manager:tool/fs/read_file'], // Just this one tool
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
+      tools: ['test-mcp-manager:tool/fs/read_file'], // Just this one tool
+    })
+  ).throwIfError();
 
   return text;
 });
@@ -90,10 +98,12 @@ ai.defineFlow('dynamic-prefix-tool', async (q) => {
   // test-mcp-manager:tool/fs/read_* or
   // test-mcp-manager:tool/fs/* will use only the tools whose
   // names match the prefix.
-  const { text } = await ai.generate({
-    prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
-    tools: ['test-mcp-manager:tool/fs/read_*'], // Just read tools from the fs/
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
+      tools: ['test-mcp-manager:tool/fs/read_*'], // Just read tools from the fs/
+    })
+  ).throwIfError();
 
   return text;
 });
@@ -101,10 +111,12 @@ ai.defineFlow('dynamic-prefix-tool', async (q) => {
 ai.defineFlow('dynamic-disable-enable', async (q) => {
   // This shows that the dap cache is invalidated any time
   // we change something with the mcpHost config.
-  const { text: text1 } = await ai.generate({
-    prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
-    tools: ['test-mcp-manager:tool/fs/read_file'], // Just this one tool
-  });
+  const { text: text1 } = (
+    await ai.generate({
+      prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
+      tools: ['test-mcp-manager:tool/fs/read_file'], // Just this one tool
+    })
+  ).throwIfError();
 
   // Now disable fs to show that we invalidate the dap cache
   await mcpHost.disable('fs');
@@ -112,10 +124,12 @@ ai.defineFlow('dynamic-disable-enable', async (q) => {
   try {
     // This should fail because the fs/read_file tool is not available
     // after disabling the mcp client providing it.
-    const { text } = await ai.generate({
-      prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
-      tools: ['test-mcp-manager:tool/fs/read_file'], // Just this one tool
-    });
+    const { text } = (
+      await ai.generate({
+        prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
+        tools: ['test-mcp-manager:tool/fs/read_file'], // Just this one tool
+      })
+    ).throwIfError();
     text2 =
       'ERROR! This should have failed to find the tool but succeeded instead: ' +
       text;
@@ -126,10 +140,12 @@ ai.defineFlow('dynamic-disable-enable', async (q) => {
   // If we re-enable the fs it will succeed.
   await mcpHost.enable('fs');
   await mcpHost.reconnect('fs');
-  const { text: text3 } = await ai.generate({
-    prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
-    tools: ['test-mcp-manager:tool/fs/read_file'], // Just this one tool
-  });
+  const { text: text3 } = (
+    await ai.generate({
+      prompt: `summarize contexts of hello-world.txt (in '${process.cwd()}/test-workspace')`,
+      tools: ['test-mcp-manager:tool/fs/read_file'], // Just this one tool
+    })
+  ).throwIfError();
   return (
     'Original: <br/>' +
     text1 +
@@ -141,46 +157,60 @@ ai.defineFlow('dynamic-disable-enable', async (q) => {
 });
 
 ai.defineFlow('test-resource', async (q) => {
-  const { text } = await ai.generate({
-    prompt: [
-      { text: 'analyze this: ' },
-      { resource: { uri: 'demo://resource/static/document/architecture.md' } },
-    ],
-    resources: await mcpHost.getActiveResources(ai),
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: [
+        { text: 'analyze this: ' },
+        {
+          resource: { uri: 'demo://resource/static/document/architecture.md' },
+        },
+      ],
+      resources: await mcpHost.getActiveResources(ai),
+    })
+  ).throwIfError();
 
   return text;
 });
 
 ai.defineFlow('dynamic-test-resources', async (q) => {
-  const { text } = await ai.generate({
-    prompt: [
-      { text: 'analyze this: ' },
-      { resource: { uri: 'demo://resource/static/document/architecture.md' } },
-    ],
-    resources: ['test-mcp-manager:resource/*'],
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: [
+        { text: 'analyze this: ' },
+        {
+          resource: { uri: 'demo://resource/static/document/architecture.md' },
+        },
+      ],
+      resources: ['test-mcp-manager:resource/*'],
+    })
+  ).throwIfError();
 
   return text;
 });
 
 ai.defineFlow('dynamic-test-one-resource', async (q) => {
-  const { text } = await ai.generate({
-    prompt: [
-      { text: 'analyze this: ' },
-      { resource: { uri: 'demo://resource/static/document/architecture.md' } },
-    ],
-    resources: ['test-mcp-manager:resource/everything/architecture.md'],
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: [
+        { text: 'analyze this: ' },
+        {
+          resource: { uri: 'demo://resource/static/document/architecture.md' },
+        },
+      ],
+      resources: ['test-mcp-manager:resource/everything/architecture.md'],
+    })
+  ).throwIfError();
 
   return text;
 });
 
 ai.defineFlow('update-file', async (q) => {
-  const { text } = await ai.generate({
-    prompt: `Improve hello-world.txt (in '${process.cwd()}/test-workspace') by rewriting the text, making it longer, just do it, use your imagination.`,
-    tools: await mcpHost.getActiveTools(ai),
-  });
+  const { text } = (
+    await ai.generate({
+      prompt: `Improve hello-world.txt (in '${process.cwd()}/test-workspace') by rewriting the text, making it longer, just do it, use your imagination.`,
+      tools: await mcpHost.getActiveTools(ai),
+    })
+  ).throwIfError();
 
   return text;
 });

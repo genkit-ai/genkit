@@ -63,11 +63,13 @@ export const weatherFlow = ai.defineFlow(
     outputSchema: z.string(),
   },
   async (city) => {
-    const { text } = await ai.generate({
-      model: googleGenAI.model('gemini-flash-latest'),
-      prompt: `What's the weather in ${city}? Answer in one sentence.`,
-      tools: [getWeather],
-    });
+    const { text } = (
+      await ai.generate({
+        model: googleGenAI.model('gemini-flash-latest'),
+        prompt: `What's the weather in ${city}? Answer in one sentence.`,
+        tools: [getWeather],
+      })
+    ).throwIfError();
     return text;
   }
 );

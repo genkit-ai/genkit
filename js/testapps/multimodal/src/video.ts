@@ -162,19 +162,21 @@ export const localVideoQAFlow = ai.defineFlow(
       `Retrieved video: ${video.url} from ${segment.startOffsetSec}s to ${segment.endOffsetSec}s`
     );
 
-    const { text } = await augmentedVideoPrompt(
-      {
-        question: query,
-        media: {
-          gcsUrl: video.url,
-          contentType: video.contentType,
-          ...segment,
+    const { text } = (
+      await augmentedVideoPrompt(
+        {
+          question: query,
+          media: {
+            gcsUrl: video.url,
+            contentType: video.contentType,
+            ...segment,
+          },
         },
-      },
-      {
-        onChunk: (c) => sendChunk(c.text),
-      }
-    );
+        {
+          onChunk: (c) => sendChunk(c.text),
+        }
+      )
+    ).throwIfError();
     return text;
   }
 );

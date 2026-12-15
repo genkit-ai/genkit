@@ -60,7 +60,8 @@ ai.defineFlow(
     outputSchema: RecipeSchema,
   },
   async (input) =>
-    (await ai.prompt<any, typeof RecipeSchema>('recipe')(input)).output!
+    (await ai.prompt<any, typeof RecipeSchema>('recipe')(input)).throwIfError()
+      .output!
 );
 
 ai.defineFlow(
@@ -72,7 +73,8 @@ ai.defineFlow(
     outputSchema: z.any(),
   },
   async (input) =>
-    (await ai.prompt('recipe', { variant: 'robot' })(input)).output
+    (await ai.prompt('recipe', { variant: 'robot' })(input)).throwIfError()
+      .output
 );
 
 // A variation that supports streaming, optionally
@@ -98,6 +100,6 @@ ai.defineFlow(
         sendChunk(chunk.text);
       }
     }
-    return (await response).text;
+    return (await response).throwIfError().text;
   }
 );

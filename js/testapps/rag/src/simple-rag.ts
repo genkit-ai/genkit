@@ -47,10 +47,12 @@ export const askQuestionsAboutCatsFlow = ai.defineFlow(
     const docs = await ai.run('retrieve', () =>
       catFacts.query(query, { k: 3 })
     );
-    const { text } = await augmentedPrompt({
-      question: query,
-      context: docs.map((d) => d.text),
-    });
+    const { text } = (
+      await augmentedPrompt({
+        question: query,
+        context: docs.map((d) => d.text),
+      })
+    ).throwIfError();
     return text;
   }
 );
@@ -67,10 +69,12 @@ export const askQuestionsAboutDogsFlow = ai.defineFlow(
     const docs = await ai.run('retrieve', () =>
       dogFacts.query(query, { k: 3 })
     );
-    const { text } = await augmentedPrompt({
-      question: query,
-      context: docs.map((d) => d.text),
-    });
+    const { text } = (
+      await augmentedPrompt({
+        question: query,
+        context: docs.map((d) => d.text),
+      })
+    ).throwIfError();
     return text;
   }
 );

@@ -79,7 +79,7 @@ export const multimodalPdfQAFlow = ai.defineFlow(
       {
         onChunk: (c) => sendChunk(c.text),
       }
-    ).then((r) => r.text);
+    ).then((r) => r.throwIfError().text);
   }
 );
 

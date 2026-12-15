@@ -148,7 +148,7 @@ Respond with JSON.`,
         },
       });
 
-      const { verdict, reason } = safetyCheck.output!;
+      const { verdict, reason } = safetyCheck.throwIfError().output!;
 
       if (verdict === 'risky') {
         // Interrupt — the framework will return this tool request to the

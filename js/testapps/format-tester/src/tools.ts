@@ -37,7 +37,7 @@ const lookupUsers = ai.defineTool(
 );
 
 async function main() {
-  const { stream } = await ai.generateStream({
+  const { stream, response } = await ai.generateStream({
     prompt:
       'use the lookupUsers tool and generate silly nicknames for each, then generate 50 fake users in the same format. return a JSON array.',
     output: {
@@ -53,5 +53,6 @@ async function main() {
     console.log('raw:', chunk);
     console.log('output:', chunk.output);
   }
+  console.log('final output:', (await response).throwIfError().output);
 }
 main();

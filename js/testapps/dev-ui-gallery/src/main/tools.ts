@@ -115,5 +115,5 @@ ai.defineFlow(
     inputSchema: WeatherSchema,
     outputSchema: z.string(),
   },
-  async (input) => (await weatherPrompt(input)).text
+  async (input) => (await weatherPrompt(input)).throwIfError().text
 );

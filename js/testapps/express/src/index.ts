@@ -49,7 +49,7 @@ export const jokeFlow = ai.defineFlow(
         onChunk: (c) => sendChunk(c.text),
       });
 
-      return llmResponse.text;
+      return llmResponse.throwIfError().text;
     });
   }
 );
@@ -126,7 +126,7 @@ app.get('/jokeStream', async (req: Request, res: Response) => {
     'Content-Type': 'text/plain',
     'Transfer-Encoding': 'chunked',
   });
-  await ai.generate({
+  const response = await ai.generate({
     prompt: `Tell me a long joke about ${subject}`,
     model: googleGenAI.model('gemini-flash-latest'),
     config: {
@@ -139,6 +139,12 @@ app.get('/jokeStream', async (req: Request, res: Response) => {
     },
   });
 
+  // The status was sent before streaming, so a failure can only be reported
+  // at the end of the body.
+  if (response.error) {
+    console.error(`jokeStream failed: ${response.error.message}`);
+    res.write('\n[generation failed]');
+  }
   res.end();
 });
 
