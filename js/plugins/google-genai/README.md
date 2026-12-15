@@ -598,14 +598,14 @@ Choose the backend based on your project's scale, infrastructure, and feature re
 
   The deprecated `googleAI()` and `vertexAI()` plugins don't make these checks. To pick the backend from the environment, set `GOOGLE_GENAI_USE_ENTERPRISE=true`; `GOOGLE_GENAI_USE_VERTEXAI` isn't read.
 
-- **Default location:** On the Gemini Enterprise Agent Platform, requests without a location now go to `global` instead of `us-central1`. Set `location` (or `GOOGLE_CLOUD_LOCATION`) to keep using a region. `GOOGLE_CLOUD_LOCATION` and `GOOGLE_CLOUD_PROJECT` are now read, and take precedence over `GCLOUD_LOCATION` and `GCLOUD_PROJECT`.
+- **Default location:** On the Gemini Enterprise Agent Platform (including when using `vertexAI()`), requests without a location now go to `global` instead of `us-central1`. Set `location` (or `GOOGLE_CLOUD_LOCATION`) to keep using a region. `GOOGLE_CLOUD_LOCATION` and `GOOGLE_CLOUD_PROJECT` are now read, and take precedence over `GCLOUD_LOCATION` and `GCLOUD_PROJECT`.
 - **Deep Research built-in tools:** Configure built-in tools (Google Search, URL context, code execution, file search, MCP servers) via `config.tools` (for example `config: { tools: [{ codeExecution: {} }] }`) instead of top-level booleans or `mcpServers`.
-- **Tool config keys:** In `config.tools`, only each tool's own keys are converted to snake_case. Nested values, such as MCP server headers and function parameter schemas, are sent as given (1.x converted every nested key, so an `Authorization` header was sent as `_authorization`).
+- **Tool config keys:** In `config.tools` (on Interactions API models), only each tool's own keys are converted to snake_case, except `retrieval`, whose nested keys are still converted recursively aside from `custom_config`. Other nested values, such as MCP server headers and function parameter schemas, are sent as given (1.x converted every nested key, so an `Authorization` header was sent as `_authorization`).
 - **Cleaned-up config fields:** These config fields were removed:
-  - `googleSearchRetrieval` and `google_search`: use `googleSearch` (on the Gemini Enterprise Agent Platform it takes the same fields as `googleSearchRetrieval` did).
-  - `disableAttribution`: the API no longer supports it.
-  - `contextCache`: it had no effect.
-  - `thinkingBudget`, from the typed config: use `thinkingConfig.thinkingLevel`. A `thinkingBudget` you pass is still sent to `generateContent` models.
+  - `googleSearchRetrieval` and `google_search`: use `googleSearch` (on the Gemini Enterprise Agent Platform it takes the same fields as `googleSearchRetrieval` did, except `disableAttribution`).
+  - `disableAttribution` (on `vertexRetrieval` and `googleSearchRetrieval`): the API no longer supports it.
+  - `contextCache`: it had no effect; remove it so it isn't forwarded to the server as an unknown field.
+  - `thinkingConfig.thinkingBudget`, from the typed config: use `thinkingConfig.thinkingLevel`. A `thinkingBudget` you pass is still sent to `generateContent` models.
 - **Background models:** Long-running models (Veo, Deep Research) require `background: true` on `ai.generate(...)` and return an `OperationHandle` (`operation.wait()`, `operation.check()`, `operation.cancel()`).
 - **Provider payloads:** Inspect the raw API response on `response.raw` instead of `response.custom`.
 
