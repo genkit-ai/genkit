@@ -120,11 +120,19 @@ const (
 	gemini25Pro = "gemini-2.5-pro"
 
 	// Google AI names the omni model gemini-omni-flash; Vertex AI serves the
-	// same model as gemini-omni-flash-preview.
+	// same model as gemini-omni-flash-preview. Both backends serve 1.2 under
+	// gemini-omni-1.2-flash.
 	geminiOmniFlash        = "gemini-omni-flash"
 	geminiOmniFlashPreview = "gemini-omni-flash-preview"
+	geminiOmni12Flash      = "gemini-omni-1.2-flash"
+
+	gemini4Carbon   = "gemini-4-carbon"
+	gemini4Neon     = "gemini-4-neon"
+	gemini4Hydrogen = "gemini-4-hydrogen"
+	gemini4Argon    = "gemini-4-argon"
 
 	gemini3FlashPreview    = "gemini-3-flash-preview"
+	gemini38Flash          = "gemini-3.8-flash"
 	gemini37Flash          = "gemini-3.7-flash"
 	gemini36Flash          = "gemini-3.6-flash"
 	gemini35Flash          = "gemini-3.5-flash"
@@ -148,7 +156,7 @@ const (
 	// Served under the same ID by both backends.
 	gemini31FlashTTSPreview = "gemini-3.1-flash-tts-preview"
 
-	// Only Vertex AI serves Veo; see [errVeoRetired].
+	// Only Vertex AI serves Veo; see [checkModelBackend].
 	veo31Generate001     = "veo-3.1-generate-001"
 	veo31FastGenerate001 = "veo-3.1-fast-generate-001"
 	veo31LiteGenerate001 = "veo-3.1-lite-generate-001"
@@ -165,12 +173,11 @@ var (
 	// eventually, Vertex AI and Google AI models will match, in the meantime,
 	// keep them sepparated
 	vertexAIModels = []string{
-		gemini25Flash,
-		gemini25FlashLite,
-		gemini25FlashImage,
-		gemini25Pro,
-		geminiOmniFlashPreview,
-		gemini3FlashPreview,
+		gemini4Carbon,
+		gemini4Neon,
+		gemini4Hydrogen,
+		gemini4Argon,
+		gemini38Flash,
 		gemini37Flash,
 		gemini36Flash,
 		gemini35Flash,
@@ -180,6 +187,13 @@ var (
 		gemini31FlashImage,
 		gemini31FlashLiteImage,
 		gemini3ProImage,
+		gemini3FlashPreview,
+		geminiOmni12Flash,
+		geminiOmniFlashPreview,
+		gemini25Flash,
+		gemini25FlashLite,
+		gemini25FlashImage,
+		gemini25Pro,
 
 		gemini25FlashTTS,
 		gemini25ProTTS,
@@ -192,12 +206,11 @@ var (
 	}
 
 	googleAIModels = []string{
-		gemini25Flash,
-		gemini25FlashLite,
-		gemini25FlashImage,
-		gemini25Pro,
-		geminiOmniFlash,
-		gemini3FlashPreview,
+		gemini4Carbon,
+		gemini4Neon,
+		gemini4Hydrogen,
+		gemini4Argon,
+		gemini38Flash,
 		gemini37Flash,
 		gemini36Flash,
 		gemini35Flash,
@@ -207,6 +220,13 @@ var (
 		gemini31FlashImage,
 		gemini31FlashLiteImage,
 		gemini3ProImage,
+		gemini3FlashPreview,
+		geminiOmni12Flash,
+		geminiOmniFlash,
+		gemini25Flash,
+		gemini25FlashLite,
+		gemini25FlashImage,
+		gemini25Pro,
 
 		gemini25FlashPreviewTTS,
 		gemini25ProPreviewTTS,
@@ -214,29 +234,65 @@ var (
 	}
 
 	supportedGeminiModels = map[string]genkit.ModelOptions{
+		gemini4Carbon: {
+			Label:    "Gemini 4 Carbon",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    genkit.ModelStageStable,
+		},
+		gemini4Neon: {
+			Label:    "Gemini 4 Neon",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    genkit.ModelStageStable,
+		},
+		gemini4Hydrogen: {
+			Label:    "Gemini 4 Hydrogen",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    genkit.ModelStageStable,
+		},
+		gemini4Argon: {
+			Label:    "Gemini 4 Argon",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    genkit.ModelStageStable,
+		},
+		gemini38Flash: {
+			Label:    "Gemini 3.8 Flash",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    genkit.ModelStageStable,
+		},
+		geminiOmni12Flash: {
+			Label:    "Gemini Omni 1.2 Flash",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    genkit.ModelStageStable,
+		},
 		gemini25Flash: {
 			Label:    "Gemini 2.5 Flash",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    genkit.ModelStageStable,
+			Stage:    genkit.ModelStageDeprecated,
 		},
 		gemini25FlashLite: {
 			Label:    "Gemini 2.5 Flash Lite",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    genkit.ModelStageStable,
+			Stage:    genkit.ModelStageLegacy,
 		},
 		gemini25FlashImage: {
 			Label:    "Gemini 2.5 Flash Image",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    genkit.ModelStageStable,
+			Stage:    genkit.ModelStageLegacy,
 		},
 		gemini25Pro: {
 			Label:    "Gemini 2.5 Pro",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    genkit.ModelStageStable,
+			Stage:    genkit.ModelStageDeprecated,
 		},
 		geminiOmniFlash: {
 			Label:    "Gemini Omni Flash",
@@ -423,10 +479,10 @@ var (
 	}
 )
 
-// GetModelOptions returns ModelOptions for a model name with provider-prefixed label.
+// getModelOptions returns ModelOptions for a model name with a backend-prefixed label.
 // The returned options share the package's schema maps and supports structs;
 // they are read-only and must not be mutated.
-func GetModelOptions(name, provider string) genkit.ModelOptions {
+func getModelOptions(name string, backend genai.Backend) genkit.ModelOptions {
 	mt := ClassifyModel(name)
 	var opts genkit.ModelOptions
 	var ok bool
@@ -459,13 +515,13 @@ func GetModelOptions(name, provider string) genkit.ModelOptions {
 	if opts.Label == "" {
 		opts.Label = name
 	}
-	opts.Label = providerLabel(displayName(provider), opts.Label)
+	opts.Label = providerLabel(displayName(backend), opts.Label)
 
 	return opts
 }
 
-// GetEmbedderOptions returns EmbedderOptions for an embedder name with provider-prefixed label.
-func GetEmbedderOptions(name, provider string) genkit.EmbedderOptions {
+// getEmbedderOptions returns EmbedderOptions for an embedder name with a backend-prefixed label.
+func getEmbedderOptions(name string, backend genai.Backend) genkit.EmbedderOptions {
 	opts, ok := embedderConfig[name]
 	if !ok {
 		opts = defaultEmbedOpts
@@ -474,28 +530,28 @@ func GetEmbedderOptions(name, provider string) genkit.EmbedderOptions {
 	if opts.Label == "" {
 		opts.Label = name
 	}
-	opts.Label = providerLabel(displayName(provider), opts.Label)
+	opts.Label = providerLabel(displayName(backend), opts.Label)
 
 	return opts
 }
 
 // listModels returns a map of supported models and their capabilities
 // based on the detected backend.
-func listModels(provider string) (map[string]genkit.ModelOptions, error) {
+func listModels(backend genai.Backend) (map[string]genkit.ModelOptions, error) {
 	var names []string
 
-	switch provider {
-	case googleAIProvider:
+	switch backend {
+	case genai.BackendGeminiAPI:
 		names = googleAIModels
-	case vertexAIProvider:
+	case genai.BackendVertexAI:
 		names = vertexAIModels
 	default:
-		return nil, status.Errorf(status.ErrInvalidArgument, "unknown provider detected %s", provider)
+		return nil, status.Errorf(status.ErrInvalidArgument, "unknown backend detected %v", backend)
 	}
 
 	models := make(map[string]genkit.ModelOptions, len(names))
 	for _, n := range names {
-		opts := GetModelOptions(n, provider)
+		opts := getModelOptions(n, backend)
 		models[n] = opts
 	}
 

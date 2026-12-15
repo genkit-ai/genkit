@@ -93,7 +93,7 @@ func (m *Meter) Tokens(tenant string) map[string]int {
 
 func main() {
 	ctx := context.Background()
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func main() {
 		func(ctx context.Context, in struct {
 			Claim string `json:"claim"`
 		}) (string, error) {
-			return g.GenerateText(ctx, genkit.WithModelName("googleai/gemini-flash-lite-latest"),
+			return g.GenerateText(ctx, genkit.WithModelName("googlegenai/gemini-flash-lite-latest"),
 				genkit.WithPrompt("In one sentence, is this true? %s", in.Claim),
 			)
 		})
@@ -120,7 +120,7 @@ func main() {
 				}
 			},
 		})
-		answer, err := g.GenerateText(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+		answer, err := g.GenerateText(ctx, genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithPrompt("Answer in two sentences, fact-checking your main claim first: %s", in.Question),
 			genkit.WithTools(factCheck),
 		)

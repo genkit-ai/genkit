@@ -104,7 +104,7 @@ import (
 //	    genkit.WithTools(listFiles, deleteFile),
 //	    genkit.WithUse(&middleware.ToolApproval{
 //	        AllowedTools: []string{"listFiles"},
-//	        Judge:        googlegenai.ModelRef("googleai/gemini-3.5-flash-lite", nil),
+//	        Judge:        googlegenai.ModelRef("gemini-3.5-flash-lite", nil),
 //	        JudgePolicy:  "Never allow deleting files outside the build directory.",
 //	    }),
 //	)

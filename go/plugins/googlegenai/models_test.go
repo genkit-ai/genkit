@@ -12,9 +12,10 @@ import (
 	"testing"
 
 	"genkit.dev/genkit/v2"
+	"google.golang.org/genai"
 )
 
-// hitUnknownModelFallback reports whether GetModelOptions fell through to the
+// hitUnknownModelFallback reports whether getModelOptions fell through to the
 // unknown-model fallback instead of matching a curated map entry.
 func hitUnknownModelFallback(opts genkit.ModelOptions, name string) bool {
 	return strings.HasSuffix(opts.Label, name)
@@ -26,24 +27,24 @@ func hitUnknownModelFallback(opts genkit.ModelOptions, name string) bool {
 func TestCuratedCatalogInvariants(t *testing.T) {
 	t.Parallel()
 
-	backends := map[string][]string{
-		googleAIProvider: googleAIModels,
-		vertexAIProvider: vertexAIModels,
+	backends := map[genai.Backend][]string{
+		genai.BackendGeminiAPI: googleAIModels,
+		genai.BackendVertexAI:  vertexAIModels,
 	}
-	for provider, names := range backends {
+	for backend, names := range backends {
 		for _, name := range names {
 			if got := ClassifyModel(name); got == ModelTypeUnknown {
-				t.Errorf("%s/%s: ClassifyModel = ModelTypeUnknown", provider, name)
+				t.Errorf("%v/%s: ClassifyModel = ModelTypeUnknown", backend, name)
 			}
-			opts := GetModelOptions(name, provider)
+			opts := getModelOptions(name, backend)
 			if hitUnknownModelFallback(opts, name) {
-				t.Errorf("%s/%s: Label = %q, hit unknown-model fallback", provider, name, opts.Label)
+				t.Errorf("%v/%s: Label = %q, hit unknown-model fallback", backend, name, opts.Label)
 			}
 			if opts.Supports == nil {
-				t.Errorf("%s/%s: Supports is nil", provider, name)
+				t.Errorf("%v/%s: Supports is nil", backend, name)
 			}
 			if opts.ConfigSchema == nil {
-				t.Errorf("%s/%s: ConfigSchema is nil", provider, name)
+				t.Errorf("%v/%s: ConfigSchema is nil", backend, name)
 			}
 		}
 	}
@@ -55,12 +56,33 @@ func TestCuratedCatalogInvariants(t *testing.T) {
 			t.Errorf("supportedGeminiModels entry %q is not listed in googleAIModels or vertexAIModels", name)
 		}
 	}
+
+	// Gemini 2.5 Pro and Flash are deprecated (server routes them to newer models);
+	// Flash Lite and Flash Image are legacy.
+	wantStages := map[string]genkit.ModelStage{
+		gemini25Pro:        genkit.ModelStageDeprecated,
+		gemini25Flash:      genkit.ModelStageDeprecated,
+		gemini25FlashLite:  genkit.ModelStageLegacy,
+		gemini25FlashImage: genkit.ModelStageLegacy,
+		gemini4Neon:        genkit.ModelStageStable,
+		geminiOmni12Flash:  genkit.ModelStageStable,
+	}
+	for name, want := range wantStages {
+		if got := getModelOptions(name, genai.BackendGeminiAPI).Stage; got != want {
+			t.Errorf("%s Stage = %q, want %q", name, got, want)
+		}
+	}
 }
 
 // crossBackendGeminiModels are the multimodal Gemini models both backends
 // document. The lists differ on purpose elsewhere (TTS and Veo IDs, Omni
 // preview naming), so parity is pinned per model rather than list-wide.
 var crossBackendGeminiModels = []string{
+	gemini4Carbon,
+	gemini4Neon,
+	gemini4Hydrogen,
+	gemini4Argon,
+	gemini38Flash,
 	gemini37Flash,
 	gemini36Flash,
 	gemini35Flash,
@@ -70,6 +92,7 @@ var crossBackendGeminiModels = []string{
 	gemini31FlashImage,
 	gemini31FlashLiteImage,
 	gemini3ProImage,
+	geminiOmni12Flash,
 }
 
 // TestCrossBackendGeminiModels pins that each model stays registered on both
@@ -80,16 +103,16 @@ func TestCrossBackendGeminiModels(t *testing.T) {
 		if got := ClassifyModel(name); got != ModelTypeGemini {
 			t.Errorf("ClassifyModel(%q) = %v, want ModelTypeGemini", name, got)
 		}
-		for provider, names := range map[string][]string{
-			googleAIProvider: googleAIModels,
-			vertexAIProvider: vertexAIModels,
+		for backend, names := range map[genai.Backend][]string{
+			genai.BackendGeminiAPI: googleAIModels,
+			genai.BackendVertexAI:  vertexAIModels,
 		} {
 			if !slices.Contains(names, name) {
-				t.Errorf("%s models missing %q", provider, name)
+				t.Errorf("%v models missing %q", backend, name)
 			}
-			opts := GetModelOptions(name, provider)
+			opts := getModelOptions(name, backend)
 			if opts.Supports == nil || !opts.Supports.Multiturn || !opts.Supports.Media {
-				t.Errorf("%s/%s: supports = %+v, want multiturn and media", provider, name, opts.Supports)
+				t.Errorf("%v/%s: supports = %+v, want multiturn and media", backend, name, opts.Supports)
 			}
 		}
 	}
@@ -105,7 +128,7 @@ func TestImagenModelOptions(t *testing.T) {
 	if got := ClassifyModel(name); got != ModelTypeImagen {
 		t.Fatalf("ClassifyModel(%q) = %v, want %v", name, got, ModelTypeImagen)
 	}
-	opts := GetModelOptions(name, googleAIProvider)
+	opts := getModelOptions(name, genai.BackendVertexAI)
 	if opts.Supports != &Media {
 		t.Errorf("supports = %#v, want Media", opts.Supports)
 	}
@@ -122,7 +145,7 @@ func TestGeminiEmbedding2Registered(t *testing.T) {
 		t.Errorf("ClassifyModel(%q) = %v, want ModelTypeEmbedder", geminiEmbedding2, got)
 	}
 
-	opts := GetEmbedderOptions(geminiEmbedding2, googleAIProvider)
+	opts := getEmbedderOptions(geminiEmbedding2, genai.BackendGeminiAPI)
 	if opts.Dimensions != 3072 {
 		t.Errorf("GetEmbedderOptions(%q).Dimensions = %d, want 3072", geminiEmbedding2, opts.Dimensions)
 	}

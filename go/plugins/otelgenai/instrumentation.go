@@ -28,7 +28,7 @@
 //		ContentCapturingMode: otelgenai.SpanOnly,
 //		EmitToolSpans:        true,
 //	}))
-//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 //	if err != nil {
 //		log.Fatal(err)
 //	}

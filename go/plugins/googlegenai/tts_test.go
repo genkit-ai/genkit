@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"genkit.dev/genkit/v2"
+	"google.golang.org/genai"
 )
 
 // ttsModels are the dedicated text-to-speech models the plugin registers.
@@ -52,7 +53,7 @@ func TestTTSModelOptions(t *testing.T) {
 
 	for _, name := range ttsModels {
 		t.Run(name, func(t *testing.T) {
-			opts := GetModelOptions(name, googleAIProvider)
+			opts := getModelOptions(name, genai.BackendGeminiAPI)
 			if opts.Supports == nil {
 				t.Fatal("Supports is nil")
 			}
@@ -88,11 +89,11 @@ func TestTTSModelOptions(t *testing.T) {
 func TestTTSModelsPerBackend(t *testing.T) {
 	t.Parallel()
 
-	googleModels, err := listModels(googleAIProvider)
+	googleModels, err := listModels(genai.BackendGeminiAPI)
 	if err != nil {
 		t.Fatalf("listModels(googleAI) error = %v", err)
 	}
-	vertexModels, err := listModels(vertexAIProvider)
+	vertexModels, err := listModels(genai.BackendVertexAI)
 	if err != nil {
 		t.Fatalf("listModels(vertexAI) error = %v", err)
 	}

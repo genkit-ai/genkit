@@ -60,7 +60,7 @@ const artifactsMarker = "artifacts-listing"
 //
 //	builder := genkitx.DefineAgent(g, "builder",
 //	    genkitx.InlinePrompt{
-//	        genkit.WithModelName("googleai/gemini-flash-latest"),
+//	        genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //	        genkit.WithSystem("You are a code generator. Use write_artifact to create files."),
 //	        genkit.WithUse(&middlewarex.Artifacts{}),
 //	    },

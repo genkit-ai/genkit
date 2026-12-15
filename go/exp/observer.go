@@ -73,7 +73,7 @@ type Observer struct {
 // ModelCall describes one model call. New fields may be added.
 type ModelCall struct {
 	// Model is the name of the model action that ran, such as
-	// "googleai/gemini-flash-latest".
+	// "googlegenai/gemini-flash-latest".
 	Model string
 	// Response is the model's response, never nil. Its Request is the request
 	// the model received. A call that failed without a response gets the

@@ -95,7 +95,7 @@ defer g.Close() // stops the servers
 
 ```yaml
 ---
-model: googleai/gemini-flash-latest
+model: googlegenai/gemini-flash-latest
 tools: [mcp/fs_read_text_file]
 ---
 Summarize notes.txt.

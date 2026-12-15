@@ -70,7 +70,7 @@ func TestEmbedderBatchesLargeInputs(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	embedder := newEmbedder(newTestClient(t, srv.URL), "text-embedding-004", &genkit.EmbedderOptions{})
+	embedder := newEmbedder(newTestClient(t, srv.URL), "gemini-embedding-001", &genkit.EmbedderOptions{})
 
 	req := &genkit.EmbedRequest{}
 	for i := 0; i < docCount; i++ {
@@ -106,7 +106,7 @@ func TestEmbedderWrapsAPIErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	embedder := newEmbedder(newTestClient(t, srv.URL), "text-embedding-004", &genkit.EmbedderOptions{})
+	embedder := newEmbedder(newTestClient(t, srv.URL), "gemini-embedding-001", &genkit.EmbedderOptions{})
 	_, err := embedder.Embed(context.Background(), &genkit.EmbedRequest{
 		Input: []*genkit.Document{genkit.DocumentFromText("doc", nil)},
 	})

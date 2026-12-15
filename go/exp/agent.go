@@ -1135,7 +1135,7 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *actionx.BidiJSONOp
 //
 //	chatAgent := genkitx.DefineAgent(g, "chat",
 //		genkitx.InlinePrompt{
-//			genkit.WithModelName("googleai/gemini-flash-latest"),
+//			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //			genkit.WithSystem("You are a helpful assistant."),
 //		},
 //		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
@@ -1382,7 +1382,7 @@ func newCustomAgent[State any](
 //			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 //				var reason genkitx.AgentFinishReason
 //				for result, err := range g.GenerateStream(ctx,
-//					genkit.WithModelName("googleai/gemini-3-flash-preview"),
+//					genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //					genkit.WithMessages(sess.Messages()...),
 //				) {
 //					if err != nil {
@@ -3867,7 +3867,7 @@ func requireExperimental(g *genkit.Genkit, fn string) {
 //
 //	agent := genkitx.DefineAgent(g, "pirate",
 //		genkitx.InlinePrompt{
-//			genkit.WithModelName("googleai/gemini-flash-latest"),
+//			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //			genkit.WithSystem("You are a sarcastic pirate."),
 //		},
 //		genkitx.WithSessionStore(store),

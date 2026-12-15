@@ -44,7 +44,7 @@ tracing.SetInstrumentation(otelgenai.New(&otelgenai.Options{
 }))
 
 // 3. Use Genkit as usual.
-g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 if err != nil {
     log.Fatal(err)
 }

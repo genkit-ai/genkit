@@ -85,7 +85,7 @@ type Recipe struct {
 }
 
 recipe, _, err := g.GenerateData[Recipe](ctx,
-	genkit.WithModelName("googleai/gemini-flash-latest"),
+	genkit.WithModelName("googlegenai/gemini-flash-latest"),
 	genkit.WithPrompt("Suggest a pancake recipe"),
 )
 ```

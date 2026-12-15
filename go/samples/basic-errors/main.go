@@ -107,7 +107,7 @@ var cookbook = map[string]string{
 
 // model is shared by every flow below, so switching models or thinking levels
 // for the whole sample is a one-line change.
-var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+var model = googlegenai.ModelRef("gemini-flash-latest", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMedium,
 	},
@@ -126,7 +126,7 @@ func lookupRecipe(dish string) (string, error) {
 func main() {
 	ctx := context.Background()
 
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 	if err != nil {
 		log.Fatal(err)
 	}

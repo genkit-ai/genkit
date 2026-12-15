@@ -297,7 +297,7 @@ func WithDefaultModel(model ModelArg) InitOption {
 
 // WithDefaultModelName sets the default model name to use for generation tasks
 // when no model is provided in the request options, typically formatted as
-// "<provider>/<model-id>" (for example, "googleai/gemini-flash-latest").
+// "<provider>/<model-id>" (for example, "googlegenai/gemini-flash-latest").
 //
 // Repeating this option, or mixing it with [WithDefaultModel], takes the last
 // model set.
@@ -416,8 +416,8 @@ func WithReflectionPort(port int) InitOption {
 // Example:
 //
 //	g, err := genkit.Init(ctx,
-//		genkit.WithPlugins(&googlegenai.GoogleAI{}),
-//		genkit.WithDefaultModelName("googleai/gemini-flash-latest"),
+//		genkit.WithPlugins(&googlegenai.GoogleGenAI{}),
+//		genkit.WithDefaultModelName("googlegenai/gemini-flash-latest"),
 //		genkit.WithPromptDir("./prompts"),
 //	)
 //	if err != nil {
@@ -614,7 +614,7 @@ func (g *Genkit) Close() error {
 // MustInit is like [Init] but panics if initialization fails. It suits tests,
 // examples, and programs that cannot run without Genkit.
 //
-//	g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 func MustInit(ctx context.Context, opts ...InitOption) *Genkit {
 	g, err := Init(ctx, opts...)
 	if err != nil {

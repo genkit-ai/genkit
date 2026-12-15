@@ -1,5 +1,5 @@
 ---
-model: googleai/gemini-flash-latest
+model: googlegenai/gemini-flash-latest
 config:
   temperature: 1.0
   thinkingConfig:
@@ -14,8 +14,8 @@ use:
   - name: genkit-middleware/fallback
     config:
       models:
-        - name: googleai/gemini-3.5-flash
-        - name: googleai/gemini-3.1-pro-preview
+        - name: googlegenai/gemini-3.5-flash
+        - name: googlegenai/gemini-3.1-pro-preview
           config:
             temperature: 2.0
   - name: genkit-middleware/filesystem

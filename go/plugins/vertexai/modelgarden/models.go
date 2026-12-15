@@ -54,15 +54,6 @@ func resolveVertexMaasEnv(projectID, location string) (string, string, error) {
 // are all registered as "vertexai/<model>" so users see a single namespace.
 // Each plugin's own Name() ("vertex-model-garden-<plugin>") is distinct from
 // this registration prefix.
-//
-// Note that this collides with the main googlegenai.VertexAI plugin, whose
-// Name() is also "vertexai" — model-name prefixes overlap, but plugin names
-// do not. Consequence: dynamic resolution of an unknown "vertexai/<name>" is
-// routed to googlegenai.VertexAI, not to the modelgarden plugins.
-//
-// TODO: in the next major version, switch to per-plugin prefixes
-// (e.g. "vertex-model-garden-anthropic/<model>") so the model namespace
-// matches the plugin that owns it.
 const provider = "vertexai"
 
 // vertexLabel is how Vertex AI is spelled in a model's dev UI label.

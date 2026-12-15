@@ -142,7 +142,7 @@ func resolveAgent(g *genkit.Genkit, ref genkitx.AgentRef) (*genkitx.AgentHandle,
 //
 //	orchestrator := genkitx.DefineAgent(g, "orchestrator",
 //	    genkitx.InlinePrompt{
-//	        genkit.WithModelName("googleai/gemini-flash-latest"),
+//	        genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //	        genkit.WithSystem("You are a helpful project assistant."),
 //	        genkit.WithUse(
 //	            &middlewarex.Agents{

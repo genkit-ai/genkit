@@ -48,7 +48,7 @@ func main() {
 		cancel()
 	}()
 
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}), genkit.WithExperimental())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func main() {
 	// routes. A deployed service would use a store all its replicas share.
 	researcher := genkitx.DefineAgent(g, "researcher",
 		genkitx.InlinePrompt{
-			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithSystem("You are a research assistant. You get one question at a time. " +
 				"Answer it from what you know in at most five sentences, and say when you are unsure."),
 		},

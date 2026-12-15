@@ -131,7 +131,7 @@ type ChatSession struct {
 
 // model is shared by every flow below, so switching models or thinking levels
 // for the whole sample is a one-line change.
-var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+var model = googlegenai.ModelRef("gemini-flash-latest", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMedium,
 	},
@@ -145,7 +145,7 @@ func main() {
 	// the .prompt files from the embedded FS instead of from disk, using the same
 	// "prompts" directory, so nothing about the lookups below changes.
 	g, err := genkit.Init(ctx,
-		genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{}, &middleware.Middleware{}),
 		genkit.WithPromptFS(promptsFS),
 	)
 	if err != nil {
@@ -366,8 +366,8 @@ func DefineAssistantWithInlinePrompt(g *genkit.Genkit) {
 			&middleware.Retry{MaxRetries: 2},
 			&middleware.Fallback{
 				Models: []genkit.ModelRef{
-					googlegenai.ModelRef("googleai/gemini-3.5-flash", nil),
-					googlegenai.ModelRef("googleai/gemini-3.1-pro-preview", &genai.GenerateContentConfig{
+					googlegenai.ModelRef("gemini-3.5-flash", nil),
+					googlegenai.ModelRef("gemini-3.1-pro-preview", &genai.GenerateContentConfig{
 						Temperature: genai.Ptr[float32](2.0),
 					}),
 				},

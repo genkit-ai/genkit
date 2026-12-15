@@ -71,7 +71,7 @@ func (i *SpanInfo) Labels() map[string]string {
 // test) holding a zero-value *SpanInfo does not panic.
 
 // Name is the span name. For a model span it is the fully qualified model name
-// (e.g. "googleai/gemini-flash-latest").
+// (e.g. "googlegenai/gemini-flash-latest").
 func (i *SpanInfo) Name() string {
 	if i == nil || i.metadata == nil {
 		return ""
@@ -96,7 +96,7 @@ func (i *SpanInfo) Subtype() string {
 }
 
 // Path is the type-annotated span path, e.g.
-// "/{chatFlow,t:flow}/{googleai/gemini-flash-latest,t:action,s:model}".
+// "/{chatFlow,t:flow}/{googlegenai/gemini-flash-latest,t:action,s:model}".
 func (i *SpanInfo) Path() string {
 	if i == nil || i.metadata == nil {
 		return ""

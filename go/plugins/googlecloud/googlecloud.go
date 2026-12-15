@@ -64,7 +64,7 @@ var stderrLogger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 //
 //	// Zero-config (auto-detects project ID)
 //	googlecloud.EnableGoogleCloudTelemetry(nil)
-//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 //	if err != nil {
 //		log.Fatal(err)
 //	}
@@ -74,7 +74,7 @@ var stderrLogger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 //		ProjectID:      "my-project",
 //		ForceDevExport: true,
 //	})
-//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 //	if err != nil {
 //		log.Fatal(err)
 //	}

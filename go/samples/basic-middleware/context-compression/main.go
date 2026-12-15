@@ -96,7 +96,7 @@ func main() {
 
 	// Registering the experimental middleware plugin exposes ContextCompression
 	// to the Dev UI.
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}, &middlewarex.Middleware{}))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func main() {
 			}}, nil
 		})
 
-		resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+		resp, err := g.Generate(ctx, genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithSystem("You are an investigative research assistant. Search for reports first, "+
 				"then fetch every report, one fetchReport call per turn, and finish with a short summary of the findings."),
 			genkit.WithPrompt("Investigate %s.", input.Project),
@@ -150,7 +150,7 @@ func main() {
 						PreserveRecent: 1,
 					},
 					Summarize: &middlewarex.CompressionSummarizer{
-						Model:          googlegenai.ModelRef("googleai/gemini-flash-lite-latest", nil),
+						Model:          googlegenai.ModelRef("gemini-flash-lite-latest", nil),
 						PreserveRecent: 2,
 					},
 					SkipSummarizationThreshold: 0.3,

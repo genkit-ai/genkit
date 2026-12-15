@@ -38,6 +38,9 @@ type genaiSuite struct {
 	// imageModel, speechModel and videoModel serve the expensive media
 	// output cases. An empty one skips its case.
 	imageModel, speechModel, videoModel string
+	// speechConfig optionally configures the speechModel request (for example,
+	// HTTPOptions.APIVersion: "v1beta" on the Gemini Developer API).
+	speechConfig *genai.GenerateContentConfig
 	// videoRef builds references to the Veo models.
 	videoRef func(id string) genkit.ModelRef
 }
@@ -159,7 +162,7 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 		{Name: "speech output", Needs: needModel(s.speechModel, "speech"), Run: func(t *testing.T) {
 			livetest.Expensive(t)
 			resp := gen(t,
-				genkit.WithModel(s.ref(s.speechModel, nil)),
+				genkit.WithModel(s.ref(s.speechModel, s.speechConfig)),
 				genkit.WithPrompt("Say: the quick brown fox jumps over the lazy dog."))
 			wantMedia(t, resp, "audio/")
 		}},
@@ -185,25 +188,18 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 	}})
 }
 
-// firstCandidate returns the first raw candidate the plugin keeps on the
-// response, or nil.
-func firstCandidate(resp *genkit.ModelResponse) *genai.Candidate {
-	raw, _ := resp.Raw.(map[string]any)
-	candidates, _ := raw["candidates"].([]*genai.Candidate)
-	if len(candidates) == 0 {
-		return nil
-	}
-	return candidates[0]
-}
-
 // groundedOnSearch reports whether resp shows the Google Search it was
-// grounded on: grounding metadata on a generateContent candidate, or a search
-// result step in an Interactions reply.
+// grounded on: grounding metadata promoted onto Message.Metadata (for
+// generateContent), or text annotations / a search result step (for
+// Interactions).
 func groundedOnSearch(resp *genkit.ModelResponse) bool {
-	if c := firstCandidate(resp); c != nil && c.GroundingMetadata != nil {
+	if _, ok := resp.Message.Metadata["grounding"].(*genai.GroundingMetadata); ok {
 		return true
 	}
 	for _, p := range resp.Message.Content {
+		if anns, ok := p.Metadata["annotations"]; ok && anns != nil {
+			return true
+		}
 		if step, ok := p.Custom["interactionStep"].(map[string]any); ok && step["type"] == "google_search_result" {
 			return true
 		}

@@ -321,7 +321,7 @@ func WithModel(model ModelArg) CommonGenOption {
 
 // WithModelName sets the model name to call for generation, typically
 // formatted as "<provider>/<model-id>" (for example,
-// "googleai/gemini-flash-latest").
+// "googlegenai/gemini-flash-latest").
 //
 // The name is resolved to a [Model] at request time; the provider prefix is
 // what lets a dynamic plugin resolve arbitrary model IDs served by the
@@ -763,7 +763,7 @@ func WithPromptFn[In any](fn func(context.Context, In) (string, error)) Promptin
 // input.
 //
 //	g.Generate(ctx,
-//		genkit.WithModelName("googleai/gemini-flash-latest"),
+//		genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //		genkit.WithPromptParts(
 //			genkit.NewTextPart("What is in this image?"),
 //			genkit.NewMediaPart("image/png", imageURL),
@@ -1030,7 +1030,7 @@ func WithEmbedder(embedder EmbedderArg) EmbedderOption {
 
 // WithEmbedderName sets the embedder name to call for document embedding,
 // typically formatted as "<provider>/<embedder-id>" (for example,
-// "googleai/gemini-embedding-001").
+// "googlegenai/gemini-embedding-001").
 //
 // The name is resolved to an [Embedder] at request time; the provider prefix
 // is what lets a dynamic plugin resolve arbitrary embedder IDs served by the

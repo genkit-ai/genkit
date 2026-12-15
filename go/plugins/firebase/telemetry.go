@@ -82,7 +82,7 @@ type FirebaseTelemetryOptions struct {
 //
 //	// Basic usage - uses environment variables for project ID
 //	firebase.EnableFirebaseTelemetry(nil)
-//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 //	if err != nil {
 //		log.Fatal(err)
 //	}
@@ -96,7 +96,7 @@ type FirebaseTelemetryOptions struct {
 //		DisableTraces:              false,
 //		MetricExportIntervalMillis: &[]int{10000}[0], // 10 seconds
 //	})
-//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 //	if err != nil {
 //		log.Fatal(err)
 //	}

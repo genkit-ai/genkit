@@ -379,7 +379,11 @@ func fromInteractionContent(c gi.Content) *genkit.Part {
 		if c.TextContent.Text == "" {
 			return nil
 		}
-		return genkit.NewTextPart(c.TextContent.Text)
+		p := genkit.NewTextPart(c.TextContent.Text)
+		if len(c.TextContent.Annotations) > 0 {
+			p.Metadata = map[string]any{"annotations": c.TextContent.Annotations}
+		}
+		return p
 	case c.ImageContent != nil:
 		return media((*string)(c.ImageContent.MimeType), c.ImageContent.Data, c.ImageContent.URI)
 	case c.AudioContent != nil:

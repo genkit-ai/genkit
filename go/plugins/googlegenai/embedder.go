@@ -48,13 +48,12 @@ func embedBatchSize(backend genai.Backend, model string) int {
 // input, in input order.
 func newEmbedder(client *genai.Client, id string, embedOpts *genkit.EmbedderOptions) *genkit.Embedder {
 	backend := client.ClientConfig().Backend
-	provider := googleAIProvider
-	if backend == genai.BackendVertexAI {
-		provider = vertexAIProvider
-	}
 	batch := embedBatchSize(backend, id)
 
 	return genkit.NewEmbedder(action.NewName(provider, id), embedOpts, func(ctx context.Context, req *genkit.EmbedRequest, embedConfig genai.EmbedContentConfig) (*genkit.EmbedResponse, error) {
+		if err := checkEmbedderBackend(id, backend); err != nil {
+			return nil, err
+		}
 		content := make([]*genai.Content, 0, len(req.Input))
 		for _, doc := range req.Input {
 			parts, err := toGeminiParts(doc.Content)

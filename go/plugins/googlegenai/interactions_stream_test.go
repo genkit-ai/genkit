@@ -24,6 +24,7 @@ import (
 	"genkit.dev/genkit/v2"
 	"genkit.dev/genkit/v2/status"
 	"github.com/google/go-cmp/cmp"
+	gi "google.golang.org/genai/interactions/models/interactions"
 )
 
 // applyEvents feeds stream events to an accumulator and returns the parts
@@ -121,6 +122,28 @@ func TestStreamAccumulator(t *testing.T) {
 	}
 	if r.Usage.InputTokens != 22 || r.Usage.OutputTokens != 12 || r.Usage.TotalTokens != 34 {
 		t.Errorf("usage = %+v, want the hops summed", r.Usage)
+	}
+}
+
+func TestStreamAccumulatorPreservesTextAnnotations(t *testing.T) {
+	acc := newStreamAccumulator()
+	applyEvents(t, acc,
+		`{"event_type": "interaction.created", "interaction": {"id": "int_ann"}}`,
+		`{"event_type": "step.start", "index": 0, "step": {"type": "model_output"}}`,
+		`{"event_type": "step.delta", "index": 0, "delta": {"type": "text", "text": "Genkit is open source."}}`,
+		`{"event_type": "step.delta", "index": 0, "delta": {"type": "text_annotation_delta", "annotations": [{"type": "url_citation", "url": "https://genkit.dev", "title": "Genkit", "start_index": 0, "end_index": 6}]}}`,
+		`{"event_type": "interaction.completed", "interaction": {"id": "int_ann", "status": "completed"}}`)
+
+	r, _, err := acc.finish()
+	if err != nil {
+		t.Fatalf("finish() error = %v", err)
+	}
+	if len(r.Message.Content) != 1 {
+		t.Fatalf("len(content) = %d, want 1", len(r.Message.Content))
+	}
+	anns, ok := r.Message.Content[0].Metadata["annotations"].([]gi.Annotation)
+	if !ok || len(anns) != 1 || anns[0].URLCitation == nil || anns[0].URLCitation.URL == nil || *anns[0].URLCitation.URL != "https://genkit.dev" {
+		t.Errorf("annotations = %#v, want url_citation for https://genkit.dev", r.Message.Content[0].Metadata["annotations"])
 	}
 }
 

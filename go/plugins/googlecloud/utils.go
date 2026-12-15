@@ -134,7 +134,7 @@ func loggingDeniedHelpText(projectID string) string {
 // Utility functions for path parsing
 
 // extractOuterFeatureNameFromPath extracts the first feature name from a path
-// e.g. for /{myFlow,t:flow}/{myStep,t:flowStep}/{googleai/gemini-pro,t:action,s:model}
+// e.g. for /{myFlow,t:flow}/{myStep,t:flowStep}/{googlegenai/gemini-pro,t:action,s:model}
 // returns "myFlow"
 func extractOuterFeatureNameFromPath(path string) string {
 	if path == "" || path == "<unknown>" {

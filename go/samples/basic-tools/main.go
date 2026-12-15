@@ -121,7 +121,7 @@ const stageDuration = 250 * time.Millisecond
 
 // model is shared by every flow below, so switching models or thinking levels
 // for the whole sample is a one-line change.
-var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+var model = googlegenai.ModelRef("gemini-flash-latest", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMedium,
 	},
@@ -133,7 +133,7 @@ func main() {
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
 	g, err := genkit.Init(ctx,
-		genkit.WithPlugins(&googlegenai.GoogleAI{}),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{}),
 	)
 	if err != nil {
 		log.Fatal(err)

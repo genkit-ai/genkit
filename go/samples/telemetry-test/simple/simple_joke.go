@@ -37,7 +37,7 @@ func main() {
 
 	// Initialize Genkit with plugins
 	g, err := genkit.Init(ctx, genkit.WithPlugins(
-		&googlegenai.GoogleAI{},
+		&googlegenai.GoogleGenAI{},
 	))
 	if err != nil {
 		log.Fatal(err)
@@ -46,7 +46,7 @@ func main() {
 	// Define a simple joke flow
 	g.DefineFlow("jokeFlow", func(ctx context.Context, topic string) (string, error) {
 		// Generate a joke using Gemini
-		resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
+		resp, err := g.Generate(ctx, genkit.WithModelName("googlegenai/gemini-flash-latest"),
 			genkit.WithConfig(&genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](1.0),
 			}),

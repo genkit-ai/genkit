@@ -34,13 +34,15 @@ func TestVertexAILive(t *testing.T) {
 	if location == "" {
 		location = "global"
 	}
-	g := livetest.Init(t, &googlegenai.VertexAI{ProjectID: projectID, Location: location})
+	g := livetest.Init(t, &googlegenai.GoogleGenAI{
+		ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise, Project: projectID, Location: location},
+	})
 
 	const flash = "gemini-3.5-flash"
 	s := genaiSuite{
 		Suite: livetest.Suite{
-			Model: googlegenai.ModelRef("vertexai/"+flash, nil),
-			ReasoningModel: googlegenai.ModelRef("vertexai/"+flash, &genai.GenerateContentConfig{
+			Model: googlegenai.ModelRef(flash, nil),
+			ReasoningModel: googlegenai.ModelRef(flash, &genai.GenerateContentConfig{
 				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
 			}),
 			// Gemini thinks on every request but returns its thought
@@ -50,12 +52,12 @@ func TestVertexAILive(t *testing.T) {
 			ToolResponseMedia: true,
 		},
 		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
-			return googlegenai.ModelRef("vertexai/"+id, c)
+			return googlegenai.ModelRef(id, c)
 		},
 		flash:       flash,
 		speechModel: "gemini-2.5-flash-tts",
 		videoModel:  "veo-3.1-lite-generate-001",
-		videoRef:    func(id string) genkit.ModelRef { return googlegenai.VideoModelRef("vertexai/"+id, nil) },
+		videoRef:    func(id string) genkit.ModelRef { return googlegenai.VideoModelRef(id, nil) },
 	}
 	// Gemini image output is served only from the global location.
 	if location == "global" {
@@ -64,17 +66,17 @@ func TestVertexAILive(t *testing.T) {
 	runGenAI(t, g, s)
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   g.LookupEmbedder("vertexai/gemini-embedding-001"),
+		Embedder:   g.LookupEmbedder("googlegenai/gemini-embedding-001"),
 		Dimensions: 3072,
 		Normalized: true,
 	})
 
 	// sayHello generates on a fresh Genkit instance with plugin, which these
 	// checks configure differently from the one above.
-	sayHello := func(t *testing.T, plugin *googlegenai.VertexAI) {
+	sayHello := func(t *testing.T, plugin *googlegenai.GoogleGenAI) {
 		t.Helper()
 		gAlt := genkit.MustInit(t.Context(), genkit.WithPlugins(plugin))
-		resp, err := gAlt.Generate(t.Context(), genkit.WithModel(googlegenai.ModelRef("vertexai/"+flash, nil)),
+		resp, err := gAlt.Generate(t.Context(), genkit.WithModel(googlegenai.ModelRef(flash, nil)),
 			genkit.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -94,8 +96,10 @@ func TestVertexAILive(t *testing.T) {
 			name = "endpoints/" + name
 		}
 		// The plugin resolves a tuned endpoint from its name, in either form.
-		gTuned := genkit.MustInit(t.Context(), genkit.WithPlugins(&googlegenai.VertexAI{ProjectID: projectID, Location: location}))
-		resp, err := gTuned.Generate(t.Context(), genkit.WithModelName("vertexai/"+name),
+		gTuned := genkit.MustInit(t.Context(), genkit.WithPlugins(&googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise, Project: projectID, Location: location},
+		}))
+		resp, err := gTuned.Generate(t.Context(), genkit.WithModelName("googlegenai/"+name),
 			genkit.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -112,11 +116,20 @@ func TestVertexAILive(t *testing.T) {
 		if multiRegion == "" {
 			t.Skip("GENKIT_VERTEX_MULTIREGION_LOCATION is not set")
 		}
-		sayHello(t, &googlegenai.VertexAI{ProjectID: projectID, Location: multiRegion})
+		sayHello(t, &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise, Project: projectID, Location: multiRegion},
+		})
 	})
 
 	t.Run("plugin-level apiVersion override", func(t *testing.T) {
-		sayHello(t, &googlegenai.VertexAI{ProjectID: projectID, Location: location, APIVersion: "v1"})
+		sayHello(t, &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{
+				Backend:     genai.BackendEnterprise,
+				Project:     projectID,
+				Location:    location,
+				HTTPOptions: genai.HTTPOptions{APIVersion: "v1"},
+			},
+		})
 	})
 }
 
@@ -128,20 +141,22 @@ func TestVertexAIInteractionsLive(t *testing.T) {
 	if location == "" {
 		location = "global"
 	}
-	g := livetest.Init(t, &googlegenai.VertexAI{ProjectID: projectID, Location: location})
+	g := livetest.Init(t, &googlegenai.GoogleGenAI{
+		ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise, Project: projectID, Location: location},
+	})
 
 	const flash = "gemini-3.8-flash"
 	runGenAI(t, g, genaiSuite{
 		Suite: livetest.Suite{
-			Model: googlegenai.ModelRef("vertexai/"+flash, nil),
-			ReasoningModel: googlegenai.ModelRef("vertexai/"+flash, &genai.GenerateContentConfig{
+			Model: googlegenai.ModelRef(flash, nil),
+			ReasoningModel: googlegenai.ModelRef(flash, &genai.GenerateContentConfig{
 				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
 			}),
 			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
 			ToolResponseMedia: true,
 		},
 		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
-			return googlegenai.ModelRef("vertexai/"+id, c)
+			return googlegenai.ModelRef(id, c)
 		},
 		flash: flash,
 	})

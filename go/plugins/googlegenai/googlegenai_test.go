@@ -6,6 +6,7 @@ package googlegenai_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,39 +22,30 @@ import (
 	"cloud.google.com/go/auth"
 	"genkit.dev/genkit/plugins/googlegenai"
 	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/action"
+	"genkit.dev/genkit/v2/status"
 	"google.golang.org/genai"
 )
 
-// TestVertexAIInit_InvalidAPIVersion verifies that a bad APIVersion is
-// rejected before any credential detection or network access is attempted,
-// so the failure is immediate and clear rather than a confusing 404 at
-// request time.
-func TestVertexAIInit_InvalidAPIVersion(t *testing.T) {
-	msg := initErr(t, &googlegenai.VertexAI{
-		ProjectID:  "test-project",
-		Location:   "us-central1",
-		APIVersion: "v1beta", // invalid: valid values are "v1" and "v1beta1"
-	}).Error()
-	if !strings.Contains(msg, "v1beta") {
-		t.Errorf("error message %q does not mention the invalid value", msg)
+// clearEnv blanks every environment variable GoogleGenAI.Init or genai.NewClient
+// consults so each test runs from a known state regardless of ambient shell or
+// CI variables.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"GOOGLE_GENAI_USE_ENTERPRISE", "GOOGLE_GENAI_USE_VERTEXAI",
+		"GOOGLE_GENAI_API_VERSION",
+		"GOOGLE_CLOUD_PROJECT",
+		"GOOGLE_CLOUD_LOCATION", "GOOGLE_CLOUD_REGION",
+		"GOOGLE_API_KEY", "GEMINI_API_KEY",
+		"GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL",
+	} {
+		t.Setenv(name, "")
+		_ = os.Unsetenv(name)
 	}
 }
 
-// TestGoogleAIInit_InvalidAPIVersion verifies that a bad APIVersion is
-// rejected up front, mirroring the Vertex AI check. The invalid value is
-// Vertex AI's valid one, so the test also documents that the two backends
-// name their versions differently.
-func TestGoogleAIInit_InvalidAPIVersion(t *testing.T) {
-	msg := initErr(t, &googlegenai.GoogleAI{
-		APIKey:     "test-api-key",
-		APIVersion: "v1beta1", // invalid: valid values are "v1", "v1beta", and "v1alpha"
-	}).Error()
-	if !strings.Contains(msg, "v1beta1") {
-		t.Errorf("error message %q does not mention the invalid value", msg)
-	}
-}
-
-// initErr runs the Init of p and returns its error, failing the test if Init
+// initErr runs Init on p and returns its error, failing the test if Init
 // succeeds.
 func initErr(t *testing.T, p genkit.Plugin) error {
 	t.Helper()
@@ -64,91 +56,17 @@ func initErr(t *testing.T, p genkit.Plugin) error {
 	return err
 }
 
-func TestGoogleAIInit_HTTPOptions(t *testing.T) {
-	custom := &http.Client{}
-	ga := &googlegenai.GoogleAI{
-		APIKey:     "test-api-key",
-		APIVersion: "v1alpha",
-		BaseURL:    "https://gateway.example.com",
-		Headers:    http.Header{"X-Test-Header": {"yes"}},
-		HTTPClient: custom,
-	}
-	ga.Init(context.Background())
-
-	client, err := ga.Client()
-	if err != nil {
-		t.Fatalf("Client: %v", err)
-	}
-	cc := client.ClientConfig()
-	if cc.HTTPOptions.BaseURL != "https://gateway.example.com" {
-		t.Errorf("BaseURL = %q, want the configured gateway", cc.HTTPOptions.BaseURL)
-	}
-	if cc.HTTPOptions.APIVersion != "v1alpha" {
-		t.Errorf("APIVersion = %q, want %q", cc.HTTPOptions.APIVersion, "v1alpha")
-	}
-	if got := cc.HTTPOptions.Headers.Get("X-Test-Header"); got != "yes" {
-		t.Errorf("custom header = %q, want %q", got, "yes")
-	}
-	if got := cc.HTTPOptions.Headers.Get("x-goog-api-client"); !strings.Contains(got, "genkit-go") {
-		t.Errorf("attribution header = %q, want it to carry genkit-go", got)
-	}
-	if cc.HTTPClient != custom {
-		t.Error("HTTPClient was not used verbatim")
-	}
-}
-
-func TestGoogleAIInit_DefaultHTTPClient(t *testing.T) {
-	ga := &googlegenai.GoogleAI{
-		APIKey: "test-api-key",
-	}
-	ga.Init(context.Background())
-
-	client, err := ga.Client()
-	if err != nil {
-		t.Fatalf("Client: %v", err)
-	}
-	cc := client.ClientConfig()
-	if cc.HTTPClient != http.DefaultClient {
-		t.Errorf("HTTPClient = %v, want http.DefaultClient", cc.HTTPClient)
-	}
-}
-
-func TestGoogleAIInit_DefaultAPIVersion(t *testing.T) {
-	// The genai SDK defaults the Gemini API to v1, which does not serve
-	// context caching; the plugin keeps v1beta unless the SDK's variable
-	// says otherwise.
-	for _, tt := range []struct{ env, want string }{{"", "v1beta"}, {"v1", "v1"}} {
-		t.Setenv("GOOGLE_GENAI_API_VERSION", tt.env)
-		ga := &googlegenai.GoogleAI{APIKey: "test-api-key"}
-		ga.Init(context.Background())
-		client, err := ga.Client()
-		if err != nil {
-			t.Fatalf("Client: %v", err)
-		}
-		if got := client.ClientConfig().HTTPOptions.APIVersion; got != tt.want {
-			t.Errorf("GOOGLE_GENAI_API_VERSION=%q: APIVersion = %q, want %q", tt.env, got, tt.want)
-		}
-	}
-}
-
-// clearVertexEnv blanks every environment variable that Vertex AI
-// initialization consults, so a test starts from a known state regardless of
-// what the developer or CI has exported.
-func clearVertexEnv(t *testing.T) {
+func mustClient(t *testing.T, p *googlegenai.GoogleGenAI) *genai.Client {
 	t.Helper()
-	for _, name := range []string{
-		"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_CLOUD_REGION",
-		"VERTEX_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY", "GEMINI_API_KEY",
-		"GOOGLE_VERTEX_BASE_URL",
-	} {
-		t.Setenv(name, "")
+	c, err := p.Client()
+	if err != nil {
+		t.Fatalf("Client: %v", err)
 	}
+	return c
 }
 
 // fakeADC points Application Default Credentials at a fabricated
-// authorized-user credential file. Detection and quota-project lookup read
-// the file only, so the credential-based paths resolve identically on a
-// machine with no gcloud login.
+// authorized-user credential file.
 func fakeADC(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "adc.json")
@@ -160,238 +78,455 @@ func fakeADC(t *testing.T) {
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", path)
 }
 
-func TestVertexAIInit_ExpressMode(t *testing.T) {
-	// Express mode must work with no project, location, or credentials, in
-	// the environment or otherwise.
-	clearVertexEnv(t)
-
-	v := &googlegenai.VertexAI{APIKey: "express-key"}
-	v.Init(context.Background())
-
-	client, err := v.Client()
-	if err != nil {
-		t.Fatalf("Client: %v", err)
-	}
-	cc := client.ClientConfig()
-	if cc.Backend != genai.BackendVertexAI {
-		t.Errorf("Backend = %v, want BackendVertexAI", cc.Backend)
-	}
-	if cc.APIKey != "express-key" {
-		t.Errorf("APIKey = %q, want the express key", cc.APIKey)
-	}
-	if cc.HTTPClient != http.DefaultClient {
-		t.Errorf("HTTPClient = %v, want http.DefaultClient", cc.HTTPClient)
-	}
-}
-
-// TestVertexAIInit_CustomEndpointOnly covers the gateway setup the SDK
-// accepts as sufficient on its own: a base URL with no project, location,
-// key, or credentials.
-func TestVertexAIInit_CustomEndpointOnly(t *testing.T) {
-	clearVertexEnv(t)
-
-	v := &googlegenai.VertexAI{BaseURL: "https://my-gateway.example.com"}
-	v.Init(context.Background())
-
-	client, err := v.Client()
-	if err != nil {
-		t.Fatalf("Client: %v", err)
-	}
-	cc := client.ClientConfig()
-	if cc.HTTPOptions.BaseURL != "https://my-gateway.example.com" {
-		t.Errorf("BaseURL = %q, want the configured gateway", cc.HTTPOptions.BaseURL)
-	}
-	if cc.Project != "" || cc.APIKey != "" {
-		t.Errorf("Project = %q, APIKey = %q, want both empty in custom-endpoint mode", cc.Project, cc.APIKey)
-	}
-}
-
-// TestVertexAIInit_CustomEndpointFromEnv covers the same mode selected by
-// GOOGLE_VERTEX_BASE_URL, which the SDK reads on its own: the plugin must
-// recognize it as sufficient configuration rather than demand a project.
-func TestVertexAIInit_CustomEndpointFromEnv(t *testing.T) {
-	clearVertexEnv(t)
-	t.Setenv("GOOGLE_VERTEX_BASE_URL", "https://my-gateway.example.com")
-
-	v := &googlegenai.VertexAI{}
-	v.Init(context.Background())
-
-	client, err := v.Client()
-	if err != nil {
-		t.Fatalf("Client: %v", err)
-	}
-	cc := client.ClientConfig()
-	if cc.HTTPOptions.BaseURL != "https://my-gateway.example.com" {
-		t.Errorf("BaseURL = %q, want the env gateway resolved by the SDK", cc.HTTPOptions.BaseURL)
-	}
-	if cc.Project != "" || cc.APIKey != "" {
-		t.Errorf("Project = %q, APIKey = %q, want both empty in custom-endpoint mode", cc.Project, cc.APIKey)
-	}
-}
-
-func TestVertexAIInit_ExpressModeConflicts(t *testing.T) {
-	msg := initErr(t, &googlegenai.VertexAI{APIKey: "k", ProjectID: "p"})
-	if !strings.Contains(fmt.Sprint(msg), "mutually exclusive") {
-		t.Errorf("error = %v, want a mutual-exclusion explanation", msg)
-	}
-}
-
-// TestVertexAIInit_ExpressModeFromEnv covers the case with no project
-// anywhere, but an Express Mode key in the environment.
-func TestVertexAIInit_ExpressModeFromEnv(t *testing.T) {
-	for _, name := range []string{"VERTEX_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY"} {
-		t.Run(name, func(t *testing.T) {
-			clearVertexEnv(t)
-			t.Setenv(name, "env-express-key")
-
-			v := &googlegenai.VertexAI{}
-			v.Init(context.Background())
-
-			client, err := v.Client()
-			if err != nil {
-				t.Fatalf("Client: %v", err)
-			}
-			cc := client.ClientConfig()
-			if cc.APIKey != "env-express-key" {
-				t.Errorf("APIKey = %q, want the key from %s", cc.APIKey, name)
-			}
-			if cc.Project != "" {
-				t.Errorf("Project = %q, want empty in Express Mode", cc.Project)
-			}
-		})
-	}
-}
-
-func TestVertexAIInit_ExpressModeEnvPrecedence(t *testing.T) {
-	clearVertexEnv(t)
-	t.Setenv("VERTEX_API_KEY", "vertex-key")
-	t.Setenv("GOOGLE_API_KEY", "google-key")
-	t.Setenv("GOOGLE_GENAI_API_KEY", "genai-key")
-
-	v := &googlegenai.VertexAI{}
-	v.Init(context.Background())
-
-	client, err := v.Client()
-	if err != nil {
-		t.Fatalf("Client: %v", err)
-	}
-	if got := client.ClientConfig().APIKey; got != "vertex-key" {
-		t.Errorf("APIKey = %q, want VERTEX_API_KEY to win", got)
-	}
-}
-
-// TestVertexAIInit_GeminiAPIKeyIgnored guards the footgun of a process that
-// also uses the Google AI plugin: GEMINI_API_KEY names a Gemini Developer API
-// key, which Vertex AI does not accept, so it must not silently select
-// Express Mode.
-func TestVertexAIInit_GeminiAPIKeyIgnored(t *testing.T) {
-	clearVertexEnv(t)
-	t.Setenv("GEMINI_API_KEY", "developer-api-key")
-
-	msg := initErr(t, &googlegenai.VertexAI{})
-	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("error = %v, want it to ask for a project", msg)
-	}
-}
-
-// TestVertexAIInit_EnvProjectBeatsEnvAPIKey is the regression guard for
-// existing deployments: an ambient API key must not take a
-// project-configured deployment into Express Mode.
-func TestVertexAIInit_EnvProjectBeatsEnvAPIKey(t *testing.T) {
-	clearVertexEnv(t)
-	fakeADC(t)
-	t.Setenv("GOOGLE_CLOUD_PROJECT", "env-project")
-	t.Setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
-	t.Setenv("GOOGLE_API_KEY", "ambient-key")
-
-	v := &googlegenai.VertexAI{}
-	v.Init(context.Background())
-
-	client, err := v.Client()
-	if err != nil {
-		t.Fatalf("Client: %v", err)
-	}
-	cc := client.ClientConfig()
-	if cc.APIKey != "" {
-		t.Errorf("APIKey = %q, want the ambient key ignored", cc.APIKey)
-	}
-	if cc.Project != "env-project" {
-		t.Errorf("Project = %q, want env-project", cc.Project)
-	}
-}
-
-// TestVertexAIInit_EnvLocationSuppressesEnvAPIKey mirrors the genai SDK: a
-// location in the environment is enough to mean "not Express Mode", so the
-// caller gets the actionable missing-project message instead of an
-// authentication failure at request time.
-func TestVertexAIInit_EnvLocationSuppressesEnvAPIKey(t *testing.T) {
-	clearVertexEnv(t)
-	t.Setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
-	t.Setenv("GOOGLE_API_KEY", "ambient-key")
-
-	msg := initErr(t, &googlegenai.VertexAI{})
-	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("error = %v, want it to ask for a project", msg)
-	}
-}
-
-func TestVertexAIInit_ExplicitConfigBeatsEnvAPIKey(t *testing.T) {
-	clearVertexEnv(t)
-	fakeADC(t)
-	t.Setenv("GOOGLE_API_KEY", "ambient-key")
-
-	v := &googlegenai.VertexAI{ProjectID: "explicit-project", Location: "us-central1"}
-	v.Init(context.Background())
-
-	client, err := v.Client()
-	if err != nil {
-		t.Fatalf("Client: %v", err)
-	}
-	cc := client.ClientConfig()
-	if cc.APIKey != "" {
-		t.Errorf("APIKey = %q, want the ambient key ignored", cc.APIKey)
-	}
-	if cc.Project != "explicit-project" {
-		t.Errorf("Project = %q, want explicit-project", cc.Project)
-	}
-}
-
-// TestVertexAIInit_CredentialsBeatEnvAPIKey verifies that supplying
-// credentials opts out of Express Mode entirely, even with a key in the
-// environment and nothing else configured.
-func TestVertexAIInit_CredentialsBeatEnvAPIKey(t *testing.T) {
-	clearVertexEnv(t)
-	t.Setenv("GOOGLE_API_KEY", "ambient-key")
-
-	creds := auth.NewCredentials(&auth.CredentialsOptions{
+func testCredentials() *auth.Credentials {
+	return auth.NewCredentials(&auth.CredentialsOptions{
 		TokenProvider: auth.NewCachedTokenProvider(tokenProviderFunc(func(ctx context.Context) (*auth.Token, error) {
 			return &auth.Token{Value: "token", Expiry: time.Now().Add(time.Hour)}, nil
 		}), nil),
 	})
-
-	msg := initErr(t, &googlegenai.VertexAI{Credentials: creds})
-	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("error = %v, want it to ask for a project rather than using the ambient key", msg)
-	}
 }
 
 type tokenProviderFunc func(context.Context) (*auth.Token, error)
 
 func (f tokenProviderFunc) Token(ctx context.Context) (*auth.Token, error) { return f(ctx) }
 
-func TestClient_RequiresInit(t *testing.T) {
-	if _, err := (&googlegenai.GoogleAI{}).Client(); err == nil {
-		t.Error("GoogleAI.Client before Init = nil error, want error")
-	}
-	if _, err := (&googlegenai.VertexAI{}).Client(); err == nil {
-		t.Error("VertexAI.Client before Init = nil error, want error")
+func TestGoogleGenAI_Name(t *testing.T) {
+	if got := (&googlegenai.GoogleGenAI{}).Name(); got != "googlegenai" {
+		t.Errorf("Name() = %q, want %q", got, "googlegenai")
 	}
 }
 
-// TestGoogleAI_ConcurrentGenerate sends parallel Generate requests through
-// shared GoogleAI plugin instances to verify thread safety and response
+func TestGoogleGenAIInit_BackendSelection(t *testing.T) {
+	t.Run("default selects Developer API", func(t *testing.T) {
+		clearEnv(t)
+		p := &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: "dev-key"}}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if got := mustClient(t, p).ClientConfig().Backend; got != genai.BackendGeminiAPI {
+			t.Errorf("Backend = %v, want BackendGeminiAPI", got)
+		}
+	})
+
+	t.Run("BackendEnterprise selects Vertex AI", func(t *testing.T) {
+		clearEnv(t)
+		p := &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise, APIKey: "express-key"},
+		}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if got := mustClient(t, p).ClientConfig().Backend; got != genai.BackendVertexAI {
+			t.Errorf("Backend = %v, want BackendVertexAI", got)
+		}
+	})
+
+	t.Run("BackendVertexAI selects Vertex AI", func(t *testing.T) {
+		clearEnv(t)
+		p := &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{Backend: genai.BackendVertexAI, APIKey: "express-key"},
+		}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if got := mustClient(t, p).ClientConfig().Backend; got != genai.BackendVertexAI {
+			t.Errorf("Backend = %v, want BackendVertexAI", got)
+		}
+	})
+
+	t.Run("GOOGLE_GENAI_USE_ENTERPRISE selects Vertex AI", func(t *testing.T) {
+		for _, val := range []string{"true", "TRUE", "1"} {
+			t.Run(val, func(t *testing.T) {
+				clearEnv(t)
+				t.Setenv("GOOGLE_GENAI_USE_ENTERPRISE", val)
+				p := &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: "express-key"}}
+				if _, err := p.Init(context.Background()); err != nil {
+					t.Fatalf("Init: %v", err)
+				}
+				if got := mustClient(t, p).ClientConfig().Backend; got != genai.BackendVertexAI {
+					t.Errorf("Backend = %v, want BackendVertexAI", got)
+				}
+			})
+		}
+	})
+
+	t.Run("GOOGLE_GENAI_USE_VERTEXAI selects Vertex AI via SDK", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+		p := &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: "express-key"}}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if got := mustClient(t, p).ClientConfig().Backend; got != genai.BackendVertexAI {
+			t.Errorf("Backend = %v, want BackendVertexAI", got)
+		}
+	})
+
+	t.Run("GOOGLE_GENAI_USE_ENTERPRISE overrides GOOGLE_GENAI_USE_VERTEXAI", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+		t.Setenv("GOOGLE_GENAI_USE_ENTERPRISE", "false")
+		p := &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: "dev-key"}}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if got := mustClient(t, p).ClientConfig().Backend; got != genai.BackendGeminiAPI {
+			t.Errorf("Backend = %v, want BackendGeminiAPI", got)
+		}
+	})
+}
+
+func TestGoogleGenAIInit_ValidationGuards(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		envKey string
+		apiKey string
+	}{
+		{"no API key", "", ""},
+		{"env API key", "dev-key", ""},
+		{"explicit API key", "", "dev-key"},
+	} {
+		t.Run("Developer rejects Credentials with "+tc.name, func(t *testing.T) {
+			clearEnv(t)
+			if tc.envKey != "" {
+				t.Setenv("GEMINI_API_KEY", tc.envKey)
+			}
+			err := initErr(t, &googlegenai.GoogleGenAI{
+				ClientConfig: &genai.ClientConfig{APIKey: tc.apiKey, Credentials: testCredentials()},
+			})
+			if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "Credentials") {
+				t.Errorf("error = %v, want INVALID_ARGUMENT mentioning Credentials", err)
+			}
+		})
+	}
+
+	t.Run("HTTPClient and Credentials are mutually exclusive", func(t *testing.T) {
+		clearEnv(t)
+		err := initErr(t, &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{
+				Backend:     genai.BackendEnterprise,
+				Project:     "my-project",
+				Credentials: testCredentials(),
+				HTTPClient:  &http.Client{},
+			},
+		})
+		if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "mutually exclusive") {
+			t.Errorf("error = %v, want INVALID_ARGUMENT mentioning mutually exclusive", err)
+		}
+	})
+
+	t.Run("Enterprise rejects ambient GEMINI_API_KEY at Init", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("GEMINI_API_KEY", "developer-api-key")
+		err := initErr(t, &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise},
+		})
+		if !errors.Is(err, status.ErrFailedPrecondition) || !strings.Contains(err.Error(), "GEMINI_API_KEY") {
+			t.Errorf("error = %v, want FAILED_PRECONDITION mentioning GEMINI_API_KEY", err)
+		}
+	})
+
+	t.Run("Enterprise custom BaseURL succeeds when GEMINI_API_KEY is set", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			baseURL string
+			envURL  string
+		}{
+			{"explicit BaseURL", "https://gateway.example.com", ""},
+			{"GOOGLE_VERTEX_BASE_URL", "", "https://gateway.example.com"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				clearEnv(t)
+				t.Setenv("GEMINI_API_KEY", "developer-api-key")
+				if tc.envURL != "" {
+					t.Setenv("GOOGLE_VERTEX_BASE_URL", tc.envURL)
+				}
+				p := &googlegenai.GoogleGenAI{
+					ClientConfig: &genai.ClientConfig{
+						Backend:     genai.BackendEnterprise,
+						HTTPOptions: genai.HTTPOptions{BaseURL: tc.baseURL},
+					},
+				}
+				if _, err := p.Init(context.Background()); err != nil {
+					t.Fatalf("Init: %v", err)
+				}
+				if got := mustClient(t, p).ClientConfig().HTTPOptions.BaseURL; got != "https://gateway.example.com" {
+					t.Errorf("BaseURL = %q, want https://gateway.example.com", got)
+				}
+			})
+		}
+	})
+
+	t.Run("Enterprise allows GOOGLE_API_KEY Express Mode when GEMINI_API_KEY also set", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("GOOGLE_API_KEY", "vertex-express-key")
+		t.Setenv("GEMINI_API_KEY", "developer-api-key")
+		p := &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise},
+		}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if got := mustClient(t, p).ClientConfig().APIKey; got != "vertex-express-key" {
+			t.Errorf("APIKey = %q, want vertex-express-key", got)
+		}
+	})
+
+	t.Run("Enterprise allows GOOGLE_CLOUD_PROJECT when GEMINI_API_KEY also set", func(t *testing.T) {
+		clearEnv(t)
+		fakeADC(t)
+		t.Setenv("GOOGLE_CLOUD_PROJECT", "env-project")
+		t.Setenv("GEMINI_API_KEY", "developer-api-key")
+		p := &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise},
+		}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		cc := mustClient(t, p).ClientConfig()
+		if cc.Project != "env-project" || cc.Location != "global" || cc.APIKey != "" {
+			t.Errorf("Project=%q Location=%q APIKey=%q, want env-project / global / empty", cc.Project, cc.Location, cc.APIKey)
+		}
+	})
+}
+
+func TestGoogleGenAIInit_ClientConfigPassThroughAndNoMutation(t *testing.T) {
+	clearEnv(t)
+	custom := &http.Client{}
+	timeout := 15 * time.Second
+	callerHeaders := http.Header{"X-Test-Header": {"yes"}}
+	callerCfg := &genai.ClientConfig{
+		APIKey:     "test-api-key",
+		HTTPClient: custom,
+		HTTPOptions: genai.HTTPOptions{
+			BaseURL:    "https://gateway.example.com",
+			APIVersion: "v1alpha",
+			Headers:    callerHeaders,
+			Timeout:    &timeout,
+		},
+	}
+
+	p := &googlegenai.GoogleGenAI{ClientConfig: callerCfg}
+	if _, err := p.Init(context.Background()); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+
+	cc := mustClient(t, p).ClientConfig()
+	if cc.HTTPOptions.BaseURL != "https://gateway.example.com" {
+		t.Errorf("BaseURL = %q, want the configured gateway", cc.HTTPOptions.BaseURL)
+	}
+	if cc.HTTPOptions.APIVersion != "v1alpha" {
+		t.Errorf("APIVersion = %q, want v1alpha", cc.HTTPOptions.APIVersion)
+	}
+	if cc.HTTPOptions.Timeout == nil || *cc.HTTPOptions.Timeout != timeout {
+		t.Errorf("Timeout = %v, want %v", cc.HTTPOptions.Timeout, timeout)
+	}
+	if got := cc.HTTPOptions.Headers.Get("X-Test-Header"); got != "yes" {
+		t.Errorf("custom header = %q, want yes", got)
+	}
+	if got := cc.HTTPOptions.Headers.Get("x-goog-api-client"); !strings.Contains(got, "genkit-go") {
+		t.Errorf("attribution header = %q, want it to carry genkit-go", got)
+	}
+	if cc.HTTPClient != custom {
+		t.Error("HTTPClient was not used verbatim")
+	}
+	if callerCfg.Backend != genai.BackendUnspecified {
+		t.Errorf("caller ClientConfig.Backend mutated to %v", callerCfg.Backend)
+	}
+	if callerHeaders.Get("x-goog-api-client") != "" {
+		t.Error("caller Headers map was mutated")
+	}
+}
+
+func TestGoogleGenAIInit_SDKDefaults(t *testing.T) {
+	t.Run("Developer API defaults to v1 and respects GOOGLE_GENAI_API_VERSION", func(t *testing.T) {
+		for _, tt := range []struct{ env, want string }{{"", "v1"}, {"v1beta", "v1beta"}, {"beta", "v1beta"}} {
+			clearEnv(t)
+			t.Setenv("GOOGLE_GENAI_API_VERSION", tt.env)
+			p := &googlegenai.GoogleGenAI{ClientConfig: &genai.ClientConfig{APIKey: "test-api-key"}}
+			if _, err := p.Init(context.Background()); err != nil {
+				t.Fatalf("Init: %v", err)
+			}
+			if got := mustClient(t, p).ClientConfig().HTTPOptions.APIVersion; got != tt.want {
+				t.Errorf("GOOGLE_GENAI_API_VERSION=%q: APIVersion = %q, want %q", tt.env, got, tt.want)
+			}
+		}
+	})
+
+	t.Run("Enterprise defaults Location to global and APIVersion to v1beta1", func(t *testing.T) {
+		clearEnv(t)
+		fakeADC(t)
+		t.Setenv("GOOGLE_CLOUD_PROJECT", "env-project")
+		p := &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{Backend: genai.BackendEnterprise},
+		}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		cc := mustClient(t, p).ClientConfig()
+		if cc.Location != "global" {
+			t.Errorf("Location = %q, want global", cc.Location)
+		}
+		if cc.HTTPOptions.APIVersion != "v1beta1" {
+			t.Errorf("APIVersion = %q, want v1beta1", cc.HTTPOptions.APIVersion)
+		}
+	})
+
+	t.Run("Enterprise custom BaseURL works without project or key", func(t *testing.T) {
+		clearEnv(t)
+		p := &googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{
+				Backend:     genai.BackendEnterprise,
+				HTTPOptions: genai.HTTPOptions{BaseURL: "https://my-gateway.example.com"},
+			},
+		}
+		if _, err := p.Init(context.Background()); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		cc := mustClient(t, p).ClientConfig()
+		if cc.HTTPOptions.BaseURL != "https://my-gateway.example.com" || cc.Project != "" || cc.APIKey != "" {
+			t.Errorf("BaseURL=%q Project=%q APIKey=%q", cc.HTTPOptions.BaseURL, cc.Project, cc.APIKey)
+		}
+	})
+}
+
+func TestClient_RequiresInit(t *testing.T) {
+	p := &googlegenai.GoogleGenAI{}
+	if _, err := p.Client(); err == nil {
+		t.Error("GoogleGenAI.Client before Init = nil error, want error")
+	}
+	if _, err := p.ListActions(context.Background()); !errors.Is(err, status.ErrFailedPrecondition) {
+		t.Errorf("GoogleGenAI.ListActions before Init = %v, want FAILED_PRECONDITION", err)
+	}
+	if got := p.ResolveAction(action.TypeModel, "gemini-flash-latest"); got != nil {
+		t.Errorf("GoogleGenAI.ResolveAction before Init = %v, want nil", got)
+	}
+}
+
+func TestRefs_AcceptBareOrPrefixed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		got, want string
+	}{
+		{googlegenai.ModelRef("gemini-flash-latest", nil).Name(), "googlegenai/gemini-flash-latest"},
+		{googlegenai.ModelRef("googlegenai/gemini-flash-latest", nil).Name(), "googlegenai/gemini-flash-latest"},
+		{googlegenai.ModelRef("endpoints/123", nil).Name(), "googlegenai/endpoints/123"},
+		{googlegenai.ModelRef("googlegenai/endpoints/123", nil).Name(), "googlegenai/endpoints/123"},
+		{googlegenai.ImageModelRef("imagen-4.0-generate-001", nil).Name(), "googlegenai/imagen-4.0-generate-001"},
+		{googlegenai.ImageModelRef("googlegenai/imagen-4.0-generate-001", nil).Name(), "googlegenai/imagen-4.0-generate-001"},
+		{googlegenai.VideoModelRef("veo-3.1-generate-001", nil).Name(), "googlegenai/veo-3.1-generate-001"},
+		{googlegenai.VideoModelRef("googlegenai/veo-3.1-generate-001", nil).Name(), "googlegenai/veo-3.1-generate-001"},
+		{googlegenai.EmbedderRef("gemini-embedding-001", nil).Name(), "googlegenai/gemini-embedding-001"},
+		{googlegenai.EmbedderRef("googlegenai/gemini-embedding-001", nil).Name(), "googlegenai/gemini-embedding-001"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("ref name = %q, want %q", tc.got, tc.want)
+		}
+	}
+}
+
+func TestGoogleGenAI_BackendOnlyModelsAndEmbedders(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Error(w, "unexpected network call", http.StatusTeapot)
+	}))
+	t.Cleanup(srv.Close)
+
+	clearEnv(t)
+	gDev := genkit.MustInit(t.Context(), genkit.WithPlugins(&googlegenai.GoogleGenAI{
+		ClientConfig: &genai.ClientConfig{
+			APIKey:      "dev-key",
+			HTTPClient:  srv.Client(),
+			HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL},
+		},
+	}))
+	t.Cleanup(func() { _ = gDev.Close() })
+
+	gEnt := genkit.MustInit(t.Context(), genkit.WithPlugins(&googlegenai.GoogleGenAI{
+		ClientConfig: &genai.ClientConfig{
+			Backend:     genai.BackendEnterprise,
+			APIKey:      "express-key",
+			HTTPClient:  srv.Client(),
+			HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL},
+		},
+	}))
+	t.Cleanup(func() { _ = gEnt.Close() })
+
+	for _, id := range []string{
+		"imagen-4.0-generate-001",
+		"models/imagen-4.0-generate-001",
+		"endpoints/123456",
+		"projects/p/locations/us-central1/endpoints/123456",
+		"lyria-002",
+	} {
+		t.Run("developer rejects model "+id, func(t *testing.T) {
+			_, err := gDev.Generate(t.Context(), genkit.WithModelName("googlegenai/"+id), genkit.WithPrompt("hi"))
+			if !errors.Is(err, status.ErrNotFound) || !strings.Contains(err.Error(), "BackendEnterprise") {
+				t.Errorf("error = %v, want NOT_FOUND naming BackendEnterprise", err)
+			}
+		})
+	}
+
+	for _, id := range []string{"veo-3.1-generate-001", "models/veo-3.1-generate-001"} {
+		t.Run("developer rejects veo background model "+id, func(t *testing.T) {
+			_, err := gDev.Generate(t.Context(),
+				genkit.WithModelName("googlegenai/"+id),
+				genkit.WithBackground(),
+				genkit.WithPrompt("a cat"),
+			)
+			if !errors.Is(err, status.ErrNotFound) || !strings.Contains(err.Error(), "BackendEnterprise") {
+				t.Errorf("error = %v, want NOT_FOUND naming BackendEnterprise", err)
+			}
+		})
+	}
+
+	t.Run("resource-qualified Imagen and Veo resolve to their own model types", func(t *testing.T) {
+		if got := gEnt.LookupModel("googlegenai/models/veo-3.1-generate-001"); got != nil {
+			t.Errorf("LookupModel(models/veo-3.1-generate-001) = %v, want nil", got)
+		}
+		if got := gEnt.LookupBackgroundModel("googlegenai/models/veo-3.1-generate-001"); got == nil {
+			t.Error("LookupBackgroundModel(models/veo-3.1-generate-001) = nil, want background model")
+		}
+		imagen := gEnt.LookupModel("googlegenai/models/imagen-4.0-generate-001")
+		if imagen == nil {
+			t.Fatal("LookupModel(models/imagen-4.0-generate-001) = nil")
+		}
+		modelMeta, _ := imagen.Desc().Metadata["model"].(map[string]any)
+		cfgSchema, _ := modelMeta["customOptions"].(map[string]any)
+		props, _ := cfgSchema["properties"].(map[string]any)
+		if _, ok := props["numberOfImages"]; !ok {
+			t.Errorf("models/imagen-4.0-generate-001 schema missing numberOfImages (got %v), want GenerateImagesConfig", props)
+		}
+	})
+
+	for _, id := range []string{"text-embedding-005", "multimodalembedding"} {
+		t.Run("developer rejects embedder "+id, func(t *testing.T) {
+			_, err := gDev.Embed(t.Context(), genkit.WithEmbedderName("googlegenai/"+id), genkit.WithTextDocs("hi"))
+			if !errors.Is(err, status.ErrNotFound) || !strings.Contains(err.Error(), "BackendEnterprise") {
+				t.Errorf("error = %v, want NOT_FOUND naming BackendEnterprise", err)
+			}
+		})
+	}
+
+	for _, id := range []string{"gemma-3-27b-it", "models/gemma-3-27b-it", "gemini-3.5-transcribe", "antigravity-1"} {
+		t.Run("enterprise rejects model "+id, func(t *testing.T) {
+			_, err := gEnt.Generate(t.Context(), genkit.WithModelName("googlegenai/"+id), genkit.WithPrompt("hi"))
+			if !errors.Is(err, status.ErrNotFound) || !strings.Contains(err.Error(), "BackendGeminiAPI") {
+				t.Errorf("error = %v, want NOT_FOUND naming BackendGeminiAPI", err)
+			}
+		})
+	}
+
+	if got := hits.Load(); got != 0 {
+		t.Errorf("server received %d unexpected requests, want 0", got)
+	}
+}
+
+// TestGoogleGenAI_ConcurrentGenerate sends parallel Generate requests through
+// shared GoogleGenAI plugin instances to verify thread safety and response
 // isolation across both the Interactions and generateContent wire paths.
-func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
+func TestGoogleGenAI_ConcurrentGenerate(t *testing.T) {
 	t.Parallel()
 	var interactionsHits, genContentHits atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -405,7 +540,6 @@ func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		// Extract the prompt text from either Interactions input or generateContent contents.
 		var prompt string
 		if input, ok := body["input"].([]any); ok && len(input) > 0 {
 			if turn, ok := input[0].(map[string]any); ok {
@@ -456,19 +590,23 @@ func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	gInteractions := genkit.MustInit(t.Context(),
-		genkit.WithPlugins(&googlegenai.GoogleAI{
-			APIKey:     "test-key",
-			BaseURL:    srv.URL,
-			HTTPClient: srv.Client(),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{
+				APIKey:      "test-key",
+				HTTPClient:  srv.Client(),
+				HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL},
+			},
 		}),
 	)
 	t.Cleanup(func() { _ = gInteractions.Close() })
 
 	gGenContent := genkit.MustInit(t.Context(),
-		genkit.WithPlugins(&googlegenai.GoogleAI{
-			APIKey:             "test-key",
-			BaseURL:            srv.URL,
-			HTTPClient:         srv.Client(),
+		genkit.WithPlugins(&googlegenai.GoogleGenAI{
+			ClientConfig: &genai.ClientConfig{
+				APIKey:      "test-key",
+				HTTPClient:  srv.Client(),
+				HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL},
+			},
 			UseGenerateContent: true,
 		}),
 	)
@@ -488,7 +626,7 @@ func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 				g = gGenContent
 			}
 			tag := fmt.Sprintf("g-%d", id)
-			resp, err := g.Generate(t.Context(), genkit.WithModelName("googleai/gemini-flash-latest"),
+			resp, err := g.Generate(t.Context(), genkit.WithModelName("googlegenai/gemini-flash-latest"),
 				genkit.WithPrompt(tag),
 			)
 			if err != nil {

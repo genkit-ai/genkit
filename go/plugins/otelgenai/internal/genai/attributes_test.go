@@ -66,6 +66,7 @@ func TestSplitModelName(t *testing.T) {
 func TestDeriveProviderName(t *testing.T) {
 	tests := map[string]string{
 		"":             "",
+		"googlegenai":  "gcp.gemini",
 		"googleai":     "gcp.gemini",
 		"google-genai": "gcp.gemini",
 		"vertexai":     "gcp.vertex_ai",

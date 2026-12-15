@@ -66,7 +66,7 @@ type TopicRequest struct {
 
 // model is the working model this sample falls back to. The primary model in
 // the flow below is deliberately non-existent, so this is the one that answers.
-var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+var model = googlegenai.ModelRef("gemini-flash-latest", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMedium,
 	},
@@ -77,7 +77,7 @@ func main() {
 
 	// Registering the Middleware plugin exposes the built-in middleware
 	// (Retry, Fallback, Filesystem, Skills, ...) to the Dev UI.
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}, &middleware.Middleware{}))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func main() {
 	// so nothing arrives until Fallback has done its work.
 	g.DefineStreamingFlow("resilientFlow",
 		func(ctx context.Context, input TopicRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
-			text, err := g.GenerateText(ctx, genkit.WithModelName("googleai/gemini-does-not-exist"),
+			text, err := g.GenerateText(ctx, genkit.WithModelName("googlegenai/gemini-does-not-exist"),
 				genkit.WithPrompt("Explain %s in one concise paragraph.", input.Topic),
 				genkit.WithUse(
 					&middleware.Retry{MaxRetries: 1},

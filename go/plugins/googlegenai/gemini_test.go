@@ -329,7 +329,7 @@ func TestConvertRequest(t *testing.T) {
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googlegenai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -356,7 +356,7 @@ func TestConvertRequest(t *testing.T) {
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googlegenai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -381,7 +381,7 @@ func TestConvertRequest(t *testing.T) {
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googlegenai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -408,7 +408,7 @@ func TestConvertRequest(t *testing.T) {
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googlegenai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -448,7 +448,7 @@ func TestConvertRequest(t *testing.T) {
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview")
+		gcc, err := toGeminiRequestFromRaw(req, "googlegenai/gemini-3.1-flash-tts-preview")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -467,7 +467,7 @@ func TestConvertRequest(t *testing.T) {
 			},
 		}
 
-		gcc, err := toGeminiRequestFromRaw(req, "googleai/gemini-2.5-flash")
+		gcc, err := toGeminiRequestFromRaw(req, "googlegenai/gemini-2.5-flash")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1605,7 +1605,7 @@ func TestCallerConfigNotMutated(t *testing.T) {
 			Config:   caller,
 			Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hi"))},
 		}
-		if _, err := toGeminiRequestFromRaw(req, "googleai/gemini-3.1-flash-tts-preview"); err != nil {
+		if _, err := toGeminiRequestFromRaw(req, "googlegenai/gemini-3.1-flash-tts-preview"); err != nil {
 			t.Fatal(err)
 		}
 		if caller.SpeechConfig.VoiceConfig != nil {
@@ -1757,6 +1757,90 @@ func TestTranslateResponseNoCandidates(t *testing.T) {
 	}
 }
 
+func TestTranslateCandidateMetadata(t *testing.T) {
+	t.Run("promotes grounding, urlContext, citations, and safetyRatings", func(t *testing.T) {
+		grounding := &genai.GroundingMetadata{
+			WebSearchQueries: []string{"weather in Toronto"},
+			GroundingChunks: []*genai.GroundingChunk{{
+				Web: &genai.GroundingChunkWeb{URI: "https://example.com", Title: "example.com"},
+			}},
+		}
+		urlContext := &genai.URLContextMetadata{
+			URLMetadata: []*genai.URLMetadata{{
+				RetrievedURL:       "https://example.com",
+				URLRetrievalStatus: genai.URLRetrievalStatusSuccess,
+			}},
+		}
+		citations := []*genai.Citation{{
+			StartIndex: 0,
+			EndIndex:   10,
+			URI:        "https://example.com/source",
+		}}
+		ratings := []*genai.SafetyRating{{
+			Category:    genai.HarmCategoryHarassment,
+			Probability: genai.HarmProbabilityNegligible,
+		}}
+
+		r, err := translateCandidate(&genai.Candidate{
+			Content:            &genai.Content{Role: "model", Parts: []*genai.Part{{Text: "hello"}}},
+			FinishReason:       genai.FinishReasonStop,
+			GroundingMetadata:  grounding,
+			URLContextMetadata: urlContext,
+			CitationMetadata:   &genai.CitationMetadata{Citations: citations},
+			SafetyRatings:      ratings,
+		})
+		if err != nil {
+			t.Fatalf("translateCandidate: %v", err)
+		}
+		if r.Message.Metadata["grounding"] != grounding {
+			t.Errorf("metadata[grounding] = %#v, want %#v", r.Message.Metadata["grounding"], grounding)
+		}
+		if r.Message.Metadata["urlContext"] != urlContext {
+			t.Errorf("metadata[urlContext] = %#v, want %#v", r.Message.Metadata["urlContext"], urlContext)
+		}
+		if got, ok := r.Message.Metadata["citations"].([]*genai.Citation); !ok || len(got) != 1 || got[0].URI != "https://example.com/source" {
+			t.Errorf("metadata[citations] = %#v, want %#v", r.Message.Metadata["citations"], citations)
+		}
+		if got, ok := r.Message.Metadata["safetyRatings"].([]*genai.SafetyRating); !ok || len(got) != 1 || got[0].Category != genai.HarmCategoryHarassment {
+			t.Errorf("metadata[safetyRatings] = %#v, want %#v", r.Message.Metadata["safetyRatings"], ratings)
+		}
+	})
+
+	t.Run("omits empty metadata objects and leaves Metadata nil", func(t *testing.T) {
+		r, err := translateCandidate(&genai.Candidate{
+			Content:            &genai.Content{Role: "model", Parts: []*genai.Part{{Text: "hello"}}},
+			FinishReason:       genai.FinishReasonStop,
+			GroundingMetadata:  &genai.GroundingMetadata{},
+			URLContextMetadata: &genai.URLContextMetadata{URLMetadata: []*genai.URLMetadata{}},
+			CitationMetadata:   &genai.CitationMetadata{Citations: []*genai.Citation{}},
+			SafetyRatings:      []*genai.SafetyRating{},
+		})
+		if err != nil {
+			t.Fatalf("translateCandidate: %v", err)
+		}
+		if r.Message.Metadata != nil {
+			t.Errorf("Message.Metadata = %#v, want nil", r.Message.Metadata)
+		}
+	})
+
+	t.Run("attaches safetyRatings on contentless blocked candidate", func(t *testing.T) {
+		r, err := translateCandidate(&genai.Candidate{
+			FinishReason: genai.FinishReasonSafety,
+			SafetyRatings: []*genai.SafetyRating{{
+				Category:    genai.HarmCategoryHateSpeech,
+				Probability: genai.HarmProbabilityHigh,
+				Blocked:     true,
+			}},
+		})
+		if err != nil {
+			t.Fatalf("translateCandidate: %v", err)
+		}
+		if got, ok := r.Message.Metadata["safetyRatings"].([]*genai.SafetyRating); !ok || len(got) != 1 || !got[0].Blocked {
+			t.Errorf("metadata[safetyRatings] = %#v, want blocked rating", r.Message.Metadata["safetyRatings"])
+		}
+	})
+}
+
 func TestMergeCandidateMetadata(t *testing.T) {
 	dst := &genai.Candidate{}
 
@@ -1764,6 +1848,9 @@ func TestMergeCandidateMetadata(t *testing.T) {
 		SafetyRatings: []*genai.SafetyRating{{Category: genai.HarmCategoryHateSpeech}},
 		CitationMetadata: &genai.CitationMetadata{
 			Citations: []*genai.Citation{{URI: "https://one.example"}},
+		},
+		URLContextMetadata: &genai.URLContextMetadata{
+			URLMetadata: []*genai.URLMetadata{{RetrievedURL: "https://one.example"}},
 		},
 	})
 	mergeCandidateMetadata(dst, &genai.Candidate{
@@ -1775,6 +1862,15 @@ func TestMergeCandidateMetadata(t *testing.T) {
 		CitationMetadata: &genai.CitationMetadata{
 			Citations: []*genai.Citation{{URI: "https://two.example"}},
 		},
+		URLContextMetadata: &genai.URLContextMetadata{
+			URLMetadata: []*genai.URLMetadata{{RetrievedURL: "https://two.example"}},
+		},
+	})
+	// An empty groundingMetadata or urlContextMetadata on a later chunk must
+	// not clobber earlier values.
+	mergeCandidateMetadata(dst, &genai.Candidate{
+		GroundingMetadata:  &genai.GroundingMetadata{},
+		URLContextMetadata: &genai.URLContextMetadata{},
 	})
 
 	if dst.FinishReason != genai.FinishReasonStop {
@@ -1783,9 +1879,12 @@ func TestMergeCandidateMetadata(t *testing.T) {
 	if dst.GroundingMetadata == nil || len(dst.GroundingMetadata.WebSearchQueries) != 1 {
 		t.Errorf("GroundingMetadata = %+v, want web search queries preserved", dst.GroundingMetadata)
 	}
-	// Citations accumulate; safety ratings take the latest chunk's values.
+	// Citations and URL context metadata accumulate; safety ratings take the latest chunk's values.
 	if got := len(dst.CitationMetadata.Citations); got != 2 {
 		t.Errorf("Citations count = %d, want 2", got)
+	}
+	if dst.URLContextMetadata == nil || len(dst.URLContextMetadata.URLMetadata) != 2 {
+		t.Errorf("URLContextMetadata = %+v, want 2 URLs accumulated", dst.URLContextMetadata)
 	}
 	if len(dst.SafetyRatings) != 1 || dst.SafetyRatings[0].Category != genai.HarmCategoryDangerousContent {
 		t.Errorf("SafetyRatings = %+v, want only the latest ratings", dst.SafetyRatings)
@@ -1876,8 +1975,8 @@ func TestTranslateResponseUsage(t *testing.T) {
 
 func TestGenerateStreamPreservesCandidateMetadata(t *testing.T) {
 	srv := httptest.NewServer(sseHandler(
-		`{"candidates":[{"content":{"role":"model","parts":[{"text":"hello "}]}}]}`,
-		`{"candidates":[{"content":{"role":"model","parts":[{"text":"world"}]},"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["genkit"]},"safetyRatings":[{"category":"HARM_CATEGORY_HATE_SPEECH","probability":"NEGLIGIBLE"}]}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":2,"totalTokenCount":3}}`,
+		`{"candidates":[{"content":{"role":"model","parts":[{"text":"hello "}]},"urlContextMetadata":{"urlMetadata":[{"retrievedUrl":"https://one.example","urlRetrievalStatus":"URL_RETRIEVAL_STATUS_SUCCESS"}]}}]}`,
+		`{"candidates":[{"content":{"role":"model","parts":[{"text":"world"}]},"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["genkit"]},"urlContextMetadata":{"urlMetadata":[{"retrievedUrl":"https://two.example","urlRetrievalStatus":"URL_RETRIEVAL_STATUS_SUCCESS"}]},"safetyRatings":[{"category":"HARM_CATEGORY_HATE_SPEECH","probability":"NEGLIGIBLE"}]}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":2,"totalTokenCount":3}}`,
 	))
 	defer srv.Close()
 	client := newTestClient(t, srv.URL)
@@ -1914,6 +2013,17 @@ func TestGenerateStreamPreservesCandidateMetadata(t *testing.T) {
 	}
 	if len(cands[0].SafetyRatings) != 1 {
 		t.Errorf("SafetyRatings = %+v, want ratings preserved across the stream", cands[0].SafetyRatings)
+	}
+
+	// Streamed metadata is also promoted onto Message.Metadata.
+	if g, ok := r.Message.Metadata["grounding"].(*genai.GroundingMetadata); !ok || len(g.WebSearchQueries) != 1 {
+		t.Errorf("Message.Metadata[grounding] = %#v, want grounding metadata", r.Message.Metadata["grounding"])
+	}
+	if uc, ok := r.Message.Metadata["urlContext"].(*genai.URLContextMetadata); !ok || len(uc.URLMetadata) != 2 {
+		t.Errorf("Message.Metadata[urlContext] = %#v, want 2 URLs merged across stream", r.Message.Metadata["urlContext"])
+	}
+	if sr, ok := r.Message.Metadata["safetyRatings"].([]*genai.SafetyRating); !ok || len(sr) != 1 {
+		t.Errorf("Message.Metadata[safetyRatings] = %#v, want safety ratings", r.Message.Metadata["safetyRatings"])
 	}
 }
 
@@ -2121,7 +2231,7 @@ func TestDecisionModelRefused(t *testing.T) {
 	req := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(
 		genkit.NewTextPart("Is it damaged?"), genkit.NewMediaPart("image/png", srv.URL+"/photo.png"))}}
 	for _, id := range []string{"gemini-decision-1", "models/gemini-decision-1"} {
-		m := newModel(client, id, GetModelOptions(id, googleAIProvider), false)
+		m := newModel(client, id, getModelOptions(id, genai.BackendGeminiAPI), false)
 		_, err := m.Generate(t.Context(), req, nil)
 		if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "googleai-decisions/gemini-decision-1") {
 			t.Errorf("%s: error = %v, want INVALID_ARGUMENT naming googleai-decisions/gemini-decision-1", id, err)
@@ -2135,7 +2245,7 @@ func TestDecisionModelRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := newModel(vertex, "gemini-decision-1", GetModelOptions("gemini-decision-1", vertexAIProvider), false)
+	m := newModel(vertex, "gemini-decision-1", getModelOptions("gemini-decision-1", genai.BackendVertexAI), false)
 	if _, err := m.Generate(t.Context(), req, nil); !errors.Is(err, status.ErrInvalidArgument) || strings.Contains(err.Error(), "systemonex") {
 		t.Errorf("vertexai: error = %v, want INVALID_ARGUMENT that names no plugin", err)
 	}

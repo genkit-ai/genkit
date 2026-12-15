@@ -45,13 +45,13 @@ import (
 
 func main() {
 	ctx := context.Background()
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleGenAI{}))
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	resp, _ := g.Generate(ctx,
-		genkit.WithModel(g.LookupModel("googleai/gemini-flash-latest")),
+		genkit.WithModel(g.LookupModel("googlegenai/gemini-flash-latest")),
 		genkit.WithSystem("You help users. Render UI when it is clearer than prose."),
 		genkit.WithPrompt("show me the weather in Tokyo"),
 		genkit.WithUse(&a2uix.Surfaces{}), // defaults to the bundled 'basic' catalog
@@ -158,7 +158,7 @@ middleware to appear in the Dev UI and be referenceable by name, register the
 plugin during init:
 
 ```go
-g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}, &googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}, &googlegenai.GoogleGenAI{}))
 if err != nil {
     log.Fatal(err)
 }

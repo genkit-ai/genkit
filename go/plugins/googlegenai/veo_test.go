@@ -28,9 +28,8 @@ import (
 	"google.golang.org/genai"
 )
 
-// TestVeoRetiredOnGeminiAPI pins that a googleai Veo model fails with
-// UNIMPLEMENTED before any request, so callers get a classified error that
-// names Vertex AI instead of whatever the SDK or the server says.
+// TestVeoRetiredOnGeminiAPI pins that a Veo model on the Gemini Developer API
+// fails with NOT_FOUND before any request.
 func TestVeoRetiredOnGeminiAPI(t *testing.T) {
 	t.Parallel()
 
@@ -55,8 +54,8 @@ func TestVeoRetiredOnGeminiAPI(t *testing.T) {
 	_, startErr := m.Start(ctx, &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("a cat")}})
 	_, checkErr := m.Check(ctx, &genkit.ModelOperation{ID: "models/veo-3.1-generate-preview/operations/x"})
 	for name, err := range map[string]error{"Start": startErr, "Check": checkErr} {
-		if got := status.Of(err); got != status.Unimplemented {
-			t.Errorf("%s error = %v (status %v), want UNIMPLEMENTED", name, err, got)
+		if got := status.Of(err); got != status.NotFound {
+			t.Errorf("%s error = %v (status %v), want NOT_FOUND", name, err, got)
 		}
 	}
 	if n := hits.Load(); n != 0 {
@@ -464,9 +463,9 @@ func TestResolveVeoActions(t *testing.T) {
 	}
 
 	const modelName = "veo-3.0-generate-001"
-	startKey := action.KeyFromName(action.TypeBackgroundModel, action.NewName(googleAIProvider, modelName))
-	checkKey := action.KeyFromName(action.TypeCheckOperation, action.NewName(googleAIProvider, modelName+"/check"))
-	cancelKey := action.KeyFromName(action.TypeCancelOperation, action.NewName(googleAIProvider, modelName+"/cancel"))
+	startKey := action.KeyFromName(action.TypeBackgroundModel, action.NewName(provider, modelName))
+	checkKey := action.KeyFromName(action.TypeCheckOperation, action.NewName(provider, modelName+"/check"))
+	cancelKey := action.KeyFromName(action.TypeCancelOperation, action.NewName(provider, modelName+"/cancel"))
 
 	// Resolving either key yields the background model bundle, and registering
 	// it makes both the start and check actions resolvable.
@@ -481,7 +480,7 @@ func TestResolveVeoActions(t *testing.T) {
 		{"resolved as check operation", action.TypeCheckOperation, modelName + "/check"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			action := resolveAction(client, catalog{provider: googleAIProvider}, tc.atype, tc.id)
+			action := resolveAction(client, catalog{backend: genai.BackendGeminiAPI}, tc.atype, tc.id)
 			if action == nil {
 				t.Fatalf("resolveAction(%s, %q) = nil", tc.atype, tc.id)
 			}
@@ -506,7 +505,7 @@ func TestResolveVeoActions(t *testing.T) {
 	}
 
 	t.Run("start action carries model metadata", func(t *testing.T) {
-		action := resolveAction(client, catalog{provider: googleAIProvider}, action.TypeBackgroundModel, modelName)
+		action := resolveAction(client, catalog{backend: genai.BackendGeminiAPI}, action.TypeBackgroundModel, modelName)
 		if action == nil {
 			t.Fatal("resolveAction returned nil")
 		}
@@ -522,7 +521,7 @@ func TestResolveVeoActions(t *testing.T) {
 			for _, atype := range []action.Type{
 				action.TypeBackgroundModel, action.TypeCheckOperation, action.TypeCancelOperation,
 			} {
-				if action := resolveAction(client, catalog{provider: googleAIProvider}, atype, id); action != nil {
+				if action := resolveAction(client, catalog{backend: genai.BackendGeminiAPI}, atype, id); action != nil {
 					t.Errorf("resolveAction(%s, %q) = %v, want nil", atype, id, action)
 				}
 			}

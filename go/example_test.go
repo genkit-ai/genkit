@@ -430,12 +430,12 @@ func ExampleNewMediaPart() {
 func ExampleNewModelRef() {
 	// Create a reference to a model with custom configuration
 	// The config type depends on the model provider
-	modelRef := genkit.NewModelRef("googleai/gemini-flash-latest", map[string]any{
+	modelRef := genkit.NewModelRef("googlegenai/gemini-flash-latest", map[string]any{
 		"temperature": 0.7,
 	})
 
 	fmt.Println("Model name:", modelRef.Name())
-	// Output: Model name: googleai/gemini-flash-latest
+	// Output: Model name: googlegenai/gemini-flash-latest
 }
 
 // This example demonstrates building a multi-turn conversation.

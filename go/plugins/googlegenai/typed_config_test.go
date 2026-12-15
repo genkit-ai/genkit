@@ -85,18 +85,18 @@ func TestModelConfigSchema(t *testing.T) {
 	t.Parallel()
 	client := testClient(t)
 
-	gemini := newModel(client, gemini25Flash, GetModelOptions(gemini25Flash, googleAIProvider), false).Desc()
-	imagen := newModel(client, "imagen-4.0-generate-001", GetModelOptions("imagen-4.0-generate-001", googleAIProvider), false).Desc()
+	gemini := newModel(client, gemini25Flash, getModelOptions(gemini25Flash, genai.BackendGeminiAPI), false).Desc()
+	imagen := newModel(client, "imagen-4.0-generate-001", getModelOptions("imagen-4.0-generate-001", genai.BackendVertexAI), false).Desc()
 
 	assertAdvertises(t, "gemini", gemini.Metadata["model"].(map[string]any)["customOptions"], geminiConfigSchema)
 	assertAdvertises(t, "imagen", imagen.Metadata["model"].(map[string]any)["customOptions"], imagenConfigSchema)
 
 	// A model served through the Interactions API hides the fields that API
 	// cannot express; a schema the caller supplied is kept.
-	interactions := newModel(client, "gemini-3.8-flash", GetModelOptions("gemini-3.8-flash", googleAIProvider), true).Desc()
+	interactions := newModel(client, "gemini-3.8-flash", getModelOptions("gemini-3.8-flash", genai.BackendGeminiAPI), true).Desc()
 	assertAdvertises(t, "interactions", interactions.Metadata["model"].(map[string]any)["customOptions"], interactionsConfigSchema)
 	custom := map[string]any{"type": "object", "properties": map[string]any{"temperature": map[string]any{"type": "number"}}}
-	opts := GetModelOptions("gemini-3.8-flash", googleAIProvider)
+	opts := getModelOptions("gemini-3.8-flash", genai.BackendGeminiAPI)
 	opts.ConfigSchema = custom
 	overridden := newModel(client, "gemini-3.8-flash", opts, true).Desc()
 	assertAdvertises(t, "overridden", overridden.Metadata["model"].(map[string]any)["customOptions"], custom)
@@ -162,7 +162,7 @@ func TestModelConfigSchema(t *testing.T) {
 // schema violation cannot.
 func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 	t.Parallel()
-	inputSchema := newModel(testClient(t), gemini25Flash, GetModelOptions(gemini25Flash, googleAIProvider), false).Desc().InputSchema
+	inputSchema := newModel(testClient(t), gemini25Flash, getModelOptions(gemini25Flash, genai.BackendGeminiAPI), false).Desc().InputSchema
 
 	tests := []struct {
 		name    string
@@ -218,7 +218,7 @@ func TestVeoConfigSchema(t *testing.T) {
 	t.Parallel()
 	client := testClient(t)
 
-	desc := newVeoModel(client, veo31Generate001, GetModelOptions(veo31Generate001, vertexAIProvider)).Desc()
+	desc := newVeoModel(client, veo31Generate001, getModelOptions(veo31Generate001, genai.BackendVertexAI)).Desc()
 	assertAdvertises(t, "veo", desc.Metadata["model"].(map[string]any)["customOptions"], veoConfigSchema)
 	if err := validateConfig(t, desc.InputSchema, map[string]any{"aspectRatio": "16:9", "durationSeconds": 5}); err != nil {
 		t.Errorf("video config rejected at the action boundary: %v", err)
@@ -236,7 +236,7 @@ func TestEmbedderConfigSchema(t *testing.T) {
 	t.Parallel()
 	client := testClient(t)
 
-	opts := GetEmbedderOptions(geminiEmbedding2, vertexAIProvider)
+	opts := getEmbedderOptions(geminiEmbedding2, genai.BackendVertexAI)
 	desc := newEmbedder(client, geminiEmbedding2, &opts).Desc()
 
 	for _, options := range []any{

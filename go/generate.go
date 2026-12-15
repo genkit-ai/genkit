@@ -271,7 +271,7 @@ func modelActionMetadata(actionType action.Type, opts *ModelOptions, configSchem
 }
 
 // LookupModel retrieves a registered [Model] by its "<provider>/<model-id>"
-// name (for example, "googleai/gemini-flash-latest"). It returns the model
+// name (for example, "googlegenai/gemini-flash-latest"). It returns the model
 // instance if found, or nil if no model with the given identifier is
 // registered (e.g., via [Genkit.DefineModel] or a plugin). It will try to
 // resolve the model dynamically by matching the provider prefix; this does not
@@ -1324,7 +1324,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *T
 //
 // Model and Configuration:
 //   - [WithModel]: Specify the model (accepts a [Model], [BackgroundModel], or [ModelRef])
-//   - [WithModelName]: Specify model by name (e.g. "googleai/gemini-flash-latest")
+//   - [WithModelName]: Specify model by name (e.g. "googlegenai/gemini-flash-latest")
 //   - [WithBackground]: Resolve the model as a [BackgroundModel] and start a background operation
 //   - [WithConfig]: Set provider-specific generation parameters
 //
@@ -1356,7 +1356,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *T
 // Example:
 //
 //	resp, err := g.Generate(ctx,
-//		genkit.WithModelName("googleai/gemini-flash-latest"),
+//		genkit.WithModelName("googlegenai/gemini-flash-latest"),
 //		genkit.WithPrompt("Write a short poem about clouds."),
 //	)
 //	if err != nil {
@@ -2760,7 +2760,7 @@ func (ModelRef) JSONSchema() map[string]any {
 		"properties": map[string]any{
 			"name": map[string]any{
 				"type":        "string",
-				"description": "Model name, e.g. \"googleai/gemini-flash-latest\".",
+				"description": "Model name, e.g. \"googlegenai/gemini-flash-latest\".",
 			},
 			"config": map[string]any{
 				"description": "Optional model configuration, applied to this model only.",

@@ -70,7 +70,7 @@ const (
 )
 
 // model reads pictures and answers with words.
-var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+var model = googlegenai.ModelRef("gemini-flash-latest", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMedium,
 	},
@@ -79,7 +79,7 @@ var model = googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.Generate
 // imageModel is a Gemini image model. The plugin defaults its
 // ResponseModalities to TEXT and IMAGE, so it answers with a picture without
 // asking for one.
-var imageModel = googlegenai.ModelRef("googleai/gemini-3.1-flash-image", &genai.GenerateContentConfig{
+var imageModel = googlegenai.ModelRef("gemini-3.1-flash-image", &genai.GenerateContentConfig{
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMinimal,
 	},
@@ -92,7 +92,7 @@ var imageModel = googlegenai.ModelRef("googleai/gemini-3.1-flash-image", &genai.
 // It is a whole ref rather than a per-call genkit.WithConfig because that option
 // replaces a ref's config instead of merging into it, which would drop the
 // minimal thinking level.
-var editModel = googlegenai.ModelRef("googleai/gemini-3.1-flash-image", &genai.GenerateContentConfig{
+var editModel = googlegenai.ModelRef("gemini-3.1-flash-image", &genai.GenerateContentConfig{
 	ImageConfig: &genai.ImageConfig{AspectRatio: "1:1"},
 	ThinkingConfig: &genai.ThinkingConfig{
 		ThinkingLevel: genai.ThinkingLevelMinimal,
@@ -133,7 +133,7 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	plugin := &googlegenai.GoogleAI{}
+	plugin := &googlegenai.GoogleGenAI{}
 	g, err := genkit.Init(ctx, genkit.WithPlugins(plugin))
 	if err != nil {
 		log.Fatal(err)

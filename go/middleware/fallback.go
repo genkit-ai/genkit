@@ -62,8 +62,8 @@ var defaultFallbackStatuses = []status.Name{
 //	    genkit.WithModel(primary),
 //	    genkit.WithPrompt("hello"),
 //	    genkit.WithUse(&middleware.Fallback{Models: []genkit.ModelRef{
-//	        googlegenai.ModelRef("googleai/gemini-flash-latest", ...),
-//	        googlegenai.ModelRef("vertexai/gemini-flash-latest", ...),
+//	        googlegenai.ModelRef("gemini-flash-latest", ...),
+//	        anthropic.ModelRef("claude-sonnet-5", ...),
 //	    }}),
 //	)
 type Fallback struct {

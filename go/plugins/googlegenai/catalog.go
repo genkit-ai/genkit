@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"genkit.dev/genkit/v2"
+	"google.golang.org/genai"
 )
 
 // catalog is what one plugin instance knows about the models and embedders it
@@ -17,18 +18,30 @@ import (
 // [resolveAction], which is what makes an override authoritative regardless of
 // which path reaches a given ID first.
 type catalog struct {
-	provider           string
+	backend            genai.Backend
 	models             map[string]genkit.ModelOptions
 	embedders          map[string]genkit.EmbedderOptions
 	useGenerateContent bool
 }
 
-func (ga *GoogleAI) catalog() catalog {
-	return catalog{provider: googleAIProvider, models: ga.Models, embedders: ga.Embedders, useGenerateContent: ga.UseGenerateContent}
+func (p *GoogleGenAI) catalog() catalog {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.catalogLocked()
 }
 
-func (v *VertexAI) catalog() catalog {
-	return catalog{provider: vertexAIProvider, models: v.Models, embedders: v.Embedders, useGenerateContent: v.UseGenerateContent}
+func (p *GoogleGenAI) catalogLocked() catalog {
+	backend := p.backend
+	if backend == genai.BackendUnspecified && p.ClientConfig != nil {
+		backend = p.ClientConfig.Backend
+		if backend == genai.BackendEnterprise {
+			backend = genai.BackendVertexAI
+		}
+	}
+	if backend == genai.BackendUnspecified {
+		backend = genai.BackendGeminiAPI
+	}
+	return catalog{backend: backend, models: p.Models, embedders: p.Embedders, useGenerateContent: p.UseGenerateContent}
 }
 
 // generateContentModels are the Gemini 3 models the Interactions API does not
@@ -59,19 +72,19 @@ func (c catalog) usesInteractions(id string) bool {
 		strings.HasPrefix(bare, "gemini-2."),
 		isTTSModelName(bare),
 		strings.HasPrefix(bare, "gemma"),
-		c.provider == vertexAIProvider && isImageModelName(bare):
+		c.backend == genai.BackendVertexAI && isImageModelName(bare):
 		return false
 	}
 	return true
 }
 
 // modelOptions returns the capabilities to describe a model ID with: what
-// [GetModelOptions] resolves for it, overlaid with the caller's entry when
+// [getModelOptions] resolves for it, overlaid with the caller's entry when
 // there is one. Gemini, Imagen and Veo IDs all resolve through here, so an
 // entry works the same for each.
 func (c catalog) modelOptions(id string) genkit.ModelOptions {
-	base := GetModelOptions(id, c.provider)
-	if override, ok := lookupOverride(c.models, c.provider, id); ok {
+	base := getModelOptions(id, c.backend)
+	if override, ok := lookupOverride(c.models, provider, id); ok {
 		return base.Overlay(override)
 	}
 	return base
@@ -80,16 +93,16 @@ func (c catalog) modelOptions(id string) genkit.ModelOptions {
 // modelOverridden reports whether the caller described this model ID, which
 // makes an ID the plugin does not ship a known one.
 func (c catalog) modelOverridden(id string) bool {
-	_, ok := lookupOverride(c.models, c.provider, id)
+	_, ok := lookupOverride(c.models, provider, id)
 	return ok
 }
 
 // embedderOptions returns the capabilities to describe an embedder ID with:
-// what [GetEmbedderOptions] resolves for it, overlaid with the caller's entry
+// what [getEmbedderOptions] resolves for it, overlaid with the caller's entry
 // when there is one.
 func (c catalog) embedderOptions(id string) genkit.EmbedderOptions {
-	base := GetEmbedderOptions(id, c.provider)
-	if override, ok := lookupOverride(c.embedders, c.provider, id); ok {
+	base := getEmbedderOptions(id, c.backend)
+	if override, ok := lookupOverride(c.embedders, provider, id); ok {
 		return base.Overlay(override)
 	}
 	return base
@@ -108,7 +121,7 @@ func lookupOverride[T any](overrides map[string]T, provider, id string) (T, bool
 }
 
 // providerLabel joins a provider's display name and a model's into the label
-// the dev UI lists a model under, e.g. "Anthropic - Claude Opus 5".
+// the dev UI lists a model under, e.g. "Google AI - Gemini 3.7 Flash".
 func providerLabel(provider, name string) string {
 	if provider == "" {
 		return name
