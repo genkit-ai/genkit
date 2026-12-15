@@ -20,6 +20,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -28,6 +30,7 @@ import (
 	"genkit.dev/genkit/plugins/compat_oai/internal/oaitest"
 	"genkit.dev/genkit/plugins/compat_oai/kimi"
 	"genkit.dev/genkit/v2"
+	"genkit.dev/genkit/v2/middleware"
 	"github.com/openai/openai-go/option"
 )
 
@@ -275,8 +278,14 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 		if got := body.Thinking["keep"]; got != "all" {
 			t.Errorf("thinking.keep = %v, want %q", got, "all")
 		}
-		if body.ToolChoice != "required" {
-			t.Errorf("tool_choice = %q, want %q", body.ToolChoice, "required")
+		// "required" forces the first call; after the tool response it
+		// relaxes to "auto" so the model can answer.
+		wantChoice := "required"
+		if reqNum > 1 {
+			wantChoice = "auto"
+		}
+		if body.ToolChoice != wantChoice {
+			t.Errorf("request %d: tool_choice = %q, want %q", reqNum, body.ToolChoice, wantChoice)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -489,5 +498,53 @@ func TestStopSequenceLengthRejected(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "stopSequences") {
 		t.Errorf("error = %v, want it to name stopSequences", err)
+	}
+}
+
+// TestRequiredToolChoiceRelaxesWithFilesystemMiddleware runs a "required"
+// tool loop through the filesystem middleware, which queues the file's
+// contents as a user message after the tool response. The call is answered
+// all the same, so the second request must relax to "auto" rather than
+// force another read.
+func TestRequiredToolChoiceRelaxesWithFilesystemMiddleware(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var choices []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ToolChoice string `json:"tool_choice"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		mu.Lock()
+		choices = append(choices, body.ToolChoice)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if body.ToolChoice == "required" {
+			_, _ = io.WriteString(w, `{"id":"x","object":"chat.completion","created":1,"model":"kimi-k3","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"read_file","arguments":"{\"filePath\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"y","object":"chat.completion","created":1,"model":"kimi-k3","choices":[{"index":0,"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+
+	ctx := t.Context()
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}))
+	resp, err := g.Generate(ctx, genkit.WithModelName("kimi/kimi-k3"), genkit.WithPrompt("Read a.txt."),
+		genkit.WithToolChoice(genkit.ToolChoiceRequired), genkit.WithUse(middleware.Filesystem{RootDir: dir}), genkit.WithMaxTurns(4))
+	if err != nil {
+		t.Fatalf("Generate() error = %v (tool_choice per request: %v)", err, choices)
+	}
+	if got := resp.Text(); got != "done" {
+		t.Errorf("Text() = %q, want %q", got, "done")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"required", "auto"}; !reflect.DeepEqual(choices, want) {
+		t.Errorf("tool_choice per request = %v, want %v", choices, want)
 	}
 }

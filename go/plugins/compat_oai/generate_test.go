@@ -1528,6 +1528,101 @@ func TestWithToolChoice(t *testing.T) {
 	}
 }
 
+// TestToolChoiceOnTheWire pins what tool_choice the request carries: none
+// without tools, the caller's choice with them, and "auto" in place of
+// "required" once a tool response follows the last model message, so a forced
+// tool call does not repeat until the turn limit.
+func TestToolChoiceOnTheWire(t *testing.T) {
+	tool := &genkit.ToolDefinition{Name: "getWeather", InputSchema: map[string]any{"type": "object"}}
+	toolTurn := []*genkit.Message{
+		genkit.NewUserTextMessage("Weather in Paris?"),
+		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "getWeather", Ref: "call_1", Input: map[string]any{}})),
+		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "getWeather", Ref: "call_1", Output: "sunny"})),
+	}
+	tests := []struct {
+		name     string
+		messages []*genkit.Message
+		tools    []*genkit.ToolDefinition
+		choice   genkit.ToolChoice
+		want     any // nil: tool_choice omitted
+	}{
+		{"required first turn", []*genkit.Message{genkit.NewUserTextMessage("Weather in Paris?")}, []*genkit.ToolDefinition{tool}, genkit.ToolChoiceRequired, "required"},
+		{"required after tool response", toolTurn, []*genkit.ToolDefinition{tool}, genkit.ToolChoiceRequired, "auto"},
+		{"none after tool response", toolTurn, []*genkit.ToolDefinition{tool}, genkit.ToolChoiceNone, "none"},
+		{"auto with tools", []*genkit.Message{genkit.NewUserTextMessage("hi")}, []*genkit.ToolDefinition{tool}, genkit.ToolChoiceAuto, "auto"},
+		{"required without tools", []*genkit.Message{genkit.NewUserTextMessage("hi")}, nil, genkit.ToolChoiceRequired, nil},
+		{"unset with tools", []*genkit.Message{genkit.NewUserTextMessage("hi")}, []*genkit.ToolDefinition{tool}, "", nil},
+		// Middleware such as the filesystem one adds a user message after
+		// the tool response; the call is still answered.
+		{"required with a user message after the tool response", append(slices.Clone(toolTurn), genkit.NewUserTextMessage("Contents of a.txt: hello")), []*genkit.ToolDefinition{tool}, genkit.ToolChoiceRequired, "auto"},
+		{"required after two tool responses", []*genkit.Message{
+			genkit.NewUserTextMessage("Weather in Paris and Rome?"),
+			genkit.NewModelMessage(
+				genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "getWeather", Ref: "call_1", Input: map[string]any{}}),
+				genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "getWeather", Ref: "call_2", Input: map[string]any{}})),
+			genkit.NewMessage(genkit.RoleTool, nil,
+				genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "getWeather", Ref: "call_1", Output: "sunny"}),
+				genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "getWeather", Ref: "call_2", Output: "rain"})),
+		}, []*genkit.ToolDefinition{tool}, genkit.ToolChoiceRequired, "auto"},
+		{"required after a tool response and a trailing nil", append(slices.Clone(toolTurn), nil), []*genkit.ToolDefinition{tool}, genkit.ToolChoiceRequired, "auto"},
+		// A model reply after the tool response closes that call; the next
+		// user turn is a new request and is forced again.
+		{"required on a new user turn", append(slices.Clone(toolTurn),
+			genkit.NewModelTextMessage("It is sunny."), genkit.NewUserTextMessage("And tomorrow?")), []*genkit.ToolDefinition{tool}, genkit.ToolChoiceRequired, "required"},
+	}
+	for _, tt := range tests {
+		for _, stream := range []bool{false, true} {
+			name := tt.name
+			if stream {
+				name += " streaming"
+			}
+			t.Run(name, func(t *testing.T) {
+				var body map[string]any
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					raw, _ := io.ReadAll(r.Body)
+					if err := json.Unmarshal(raw, &body); err != nil {
+						t.Errorf("unmarshal request: %v (%s)", err, raw)
+					}
+					if stream {
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, "data: {\"id\":\"1\",\"object\":\"chat.completion.chunk\",\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"id":"1","object":"chat.completion","model":"test-model",
+					"choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],
+					"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+				}))
+				defer server.Close()
+
+				var cb func(context.Context, *genkit.ModelResponseChunk) error
+				if stream {
+					cb = func(context.Context, *genkit.ModelResponseChunk) error { return nil }
+				}
+				client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key"))
+				_, err := NewModelGenerator(&client, "test-model").
+					WithMessages(tt.messages).
+					WithTools(tt.tools).
+					WithToolChoice(tt.choice).
+					Generate(context.Background(), &genkit.ModelRequest{Messages: tt.messages, Tools: tt.tools, ToolChoice: tt.choice}, cb)
+				if err != nil {
+					t.Fatalf("Generate() error = %v", err)
+				}
+				got, ok := body["tool_choice"]
+				if tt.want == nil {
+					if ok {
+						t.Errorf("tool_choice = %v, want it omitted", got)
+					}
+					return
+				}
+				if got != tt.want {
+					t.Errorf("tool_choice = %v, want %v", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
 func TestWithToolChoiceRejectsUnsupportedValue(t *testing.T) {
 	g := newGen().WithToolChoice(genkit.ToolChoice("sometimes"))
 	if g.err == nil {
@@ -1828,5 +1923,41 @@ func TestApplyResponseFormatHonorsDeclaredOutputs(t *testing.T) {
 	g.applyResponseFormat(&genkit.ModelOutputConfig{Format: "text"})
 	if g.request.ResponseFormat.OfText != nil {
 		t.Error("the text format should send nothing")
+	}
+}
+
+// TestToolChoiceFollowsBuiltMessages pins that the relaxation reads the
+// messages the request is built from, not a request passed apart.
+func TestToolChoiceFollowsBuiltMessages(t *testing.T) {
+	tool := &genkit.ToolDefinition{Name: "t", InputSchema: map[string]any{"type": "object"}}
+	built := []*genkit.Message{
+		genkit.NewUserTextMessage("go"),
+		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "t", Ref: "c1"})),
+		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "t", Ref: "c1", Output: "ok"})),
+	}
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"1","object":"chat.completion","model":"test-model",
+			"choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],
+			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	}))
+	defer server.Close()
+
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key"))
+	// The request passed to Generate carries no messages: only the built
+	// ones hold the tool response.
+	_, err := NewModelGenerator(&client, "test-model").
+		WithMessages(built).
+		WithTools([]*genkit.ToolDefinition{tool}).
+		WithToolChoice(genkit.ToolChoiceRequired).
+		Generate(context.Background(), &genkit.ModelRequest{}, nil)
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if got := body["tool_choice"]; got != "auto" {
+		t.Errorf("tool_choice = %v, want auto from the built messages", got)
 	}
 }

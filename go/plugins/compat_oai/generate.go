@@ -39,7 +39,9 @@ type ModelGenerator struct {
 	modelName string
 	request   *openai.ChatCompletionNewParams
 	messages  []openai.ChatCompletionMessageParamUnion
-	tools     []openai.ChatCompletionToolParam
+	// input is the Genkit messages the request is built from.
+	input []*genkit.Message
+	tools []openai.ChatCompletionToolParam
 	// outputFormats is what the model declares it serves natively on the
 	// wire; empty declares nothing and keeps every format eligible.
 	outputFormats []string
@@ -163,6 +165,7 @@ func (g *ModelGenerator) WithMessages(messages []*genkit.Message) *ModelGenerato
 	if g.err != nil {
 		return g
 	}
+	g.input = messages
 
 	if messages == nil {
 		return g
@@ -576,6 +579,46 @@ func (g *ModelGenerator) WithToolChoice(toolChoice genkit.ToolChoice) *ModelGene
 	return g
 }
 
+// effectiveToolChoice is the tool_choice to send. Without tools there is
+// nothing to choose from, so none is sent; some servers reject a
+// tool_choice without tools. Once a tool response follows the last model
+// message, "required" becomes "auto": forcing another call on every turn
+// would loop until the turn limit instead of letting the model answer with
+// the tool's result. Middleware may add a user message after the tool
+// response (the filesystem middleware queues file contents that way), so
+// the check looks back to the last model message rather than at the last
+// message only.
+func effectiveToolChoice(choice openai.ChatCompletionToolChoiceOptionUnionParam, hasTools bool, messages []*genkit.Message) openai.ChatCompletionToolChoiceOptionUnionParam {
+	if !hasTools {
+		return openai.ChatCompletionToolChoiceOptionUnionParam{}
+	}
+	if choice.OfAuto.Valid() && choice.OfAuto.Value == string(genkit.ToolChoiceRequired) && answeredToolCall(messages) {
+		choice.OfAuto = param.NewOpt(string(genkit.ToolChoiceAuto))
+	}
+	return choice
+}
+
+// answeredToolCall reports whether a tool response follows the last model
+// message in messages. Nil messages are skipped, as the request builder
+// skips them.
+func answeredToolCall(messages []*genkit.Message) bool {
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
+		if msg == nil {
+			continue
+		}
+		if msg.Role == genkit.RoleModel {
+			return false
+		}
+		for _, part := range msg.Content {
+			if part != nil && part.IsToolResponse() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // WithTools adds tools to the request
 func (g *ModelGenerator) WithTools(tools []*genkit.ToolDefinition) *ModelGenerator {
 	if g.err != nil {
@@ -643,6 +686,9 @@ func (g *ModelGenerator) Generate(ctx context.Context, req *genkit.ModelRequest,
 	if len(g.tools) > 0 {
 		g.request.Tools = g.tools
 	}
+	// The choice follows the messages the request is built from, which a
+	// caller of this exported builder may pass apart from req.
+	g.request.ToolChoice = effectiveToolChoice(g.request.ToolChoice, len(g.tools) > 0, g.input)
 
 	if req.Output != nil {
 		g.applyResponseFormat(req.Output)
