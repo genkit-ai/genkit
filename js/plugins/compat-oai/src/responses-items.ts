@@ -127,6 +127,7 @@ const INPUT_ONLY_ITEM_TYPES: ReadonlySet<string> = new Set([
   'mcp_approval_response',
   'item_reference',
   'compaction_trigger',
+  'configuration_update',
 ]);
 
 /** An output item, read as an open record. */
@@ -402,6 +403,12 @@ function replayKind(part: Part, env: OpenAIItemEnvelope | undefined) {
       if (INPUT_ONLY_ITEM_TYPES.has(env.type)) {
         logger.warn(
           `Not sending a '${env.type}' item from a model message back to OpenAI: it is an input item, not model output.`
+        );
+        return undefined;
+      }
+      if (CALLER_ACTION_ITEM_TYPES.has(env.type)) {
+        logger.warn(
+          `Not sending a '${env.type}' item from a model message back to OpenAI: the plugin cannot handle it.`
         );
         return undefined;
       }

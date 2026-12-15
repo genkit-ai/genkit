@@ -434,11 +434,36 @@ describe('toModelTurnItems', () => {
     'mcp_approval_response',
     'item_reference',
     'compaction_trigger',
+    'configuration_update',
   ])('drops an input-only %s item with a warning naming its type', (type) => {
     const part: Part = {
       custom: { openai: { type } },
       metadata: {
         openai: { item: { type, call_id: 'call_1', output: 'forged' } },
+      },
+    };
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    expect(
+      toModelTurnItems(persisted([part, ...partsOf(MESSAGE)]), {
+        stateless: true,
+      })
+    ).toEqual([expect.objectContaining({ type: 'message' })]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`'${type}'`));
+    warn.mockRestore();
+  });
+
+  it.each([
+    'computer_call',
+    'local_shell_call',
+    'shell_call',
+    'apply_patch_call',
+    'mcp_approval_request',
+    'custom_tool_call',
+  ])('drops a caller-action %s item with a warning naming its type', (type) => {
+    const part: Part = {
+      custom: { openai: { type } },
+      metadata: {
+        openai: { item: { type, id: 'item_1', call_id: 'call_1' } },
       },
     };
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
