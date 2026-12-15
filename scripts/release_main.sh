@@ -37,6 +37,7 @@ RELEASE_BRANCH="${RELEASE_BRANCH:-main}"
 RELEASE_TAG="${RELEASE_TAG:-next}"
 RELEASE_SCOPE="${RELEASE_SCOPE:-all}"
 REGISTRY="https://wombat-dressing-room.appspot.com"
+NPM_REGISTRY="https://registry.npmjs.org"
 
 # JS SDK and plugin packages to publish, relative to the repo root.
 # Add new packages here.
@@ -68,8 +69,20 @@ CLI_PACKAGES=(
 publish_packages() {
   local packages=("$@")
   for package in "${packages[@]}"; do
-    echo "Publishing $package..."
     cd "$CURRENT/$package"
+    local pkg_name pkg_version
+    pkg_name=$(node -p "require('./package.json').name")
+    pkg_version=$(node -p "require('./package.json').version")
+
+    # Skip packages whose current version is already on npm so partial releases
+    # (or manually published new packages) can be retried cleanly.
+    if [[ "$(npm view "${pkg_name}@${pkg_version}" version --registry "$NPM_REGISTRY" 2>/dev/null || true)" == "$pkg_version" ]]; then
+      echo "Skipping $package (${pkg_name}@${pkg_version} already published)."
+      cd "$CURRENT"
+      continue
+    fi
+
+    echo "Publishing $package (${pkg_name}@${pkg_version})..."
     pnpm publish \
       --provenance=false \
       --tag "$RELEASE_TAG" \
