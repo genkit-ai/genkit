@@ -590,9 +590,22 @@ Choose the backend based on your project's scale, infrastructure, and feature re
 
 ## Migrating from 1.x to 2.x
 
-- **Unified `googleGenAI()` plugin:** Replace `googleAI()` with `googleGenAI()` and `vertexAI()` with `googleGenAI({ enterprise: true })` (models move from `googleai/...` and `vertexai/...` to `googlegenai/...`). `googleAI()` and `vertexAI()` remain available as deprecated aliases.
+- **Unified `googleGenAI()` plugin:** Replace `googleAI()` with `googleGenAI()` and `vertexAI()` with `googleGenAI({ enterprise: true })` (models move from `googleai/...` and `vertexai/...` to `googlegenai/...`, also in `.prompt` files). `googleAI()` and `vertexAI()` remain available as deprecated aliases and log a deprecation warning once per process.
+- **Backend checks:** `googleGenAI()` checks that what you use exists on the selected backend:
+  - Plugin options for the other backend throw `INVALID_ARGUMENT` when the plugin is created: `baseUrl` and `customHeaders` are only for the Gemini Developer API; `projectId`, `location` and `googleAuth` need `enterprise: true`. `apiKey` works on both.
+  - Models that only exist on the other backend fail with `NOT_FOUND` when used: Imagen, Veo and `lyria-002` need `enterprise: true`; Gemma, Antigravity and transcribe models need the Gemini Developer API.
+  - Config fields for the other backend (for example `location` or `vertexRetrieval` on the Gemini Developer API, `baseUrl` on the Gemini Enterprise Agent Platform) fail with `INVALID_ARGUMENT` before the request is sent.
+
+  The deprecated `googleAI()` and `vertexAI()` plugins don't make these checks. To pick the backend from the environment, set `GOOGLE_GENAI_USE_ENTERPRISE=true`; `GOOGLE_GENAI_USE_VERTEXAI` isn't read.
+
+- **Default location:** On the Gemini Enterprise Agent Platform, requests without a location now go to `global` instead of `us-central1`. Set `location` (or `GOOGLE_CLOUD_LOCATION`) to keep using a region. `GOOGLE_CLOUD_LOCATION` and `GOOGLE_CLOUD_PROJECT` are now read, and take precedence over `GCLOUD_LOCATION` and `GCLOUD_PROJECT`.
 - **Deep Research built-in tools:** Configure built-in tools (Google Search, URL context, code execution, file search, MCP servers) via `config.tools` (for example `config: { tools: [{ codeExecution: {} }] }`) instead of top-level booleans or `mcpServers`.
-- **Cleaned-up config fields:** Outdated config aliases (such as `googleSearchRetrieval` and `google_search`) were removed; use `googleSearch`.
+- **Tool config keys:** In `config.tools`, only each tool's own keys are converted to snake_case. Nested values, such as MCP server headers and function parameter schemas, are sent as given (1.x converted every nested key, so an `Authorization` header was sent as `_authorization`).
+- **Cleaned-up config fields:** These config fields were removed:
+  - `googleSearchRetrieval` and `google_search`: use `googleSearch` (on the Gemini Enterprise Agent Platform it takes the same fields as `googleSearchRetrieval` did).
+  - `disableAttribution`: the API no longer supports it.
+  - `contextCache`: it had no effect.
+  - `thinkingBudget`, from the typed config: use `thinkingConfig.thinkingLevel`. A `thinkingBudget` you pass is still sent to `generateContent` models.
 - **Background models:** Long-running models (Veo, Deep Research) require `background: true` on `ai.generate(...)` and return an `OperationHandle` (`operation.wait()`, `operation.check()`, `operation.cancel()`).
 - **Provider payloads:** Inspect the raw API response on `response.raw` instead of `response.custom`.
 
