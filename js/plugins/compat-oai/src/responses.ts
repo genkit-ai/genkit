@@ -338,16 +338,17 @@ export function toOpenAIResponsesInput(
 }
 
 /**
- * The message a request chained onto `previousResponseId` continues from: the
- * newest model message with a stored `metadata.openai.responseId` at or after
- * the newest model message whose `responseId` or `previousResponseId` is
- * `previousResponseId`. Failing that, the same search from the newest model
- * message whose `responseId` is `previousResponseId`, else that message.
- * Undefined when no model message matches.
+ * The message a chained request continues from: the newest model message with
+ * a stored `metadata.openai.responseId` at or after the newest model message
+ * whose `responseId` or `previousResponseId` is `previousResponseId`. Failing
+ * that, the same search from the newest model message whose `responseId` is
+ * `previousResponseId`, else that message. Without `previousResponseId`, the
+ * newest model message with a stored `responseId`. Undefined when no model
+ * message matches.
  */
 function chainPoint(
   messages: MessageData[],
-  previousResponseId: string
+  previousResponseId: string | undefined
 ): { index: number; responseId: string } | undefined {
   const metadataOf = (message: MessageData) =>
     message.role === 'model'
@@ -367,6 +368,7 @@ function chainPoint(
     }
     return undefined;
   };
+  if (previousResponseId === undefined) return storedFrom(0);
   const start = newest(
     (m) =>
       m?.responseId === previousResponseId ||
@@ -532,9 +534,9 @@ export function toOpenAIResponsesRequestBody(
     rawPreviousResponseId ||
     undefined) as string | undefined;
   const point =
-    configPrevious === undefined
-      ? undefined
-      : chainPoint(request.messages, configPrevious);
+    configPrevious !== undefined || store === true
+      ? chainPoint(request.messages, configPrevious)
+      : undefined;
   const previous = point?.responseId ?? configPrevious;
   const storeResponse = store ?? previous !== undefined;
 

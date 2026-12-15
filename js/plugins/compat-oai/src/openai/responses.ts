@@ -23,7 +23,8 @@ import { SERVED_RESPONSES_ONLY_MODELS } from './transport-data.js';
 /**
  * Config schema of OpenAI models served over the Responses API.
  *
- * - `store` defaults to `false`.
+ * - `store` defaults to `false`. With `store: true` the request chains onto
+ *   the newest stored response in the history; see the plugin README.
  * - `strict` maps to `text.format.strict` of an output schema.
  * - `timeout` (ms) is a request option of the OpenAI SDK call.
  * - `tools` holds raw OpenAI built-in tools (`web_search`, `code_interpreter`,

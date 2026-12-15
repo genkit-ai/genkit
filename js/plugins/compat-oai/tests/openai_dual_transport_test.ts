@@ -1004,6 +1004,164 @@ describe('previousResponseId threading', () => {
   });
 });
 
+describe('store: true chaining', () => {
+  const user = (text: string): MessageData => ({
+    role: 'user',
+    content: [{ text }],
+  });
+
+  it('chains onto the newest stored response in the history', () => {
+    const body = toOpenAIResponsesRequestBody('gpt-5', {
+      messages: [
+        { role: 'system', content: [{ text: 'Be terse.' }] },
+        user('u1'),
+        {
+          role: 'model',
+          content: [{ text: 'm1' }],
+          metadata: { openai: { responseId: 'resp_1', stored: true } },
+        },
+        user('u2'),
+        {
+          role: 'model',
+          content: [{ text: 'm2' }],
+          metadata: { openai: { responseId: 'resp_2', stored: true } },
+        },
+        user('u3'),
+      ],
+      config: { store: true },
+    });
+    expect(body.previous_response_id).toBe('resp_2');
+    expect(body.store).toBe(true);
+    expect(body.instructions).toBe('Be terse.');
+    expect(body.input).toEqual([
+      { role: 'user', content: [{ type: 'input_text', text: 'u3' }] },
+    ]);
+  });
+
+  it('skips model messages that were not stored and replays them', () => {
+    const body = toOpenAIResponsesRequestBody('gpt-5', {
+      messages: [
+        user('u1'),
+        {
+          role: 'model',
+          content: [{ text: 'm1' }],
+          metadata: { openai: { responseId: 'resp_1', stored: true } },
+        },
+        user('u2'),
+        {
+          role: 'model',
+          content: [{ text: 'm2' }],
+          metadata: { openai: { responseId: 'resp_2', stored: false } },
+        },
+        user('u3'),
+        { role: 'model', content: [{ text: 'm3' }] },
+        user('u4'),
+      ],
+      config: { store: true },
+    });
+    expect(body.previous_response_id).toBe('resp_1');
+    expect(body.input).toEqual([
+      { role: 'user', content: [{ type: 'input_text', text: 'u2' }] },
+      { role: 'assistant', content: [{ type: 'output_text', text: 'm2' }] },
+      { role: 'user', content: [{ type: 'input_text', text: 'u3' }] },
+      { role: 'assistant', content: [{ type: 'output_text', text: 'm3' }] },
+      { role: 'user', content: [{ type: 'input_text', text: 'u4' }] },
+    ]);
+  });
+
+  it('sends the whole history and no id when no model message was stored', () => {
+    const body = toOpenAIResponsesRequestBody('gpt-5', {
+      messages: [
+        user('u1'),
+        {
+          role: 'model',
+          content: [{ text: 'm1' }],
+          metadata: { openai: { responseId: 'resp_1', stored: false } },
+        },
+        user('u2'),
+      ],
+      config: { store: true },
+    });
+    expect(body).not.toHaveProperty('previous_response_id', expect.anything());
+    expect(body.store).toBe(true);
+    expect(body.input).toHaveLength(3);
+  });
+
+  it.each([
+    ['unset', undefined],
+    ['false', false],
+  ])('does not chain when store is %s', (_, store) => {
+    const body = toOpenAIResponsesRequestBody('gpt-5', {
+      messages: [
+        user('u1'),
+        {
+          role: 'model',
+          content: [{ text: 'm1' }],
+          metadata: { openai: { responseId: 'resp_1', stored: true } },
+        },
+        user('u2'),
+      ],
+      config: { store },
+    });
+    expect(body).not.toHaveProperty('previous_response_id', expect.anything());
+    expect(body.store).toBe(false);
+    expect(body.input).toHaveLength(3);
+  });
+
+  it('advances a tool loop onto each new response', async () => {
+    const requests: Recorded[] = [];
+    const loopFetch: Fetch = async (url, init) => {
+      const body = JSON.parse(String(init?.body));
+      requests.push({ url: String(url), body });
+      const id = `resp_${requests.length}`;
+      const output =
+        requests.length === 1
+          ? [
+              {
+                id: 'fc_1',
+                type: 'function_call',
+                call_id: 'call_1',
+                name: 'getWeather',
+                arguments: '{"city":"Paris"}',
+                status: 'completed',
+              },
+            ]
+          : responseOf(id).output;
+      return new Response(
+        JSON.stringify({
+          ...responseOf(id),
+          previous_response_id: body.previous_response_id ?? null,
+          output,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+    const ai = genkit({
+      plugins: [openAI({ apiKey: 'key', fetch: loopFetch })],
+    });
+    ai.defineTool(
+      {
+        name: 'getWeather',
+        description: 'Weather',
+        inputSchema: z.object({ city: z.string() }),
+      },
+      async () => 'sun'
+    );
+    await ai.generate({
+      model: openAI.responsesModel('gpt-5', { store: true }),
+      prompt: 'Weather?',
+      tools: ['getWeather'],
+    });
+    expect(requests.map((r) => r.body.previous_response_id)).toEqual([
+      undefined,
+      'resp_1',
+    ]);
+    expect(requests[1].body.input).toEqual([
+      { type: 'function_call_output', call_id: 'call_1', output: 'sun' },
+    ]);
+  });
+});
+
 describe('reasoning config', () => {
   it('composes reasoningEffort and reasoningSummary over a raw reasoning object', () => {
     const body = toOpenAIResponsesRequestBody('gpt-5', {
