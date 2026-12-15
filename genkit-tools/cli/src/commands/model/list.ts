@@ -74,8 +74,8 @@ export const modelList = addRuntimeCommandOptions(
       projectRoot,
       async (manager: BaseRuntimeManager) => {
         const actionsMap = await manager.listActions();
-        const models = filterActions(actionsMap, { type: 'model' }).map(
-          (action) => {
+        const models = filterActions(actionsMap, { type: 'model' })
+          .map((action) => {
             const summary = toActionSummary(action);
             const meta = extractModelMetadata(action);
             return {
@@ -87,8 +87,10 @@ export const modelList = addRuntimeCommandOptions(
               ...(meta.supports ? { supports: meta.supports } : {}),
               ...(meta.versions ? { versions: meta.versions } : {}),
             };
-          }
-        );
+          })
+          .sort(
+            (a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key)
+          );
 
         if (models.length === 0) {
           if (options.json) {

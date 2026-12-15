@@ -20,6 +20,7 @@ import {
   findActionByKey,
   normalizeActionKey,
   parseActionKey,
+  resolveActionCandidateKeys,
   resolveActionKey,
   toActionDetail,
   toActionSummary,
@@ -55,6 +56,46 @@ describe('actions', () => {
       ['flow/myFlow', '/flow/myFlow'],
     ])('normalizes %s to %s', (input, expected) => {
       expect(normalizeActionKey(input)).toBe(expected);
+    });
+  });
+
+  describe('resolveActionCandidateKeys', () => {
+    it.each([
+      {
+        name: 'bare model name expands to model and background-model',
+        input: 'googleai/gemini-4-hydrogen',
+        type: 'model',
+        expected: [
+          '/model/googleai/gemini-4-hydrogen',
+          '/background-model/googleai/gemini-4-hydrogen',
+        ],
+      },
+      {
+        name: 'already-prefixed background-model key stays exact',
+        input: '/background-model/googleai/veo-2.0',
+        type: 'model',
+        expected: ['/background-model/googleai/veo-2.0'],
+      },
+      {
+        name: 'prefixed model key without leading slash stays exact',
+        input: 'model/googleai/gemini-4-hydrogen',
+        type: 'model',
+        expected: ['/model/googleai/gemini-4-hydrogen'],
+      },
+      {
+        name: 'bare tool name expands through tool aliases',
+        input: 'getWeather',
+        type: 'tool',
+        expected: ['/tool/getWeather', '/tool.v2/getWeather'],
+      },
+      {
+        name: 'unaliased action type returns a single candidate key',
+        input: 'myFlow',
+        type: 'flow',
+        expected: ['/flow/myFlow'],
+      },
+    ])('resolves $name', ({ input, type, expected }) => {
+      expect(resolveActionCandidateKeys(input, type)).toEqual(expected);
     });
   });
 

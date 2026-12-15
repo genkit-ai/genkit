@@ -24,7 +24,11 @@ import {
   type ActionDetailSection,
   type RuntimeCommandOptions,
 } from '../../utils/action-cli.js';
-import { findActionByKey, toActionDetail } from '../../utils/actions.js';
+import {
+  findActionByKey,
+  resolveActionCandidateKeys,
+  toActionDetail,
+} from '../../utils/actions.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
 import {
@@ -55,17 +59,6 @@ export const MODEL_VIEW_JSON_FIELDS = [
 
 export type ModelViewOptions = JsonOutputOptions & RuntimeCommandOptions;
 
-function resolveModelCandidateKeys(nameOrKey: string): string[] {
-  const stripped = nameOrKey.startsWith('/') ? nameOrKey.slice(1) : nameOrKey;
-  if (
-    stripped.startsWith('model/') ||
-    stripped.startsWith('background-model/')
-  ) {
-    return [`/${stripped}`];
-  }
-  return [`/model/${stripped}`, `/background-model/${stripped}`];
-}
-
 /** Command to inspect a model's metadata, capabilities, and config schema. */
 export const modelView = addRuntimeCommandOptions(
   addJsonOutputOption(
@@ -91,7 +84,7 @@ export const modelView = addRuntimeCommandOptions(
   .action(async (name: string, options: ModelViewOptions, cmd: Command) => {
     const { runtimeCommand } = parseRuntimeCommandArgs(cmd);
     const projectRoot = await findProjectRoot();
-    const candidateKeys = resolveModelCandidateKeys(name);
+    const candidateKeys = resolveActionCandidateKeys(name, 'model');
 
     await runWithManager(
       projectRoot,
@@ -126,7 +119,7 @@ export const modelView = addRuntimeCommandOptions(
         }
 
         const extraSections: ActionDetailSection[] = [];
-        if (meta.label) {
+        if (meta.label && meta.label !== detail.description) {
           extraSections.push({ label: 'Label', value: meta.label });
         }
         if (meta.stage) {
@@ -155,12 +148,17 @@ export const modelView = addRuntimeCommandOptions(
               Object.entries(detail.metadata).filter(([k]) => k !== 'model')
             )
           : undefined;
+        const {
+          inputSchema: _inputSchema,
+          outputSchema: _outputSchema,
+          metadata: _metadata,
+          ...restDetail
+        } = detail;
         const displayDetail = {
-          ...detail,
-          metadata:
-            remainingMetadata && Object.keys(remainingMetadata).length > 0
-              ? remainingMetadata
-              : undefined,
+          ...restDetail,
+          ...(remainingMetadata && Object.keys(remainingMetadata).length > 0
+            ? { metadata: remainingMetadata }
+            : {}),
         };
 
         writeStdout(formatActionDetail(displayDetail, extraSections));

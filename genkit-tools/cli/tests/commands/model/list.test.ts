@@ -19,6 +19,7 @@ import { findProjectRoot } from '@genkit-ai/tools-common/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelList } from '../../../src/commands/model/list.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
+import { formatTable } from '../../../src/utils/output-format.js';
 import * as output from '../../../src/utils/output.js';
 import { makeAction, makeModelAction } from '../../fixtures/actions.js';
 
@@ -87,14 +88,15 @@ describe('model list command', () => {
 
     await modelList.parseAsync(['node', 'list']);
 
-    const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(tableOutput).toContain('STAGE');
-    expect(tableOutput).toMatch(
-      /googleai\/gemini-4-hydrogen\s+featured\s+multiturn,tools,media/
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      formatTable(
+        ['NAME', 'STAGE', 'CAPABILITIES'],
+        [
+          ['googleai/gemini-4-hydrogen', 'featured', 'multiturn,tools,media'],
+          ['googleai/veo-2.0', '-', 'longRunning,media'],
+        ]
+      )
     );
-    expect(tableOutput).toMatch(/googleai\/veo-2\.0\s+-\s+longRunning,media/);
-    expect(tableOutput).not.toContain('LABEL');
-    expect(tableOutput).not.toContain('myFlow');
     expect(output.writeStderr).toHaveBeenCalledWith(
       expect.stringContaining('genkit model view <name>')
     );
@@ -159,11 +161,6 @@ describe('model list command', () => {
       JSON.stringify(
         [
           {
-            key: '/background-model/googleai/veo-2.0',
-            type: 'background-model',
-            name: 'googleai/veo-2.0',
-          },
-          {
             key: '/model/googleai/gemini-4-hydrogen',
             type: 'model',
             name: 'googleai/gemini-4-hydrogen',
@@ -171,6 +168,11 @@ describe('model list command', () => {
             stage: 'stable',
             supports: { multiturn: true },
             versions: ['gemini-4-hydrogen-001'],
+          },
+          {
+            key: '/background-model/googleai/veo-2.0',
+            type: 'background-model',
+            name: 'googleai/veo-2.0',
           },
         ],
         undefined,

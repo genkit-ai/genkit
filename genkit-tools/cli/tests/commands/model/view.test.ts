@@ -88,15 +88,53 @@ describe('model view command', () => {
 
     await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
 
-    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(rendered).toContain('/model/googleai/gemini-4-hydrogen');
-    expect(rendered).toContain('Gemini 4 Hydrogen');
-    expect(rendered).toContain('stable');
-    expect(rendered).toContain('gemini-4-hydrogen-001');
-    expect(rendered).toContain('multiturn,tools');
-    expect(rendered).toContain('Config Schema:');
-    expect(rendered).toContain('temperature');
-    expect(rendered).not.toContain('Metadata:');
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      [
+        'Key:         /model/googleai/gemini-4-hydrogen',
+        'Type:        model',
+        'Name:        googleai/gemini-4-hydrogen',
+        'Label:       Gemini 4 Hydrogen',
+        'Stage:       stable',
+        'Versions:    gemini-4-hydrogen-001',
+        'Capabilities: multiturn,tools',
+        '',
+        'Config Schema:',
+        JSON.stringify(
+          {
+            type: 'object',
+            properties: { temperature: { type: 'number' } },
+          },
+          undefined,
+          2
+        ),
+      ].join('\n')
+    );
+  });
+
+  it('omits Label when identical to Description and omits generic input/output schemas in text mode', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': {
+        ...makeModelAction('googleai/gemini-4-hydrogen', {
+          label: 'Gemini 4 Hydrogen',
+          supports: { multiturn: true },
+        }),
+        description: 'Gemini 4 Hydrogen',
+        inputSchema: { type: 'object', properties: { messages: {} } },
+        outputSchema: { type: 'object', properties: { candidates: {} } },
+      },
+    });
+
+    await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      [
+        'Key:         /model/googleai/gemini-4-hydrogen',
+        'Type:        model',
+        'Name:        googleai/gemini-4-hydrogen',
+        'Description: Gemini 4 Hydrogen',
+        'Capabilities: multiturn',
+      ].join('\n')
+    );
   });
 
   it('preserves non-model metadata keys under Metadata while omitting duplicated model block', async () => {
