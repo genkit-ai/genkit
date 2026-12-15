@@ -89,16 +89,46 @@ interface Recorded {
 
 /**
  * A `fetch` for the OpenAI client that records each request and answers
- * `/responses` with the queued Response and `/chat/completions` with a fixed
- * completion.
+ * `/responses` with the queued Response (or, for a streaming request, the
+ * queued list of SSE events) and `/chat/completions` with a fixed completion.
+ * `eventHeader: false` sends SSE events with no `event:` line; `holdOpen`
+ * keeps the stream open after its events until the request is aborted.
  */
-function fakeFetch(queue: unknown[] = []) {
+function fakeFetch(
+  queue: unknown[] = [],
+  { eventHeader = true, holdOpen = false } = {}
+) {
   const requests: Recorded[] = [];
   const fetch: Fetch = async (url, init) => {
-    requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+    const sent = JSON.parse(String(init?.body));
+    requests.push({ url: String(url), body: sent });
     const body = String(url).endsWith('/responses')
       ? (queue.shift() ?? textResponse('ok'))
       : CHAT_COMPLETION;
+    if (sent.stream) {
+      const events = (body as { type: string }[])
+        .map(
+          (e) =>
+            `${eventHeader ? `event: ${e.type}\n` : ''}data: ${JSON.stringify(e)}\n\n`
+        )
+        .join('');
+      const signal = init?.signal;
+      const sseBody = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(events));
+          if (!holdOpen) return controller.close();
+          signal?.addEventListener('abort', () =>
+            controller.error(
+              new DOMException('This operation was aborted', 'AbortError')
+            )
+          );
+        },
+      });
+      return new Response(sseBody, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    }
     return new Response(JSON.stringify(body), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -475,15 +505,6 @@ describe('toOpenAIResponsesRequestBody', () => {
     ).toThrow(expect.objectContaining({ status }));
   });
 
-  it('rejects Genkit tools until tool calling is supported', () => {
-    expect(() =>
-      toOpenAIResponsesRequestBody('o3-pro', {
-        messages: [],
-        tools: [{ name: 'lookup', description: 'looks things up' }],
-      })
-    ).toThrow(expect.objectContaining({ status: 'UNIMPLEMENTED' }));
-  });
-
   describe('output format', () => {
     const schema = {
       type: 'object',
@@ -703,7 +724,6 @@ describe('fromOpenAIResponse', () => {
   });
 
   it.each([
-    'function_call',
     'web_search_call',
     'code_interpreter_call',
     'image_generation_call',
@@ -936,7 +956,7 @@ describe('openAI plugin with Responses-only models', () => {
     expect(JSON.stringify(requests[0].body.input)).not.toContain('schema');
   });
 
-  it('answers a streaming caller with one chunk', async () => {
+  it('answers a streaming caller of a non-streaming model with one chunk', async () => {
     const { fetch } = fakeFetch([textResponse('whole reply')]);
     const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
     const { stream, response } = ai.generateStream({
@@ -947,6 +967,20 @@ describe('openAI plugin with Responses-only models', () => {
     for await (const chunk of stream) chunks.push(chunk.text);
     expect(chunks).toEqual(['whole reply']);
     expect((await response).text).toBe('whole reply');
+  });
+
+  it('does not stream a non-streaming config.version', async () => {
+    const { fetch, requests } = fakeFetch([textResponse('whole reply')]);
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const { stream, response } = ai.generateStream({
+      model: openAI.model('gpt-5.2-pro').withVersion('o3-pro'),
+      prompt: 'hi',
+    });
+    const chunks: string[] = [];
+    for await (const chunk of stream) chunks.push(chunk.text);
+    expect(chunks).toEqual(['whole reply']);
+    expect((await response).text).toBe('whole reply');
+    expect(requests[0].body).not.toHaveProperty('stream');
   });
 
   it('forwards config.timeout as an SDK request option', async () => {
@@ -1062,5 +1096,939 @@ describe('Chat Completions transport key', () => {
       config: { transport: 'responses' },
     });
     expect(requests[0].body.transport).toBe('responses');
+  });
+});
+
+/** SSE events of a streamed reply, ending in the given terminal response. */
+function sse(
+  events: Record<string, unknown>[],
+  terminal: OpenAIResponse | undefined
+) {
+  const all = [...events];
+  if (terminal) {
+    const type =
+      terminal.status === 'failed'
+        ? 'response.failed'
+        : terminal.status === 'incomplete'
+          ? 'response.incomplete'
+          : 'response.completed';
+    all.push({ type, response: terminal });
+  }
+  return all;
+}
+
+function textDelta(delta: string) {
+  return {
+    type: 'response.output_text.delta',
+    item_id: 'msg_1',
+    output_index: 0,
+    content_index: 0,
+    delta,
+  };
+}
+
+const WEATHER_TOOL = {
+  name: 'getWeather',
+  description: 'Weather for a city',
+  inputSchema: {
+    type: 'object',
+    properties: { city: { type: 'string' } },
+  },
+};
+
+function functionCallResponse(): OpenAIResponse {
+  return fakeResponse({
+    output: [
+      {
+        id: 'fc_1',
+        type: 'function_call',
+        call_id: 'call_1',
+        name: 'getWeather',
+        arguments: '{"city":"Paris"}',
+        status: 'completed',
+      },
+    ],
+  });
+}
+
+describe('Responses function tools', () => {
+  it('converts a Genkit tool into a non-strict function tool', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: USER_HI,
+      tools: [WEATHER_TOOL],
+    });
+    expect(body.tools).toEqual([
+      {
+        type: 'function',
+        name: 'getWeather',
+        description: 'Weather for a city',
+        parameters: WEATHER_TOOL.inputSchema,
+        strict: false,
+      },
+    ]);
+  });
+
+  it('omits a blank tool description', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: USER_HI,
+      tools: [
+        { ...WEATHER_TOOL, description: '' },
+        { ...WEATHER_TOOL, description: '  ' },
+      ],
+    });
+    expect(body.tools).toHaveLength(2);
+    for (const tool of body.tools ?? []) {
+      expect(tool).not.toHaveProperty('description');
+    }
+  });
+
+  it('sends tool_choice only with tools', () => {
+    expect(
+      toOpenAIResponsesRequestBody('o3-pro', {
+        messages: USER_HI,
+        tools: [WEATHER_TOOL],
+        toolChoice: 'none',
+      }).tool_choice
+    ).toBe('none');
+    expect(
+      toOpenAIResponsesRequestBody('o3-pro', {
+        messages: USER_HI,
+        toolChoice: 'required',
+      })
+    ).not.toHaveProperty('tool_choice');
+  });
+
+  it('lets toolChoice win over a raw config.tool_choice', () => {
+    expect(
+      toOpenAIResponsesRequestBody('o3-pro', {
+        messages: USER_HI,
+        tools: [WEATHER_TOOL],
+        toolChoice: 'none',
+        config: { tool_choice: 'required' },
+      }).tool_choice
+    ).toBe('none');
+    expect(
+      toOpenAIResponsesRequestBody('o3-pro', {
+        messages: USER_HI,
+        toolChoice: 'required',
+        config: { tool_choice: 'required' },
+      })
+    ).not.toHaveProperty('tool_choice');
+  });
+
+  it('sends auto for required once the tools have answered', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: [
+        ...USER_HI,
+        {
+          role: 'model',
+          content: [
+            { toolRequest: { name: 'getWeather', ref: 'call_1', input: {} } },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: { name: 'getWeather', ref: 'call_1', output: 'x' },
+            },
+          ],
+        },
+      ],
+      tools: [WEATHER_TOOL],
+      toolChoice: 'required',
+    });
+    expect(body.tool_choice).toBe('auto');
+  });
+
+  it('replays tool requests and tool responses in order', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: [
+        {
+          role: 'model',
+          content: [
+            { text: 'Checking.' },
+            {
+              toolRequest: {
+                name: 'getWeather',
+                ref: 'call_1',
+                input: { city: 'Paris' },
+              },
+            },
+            { toolRequest: { name: 'getTime', ref: 'call_2' } },
+            { text: 'Done.' },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                name: 'getWeather',
+                ref: 'call_1',
+                output: 'sun',
+              },
+            },
+            {
+              toolResponse: {
+                name: 'getTime',
+                ref: 'call_2',
+                output: { h: 12 },
+              },
+            },
+            {
+              toolResponse: { name: 'noop', ref: 'call_3', output: undefined },
+            },
+          ],
+        },
+      ],
+    });
+    expect(body.input).toEqual([
+      {
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'Checking.' }],
+      },
+      {
+        type: 'function_call',
+        call_id: 'call_1',
+        name: 'getWeather',
+        arguments: '{"city":"Paris"}',
+      },
+      {
+        type: 'function_call',
+        call_id: 'call_2',
+        name: 'getTime',
+        arguments: '{}',
+      },
+      { role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] },
+      { type: 'function_call_output', call_id: 'call_1', output: 'sun' },
+      { type: 'function_call_output', call_id: 'call_2', output: '{"h":12}' },
+      { type: 'function_call_output', call_id: 'call_3', output: '' },
+    ]);
+  });
+
+  it('folds tool response content into the output and sends media after the outputs', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                name: 'search',
+                ref: 'call_1',
+                output: undefined,
+                content: [
+                  { text: 'found' },
+                  { resource: { uri: 'file:///a.txt' } },
+                  {
+                    media: {
+                      url: 'data:text/plain;base64,aGVsbG8=',
+                      contentType: 'text/plain',
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              toolResponse: {
+                name: 'render',
+                ref: 'call_2',
+                output: { ok: true },
+                content: [
+                  { media: { url: 'https://x.test/a.png' } },
+                  {
+                    media: {
+                      url: 'data:application/pdf;base64,JVBERg==',
+                      contentType: 'application/pdf',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:audio/wav;base64,UklGRg==',
+                      contentType: 'audio/wav',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      config: { visualDetailLevel: 'low' },
+    });
+    expect(body.input).toEqual([
+      {
+        type: 'function_call_output',
+        call_id: 'call_1',
+        output: 'found\n\nResource: file:///a.txt\n\nhello',
+      },
+      {
+        type: 'function_call_output',
+        call_id: 'call_2',
+        output:
+          '{"ok":true}\n\n[audio/wav content omitted: not supported by the model]\n\n[2 media part(s) follow in the next message]',
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'Media returned by tool "render":' },
+          {
+            type: 'input_image',
+            detail: 'low',
+            image_url: 'https://x.test/a.png',
+          },
+          {
+            type: 'input_file',
+            filename: 'file.pdf',
+            file_data: 'data:application/pdf;base64,JVBERg==',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('reads the media type of tool response media from a data URL with parameters', () => {
+    const body = toOpenAIResponsesRequestBody('o3-pro', {
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                name: 'fetch',
+                ref: 'call_1',
+                output: undefined,
+                content: [
+                  {
+                    media: {
+                      url: 'data:text/plain;charset=utf-8;base64,aGVsbG8=',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:audio/wav;charset=utf-8;base64,UklGRg==',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:application/pdf;name=a.pdf;base64,JVBERg==',
+                      contentType: 'Application/PDF',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(body.input).toEqual([
+      {
+        type: 'function_call_output',
+        call_id: 'call_1',
+        output:
+          'hello\n\n[audio/wav content omitted: not supported by the model]\n\n[1 media part(s) follow in the next message]',
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'Media returned by tool "fetch":' },
+          {
+            type: 'input_file',
+            filename: 'file.pdf',
+            file_data: 'data:application/pdf;name=a.pdf;base64,JVBERg==',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('keeps text beside a function_call as text in JSON mode', () => {
+    const response = fakeResponse({
+      output: [
+        ...textResponse('{"value":1}').output,
+        ...functionCallResponse().output,
+      ],
+    });
+    const content =
+      fromOpenAIResponse(response, { jsonMode: true }).message?.content ?? [];
+    expect(content[0]).toMatchObject({ text: '{"value":1}' });
+    expect(content[0]).not.toHaveProperty('data');
+    expect(content[1]).toHaveProperty('toolRequest');
+  });
+
+  it('maps a function_call item to a tool request', () => {
+    expect(fromOpenAIResponse(functionCallResponse()).message?.content).toEqual(
+      [
+        {
+          toolRequest: {
+            name: 'getWeather',
+            ref: 'call_1',
+            input: { city: 'Paris' },
+          },
+        },
+      ]
+    );
+  });
+
+  /** A Response cut by the token cap inside a function call. */
+  function truncatedCallResponse(): OpenAIResponse {
+    return fakeResponse({
+      status: 'incomplete',
+      incomplete_details: { reason: 'max_output_tokens' },
+      output: [
+        {
+          id: 'fc_1',
+          type: 'function_call',
+          call_id: 'call_1',
+          name: 'getWeather',
+          arguments: '{"city":"Par',
+          status: 'incomplete',
+        },
+      ],
+    });
+  }
+
+  it.each<[string, OpenAIResponse]>([
+    ['the response and the item are incomplete', truncatedCallResponse()],
+    [
+      'the item is incomplete',
+      fakeResponse({
+        output: [{ ...functionCallResponse().output[0], status: 'incomplete' }],
+      }),
+    ],
+    [
+      'the response is incomplete',
+      fakeResponse({
+        ...functionCallResponse(),
+        status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+      }),
+    ],
+    [
+      'the arguments are not JSON',
+      fakeResponse({
+        output: [{ ...functionCallResponse().output[0], arguments: '{"ci' }],
+      }),
+    ],
+  ])('keeps a function call as a custom part when %s', (_case, response) => {
+    expect(fromOpenAIResponse(response).message?.content).toEqual([
+      {
+        custom: { openai: { type: 'function_call' } },
+        metadata: { openai: { item: response.output[0] } },
+      },
+    ]);
+  });
+
+  it('does not run a function call cut by the token cap', async () => {
+    const { fetch, requests } = fakeFetch([truncatedCallResponse()]);
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const run = vi.fn(async () => 'sun');
+    const getWeather = ai.defineTool(
+      {
+        name: 'getWeather',
+        description: 'Weather for a city',
+        inputSchema: z.object({ city: z.string() }),
+      },
+      run
+    );
+    const res = await ai.generate({
+      model: openAI.model('o3-pro'),
+      prompt: 'Weather in Paris?',
+      tools: [getWeather],
+      config: { maxOutputTokens: 16 },
+    });
+    expect(run).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+    expect(res.finishReason).toBe('length');
+    expect(res.toolRequests).toEqual([]);
+  });
+
+  it('runs a required tool loop to the end', async () => {
+    const { fetch, requests } = fakeFetch([
+      functionCallResponse(),
+      textResponse('Sunny in Paris.'),
+    ]);
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const getWeather = ai.defineTool(
+      {
+        name: 'getWeather',
+        description: 'Weather for a city',
+        inputSchema: z.object({ city: z.string() }),
+      },
+      async ({ city }) => `sun in ${city}`
+    );
+    const res = await ai.generate({
+      model: openAI.model('o3-pro'),
+      prompt: 'Weather in Paris?',
+      tools: [getWeather],
+      toolChoice: 'required',
+    });
+    expect(res.text).toBe('Sunny in Paris.');
+    expect(requests).toHaveLength(2);
+    expect(requests[0].body.tool_choice).toBe('required');
+    expect(requests[1].body.tool_choice).toBe('auto');
+    expect(requests[1].body.input).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'input_text', text: 'Weather in Paris?' }],
+      },
+      {
+        type: 'function_call',
+        call_id: 'call_1',
+        name: 'getWeather',
+        arguments: '{"city":"Paris"}',
+      },
+      {
+        type: 'function_call_output',
+        call_id: 'call_1',
+        output: 'sun in Paris',
+      },
+    ]);
+  });
+});
+
+describe('Responses streaming', () => {
+  async function stream(
+    events: Record<string, unknown>[],
+    request: Record<string, unknown> = {}
+  ) {
+    const { fetch, requests } = fakeFetch([events]);
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const { stream, response } = ai.generateStream({
+      model: openAI.model('gpt-5.3-codex'),
+      prompt: 'hi',
+      ...request,
+    });
+    const chunks: unknown[][] = [];
+    for await (const chunk of stream) chunks.push(chunk.content);
+    return { chunks, response: await response, requests };
+  }
+
+  it('streams text and reasoning deltas', async () => {
+    const { chunks, response, requests } = await stream(
+      sse(
+        [
+          {
+            type: 'response.reasoning_summary_text.delta',
+            item_id: 'rs_1',
+            output_index: 0,
+            summary_index: 0,
+            delta: 'thinking',
+          },
+          textDelta('Hel'),
+          textDelta('lo'),
+          {
+            type: 'response.refusal.delta',
+            item_id: 'msg_1',
+            output_index: 0,
+            content_index: 0,
+            delta: 'no',
+          },
+        ],
+        textResponse('Hello')
+      )
+    );
+    expect(requests[0].body.stream).toBe(true);
+    expect(chunks).toEqual([
+      [{ reasoning: 'thinking' }],
+      [{ text: 'Hel' }],
+      [{ text: 'lo' }],
+    ]);
+    expect(response.text).toBe('Hello');
+  });
+
+  it('streams function call arguments as partial tool requests', async () => {
+    const { chunks } = await stream(
+      sse(
+        [
+          {
+            type: 'response.output_item.added',
+            output_index: 0,
+            item: {
+              id: 'fc_1',
+              type: 'function_call',
+              call_id: 'call_1',
+              name: 'getWeather',
+              arguments: '',
+            },
+          },
+          {
+            type: 'response.function_call_arguments.delta',
+            item_id: 'fc_1',
+            output_index: 0,
+            delta: '{"city":"Pa',
+          },
+          {
+            type: 'response.function_call_arguments.delta',
+            item_id: 'fc_1',
+            output_index: 0,
+            delta: 'ris"}',
+          },
+        ],
+        textResponse('done')
+      )
+    );
+    const tr = (input: unknown) => [
+      {
+        toolRequest: {
+          name: 'getWeather',
+          ref: 'call_1',
+          input,
+          partial: true,
+        },
+      },
+    ];
+    expect(chunks).toEqual([tr({}), tr({ city: 'Pa' }), tr({ city: 'Paris' })]);
+  });
+
+  it('sends held preamble text before a tool request when unwrapping a root', async () => {
+    const { chunks } = await stream(
+      sse(
+        [
+          textDelta('{"val'),
+          {
+            type: 'response.output_item.added',
+            output_index: 1,
+            item: {
+              id: 'fc_1',
+              type: 'function_call',
+              call_id: 'call_1',
+              name: 'getWeather',
+              arguments: '',
+            },
+          },
+        ],
+        textResponse('{"value":42}')
+      ),
+      { output: { schema: z.number() } }
+    );
+    expect(chunks).toEqual([
+      [
+        { text: '{"val' },
+        {
+          toolRequest: {
+            name: 'getWeather',
+            ref: 'call_1',
+            input: {},
+            partial: true,
+          },
+        },
+      ],
+    ]);
+  });
+
+  it('unwraps a scalar root across chunk boundaries', async () => {
+    const { chunks, response } = await stream(
+      sse(
+        [textDelta('{"val'), textDelta('ue":4'), textDelta('2}')],
+        textResponse('{"value":42}')
+      ),
+      { output: { schema: z.number() } }
+    );
+    expect(
+      chunks
+        .flat()
+        .map((p) => (p as { text: string }).text)
+        .join('')
+    ).toBe('42');
+    expect(response.output).toBe(42);
+  });
+
+  it('reports an incomplete terminal response', async () => {
+    const { response } = await stream(
+      sse(
+        [textDelta('Hel')],
+        fakeResponse({
+          ...textResponse('Hel'),
+          status: 'incomplete',
+          incomplete_details: { reason: 'max_output_tokens' },
+        })
+      )
+    );
+    expect(response.finishReason).toBe('length');
+  });
+
+  it('throws a failed terminal response', async () => {
+    await expect(
+      stream(
+        sse(
+          [],
+          fakeResponse({
+            status: 'failed',
+            error: { code: 'server_error', message: 'boom' },
+          })
+        )
+      ).then((r) => r.response.throwIfError())
+    ).rejects.toThrow(/boom/);
+  });
+
+  it('sends no held unwrapper text before throwing a failed response', async () => {
+    const { fetch } = fakeFetch([
+      sse(
+        [textDelta('{"val')],
+        fakeResponse({
+          status: 'failed',
+          error: { code: 'server_error', message: 'boom' },
+        })
+      ),
+    ]);
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const { stream: s, response } = ai.generateStream({
+      model: openAI.model('gpt-5.3-codex'),
+      prompt: 'hi',
+      output: { schema: z.number() },
+    });
+    const chunks: unknown[][] = [];
+    const drained = (async () => {
+      for await (const chunk of s) chunks.push(chunk.content);
+    })();
+    await expect(response.then((r) => r.throwIfError())).rejects.toThrow(
+      /boom/
+    );
+    await drained;
+    expect(chunks).toEqual([]);
+  });
+
+  it('streams function call arguments sent only on output_item.done', async () => {
+    const item = {
+      id: 'fc_1',
+      type: 'function_call',
+      call_id: 'call_1',
+      name: 'getWeather',
+      arguments: '',
+    };
+    const { chunks } = await stream(
+      sse(
+        [
+          { type: 'response.output_item.added', output_index: 0, item },
+          {
+            type: 'response.output_item.done',
+            output_index: 0,
+            item: {
+              ...item,
+              arguments: '{"city":"Paris"}',
+              status: 'completed',
+            },
+          },
+        ],
+        textResponse('done')
+      )
+    );
+    const tr = (input: unknown) => [
+      {
+        toolRequest: {
+          name: 'getWeather',
+          ref: 'call_1',
+          input,
+          partial: true,
+        },
+      },
+    ];
+    expect(chunks).toEqual([tr({}), tr({ city: 'Paris' })]);
+  });
+
+  it('does not resend streamed arguments on output_item.done', async () => {
+    const item = {
+      id: 'fc_1',
+      type: 'function_call',
+      call_id: 'call_1',
+      name: 'getWeather',
+      arguments: '',
+    };
+    const { chunks } = await stream(
+      sse(
+        [
+          { type: 'response.output_item.added', output_index: 0, item },
+          {
+            type: 'response.function_call_arguments.delta',
+            item_id: 'fc_1',
+            output_index: 0,
+            delta: '{"city":"Paris"}',
+          },
+          {
+            type: 'response.output_item.done',
+            output_index: 0,
+            item: {
+              ...item,
+              arguments: '{"city":"Paris"}',
+              status: 'completed',
+            },
+          },
+        ],
+        textResponse('done')
+      )
+    );
+    expect(chunks).toHaveLength(2);
+  });
+
+  it('ends with length and runs no tool when the token cap cuts a function call', async () => {
+    const item = {
+      id: 'fc_1',
+      type: 'function_call' as const,
+      call_id: 'call_1',
+      name: 'save_essay',
+      arguments: '',
+      status: 'in_progress' as const,
+    };
+    const cut = {
+      ...item,
+      arguments: '{"essay":"',
+      status: 'incomplete' as const,
+    };
+    const { fetch } = fakeFetch([
+      sse(
+        [
+          { type: 'response.output_item.added', output_index: 0, item },
+          ...['{"', 'essay', '":"'].map((delta) => ({
+            type: 'response.function_call_arguments.delta',
+            item_id: 'fc_1',
+            output_index: 0,
+            delta,
+          })),
+          {
+            type: 'response.function_call_arguments.done',
+            item_id: 'fc_1',
+            output_index: 0,
+            arguments: '{"essay":"',
+          },
+          { type: 'response.output_item.done', output_index: 0, item: cut },
+        ],
+        fakeResponse({
+          status: 'incomplete',
+          incomplete_details: { reason: 'max_output_tokens' },
+          output: [cut],
+        })
+      ),
+    ]);
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const run = vi.fn(async () => 'saved');
+    const saveEssay = ai.defineTool(
+      {
+        name: 'save_essay',
+        description: 'Saves an essay',
+        inputSchema: z.object({ essay: z.string() }),
+      },
+      run
+    );
+    const { stream: s, response } = ai.generateStream({
+      model: openAI.model('gpt-5.3-codex'),
+      prompt: 'Write an essay and save it.',
+      tools: [saveEssay],
+      config: { maxOutputTokens: 16 },
+    });
+    for await (const _ of s) {
+      // drain
+    }
+    const res = await response;
+    expect(run).not.toHaveBeenCalled();
+    expect(res.finishReason).toBe('length');
+    expect(res.toolRequests).toEqual([]);
+    expect(res.message?.content).toEqual([
+      {
+        custom: { openai: { type: 'function_call' } },
+        metadata: { openai: { item: cut } },
+      },
+    ]);
+  });
+
+  it('throws when the stream ends without a terminal event', async () => {
+    await expect(
+      stream(sse([textDelta('Hel')], undefined)).then((r) =>
+        r.response.throwIfError()
+      )
+    ).rejects.toThrow(expect.objectContaining({ status: 'UNAVAILABLE' }));
+  });
+
+  it('throws an SSE error event', async () => {
+    await expect(
+      stream([
+        { type: 'error', code: 'server_error', message: 'stream boom' },
+      ]).then((r) => r.response.throwIfError())
+    ).rejects.toThrow(/stream boom/);
+  });
+
+  it('throws an error event sent without an SSE event header', async () => {
+    const { fetch } = fakeFetch(
+      [[{ type: 'error', code: 'rate_limit_exceeded', message: 'slow down' }]],
+      { eventHeader: false }
+    );
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const { response } = ai.generateStream({
+      model: openAI.model('gpt-5.3-codex'),
+      prompt: 'hi',
+    });
+    await expect(response.then((r) => r.throwIfError())).rejects.toThrow(
+      expect.objectContaining({
+        status: 'RESOURCE_EXHAUSTED',
+        message: expect.stringContaining('slow down'),
+      })
+    );
+  });
+
+  describe('aborted mid-stream', () => {
+    async function abortedStream(abortSignal: AbortSignal, abort = () => {}) {
+      const { fetch } = fakeFetch([[textDelta('Hel')]], { holdOpen: true });
+      const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+      const { stream: s, response } = ai.generateStream({
+        model: openAI.model('gpt-5.3-codex'),
+        prompt: 'hi',
+        abortSignal,
+      });
+      const drained = (async () => {
+        for await (const _ of s) abort();
+      })();
+      await drained;
+      return (await response).error;
+    }
+
+    it('reports the abort of the caller signal as CANCELLED', async () => {
+      const controller = new AbortController();
+      expect(
+        await abortedStream(controller.signal, () => controller.abort())
+      ).toMatchObject({ status: 'CANCELLED' });
+    });
+
+    it('reports a timeout reason of the caller signal as DEADLINE_EXCEEDED', async () => {
+      const controller = new AbortController();
+      expect(
+        await abortedStream(controller.signal, () =>
+          controller.abort(new DOMException('timed out', 'TimeoutError'))
+        )
+      ).toMatchObject({ status: 'DEADLINE_EXCEEDED' });
+    });
+  });
+
+  it('keeps a completed response when the caller aborts before the stream closes', async () => {
+    const { fetch } = fakeFetch(
+      [sse([textDelta('Hel')], textResponse('Hel'))],
+      { holdOpen: true }
+    );
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const controller = new AbortController();
+    const { stream: s, response } = ai.generateStream({
+      model: openAI.model('gpt-5.3-codex'),
+      prompt: 'hi',
+      abortSignal: controller.signal,
+    });
+    (async () => {
+      for await (const _ of s) controller.abort();
+    })().catch(() => {});
+    expect((await response).text).toBe('Hel');
+  });
+
+  it('does not stream to a model that rejects streaming', async () => {
+    const { fetch, requests } = fakeFetch([textResponse('whole')]);
+    const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
+    const { stream: s, response } = ai.generateStream({
+      model: openAI.model('o3-pro'),
+      prompt: 'hi',
+    });
+    for await (const _ of s) {
+      // drain
+    }
+    await response;
+    expect(requests[0].body).not.toHaveProperty('stream');
   });
 });
