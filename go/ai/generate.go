@@ -771,26 +771,8 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 			return generate(ctx, &resumeReq, currentTurn+1, currentIndex)
 		}
 
-		// Tool requests the model streamed this turn, so the ones it only
-		// put in its final message can be streamed for it below. Only the
-		// model's own chunks are recorded, hence a callback separate from
-		// wrappedCb, which also carries the chunks the loop sends.
-		var streamedToolRequests map[string]bool
-		modelCb := wrappedCb
-		if wrappedCb != nil {
-			streamedToolRequests = map[string]bool{}
-			modelCb = func(ctx context.Context, chunk *ModelResponseChunk) error {
-				for _, part := range chunk.Content {
-					if part != nil && part.IsToolRequest() && part.ToolRequest != nil {
-						streamedToolRequests[toolRequestKey(part.ToolRequest.Name, part.ToolRequest.Ref)] = true
-					}
-				}
-				return wrappedCb(ctx, chunk)
-			}
-		}
-
 		logger.Debug(ctx, "calling model", "model", opts.Model, "turn", currentTurn, "messages", len(req.Messages))
-		resp, err := fn(ctx, req, modelCb)
+		resp, err := fn(ctx, req, wrappedCb)
 		if err != nil {
 			// The model's own output is dropped, complete or not: only the
 			// conversation entering this turn survives. Chunks already
@@ -844,23 +826,6 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 					return resp, err
 				}
 				resp.Message = parsed
-			}
-		}
-
-		// A stream should show a tool request before its response. Not every
-		// model streams its tool requests (some only return them in the final
-		// message), so the ones this turn's chunks did not carry are sent
-		// here, whether the tools then run, interrupt, or go back to the
-		// caller.
-		if wrappedCb != nil {
-			if unstreamed := unstreamedToolRequests(resp.Message, streamedToolRequests); len(unstreamed) > 0 {
-				if err := wrappedCb(ctx, &ModelResponseChunk{
-					Content: unstreamed,
-					Role:    RoleModel,
-				}); err != nil {
-					err = fmt.Errorf("streaming callback failed for tool requests: %w", err)
-					return failurePartial(ctx, resp, req, err), err
-				}
 			}
 		}
 
@@ -1804,37 +1769,6 @@ func ensureToolRequestRefs(msg *Message) {
 			part.ToolRequest.Ref = uuid.New().String()
 		}
 	}
-}
-
-// toolRequestKey identifies a tool request within a turn: its ref, or its name
-// without one.
-func toolRequestKey(name, ref string) string {
-	if ref != "" {
-		return "ref:" + ref
-	}
-	return "name:" + name
-}
-
-// unstreamedToolRequests returns the tool request parts of msg, in message
-// order, that streamed (keyed by [toolRequestKey]) does not cover.
-func unstreamedToolRequests(msg *Message, streamed map[string]bool) []*Part {
-	if msg == nil {
-		return nil
-	}
-	var parts []*Part
-	for _, part := range msg.Content {
-		if part == nil || !part.IsToolRequest() || part.ToolRequest == nil {
-			continue
-		}
-		tr := part.ToolRequest
-		// A model may stream the request without the ref its final message
-		// has, so a streamed name covers it too.
-		if streamed[toolRequestKey(tr.Name, tr.Ref)] || streamed[toolRequestKey(tr.Name, "")] {
-			continue
-		}
-		parts = append(parts, part)
-	}
-	return parts
 }
 
 // clone creates a deep copy of the provided object using JSON marshaling and unmarshaling.
