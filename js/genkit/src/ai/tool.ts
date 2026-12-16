@@ -157,7 +157,7 @@ export interface ToolRunOptions extends ActionRunOptions<GenkitSchema> {
    * can key idempotency. It is absent when the provider sends no id, and
    * `toolRequest` itself is absent when the tool is called directly rather
    * than by `generate`. Providers only keep refs unique within a conversation,
-   * so combine it with a session or user id.
+   * so combine it with a session or conversation id.
    *
    * `input` is what the model sent, before schema parsing. The tool's first
    * argument is the parsed input (defaults and transforms applied); use that.

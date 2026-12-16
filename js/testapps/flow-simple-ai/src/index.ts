@@ -1301,8 +1301,8 @@ ai.defineFlow('abort-signal', async (_, { sendChunk }) => {
 
 // Completed transfers keyed by tool call ref, so a retried restart of the same
 // call doesn't move the money twice. In-memory for the sample: a real app needs
-// a durable store, and a key scoped to the user or session, since refs are
-// only unique within a conversation.
+// a durable store, and a key scoped to the session or conversation, since refs
+// are only unique within a conversation.
 const completedTransfers = new Map<
   string,
   { status: string; message?: string }

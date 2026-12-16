@@ -248,9 +248,13 @@ const sendEmail = ai.defineTool(
       interrupt({ message: `Send email to ${input.to}?` });
     }
     // Refs are only unique within a conversation, and some providers send
-    // none, so scope the key and decide what a missing ref means for you.
-    if (!toolRequest?.ref) throw new Error('cannot dedupe without a ref');
-    const key = `${context.auth?.uid}:${toolRequest.ref}`;
+    // none, so scope the key to the conversation and decide what a missing
+    // ref means for you. `conversationId` is whatever id your app passes in
+    // `context` on `ai.generate()`.
+    if (!toolRequest?.ref || !context.conversationId) {
+      throw new Error('cannot dedupe without a conversationId and ref');
+    }
+    const key = `${context.conversationId}:${toolRequest.ref}`;
     // `outbox` is your own store: it sends once per key and returns the
     // stored result on a repeat.
     return await outbox.sendOnce(key, input);

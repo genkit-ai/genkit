@@ -531,7 +531,7 @@ describe('resolveToolRequests', () => {
       {
         name: 'echoTool',
         description: 'echo tool',
-        inputSchema: z.object({}),
+        inputSchema: z.object({ text: z.string() }),
         outputSchema: z.string(),
       },
       async (_input, options) => {
@@ -540,27 +540,85 @@ describe('resolveToolRequests', () => {
       }
     );
 
-    const { toolMessage } = await resolveToolRequests(
+    await resolveToolRequests(
       { messages: [] },
       {
         role: 'model',
         content: [
-          { toolRequest: { name: 'echoTool', ref: 'call_1', input: {} } },
+          {
+            toolRequest: {
+              name: 'echoTool',
+              ref: 'call_1',
+              input: { text: 'original' },
+            },
+          },
         ],
       },
       [echoTool],
       [
         {
           tool: async (req, _ctx, next) =>
-            next({ toolRequest: { ...req.toolRequest, ref: 'rewritten' } }, {}),
+            next(
+              {
+                toolRequest: {
+                  ...req.toolRequest,
+                  input: { text: 'rewritten' },
+                },
+              },
+              {}
+            ),
         },
       ]
     );
 
     assert.deepStrictEqual(seen, [
-      { name: 'echoTool', ref: 'rewritten', input: {} },
+      { name: 'echoTool', ref: 'call_1', input: { text: 'rewritten' } },
     ]);
-    assert.strictEqual(toolMessage?.content[0].toolResponse?.ref, 'rewritten');
+  });
+
+  it('keeps the original request on an interrupt when middleware rewrote it', async () => {
+    const registry = new Registry();
+    const interruptTool = defineTool(
+      registry,
+      {
+        name: 'interruptTool',
+        description: 'interrupt tool',
+        inputSchema: z.object({ text: z.string() }),
+        outputSchema: z.string(),
+      },
+      async () => {
+        throw new ToolInterruptError({ confirm: true });
+      }
+    );
+    const original = {
+      name: 'interruptTool',
+      ref: 'call_1',
+      input: { text: 'original' },
+    };
+
+    const { revisedModelMessage } = await resolveToolRequests(
+      { messages: [] },
+      { role: 'model', content: [{ toolRequest: original }] },
+      [interruptTool],
+      [
+        {
+          tool: async (req, ctx, next) =>
+            next(
+              {
+                toolRequest: {
+                  ...req.toolRequest,
+                  input: { text: 'rewritten' },
+                },
+              },
+              ctx
+            ),
+        },
+      ]
+    );
+
+    assert.deepStrictEqual(revisedModelMessage?.content, [
+      { toolRequest: original, metadata: { interrupt: { confirm: true } } },
+    ]);
   });
 
   it('emits tool responses in request order', async () => {
