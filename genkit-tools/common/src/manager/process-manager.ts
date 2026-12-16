@@ -31,6 +31,73 @@ export interface ProcessManagerStartOptions {
 }
 
 const FORCE_KILL_TIMEOUT_MS = 5000;
+const MAX_OUTPUT_CHARS = 8 * 1024;
+const STDIO_DRAIN_TIMEOUT_MS = 250;
+
+interface OutputTail {
+  text: string;
+  truncated: boolean;
+}
+
+function appendOutputTail(tail: OutputTail, chunk: Buffer | string): void {
+  const str = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+  if (!str) return;
+  tail.text += str;
+  if (tail.text.length > MAX_OUTPUT_CHARS) {
+    tail.text = tail.text.slice(-MAX_OUTPUT_CHARS);
+    tail.truncated = true;
+  }
+}
+
+function formatOutputTail(tail: OutputTail | undefined): string {
+  if (!tail || !tail.text) return '';
+  if (tail.truncated) {
+    const firstNewline = tail.text.indexOf('\n');
+    const afterNewline =
+      firstNewline !== -1 ? tail.text.slice(firstNewline + 1).trim() : '';
+    const trimmed = afterNewline || tail.text.trim();
+    return trimmed ? `... [output truncated]\n${trimmed}` : '';
+  }
+  return tail.text.trim();
+}
+
+function formatExitMessage(
+  exitCode: number | null,
+  stderr: string,
+  stdout: string
+): string {
+  const header = `app process exited with code ${exitCode}`;
+  if (stderr && stdout) {
+    return `${header}\n\nstderr:\n${stderr}\n\nstdout:\n${stdout}`;
+  }
+  const output = stderr || stdout;
+  return output ? `${header}\n\n${output}` : header;
+}
+
+/**
+ * Waits for piped stdout/stderr to finish draining after `'exit'`, bounded by
+ * `timeoutMs` so a stray descendant holding a pipe open cannot hang rejection.
+ */
+function waitForStdioDrain(
+  child: ChildProcess,
+  timeoutMs: number
+): Promise<void> {
+  if (
+    (!child.stdout || child.stdout.readableEnded) &&
+    (!child.stderr || child.stderr.readableEnded)
+  ) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      child.off('close', done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    child.once('close', done);
+  });
+}
 
 /**
  * Manages a child process.
@@ -74,13 +141,25 @@ export class ProcessManager {
       });
       this.appProcess = child;
 
-      if (!resolvedOptions?.nonInteractive) {
+      const isNonInteractive = Boolean(resolvedOptions?.nonInteractive);
+      const stderrTail: OutputTail | undefined = isNonInteractive
+        ? { text: '', truncated: false }
+        : undefined;
+      const stdoutTail: OutputTail | undefined = isNonInteractive
+        ? { text: '', truncated: false }
+        : undefined;
+
+      if (!isNonInteractive) {
         // In interactive mode, stdio: inherit handles the piping.
       } else {
+        child.stderr?.setEncoding('utf8');
+        child.stdout?.setEncoding('utf8');
         child.stderr?.on('data', (data) => {
+          appendOutputTail(stderrTail!, data);
           logger.debug(`[ProcessManager Stderr] ${data.toString()}`);
         });
         child.stdout?.on('data', (data) => {
+          appendOutputTail(stdoutTail!, data);
           logger.debug(`[ProcessManager Stdout] ${data.toString()}`);
         });
       }
@@ -93,14 +172,32 @@ export class ProcessManager {
 
       child.on('exit', (code, signal) => {
         const wasStopping = this.stopping || this.appProcess !== child;
-        this.cleanup(child);
         // If kill() initiated shutdown or the process was killed by a signal,
         // a non-zero exit code (e.g. 143 from a SIGTERM handler) is expected.
         if (wasStopping || code === 0 || signal) {
+          this.cleanup(child);
           resolve();
-        } else {
-          reject(new Error(`app process exited with code ${code}`));
+          return;
         }
+
+        if (!isNonInteractive) {
+          this.cleanup(child);
+          reject(new Error(formatExitMessage(code, '', '')));
+          return;
+        }
+
+        void waitForStdioDrain(child, STDIO_DRAIN_TIMEOUT_MS).then(() => {
+          this.cleanup(child);
+          reject(
+            new Error(
+              formatExitMessage(
+                code,
+                formatOutputTail(stderrTail),
+                formatOutputTail(stdoutTail)
+              )
+            )
+          );
+        });
       });
     });
     return this.currentProcessPromise;
@@ -234,12 +331,15 @@ export class ProcessManager {
   }
 
   private cleanup(target?: ChildProcess) {
+    const proc = target ?? this.appProcess;
+    if (proc) {
+      proc.stdout?.removeAllListeners();
+      proc.stdout?.destroy();
+      proc.stderr?.removeAllListeners();
+      proc.stderr?.destroy();
+    }
     if (target && this.appProcess !== target) {
       return;
-    }
-    if (this.appProcess) {
-      this.appProcess.stdout?.removeAllListeners();
-      this.appProcess.stderr?.removeAllListeners();
     }
     this.appProcess = undefined;
     this._status = 'stopped';

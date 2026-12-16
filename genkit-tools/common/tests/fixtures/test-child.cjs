@@ -43,6 +43,14 @@ if (args.includes('--spawn-grandchild')) {
     { stdio: 'ignore' }
   );
   payload.grandchildPid = grandchild.pid;
+} else if (args.includes('--orphan-pipe')) {
+  const grandchild = spawn(
+    process.execPath,
+    ['-e', 'setTimeout(() => {}, 60000)'],
+    { stdio: 'inherit', detached: true }
+  );
+  grandchild.unref();
+  payload.grandchildPid = grandchild.pid;
 }
 
 if (readyFile) {
@@ -51,4 +59,9 @@ if (readyFile) {
   fs.renameSync(tmpFile, readyFile);
 }
 
-setTimeout(() => {}, 60000);
+if (args.includes('--orphan-pipe')) {
+  console.error('CHILD_CRASH_WITH_ORPHAN');
+  process.exitCode = 1;
+} else {
+  setTimeout(() => {}, 60000);
+}

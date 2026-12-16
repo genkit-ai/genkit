@@ -233,4 +233,97 @@ describe('ProcessManager', () => {
     await expect(startPromise).resolves.toBeUndefined();
     expect(manager.status()).toEqual({ status: 'stopped' });
   });
+
+  describe('non-interactive crash output capture', () => {
+    it.each([
+      {
+        name: 'includes stderr on non-zero exit',
+        script:
+          'console.error("SyntaxError: unexpected token"); process.exitCode = 1;',
+        expectedMessage:
+          'app process exited with code 1\n\nSyntaxError: unexpected token',
+      },
+      {
+        name: 'includes stdout when stderr is empty',
+        script:
+          'console.log("src/index.ts(10,5): error TS2322"); process.exitCode = 2;',
+        expectedMessage:
+          'app process exited with code 2\n\nsrc/index.ts(10,5): error TS2322',
+      },
+      {
+        name: 'includes labeled stderr and stdout when both are non-empty',
+        script:
+          'console.error("ExperimentalWarning: foo"); console.log("TS2322: bad type"); process.exitCode = 1;',
+        expectedMessage:
+          'app process exited with code 1\n\nstderr:\nExperimentalWarning: foo\n\nstdout:\nTS2322: bad type',
+      },
+    ])('$name', async ({ script, expectedMessage }) => {
+      const manager = new ProcessManager('node', ['-e', script]);
+      const err = await manager.start({ nonInteractive: true }).catch((e) => e);
+
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toBe(expectedMessage);
+    });
+
+    it('truncates oversized stderr to the trailing 8 KB tail', async () => {
+      const manager = new ProcessManager('node', [
+        '-e',
+        [
+          'for (let i = 0; i < 300; i++) {',
+          '  console.error("line-" + String(i).padStart(4, "0") + "-" + "x".repeat(50));',
+          '}',
+          'console.error("FINAL_COMPILE_ERROR");',
+          'process.exitCode = 1;',
+        ].join('\n'),
+      ]);
+
+      const err = await manager.start({ nonInteractive: true }).catch((e) => e);
+
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toContain(
+        'app process exited with code 1\n\n... [output truncated]\n'
+      );
+      expect(err.message).toContain('FINAL_COMPILE_ERROR');
+      expect(err.message).not.toContain('line-0000-');
+      expect(err.message.length).toBeLessThanOrEqual(8 * 1024 + 100);
+    });
+
+    it('preserves a single oversized line followed by trailing blank lines', async () => {
+      const manager = new ProcessManager('node', [
+        '-e',
+        'process.stderr.write("x".repeat(9000) + "TAIL_MARKER\\n\\n"); process.exitCode = 1;',
+      ]);
+
+      const err = await manager.start({ nonInteractive: true }).catch((e) => e);
+
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toContain(
+        'app process exited with code 1\n\n... [output truncated]\n'
+      );
+      expect(err.message).toContain('TAIL_MARKER');
+    });
+
+    it('rejects after stdio drain timeout when a descendant holds pipes open', async () => {
+      const { manager, startPromise, waitForReady } = startTestChild([
+        '--orphan-pipe',
+      ]);
+      void startPromise.catch(() => {});
+      const pids = await waitForReady();
+      onTestFinished(() => {
+        if (!pids.grandchildPid) return;
+        try {
+          process.kill(pids.grandchildPid, 'SIGKILL');
+        } catch {
+          // Already exited.
+        }
+      });
+
+      await expect(startPromise).rejects.toThrow(
+        'app process exited with code 1\n\nCHILD_CRASH_WITH_ORPHAN'
+      );
+      expect(manager.status()).toEqual({ status: 'stopped' });
+      expect(pids.grandchildPid).toBeDefined();
+      expect(isProcessRunning(pids.grandchildPid!)).toBe(true);
+    });
+  });
 });
