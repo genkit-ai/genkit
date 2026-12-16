@@ -42,7 +42,9 @@ const DEFAULT_FALLBACK_STATUSES: StatusName[] = [
 
 export const FallbackOptionsSchema = z.looseObject({
   /**
-   * An array of models to try in order.
+   * An array of models to try in order. The schema describes the serializable
+   * form, a model reference. In code a model action (e.g. the result of
+   * `ai.defineModel`) works too.
    */
   models: annotateSchema(
     z
@@ -77,11 +79,11 @@ export type FallbackOptions = z.infer<typeof FallbackOptionsSchema>;
  *
  * ```ts
  * const { text } = await ai.generate({
- *   model: googleAI.model('gemini-2.5-pro'),
+ *   model: googleGenAI.model('gemini-pro-latest'),
  *   prompt: 'You are a helpful AI assistant named Walt, say hello',
  *   use: [
  *     fallback({
- *       models: [googleAI.model('gemini-2.5-flash')],
+ *       models: [googleGenAI.model('gemini-flash-latest')],
  *       statuses: ['RESOURCE_EXHAUSTED'],
  *     }),
  *   ],
@@ -112,12 +114,14 @@ export const fallback: GenerateMiddleware<typeof FallbackOptionsSchema> =
               statuses.includes(e.status as StatusName);
             if (isHandled) {
               let lastError: any = e;
-              for (const model of models) {
+              const candidates: FallbackModel[] = models;
+              for (const model of candidates) {
+                const modelName = fallbackModelName(model);
                 logger.warn(
-                  `Falling back to model ${model.name} due to error: ${lastError.status} ${lastError.message}`,
+                  `Falling back to model ${modelName} due to error: ${lastError.status} ${lastError.message}`,
                   {
                     'genkit.middleware.name': 'fallback',
-                    'genkit.middleware.fallback.target_model': model.name,
+                    'genkit.middleware.fallback.target_model': modelName,
                   },
                   lastError
                 );
@@ -147,7 +151,7 @@ export const fallback: GenerateMiddleware<typeof FallbackOptionsSchema> =
                     `Aborting fallback sequence for unrecoverable error: ${e2.message || String(e2)}`,
                     {
                       'genkit.middleware.name': 'fallback',
-                      'genkit.middleware.fallback.target_model': model.name,
+                      'genkit.middleware.fallback.target_model': modelName,
                     },
                     e2
                   );
@@ -178,12 +182,44 @@ export const fallback: GenerateMiddleware<typeof FallbackOptionsSchema> =
     }
   );
 
+/**
+ * What `models` may hold at runtime. Only the reference is in the config
+ * schema, but a model action satisfies its `{ name: string }` shape (every
+ * function has a `name`), and untyped callers pass plain names.
+ */
+type FallbackModel =
+  z.infer<typeof ModelReferenceSchema> | ModelAction | string;
+
+function isModelAction(model: FallbackModel): model is ModelAction {
+  return typeof model === 'function';
+}
+
+/** The registry name of a fallback model, for logs and lookups. */
+function fallbackModelName(model: FallbackModel): string {
+  if (typeof model === 'string') return model;
+  // Not `model.name`: on an action that is the function's own name.
+  return isModelAction(model) ? model.__action.name : model.name;
+}
+
 async function resolveModel(
   registry: Registry,
-  model: z.infer<typeof ModelReferenceSchema>
-): Promise<{ model: ModelAction; config?: any }> {
+  model: FallbackModel
+): Promise<{ model: ModelAction; config?: unknown }> {
+  if (isModelAction(model)) {
+    return { model };
+  }
+  const name = fallbackModelName(model);
+  const action: ModelAction | undefined = await registry.lookupAction(
+    `/model/${name}`
+  );
+  if (!action) {
+    throw new GenkitError({
+      status: 'NOT_FOUND',
+      message: `Fallback model '${name}' not found.`,
+    });
+  }
   return {
-    model: await registry.lookupAction(`/model/${model.name}`),
-    config: model.config,
+    model: action,
+    config: typeof model === 'string' ? undefined : model.config,
   };
 }
