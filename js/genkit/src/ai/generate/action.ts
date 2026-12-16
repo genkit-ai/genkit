@@ -728,7 +728,15 @@ async function generateActionTurn(
         )
     );
     if (unstreamed.length > 0) {
-      streamingCallback(makeChunk('model', { content: unstreamed }));
+      // A callback that throws here fails the turn with the model's response
+      // (usage, raw output) kept on the partial, as for the tool chunk below.
+      await step(
+        request.messages,
+        () => {
+          streamingCallback(makeChunk('model', { content: unstreamed }));
+        },
+        response
+      );
     }
   }
 
@@ -1125,7 +1133,8 @@ async function applyResources(
 
 /** Identifies a tool request within a turn: its ref, or its name without one. */
 function toolRequestKey(toolRequest: { name: string; ref?: string }): string {
-  return toolRequest.ref !== undefined
+  // An empty ref is no ref: as a key it would be shared by unrelated requests.
+  return toolRequest.ref
     ? `ref:${toolRequest.ref}`
     : `name:${toolRequest.name}`;
 }

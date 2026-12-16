@@ -215,3 +215,17 @@ async def test_without_a_streaming_callback_nothing_changes() -> None:
     assert ran == ['lookup']
     assert [message.role for message in response.messages] == [Role.USER, Role.MODEL, Role.TOOL, Role.MODEL]
     assert pm.request_count == 2
+
+
+@pytest.mark.asyncio
+async def test_empty_ref_counts_as_no_ref() -> None:
+    ai, pm, _ = _setup('lookup', 'book')
+    pm.responses = [_calls(('lookup', ''), ('book', '')), _says('done')]
+    pm.chunks = [[_request_chunk(('lookup', ''))]]
+
+    shapes = await _stream(ai, ['lookup', 'book'])
+
+    # book shares the empty ref with the streamed lookup, but was not streamed.
+    role, index, requests, _ = shapes[1]
+    assert (role, index) == (Role.MODEL, 0)
+    assert [name for name, _ in requests] == ['book']

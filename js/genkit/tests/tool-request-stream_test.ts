@@ -162,6 +162,54 @@ describe('streaming tool requests', () => {
     assert.deepStrictEqual(chunks[2].content, [toolRequest('toolB', 'r2')]);
   });
 
+  it('treats an empty ref as no ref', async () => {
+    const emptyRef = (name: string): ToolRequestPart => ({
+      toolRequest: { name, input: {}, ref: '' },
+    });
+    defineModel({
+      streamed: [{ content: [emptyRef('toolA')] }],
+      final: [emptyRef('toolA'), emptyRef('toolB')],
+    });
+
+    const chunks = await collect();
+    // toolB shares the empty ref with the streamed toolA, but was not streamed.
+    assert.strictEqual(chunks[1].role, 'model');
+    assert.deepStrictEqual(
+      chunks[1].content.map((part) => part.toolRequest?.name),
+      ['toolB']
+    );
+  });
+
+  it('keeps the model response on the failure when the callback throws', async () => {
+    let calls = 0;
+    ai.defineModel(
+      { name: 'usageModel', supports: { tools: true } },
+      async () => {
+        calls++;
+        return {
+          message: { role: 'model', content: [toolRequest('toolA', 'r1')] },
+          finishReason: 'stop',
+          usage: { inputTokens: 3, outputTokens: 4 },
+        };
+      }
+    );
+
+    const res = await ai.generate({
+      model: 'usageModel',
+      prompt: 'go',
+      tools: ['toolA'],
+      onChunk: () => {
+        throw new Error('callback failed');
+      },
+    });
+
+    assert.strictEqual(calls, 1);
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.match(res.error?.message ?? '', /callback failed/);
+    assert.strictEqual(res.usage.inputTokens, 3);
+    assert.strictEqual(res.usage.outputTokens, 4);
+  });
+
   it('streams requests that are returned to the caller instead of run', async () => {
     defineModel({ final: [toolRequest('toolA', 'r1')] });
 

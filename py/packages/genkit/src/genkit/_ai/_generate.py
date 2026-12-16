@@ -1591,7 +1591,8 @@ def tool_requests_on(message: Message) -> list[Part]:
 
 def tool_request_key(*, name: str, ref: str | None = None) -> str:
     """Identify a tool request within a turn: its ref, or its name without one."""
-    return f'ref:{ref}' if ref is not None else f'name:{name}'
+    # An empty ref is no ref: as a key it would be shared by unrelated requests.
+    return f'ref:{ref}' if ref else f'name:{name}'
 
 
 def log_model_responded(
