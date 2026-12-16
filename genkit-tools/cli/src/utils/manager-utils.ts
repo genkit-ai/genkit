@@ -35,6 +35,7 @@ import {
 } from '@genkit-ai/tools-common/manager';
 import { logger } from '@genkit-ai/tools-common/utils';
 import getPort, { portNumbers } from 'get-port';
+import { registerShutdownHandlers } from './shutdown.js';
 
 /** Shared help text for `--experimental-auth` on every command that spawns or hosts runtimes. */
 export const EXPERIMENTAL_AUTH_OPTION_HELP =
@@ -527,6 +528,7 @@ export async function runWithManager(
   );
   const telemetry = options?.telemetry ?? useEphemeral;
   let manager: BaseRuntimeManager;
+  let processPromise: Promise<void> | undefined;
   const oldLevel = logger.level;
 
   try {
@@ -548,7 +550,6 @@ export async function runWithManager(
         options!.runtimeCommand!.slice(1),
         {
           experimentalReflectionV2: true,
-          healthCheck: true,
           envVars,
           telemetry,
           telemetryServerUrl,
@@ -557,6 +558,8 @@ export async function runWithManager(
         }
       );
       manager = result.manager;
+      processPromise = result.processPromise;
+      void processPromise.catch(() => {});
     } else {
       if (options?.auth) {
         logger.warn(
@@ -574,13 +577,26 @@ export async function runWithManager(
     logger.error('Failed to start manager', e);
     process.exit(1);
   } finally {
-    if (useEphemeral) {
+    if (useEphemeral && !processPromise) {
       logger.level = oldLevel;
     }
   }
 
+  const shutdown = registerShutdownHandlers(async () => {
+    if (manager) {
+      await manager.stop();
+    }
+  });
+
   try {
     if (useEphemeral) {
+      try {
+        if (processPromise) {
+          await waitForRuntime(manager, processPromise);
+        }
+      } finally {
+        logger.level = oldLevel;
+      }
       if (options?.waitForActionKeys?.length) {
         await waitForActionKeys(manager, options.waitForActionKeys);
       }
@@ -592,36 +608,36 @@ export async function runWithManager(
     }
     await fn(manager);
   } catch (err) {
-    process.exitCode = 1;
-    logger.error('Command exited with an Error:');
-    const error = err as GenkitToolsError;
-    if (
-      error &&
-      typeof error === 'object' &&
-      typeof error.data === 'object' &&
-      error.data !== null
-    ) {
-      const errorStatus = error.data as Status;
-      const { code, details, message } = errorStatus;
-      logger.error(`\tCode: ${code}`);
-      logger.error(`\tMessage: ${message}`);
-      if (details?.traceId) {
-        logger.error(`\tTrace ID: ${details.traceId}\n`);
+    if (!shutdown.isShuttingDown()) {
+      process.exitCode = 1;
+      logger.error('Command exited with an Error:');
+      const error = err as GenkitToolsError;
+      if (
+        error &&
+        typeof error === 'object' &&
+        typeof error.data === 'object' &&
+        error.data !== null
+      ) {
+        const errorStatus = error.data as Status;
+        const { code, details, message } = errorStatus;
+        logger.error(`\tCode: ${code}`);
+        logger.error(`\tMessage: ${message}`);
+        if (details?.traceId) {
+          logger.error(`\tTrace ID: ${details.traceId}\n`);
+        }
+      } else {
+        const errorMessage =
+          typeof error?.data === 'string' ||
+          typeof error?.data === 'number' ||
+          typeof error?.data === 'boolean'
+            ? String(error.data)
+            : (error?.message ?? String(err));
+        logger.error(`\tMessage: ${errorMessage}\n`);
       }
-    } else {
-      const errorMessage =
-        typeof error?.data === 'string' ||
-        typeof error?.data === 'number' ||
-        typeof error?.data === 'boolean'
-          ? String(error.data)
-          : (error?.message ?? String(err));
-      logger.error(`\tMessage: ${errorMessage}\n`);
+      logger.debug('Stack trace:');
+      logger.debug(`${error?.stack ?? ''}`);
     }
-    logger.debug('Stack trace:');
-    logger.debug(`${error?.stack ?? ''}`);
   } finally {
-    if (manager) {
-      await manager.stop();
-    }
+    await shutdown.finish();
   }
 }

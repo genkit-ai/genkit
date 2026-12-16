@@ -33,6 +33,7 @@ import {
   startManager,
 } from '../utils/manager-utils.js';
 import { writeStderr } from '../utils/output.js';
+import { registerShutdownHandlers } from '../utils/shutdown.js';
 
 interface TestOptions {
   supports: string;
@@ -679,6 +680,7 @@ export const devTestModel = new Command('dev:test-model')
           cmd.slice(1)
         );
         manager = result.manager;
+        void result.processPromise.catch(() => {});
       } else {
         manager = await startManager({
           projectRoot,
@@ -687,9 +689,14 @@ export const devTestModel = new Command('dev:test-model')
         });
       }
 
-      await waitForRuntime(manager);
+      const shutdown = registerShutdownHandlers(async () => {
+        if (manager) {
+          await manager.stop();
+        }
+      });
 
       try {
+        await waitForRuntime(manager);
         let totalPassed = 0;
         let totalFailed = 0;
 
@@ -742,12 +749,12 @@ export const devTestModel = new Command('dev:test-model')
           process.exitCode = 1;
         }
       } catch (e) {
-        logger.error('Error running tests:', e);
-        process.exitCode = 1;
-      } finally {
-        if (manager) {
-          await manager.stop();
+        if (!shutdown.isShuttingDown()) {
+          logger.error('Error running tests:', e);
+          process.exitCode = 1;
         }
+      } finally {
+        await shutdown.finish();
       }
     }
   );

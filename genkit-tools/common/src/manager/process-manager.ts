@@ -30,6 +30,8 @@ export interface ProcessManagerStartOptions {
   nonInteractive?: boolean;
 }
 
+const FORCE_KILL_TIMEOUT_MS = 5000;
+
 /**
  * Manages a child process.
  */
@@ -37,9 +39,10 @@ export class ProcessManager {
   private appProcess?: ChildProcess;
   private startOptions?: ProcessManagerStartOptions;
   private currentProcessPromise?: Promise<void>;
+  private killPromise?: Promise<void>;
 
   private _status: ProcessStatus = 'stopped';
-  private manualRestart = false;
+  private stopping = false;
 
   constructor(
     private readonly command: string,
@@ -58,42 +61,42 @@ export class ProcessManager {
     logger.debug(`Starting process: ${this.command} ${this.args.join(' ')}`);
     this.currentProcessPromise = new Promise((resolve, reject) => {
       this._status = 'running';
-      this.appProcess = spawn(this.command, this.args, {
+      this.stopping = false;
+      const child = spawn(this.command, this.args, {
         cwd: resolvedOptions?.cwd,
         env: {
           ...process.env,
           ...this.env,
         },
+        detached: process.platform !== 'win32',
         shell: process.platform === 'win32',
         stdio: resolvedOptions?.nonInteractive ? 'pipe' : 'inherit',
       });
+      this.appProcess = child;
 
       if (!resolvedOptions?.nonInteractive) {
         // In interactive mode, stdio: inherit handles the piping.
       } else {
-        this.appProcess.stderr?.on('data', (data) => {
+        child.stderr?.on('data', (data) => {
           logger.debug(`[ProcessManager Stderr] ${data.toString()}`);
         });
-        this.appProcess.stdout?.on('data', (data) => {
+        child.stdout?.on('data', (data) => {
           logger.debug(`[ProcessManager Stdout] ${data.toString()}`);
         });
       }
 
-      this.appProcess.on('error', (error): void => {
+      child.on('error', (error): void => {
         logger.error(`Error in app process: ${error}`);
-        this.cleanup();
+        this.cleanup(child);
         reject(error);
       });
 
-      this.appProcess.on('exit', (code, signal) => {
-        this.cleanup();
-        if (this.manualRestart) {
-          this.manualRestart = false;
-          resolve();
-          return;
-        }
-        // If the process was killed by a signal, it's not an error in this context.
-        if (code === 0 || signal) {
+      child.on('exit', (code, signal) => {
+        const wasStopping = this.stopping || this.appProcess !== child;
+        this.cleanup(child);
+        // If kill() initiated shutdown or the process was killed by a signal,
+        // a non-zero exit code (e.g. 143 from a SIGTERM handler) is expected.
+        if (wasStopping || code === 0 || signal) {
           resolve();
         } else {
           reject(new Error(`app process exited with code ${code}`));
@@ -107,9 +110,7 @@ export class ProcessManager {
    * Kills the currently-running process and starts a new one.
    */
   async restart(options?: ProcessManagerStartOptions): Promise<void> {
-    this.manualRestart = true;
     await this.kill();
-    this.manualRestart = false;
     this.start(options).catch(() => {});
   }
 
@@ -121,22 +122,102 @@ export class ProcessManager {
   }
 
   /**
-   * Kills the currently-running process.
+   * Kills the currently-running process and its descendants.
    */
-  kill(): Promise<void> {
+  kill(options?: { forceKillTimeoutMs?: number }): Promise<void> {
+    if (this.killPromise) {
+      return this.killPromise;
+    }
+
+    const child = this.appProcess;
+    const pid = child?.pid;
+    if (!child || !pid) {
+      this._status = 'stopped';
+      return Promise.resolve();
+    }
+
+    this.stopping = true;
+
+    const termination =
+      process.platform !== 'win32'
+        ? this.killProcessGroup(
+            pid,
+            child,
+            options?.forceKillTimeoutMs ?? FORCE_KILL_TIMEOUT_MS
+          )
+        : this.terminateProcessTree(pid);
+
+    this.killPromise = termination.finally(() => {
+      this.killPromise = undefined;
+    });
+    return this.killPromise;
+  }
+
+  private killProcessGroup(
+    pid: number,
+    child: ChildProcess,
+    forceKillTimeoutMs: number
+  ): Promise<void> {
     return new Promise((resolve) => {
-      if (!this.appProcess || !this.appProcess.pid || this.appProcess.killed) {
-        this._status = 'stopped';
+      let settled = false;
+      let forceKillTimer: NodeJS.Timeout | undefined;
+      let postForceKillTimer: NodeJS.Timeout | undefined;
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        child.off('exit', finish);
+        if (forceKillTimer) {
+          clearTimeout(forceKillTimer);
+          forceKillTimer = undefined;
+        }
+        if (postForceKillTimer) {
+          clearTimeout(postForceKillTimer);
+          postForceKillTimer = undefined;
+        }
         resolve();
+      };
+
+      const childExited = child.exitCode !== null || child.signalCode !== null;
+      if (!childExited) {
+        child.once('exit', finish);
+      }
+
+      try {
+        process.kill(-pid, 'SIGTERM');
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ESRCH') {
+          finish();
+          return;
+        }
+        logger.debug(
+          `Process group SIGTERM failed for pid ${pid} (${(err as Error).message}); falling back to terminate.`
+        );
+        child.off('exit', finish);
+        void this.terminateProcessTree(pid).then(finish);
         return;
       }
 
-      // The 'exit' listener is set up in start() and will handle cleanup.
-      this.appProcess.on('exit', () => {
-        resolve();
-      });
+      if (childExited) {
+        finish();
+        return;
+      }
 
-      terminate(this.appProcess.pid, 'SIGTERM', (err) => {
+      forceKillTimer = setTimeout(() => {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch {
+          // Process group already exited.
+        }
+        postForceKillTimer = setTimeout(finish, 100);
+      }, forceKillTimeoutMs);
+    });
+  }
+
+  private terminateProcessTree(pid: number): Promise<void> {
+    return new Promise((resolve) => {
+      terminate(pid, 'SIGTERM', (err) => {
         if (err) {
           // This can happen if the process is already gone, which is fine.
           logger.debug(`Error during process termination: ${err.message}`);
@@ -152,12 +233,16 @@ export class ProcessManager {
     };
   }
 
-  private cleanup() {
+  private cleanup(target?: ChildProcess) {
+    if (target && this.appProcess !== target) {
+      return;
+    }
     if (this.appProcess) {
       this.appProcess.stdout?.removeAllListeners();
       this.appProcess.stderr?.removeAllListeners();
     }
     this.appProcess = undefined;
     this._status = 'stopped';
+    this.stopping = false;
   }
 }

@@ -14,17 +14,26 @@
  * limitations under the License.
  */
 
+import getPort from 'get-port';
 import {
   afterEach,
   beforeEach,
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
   type MockInstance,
 } from 'vitest';
+import type { BaseRuntimeManager } from '../../src/manager/manager.js';
+import { startServer } from '../../src/server/server.js';
 import * as analytics from '../../src/utils/analytics.js';
-import { setupToolsServer } from '../fixtures/tools-server.js';
+import * as uiAssets from '../../src/utils/ui-assets.js';
+import * as serverUtils from '../../src/utils/utils.js';
+import {
+  createMockRuntimeManager,
+  setupToolsServer,
+} from '../fixtures/tools-server.js';
 
 describe('Tools Server', () => {
   it('responds 200 on health check', async () => {
@@ -35,13 +44,122 @@ describe('Tools Server', () => {
     expect(health.status).toBe(200);
   });
 
-  it('invokes onQuit on /api/__quitquitquit', async () => {
-    const tools = await setupToolsServer();
+  describe('startServer', () => {
+    beforeEach(() => {
+      vi.spyOn(uiAssets, 'downloadAndExtractUiAssets').mockResolvedValue(
+        undefined
+      );
+      vi.spyOn(serverUtils, 'writeToolsInfoFile').mockResolvedValue(undefined);
+    });
 
-    const quit = await tools.post('/api/__quitquitquit');
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
 
-    expect(quit.status).toBe(200);
-    expect(tools.onQuit).toHaveBeenCalledOnce();
+    async function waitForHealth(targetPort: number): Promise<Response> {
+      let lastError: unknown;
+      for (let i = 0; i < 40; i++) {
+        try {
+          return await fetch(`http://127.0.0.1:${targetPort}/api/__health`);
+        } catch (err) {
+          lastError = err;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      }
+      throw lastError;
+    }
+
+    async function startTestServer() {
+      const port = await getPort();
+      const mockManager = createMockRuntimeManager();
+      const handle = startServer(
+        mockManager as unknown as BaseRuntimeManager,
+        port
+      );
+      onTestFinished(() => handle.close());
+      return { port, mockManager, handle };
+    }
+
+    it('closes cleanly and idempotently via returned handle', async () => {
+      const { port, handle } = await startTestServer();
+      const health = await waitForHealth(port);
+      expect(health.status).toBe(200);
+
+      await handle.close();
+      await handle.close();
+      await expect(handle.closed).resolves.toBeUndefined();
+      await expect(
+        fetch(`http://127.0.0.1:${port}/api/__health`)
+      ).rejects.toThrow();
+    });
+
+    it('closes cleanly when close() is called before listening completes', async () => {
+      const { handle } = await startTestServer();
+      await handle.close();
+      await expect(handle.closed).resolves.toBeUndefined();
+    });
+
+    it('settles closed and close() when binding fails with EADDRINUSE', async () => {
+      const { port, mockManager } = await startTestServer();
+      const health = await waitForHealth(port);
+      expect(health.status).toBe(200);
+
+      const conflictingHandle = startServer(
+        mockManager as unknown as BaseRuntimeManager,
+        port
+      );
+      onTestFinished(() => conflictingHandle.close());
+      await expect(conflictingHandle.closed).resolves.toBeUndefined();
+      await expect(conflictingHandle.close()).resolves.toBeUndefined();
+    });
+
+    it('closes active bidi input streams when close() is called', async () => {
+      const { port, mockManager, handle } = await startTestServer();
+      const health = await waitForHealth(port);
+      expect(health.status).toBe(200);
+
+      let streamStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        streamStarted = resolve;
+      });
+      let streamDone!: () => void;
+      const consumed = new Promise<void>((resolve) => {
+        streamDone = resolve;
+      });
+
+      mockManager.runAction.mockImplementation(
+        async (
+          _input: any,
+          _cb: any,
+          onTraceId: (traceId: string) => void,
+          stream: AsyncIterable<any>
+        ) => {
+          onTraceId('bidi-close-trace');
+          streamStarted();
+          for await (const _chunk of stream) {
+            // drain until closed by server shutdown
+          }
+          streamDone();
+          return { result: 'closed' };
+        }
+      );
+
+      const responsePromise = fetch(
+        `http://127.0.0.1:${port}/api/streamAction?bidi=true`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ key: 'bidi' }),
+        }
+      ).catch(() => undefined);
+
+      await started;
+      await handle.close();
+
+      await expect(consumed).resolves.toBeUndefined();
+      await expect(handle.closed).resolves.toBeUndefined();
+      await responsePromise;
+    });
   });
 
   it('handles runAction', async () => {

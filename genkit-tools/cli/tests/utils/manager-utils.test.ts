@@ -47,6 +47,7 @@ import {
   waitForActionKeys,
   waitForRuntime,
 } from '../../src/utils/manager-utils.js';
+import { mockProcessExit, trackSignalListeners } from '../fixtures/shutdown.js';
 
 describe('resolveTelemetryServer', () => {
   let origTelemetryServer: string | undefined;
@@ -765,6 +766,42 @@ describe('runWithManager', () => {
     expect(RuntimeManager.create).toHaveBeenCalledWith(
       expect.objectContaining({ telemetryServerUrl: undefined })
     );
+  });
+
+  it('stops manager and suppresses error/exitCode on SIGTERM while fn is running', async () => {
+    const listeners = trackSignalListeners();
+    const exit = mockProcessExit();
+    try {
+      let rejectFn!: (err: Error) => void;
+      mockManager.stop.mockImplementation(async () => {
+        rejectFn(new Error('aborted during shutdown'));
+        await new Promise((r) => setImmediate(r));
+      });
+
+      let signalReady!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        signalReady = resolve;
+      });
+
+      const runPromise = runWithManager('/mock/root', () => {
+        signalReady();
+        return new Promise<void>((_resolve, reject) => {
+          rejectFn = reject;
+        });
+      });
+
+      await ready;
+      listeners.emit('SIGTERM');
+      const [exitCode] = await Promise.all([exit.exitPromise, runPromise]);
+
+      expect(mockManager.stop).toHaveBeenCalledTimes(1);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+      expect(exitCode).toBe(0);
+    } finally {
+      listeners.restore();
+      exit.restore();
+    }
   });
 });
 
