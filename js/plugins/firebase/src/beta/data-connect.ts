@@ -47,13 +47,27 @@ export interface ToolsConfig {
   tools: DataConnectTool[];
 }
 
-export interface DataConnectToolsOptions {
+/**
+ * Where the tool definitions come from. At least one of `config` and
+ * `configFile` is required. When both are given, `config` is used.
+ */
+export type DataConnectToolsSource =
+  | {
+      /** Pass in tool definitions as generated from Data Connect's `llmTools` generator. */
+      config: ToolsConfig;
+      /** Path to the file output by the `llmTools` generator. */
+      configFile?: string;
+    }
+  | {
+      /** Pass in tool definitions as generated from Data Connect's `llmTools` generator. */
+      config?: ToolsConfig;
+      /** Path to the file output by the `llmTools` generator. */
+      configFile: string;
+    };
+
+export type DataConnectToolsOptions = DataConnectToolsSource & {
   /** Provide a name for the plugin. All tools will have this prefix, e.g. `myname/myTool` */
   name: string;
-  /** Pass in tool definitions as generated from Data Connect's `llmTools` generator. */
-  config?: ToolsConfig;
-  /** Path to the file output by the `llmTools` generator. */
-  configFile: string;
   /**
    * Your Firebase client SDK config or a FirebaseApp or a FirebaseServerApp. If not provided
    * the plugin will attempt to use `context.firebaseApp` for an in-context app or will fall
@@ -74,7 +88,7 @@ export interface DataConnectToolsOptions {
     | 'return'
     | 'throw'
     | ((tool: DataConnectTool, error: Error) => any | Promise<any>);
-}
+};
 
 export function serverAppFromContext(
   context: Record<string, any>,
@@ -97,6 +111,26 @@ export function serverAppFromContext(
   });
 }
 
+function loadToolsConfig(options: DataConnectToolsSource): ToolsConfig {
+  if (options.config) return options.config;
+  // The types rule this out. Kept for JavaScript callers.
+  if (!options.configFile) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message:
+        'Must supply `config` or `configFile` when initializing a Data Connect tools plugin.',
+    });
+  }
+  try {
+    return JSON.parse(readFileSync(options.configFile, 'utf8')) as ToolsConfig;
+  } catch (e) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `Could not parse Data Connect tools config from ${options.configFile}: ${(e as Error).message}`,
+    });
+  }
+}
+
 /**
  * dataConnectTools connects Genkit to your Data Connect operations by creating tools from
  * your connector's queries and mutations. This plugin is driven by the generated JSON file
@@ -114,16 +148,19 @@ export function serverAppFromContext(
  * plugin:
  *
  * ```ts
- * const app = initializeFirebase({...});
+ * const app = initializeApp({...});
  *
  * const ai = genkit({
- *   plugins: [..., dataConnectTool({
+ *   plugins: [..., dataConnectTools({
  *     name: 'myTools',
  *     configFile: 'tools.json',
- *     sdk: app,
+ *     firebaseApp: app,
  *   })]
  * })
  * ```
+ *
+ * If you already have the generated definitions in memory, pass them as `config`
+ * instead of `configFile`.
  *
  * **IMPORTANT:** This plugin relies on the *client SDKs* for Firebase and does not have
  * administrative access to Data Connect. To authenticate this plugin requires a `firebaseApp`
@@ -136,27 +173,7 @@ export function serverAppFromContext(
 export function dataConnectTools(
   options: DataConnectToolsOptions
 ): GenkitPlugin {
-  if (!options.config && !options.configFile)
-    throw new GenkitError({
-      status: 'INVALID_ARGUMENT',
-      message:
-        'Must supply `config` or `configFile` when initializing a Data Connect tools plugin.',
-    });
-
-  if (!options.config) {
-    try {
-      options.config = JSON.parse(
-        readFileSync(options.configFile, 'utf8')
-      ) as ToolsConfig;
-    } catch (e) {
-      throw new GenkitError({
-        status: 'INVALID_ARGUMENT',
-        message: `Could not parse Data Connect tools config from ${options.configFile}: ${(e as any).message}`,
-      });
-    }
-  }
-
-  const config = options.config;
+  const config = loadToolsConfig(options);
   return genkitPlugin({
     name: options.name,
     init: () =>
