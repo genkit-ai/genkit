@@ -1668,8 +1668,9 @@ describe('generate failures', () => {
       const res = await response;
       assert.strictEqual(res.error?.status, 'UNAVAILABLE');
       assert.deepStrictEqual(roles(res), ['user', 'model', 'tool']);
-      // The completed round's tool message was streamed before the failure.
-      assert.deepStrictEqual(chunks, ['tool']);
+      // The completed round was streamed before the failure: the tool request
+      // the model did not stream itself, then the tool message.
+      assert.deepStrictEqual(chunks, ['model', 'tool']);
     });
 
     it('drops streamed text with the failed model call while the chunks reached onChunk', async () => {

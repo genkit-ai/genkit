@@ -637,10 +637,19 @@ async function generateActionTurn(
   };
 
   var response: GenerateResponse;
+  // Tool requests the model streamed this turn, so the ones it only put in
+  // its final message can be streamed for it below.
+  const streamedToolRequests = new Set<string>();
   const sendChunk =
     streamingCallback &&
-    ((chunk: GenerateResponseChunkData) =>
-      streamingCallback(makeChunk('model', chunk)));
+    ((chunk: GenerateResponseChunkData) => {
+      for (const part of chunk.content ?? []) {
+        if (part.toolRequest) {
+          streamedToolRequests.add(toolRequestKey(part.toolRequest));
+        }
+      }
+      return streamingCallback(makeChunk('model', chunk));
+    });
   const dispatchModel = async (
     index: number,
     req: z.infer<typeof GenerateRequestSchema>,
@@ -705,6 +714,23 @@ async function generateActionTurn(
   const toolRequests = generatedMessage.content.filter(
     (part) => !!part.toolRequest
   );
+
+  // A stream should show a tool request before its response. Not every model
+  // streams its tool requests (some only return them in the final message), so
+  // the ones this turn's chunks did not carry are sent here.
+  if (streamingCallback) {
+    const unstreamed = toolRequests.filter(
+      (part) =>
+        !streamedToolRequests.has(toolRequestKey(part.toolRequest!)) &&
+        // A model may stream the request without the ref its final message has.
+        !streamedToolRequests.has(
+          toolRequestKey({ name: part.toolRequest!.name })
+        )
+    );
+    if (unstreamed.length > 0) {
+      streamingCallback(makeChunk('model', { content: unstreamed }));
+    }
+  }
 
   if (rawRequest.returnToolRequests || toolRequests.length === 0) {
     if (toolRequests.length === 0) {
@@ -1095,4 +1121,11 @@ async function applyResources(
     ...rawRequest,
     messages: updatedMessages,
   };
+}
+
+/** Identifies a tool request within a turn: its ref, or its name without one. */
+function toolRequestKey(toolRequest: { name: string; ref?: string }): string {
+  return toolRequest.ref !== undefined
+    ? `ref:${toolRequest.ref}`
+    : `name:${toolRequest.name}`;
 }

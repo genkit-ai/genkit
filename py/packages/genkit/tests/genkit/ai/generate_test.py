@@ -4936,7 +4936,10 @@ async def test_generate_stream_closes_with_structured_max_turns_response() -> No
     chunks = [chunk async for chunk in stream]
     response = await stream.response
 
-    assert [text_from_content(chunk.content) for chunk in chunks] == ['first', 'second']
+    # The model did not stream its tool request, so it follows its text chunks.
+    assert [text_from_content(chunk.content) for chunk in chunks] == ['first', 'second', '']
+    assert [chunk.role for chunk in chunks] == [Role.MODEL, Role.MODEL, Role.MODEL]
+    assert [len(chunk.tool_requests) for chunk in chunks] == [0, 0, 1]
     assert response.finish_reason == FinishReason.ABORTED
     assert response.finish_message == 'Exceeded maximum tool call iterations (0)'
     assert response.message is None
@@ -5056,8 +5059,11 @@ async def test_generate_stream_fails_after_tool_turn_keeps_closed_round() -> Non
     response = await stream.response
 
     model_chunks = [chunk for chunk in chunks if chunk.role == Role.MODEL]
-    assert [chunk.text for chunk in model_chunks] == ['partial-1', 'partial-2']
-    assert [chunk.role for chunk in chunks] == [Role.TOOL, Role.MODEL, Role.MODEL]
+    # The first model chunk is the tool request the model did not stream.
+    assert [chunk.text for chunk in model_chunks] == ['', 'partial-1', 'partial-2']
+    assert _tool_request(Message(role=Role.MODEL, content=model_chunks[0].content)).ref == 'closed'
+    assert [chunk.role for chunk in chunks] == [Role.MODEL, Role.TOOL, Role.MODEL, Role.MODEL]
+    assert [chunk.index for chunk in chunks] == [0, 1, 2, 2]
     assert response.finish_reason == FinishReason.FAILED
     assert response.finish_message == 'internal error'
     assert response.error is not None
@@ -6357,9 +6363,10 @@ async def test_generate_stream_with_400_middleware_includes_chunks_from_the_late
 
     assert response.finish_reason == FinishReason.STOP
     assert response.text == 'final'
-    # The tool round is the empty chunk between the two model chunks.
-    assert chunks == ['c0', '', 'c1']
-    assert turn0_chunks == ['c0', '', 'c1']
+    # The tool request and the tool response are the two empty chunks between
+    # the two model chunks.
+    assert chunks == ['c0', '', '', 'c1']
+    assert turn0_chunks == ['c0', '', '', 'c1']
 
 
 @pytest.mark.asyncio

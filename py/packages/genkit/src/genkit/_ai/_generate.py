@@ -999,6 +999,9 @@ class ChunkAccumulator:
         self.schema_type = schema_type
         self.chunk_role: Role = Role.MODEL
         self.prev_chunks: list[ModelResponseChunk[Any]] = []
+        # Tool requests the model streamed this turn, so the ones it only put
+        # in its final message can be streamed for it.
+        self.streamed_tool_requests: set[str] = set()
         self._chunk_parser: Callable[[ModelResponseChunk[Any]], Any | None] | None = (
             formatter.parse_chunk if formatter is not None else None
         )
@@ -1039,6 +1042,27 @@ class ChunkAccumulator:
             return
         ctx.on_chunk(self.make(role=role, chunk=chunk))
 
+    def stream_unstreamed_tool_requests(self, *, message: Message, ctx: MiddlewareContext) -> None:
+        """Send the tool requests of a final model message that its chunks did not carry.
+
+        A stream should show a tool request before its response. Not every
+        model streams its tool requests; some only return them in the final
+        message.
+        """
+        if ctx.on_chunk is None:
+            return
+        unstreamed = [
+            part
+            for part in tool_requests_on(message)
+            if part.tool_request is not None
+            and tool_request_key(name=part.tool_request.name, ref=part.tool_request.ref)
+            not in self.streamed_tool_requests
+            # A model may stream the request without the ref its final message has.
+            and tool_request_key(name=part.tool_request.name) not in self.streamed_tool_requests
+        ]
+        if unstreamed:
+            self.stream_chunk(chunk=ModelResponseChunk(role=Role.MODEL, content=unstreamed), role=Role.MODEL, ctx=ctx)
+
     @contextlib.contextmanager
     def intercept_model_stream(
         self,
@@ -1054,6 +1078,11 @@ class ChunkAccumulator:
 
         def handler(chunk: ModelResponseChunk[Any]) -> None:
             if downstream is not None:
+                for part in chunk.content:
+                    if part.tool_request is not None:
+                        self.streamed_tool_requests.add(
+                            tool_request_key(name=part.tool_request.name, ref=part.tool_request.ref)
+                        )
                 downstream(self.make(role=role, chunk=chunk))
 
         previous = ctx.replace_on_chunk(_EngineOnChunk(handler))
@@ -1560,6 +1589,11 @@ def tool_requests_on(message: Message) -> list[Part]:
     return [part for part in message.content if part.tool_request is not None]
 
 
+def tool_request_key(*, name: str, ref: str | None = None) -> str:
+    """Identify a tool request within a turn: its ref, or its name without one."""
+    return f'ref:{ref}' if ref is not None else f'name:{name}'
+
+
 def log_model_responded(
     *,
     model: str | None,
@@ -1768,6 +1802,10 @@ async def generate_turn(
             mw_pipeline=mw_pipeline,
             current_turn=current_turn,
         )
+        # Inside the try so a failing stream callback is boxed like one that
+        # fails on the model's own chunks.
+        if response.message is not None:
+            chunks.stream_unstreamed_tool_requests(message=response.message, ctx=ctx)
     except TURN_FAILURES as exc:
         consume_caller_cancel(exc=exc, caller_stopped=call.caller_stopped, messages=call.messages)
         return box_from_exc(

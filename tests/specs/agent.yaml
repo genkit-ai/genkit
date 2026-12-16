@@ -166,6 +166,12 @@ tests:
           - message: { role: model, content: [{ text: done }] }
             finishReason: stop
         expectChunks:
+          # The model did not stream its tool request, so it is streamed for
+          # it: a stream always shows a tool request before its response.
+          - modelChunk:
+              role: model
+              content:
+                - toolRequest: { name: testTool, input: {}, ref: ref1 }
           - modelChunk:
               role: tool
               content:
@@ -185,6 +191,48 @@ tests:
                   - toolResponse:
                       { name: testTool, output: 'tool called', ref: ref1 }
               - { role: model, content: [{ text: done }] }
+
+  - name: streamed tool request is not repeated
+    description: >
+      Model streams its tool request as a chunk and also returns it in the
+      final message. The stream carries the request once, as the model sent
+      it, followed by the tool response.
+    agent: promptAgentWithTools
+    steps:
+      - type: send
+        init: {}
+        inputs:
+          - message: { role: user, content: [{ text: do it }] }
+        streamChunks:
+          - [
+              {
+                index: 0,
+                role: model,
+                content:
+                  [{ toolRequest: { name: testTool, input: {}, ref: ref1 } }],
+              },
+            ]
+        modelResponses:
+          - message:
+              role: model
+              content:
+                - toolRequest: { name: testTool, input: {}, ref: ref1 }
+            finishReason: stop
+          - message: { role: model, content: [{ text: done }] }
+            finishReason: stop
+        expectChunks:
+          - modelChunk:
+              role: model
+              content:
+                - toolRequest: { name: testTool, input: {}, ref: ref1 }
+          - modelChunk:
+              role: tool
+              content:
+                - toolResponse:
+                    { name: testTool, ref: ref1, output: 'tool called' }
+          - turnEnd: {}
+        expectOutput:
+          message: { role: model, content: [{ text: done }] }
 
   # ---------------------------------------------------------------------------
   # Interrupt and resume (multi-invocation)
@@ -1451,6 +1499,10 @@ tests:
                 - toolRequest: { name: testTool, input: {}, ref: r1 }
           - error: { status: UNAVAILABLE, message: model melted }
         expectChunks:
+          - modelChunk:
+              role: model
+              content:
+                - toolRequest: { name: testTool, input: {}, ref: r1 }
           - modelChunk:
               role: tool
               content:

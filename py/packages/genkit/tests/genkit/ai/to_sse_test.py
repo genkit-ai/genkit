@@ -238,7 +238,11 @@ async def test_generate_stream_to_sse_surfaces_tool_public_error_and_warns(
             to_sse(ai.generate_stream(model='scriptedModel', prompt='Where is A-1042?', tools=['lookup_order']))
         )
 
-    assert lines == ['data: {"error":{"message":"order A-1042 missing","status":"NOT_FOUND"}}\n\n']
+    assert lines == [
+        'data: {"message":{"role":"model","index":0.0,"content":[{"toolRequest":{"name":"lookup_order",'
+        '"input":"A-1042"}}]}}\n\n',
+        'data: {"error":{"message":"order A-1042 missing","status":"NOT_FOUND"}}\n\n',
+    ]
     assert [(r.levelname, r.getMessage(), r.exc_info is not None) for r in caplog.records] == [
         ('WARNING', 'served stream failed: NOT_FOUND: order A-1042 missing', False),
     ]
@@ -280,16 +284,19 @@ async def test_generate_stream_to_sse_frames_partial_tool_response_chunks() -> N
     )
 
     lines = await _lines(to_sse(ai.generate_stream(model='scriptedModel', prompt='Plate T-7.', tools=['plate_order'])))
-    # The partial frame carries the tool's chunk as output, tagged partial; the
+    # The model did not stream its tool request, so it goes out first. The
+    # partial frame carries the tool's chunk as output, tagged partial; the
     # final tool response follows untagged; the result frame closes the stream.
-    assert lines[:2] == [
-        'data: {"message":{"role":"tool","index":0.0,"content":[{"toolResponse":{"ref":"call-1",'
+    assert lines[:3] == [
+        'data: {"message":{"role":"model","index":0.0,"content":[{"toolRequest":{"ref":"call-1",'
+        '"name":"plate_order","input":"T-7"}}]}}\n\n',
+        'data: {"message":{"role":"tool","index":1.0,"content":[{"toolResponse":{"ref":"call-1",'
         '"name":"plate_order","output":{"stage":"searing","percent":40}},"metadata":{"partial":true}}]}}\n\n',
-        'data: {"message":{"role":"tool","index":0.0,"content":[{"toolResponse":{"ref":"call-1",'
+        'data: {"message":{"role":"tool","index":1.0,"content":[{"toolResponse":{"ref":"call-1",'
         '"name":"plate_order","output":"T-7 plated"}}]}}\n\n',
     ]
-    assert len(lines) == 3
-    result = json.loads(lines[2].removeprefix('data: '))['result']
+    assert len(lines) == 4
+    result = json.loads(lines[3].removeprefix('data: '))['result']
     assert result['message'] == {'role': 'model', 'content': [{'text': 'Served.'}]}
     assert result['finishReason'] == 'stop'
 
@@ -326,11 +333,17 @@ async def test_generate_stream_to_sse_undeclared_tool_and_bare_failed_turn_redac
         bare_failed_lines = await _lines(to_sse(ai.generate_stream(model='scriptedModel', prompt='Check billing.')))
 
     expected = ['data: {"error":{"message":"Internal Error","status":"INTERNAL"}}\n\n']
-    assert missing_tool_lines == expected
+    # The model's own tool request is streamed; the error frame after it is
+    # what stays redacted.
+    assert missing_tool_lines == [
+        'data: {"message":{"role":"model","index":0.0,"content":[{"toolRequest":{"name":"internal_billing_tool",'
+        '"input":{"acct":"42"}}}]}}\n\n',
+        *expected,
+    ]
     assert bare_failed_lines == expected
-    assert 'internal_billing_tool' not in missing_tool_lines[0]
-    assert 'not found' not in missing_tool_lines[0]
-    assert 'result' not in missing_tool_lines[0]
+    assert 'internal_billing_tool' not in missing_tool_lines[1]
+    assert 'not found' not in missing_tool_lines[1]
+    assert 'result' not in missing_tool_lines[1]
     assert 'result' not in bare_failed_lines[0]
     assert [(r.levelname, r.getMessage(), r.exc_info is not None) for r in caplog.records] == [
         ('ERROR', 'served stream failed', True),
@@ -553,8 +566,10 @@ async def test_generate_stream_to_sse_public_error_details_keep_failure_immutabl
 
     result = await handle.response
     assert lines == [
+        'data: {"message":{"role":"model","index":0.0,"content":[{"toolRequest":{"name":"lookup_order",'
+        '"input":"A-1042"}}]}}\n\n',
         'data: {"error":{"message":"order A-1042 missing","status":"NOT_FOUND",'
-        '"details":{"order":{"source":"crm"}}}}\n\n'
+        '"details":{"order":{"source":"crm"}}}}\n\n',
     ]
     assert [(r.levelname, r.getMessage(), r.exc_info is not None) for r in caplog.records] == [
         ('WARNING', 'served stream failed: NOT_FOUND: order A-1042 missing', False),
@@ -606,8 +621,12 @@ async def test_box_dead_turn_clears_stale_boxed_failure_from_copied_response(
     with caplog.at_level(logging.WARNING):
         lines = await _lines(to_sse(ai.generate_stream(model='copied_stale', prompt='Check billing.')))
 
-    assert lines == ['data: {"error":{"message":"Internal Error","status":"INTERNAL"}}\n\n']
-    assert 'stale public error' not in lines[0]
+    assert lines == [
+        'data: {"message":{"role":"model","index":0.0,"content":[{"toolRequest":{"name":"internal_billing_tool",'
+        '"input":{"acct":"42"}}}]}}\n\n',
+        'data: {"error":{"message":"Internal Error","status":"INTERNAL"}}\n\n',
+    ]
+    assert 'stale public error' not in ''.join(lines)
     assert [(r.levelname, r.getMessage(), r.exc_info is not None) for r in caplog.records] == [
         ('ERROR', 'served stream failed', True),
     ]
