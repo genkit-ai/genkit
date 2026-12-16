@@ -30,7 +30,18 @@ import path from 'path';
 import { version } from './version.js';
 
 export const SUPPORTED_DOC_LANGUAGES = ['js', 'go', 'python', 'dart'] as const;
-export type SupportedDocLanguage = (typeof SUPPORTED_DOC_LANGUAGES)[number];
+
+export const DOCS_URL =
+  process.env.GENKIT_DOCS_BUNDLE_URL ??
+  'https://genkit.dev/docs-bundle-experimental.json';
+
+export const DOCS_BUNDLE_FILE_PATH = path.resolve(
+  os.homedir(),
+  '.genkit',
+  'docs',
+  version,
+  'bundle.json'
+);
 
 const DOC_LANGUAGE_ALIASES: Record<string, SupportedDocLanguage> = {
   javascript: 'js',
@@ -41,6 +52,26 @@ const DOC_LANGUAGE_ALIASES: Record<string, SupportedDocLanguage> = {
   golang: 'go',
   py: 'python',
 };
+
+const STOP_WORDS = new Set(['and', 'the', 'for']);
+
+export type SupportedDocLanguage = (typeof SUPPORTED_DOC_LANGUAGES)[number];
+
+export type DocLanguageResolution =
+  { ok: true; language: SupportedDocLanguage } | { ok: false; error: string };
+
+export interface ResolveDocLanguageOptions {
+  /** Actionable hint appended when auto-detection fails (defaults to CLI hint). */
+  specifyHint?: string;
+}
+
+export interface Doc {
+  title: string;
+  description?: string;
+  text: string;
+  lang: string;
+  headers: string;
+}
 
 export function isSupportedDocLanguage(
   language: string
@@ -65,14 +96,6 @@ export function detectProjectLanguage(
     return runtime;
   }
   return undefined;
-}
-
-export type DocLanguageResolution =
-  { ok: true; language: SupportedDocLanguage } | { ok: false; error: string };
-
-export interface ResolveDocLanguageOptions {
-  /** Actionable hint appended when auto-detection fails (defaults to CLI hint). */
-  specifyHint?: string;
 }
 
 /**
@@ -122,18 +145,6 @@ export function resolveDocLanguage(
   };
 }
 
-export const DOCS_URL =
-  process.env.GENKIT_DOCS_BUNDLE_URL ??
-  'https://genkit.dev/docs-bundle-experimental.json';
-
-export const DOCS_BUNDLE_FILE_PATH = path.resolve(
-  os.homedir(),
-  '.genkit',
-  'docs',
-  version,
-  'bundle.json'
-);
-
 export async function maybeDownloadDocsBundle() {
   if (existsSync(DOCS_BUNDLE_FILE_PATH)) {
     const stats = statSync(DOCS_BUNDLE_FILE_PATH);
@@ -157,25 +168,11 @@ export async function maybeDownloadDocsBundle() {
   renameSync(DOCS_BUNDLE_FILE_PATH + '.pending', DOCS_BUNDLE_FILE_PATH);
 }
 
-export interface Doc {
-  title: string;
-  description?: string;
-  text: string;
-  lang: string;
-  headers: string;
-}
-
 export async function loadDocs(): Promise<Record<string, Doc>> {
   await maybeDownloadDocsBundle();
   return JSON.parse(
     readFileSync(DOCS_BUNDLE_FILE_PATH, { encoding: 'utf8' })
   ) as Record<string, Doc>;
-}
-
-const STOP_WORDS = new Set(['and', 'the', 'for']);
-
-function filterCommonWords(term: string) {
-  return term.length > 2 && !STOP_WORDS.has(term);
 }
 
 export function searchDocs(
@@ -212,4 +209,8 @@ export function searchDocs(
     .sort((a, b) => b.score - a.score);
 
   return results;
+}
+
+function filterCommonWords(term: string) {
+  return term.length > 2 && !STOP_WORDS.has(term);
 }
