@@ -1299,6 +1299,15 @@ ai.defineFlow('abort-signal', async (_, { sendChunk }) => {
   });
 });
 
+// Completed transfers keyed by tool call ref, so a retried restart of the same
+// call doesn't move the money twice. In-memory for the sample: a real app needs
+// a durable store, and a key scoped to the session or conversation, since refs
+// are only unique within a conversation.
+const completedTransfers = new Map<
+  string,
+  { status: string; message?: string }
+>();
+
 const transferMoney = ai.defineTool(
   {
     name: 'transferMoney',
@@ -1315,7 +1324,7 @@ const transferMoney = ai.defineTool(
     }),
   },
   async (input, opts) => {
-    const { interrupt, resumed } = opts;
+    const { interrupt, resumed, toolRequest } = opts;
     // `resumed` is the metadata passed to restart() (see the flow below).
     const resumedStatus = z
       .object({ status: z.enum(['APPROVED', 'REJECTED']) })
@@ -1333,11 +1342,19 @@ const transferMoney = ai.defineTool(
         message: 'Please confirm sending an amount > $100.',
       });
     }
+    // `ref` is the model's tool call id. It is the same on every restart of
+    // this call, and missing when the provider sends no id (then there is
+    // nothing to dedupe on).
+    const ref = toolRequest?.ref;
+    const previous = ref ? completedTransfers.get(ref) : undefined;
+    if (previous) return previous;
     // complete the transaction if not interrupted
-    return {
+    const result = {
       status: 'COMPLETED',
       message: `Transferred $${input.amount / 100} to ${input.toAccountId}`,
     };
+    if (ref) completedTransfers.set(ref, result);
+    return result;
   }
 );
 
