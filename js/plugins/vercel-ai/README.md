@@ -112,6 +112,7 @@ export default function Chat() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (!input.trim() || status !== 'ready') return;
           sendMessage({ text: input });
           setInput('');
         }}
