@@ -234,10 +234,9 @@ describe('genkitRouter', () => {
       const api = genkitRouter({ basePath: '/api' }).add(flow, {
         public: true,
       });
-      assert.throws(
-        () => api.add(flow, { public: true }),
-        /Route '\/api\/echo' is already registered/
-      );
+      assert.throws(() => api.add(flow, { public: true }), {
+        message: "Route '/api/echo' is already registered.",
+      });
       assert.throws(
         () => api.add(flow, { public: true, path: 'x' }),
         /must start with '\/'/
@@ -251,16 +250,39 @@ describe('genkitRouter', () => {
         /must not end with '\/'/
       );
 
+      for (const path of [' /x', '/x ', '/a\tb', '/a\nb', '/a\rb', '/a\\b']) {
+        assert.throws(
+          () => api.add(flow, { public: true, path }),
+          /must not contain backslashes, tabs, newlines, or leading\/trailing whitespace/,
+          `rejected whitespace/control/backslash: ${JSON.stringify(path)}`
+        );
+      }
+      for (const path of [
+        '/.',
+        '/..',
+        '/a/./b',
+        '/a/../b',
+        '/a/%2e/b',
+        '/a/%2e%2e/b',
+        '/a/.%2E/b',
+      ]) {
+        assert.throws(
+          () => api.add(flow, { public: true, path }),
+          /must not contain '\.' or '\.\.' segments/,
+          `rejected dot segment: ${path}`
+        );
+      }
+
       api.add(defineEcho('my flow'), { public: true });
-      assert.throws(
-        () => api.add(flow, { public: true, path: '/my%20flow' }),
-        /Route '\/api\/my%20flow' is already registered/
-      );
+      assert.throws(() => api.add(flow, { public: true, path: '/my%20flow' }), {
+        message:
+          "Route '/api/my%20flow' is already registered (as '/api/my flow').",
+      });
       api.add(flow, { public: true, path: '/caf%C3%A9' });
-      assert.throws(
-        () => api.add(defineEcho('café'), { public: true }),
-        /Route '\/api\/café' is already registered/
-      );
+      assert.throws(() => api.add(defineEcho('café'), { public: true }), {
+        message:
+          "Route '/api/café' is already registered (as '/api/caf%C3%A9').",
+      });
     });
 
     it('lists routes with their access', () => {
