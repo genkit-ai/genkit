@@ -110,6 +110,25 @@ customMcpServer.registerTool(
   }
 );
 
+const MAIN_RS_URI = 'file:///project/src/main.rs';
+
+// The resource `get_resource_link` links to. The link is resolved to this
+// content when the server's resources are listed on the generate request.
+customMcpServer.registerResource(
+  'main.rs',
+  MAIN_RS_URI,
+  { description: 'Primary application entry point', mimeType: 'text/x-rust' },
+  async (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: 'text/x-rust',
+        text: 'fn main() {\n    println!("Hello from the in-memory MCP server");\n}\n',
+      },
+    ],
+  })
+);
+
 customMcpServer.registerTool(
   'get_resource_link',
   { description: 'Returns a test resource link' },
@@ -118,7 +137,7 @@ customMcpServer.registerTool(
       content: [
         {
           type: 'resource_link',
-          uri: 'file:///project/src/main.rs',
+          uri: MAIN_RS_URI,
           name: 'main.rs',
           description: 'Primary application entry point',
           mimeType: 'text/x-rust',
