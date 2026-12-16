@@ -84,8 +84,8 @@ describe('GenkitMcpClient', () => {
   });
 
   describe('server whose transport cannot be created', () => {
-    // No command, url or transport: there is nothing to connect with.
-    const noTransport = {};
+    // An empty command: there is nothing to connect with.
+    const noTransport = { command: '' };
 
     it('stays disabled when enabled, without hanging later calls', async () => {
       const ai = genkit({});
