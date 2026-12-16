@@ -1255,7 +1255,8 @@ export function openAIModelRunner(
  * @param params.modelRef Optional reference to the model's configuration and
  * custom options.
  * @param params.pluginOptions Optional plugin options. Defaults to the options
- * of the `openAICompatible` plugin that created `client`.
+ * of the `openAICompatible` plugin that created `client` for request settings
+ * (such as `tokenCapField`); naming still uses only explicit options.
  * @param params.runnerOptions Optional options for the model runner, see
  * {@link ModelRunnerOptions}.
 
