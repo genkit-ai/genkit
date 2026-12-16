@@ -226,6 +226,15 @@ export class GenkitMcpClient {
         this._readyListeners.pop()?.resolve();
       }
     } catch (err) {
+      // The transport could not even be created, so there is no server to
+      // talk to. The client ends up disabled rather than stuck: callers
+      // already waiting on ready() are told why, and later calls resolve and
+      // find nothing, as for any disabled server.
+      logger.warn(
+        `[MCP Client] Could not connect MCP server in client '${this.name}': ${err}`
+      );
+      this.disabled = true;
+      this._ready = true;
       while (this._readyListeners.length) {
         this._readyListeners.pop()?.reject(err as Error);
       }

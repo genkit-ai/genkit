@@ -82,4 +82,37 @@ describe('GenkitMcpClient', () => {
       }
     });
   });
+
+  describe('server whose transport cannot be created', () => {
+    // No command, url or transport: there is nothing to connect with.
+    const noTransport = {};
+
+    it('stays disabled when enabled, without hanging later calls', async () => {
+      const ai = genkit({});
+      const client = new GenkitMcpClient({
+        name: 'test-mcp-client',
+        mcpServer: { ...noTransport, disabled: true },
+      });
+
+      await client.enable();
+
+      assert.strictEqual(client.isEnabled(), false);
+      await client.ready();
+      assert.deepStrictEqual(await client.getActiveTools(ai), []);
+    });
+
+    it('rejects ready() once on startup, then behaves as disabled', async () => {
+      const ai = genkit({});
+      const client = new GenkitMcpClient({
+        name: 'test-mcp-client',
+        mcpServer: noTransport,
+      });
+
+      await assert.rejects(client.ready(), /valid transport config/);
+
+      assert.strictEqual(client.isEnabled(), false);
+      await client.ready();
+      assert.deepStrictEqual(await client.getActiveTools(ai), []);
+    });
+  });
 });
