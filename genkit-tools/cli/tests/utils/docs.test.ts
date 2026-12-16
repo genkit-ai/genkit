@@ -174,6 +174,20 @@ describe('docs utils', () => {
       });
     });
 
+    it.each([
+      ['javascript', 'js'],
+      ['typescript', 'js'],
+      ['TS', 'js'],
+      ['nodejs', 'js'],
+      ['golang', 'go'],
+      ['py', 'python'],
+    ])('normalizes alias "%s" to "%s"', (alias, expected) => {
+      expect(resolveDocLanguage(alias, tmpDir)).toEqual({
+        ok: true,
+        language: expected,
+      });
+    });
+
     it('returns an unsupported-language error when an explicit language has no docs', () => {
       expect(resolveDocLanguage('java', tmpDir)).toEqual({
         ok: false,

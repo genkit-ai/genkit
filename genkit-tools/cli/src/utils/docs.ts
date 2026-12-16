@@ -32,6 +32,16 @@ import { version } from './version.js';
 export const SUPPORTED_DOC_LANGUAGES = ['js', 'go', 'python', 'dart'] as const;
 export type SupportedDocLanguage = (typeof SUPPORTED_DOC_LANGUAGES)[number];
 
+const DOC_LANGUAGE_ALIASES: Record<string, SupportedDocLanguage> = {
+  javascript: 'js',
+  typescript: 'js',
+  ts: 'js',
+  node: 'js',
+  nodejs: 'js',
+  golang: 'go',
+  py: 'python',
+};
+
 export function isSupportedDocLanguage(
   language: string
 ): language is SupportedDocLanguage {
@@ -82,7 +92,8 @@ export function resolveDocLanguage(
     options?.specifyHint ?? `Specify a language (${supportedList}).`;
 
   if (language !== undefined) {
-    const normalized = language.trim().toLowerCase();
+    const raw = language.trim().toLowerCase();
+    const normalized = DOC_LANGUAGE_ALIASES[raw] ?? raw;
     if (isSupportedDocLanguage(normalized)) {
       return { ok: true, language: normalized };
     }
