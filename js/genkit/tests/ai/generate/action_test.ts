@@ -178,4 +178,46 @@ describe('generateAction middleware injection', () => {
       'Tool was not successfully passed to the model from action generated route.'
     );
   });
+
+  it('forwards abortSignal to generateActionImpl and skips model calls when aborted', async () => {
+    let modelCalls = 0;
+    pm.handleResponse = async () => {
+      modelCalls++;
+      return {
+        message: { role: 'model', content: [{ text: 'unreachable' }] },
+        finishReason: 'stop',
+      } as any;
+    };
+
+    const action = (await registry.lookupAction(
+      '/util/generate'
+    )) as GenerateAction;
+    const controller = new AbortController();
+    controller.abort(new Error('cancelled'));
+
+    const { result: runResult } = await action.run(
+      {
+        model: 'programmableModel',
+        messages: [{ role: 'user', content: [{ text: 'test' }] }],
+      },
+      { abortSignal: controller.signal }
+    );
+    assert.strictEqual(runResult.finishReason, 'aborted');
+    assert.strictEqual(runResult.error?.status, 'CANCELLED');
+    assert.strictEqual(runResult.error?.message, 'cancelled');
+    assert.strictEqual(modelCalls, 0);
+
+    const { output } = action.stream(
+      {
+        model: 'programmableModel',
+        messages: [{ role: 'user', content: [{ text: 'test' }] }],
+      },
+      { abortSignal: controller.signal }
+    );
+    const streamResult = await output;
+    assert.strictEqual(streamResult.finishReason, 'aborted');
+    assert.strictEqual(streamResult.error?.status, 'CANCELLED');
+    assert.strictEqual(streamResult.error?.message, 'cancelled');
+    assert.strictEqual(modelCalls, 0);
+  });
 });
