@@ -20,9 +20,11 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+# Intentionally omit `concurrency` (`cancel-in-progress: true`): because this
+# workflow triggers on both `synchronize` and `edited`, pushing a commit and
+# editing the PR title/body back-to-back creates two runs on the same SHA.
+# Cancelling one of them leaves a cancelled check run on the head SHA, which
+# GitHub branch protection treats as a failing required check and blocks merge.
 
 permissions:
   contents: read
