@@ -44,7 +44,10 @@ func TestTranslateImagenResponse(t *testing.T) {
 	if len(res.Message.Content) != 1 {
 		t.Fatalf("expected 1 content part, got %d", len(res.Message.Content))
 	}
-	if res.Message.Content[0].ContentType != "image/png" {
-		t.Errorf("expected content type image/png, got %s", res.Message.Content[0].ContentType)
+	if res.Message.Content[0].Media == nil || res.Message.Content[0].Media.ContentType != "image/png" {
+		t.Errorf("expected content type image/png, got %+v", res.Message.Content[0].Media)
+	}
+	if string(res.Message.Content[0].Media.Data) != "fake-image-data" {
+		t.Errorf("expected raw image bytes, got %q", res.Message.Content[0].Media.Data)
 	}
 }

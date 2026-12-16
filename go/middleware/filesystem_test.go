@@ -272,7 +272,7 @@ func TestFilesystemReadFileInjectsImageAsMedia(t *testing.T) {
 			continue
 		}
 		for _, p := range msg.Content {
-			if p.IsMedia() && strings.HasPrefix(p.ContentType, "image/png") {
+			if p.IsMedia() && strings.HasPrefix(p.Media.ContentType, "image/png") {
 				foundMedia = true
 			}
 		}
@@ -534,7 +534,7 @@ func TestFilesystemEditFileNotFound(t *testing.T) {
 // errorMessage returns the error a tool error response carries, or fails t.
 func errorMessage(t *testing.T, p *genkit.Part) string {
 	t.Helper()
-	if !p.IsToolError() {
+	if !p.ToolResponse.IsError() {
 		t.Fatalf("part %+v is not a tool error response", p)
 	}
 	out, ok := p.ToolResponse.Output.(map[string]any)
@@ -555,7 +555,7 @@ func toolErrorIn(t *testing.T, msgs []*genkit.Message, tool string) (string, boo
 			if msg.Role == genkit.RoleUser && p.IsText() && strings.Contains(p.Text, "failed") {
 				return "", false
 			}
-			if p.IsToolError() && p.ToolResponse.Name == tool {
+			if p.ToolResponse.IsError() && p.ToolResponse.Name == tool {
 				return errorMessage(t, p), true
 			}
 		}

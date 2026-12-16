@@ -342,13 +342,13 @@ func (s *budgetState) resume(params *genkit.GenerateParams) {
 // budgetDecision reads the decision restart carries. A bare restart, or one
 // whose payload does not decode, refuses.
 func budgetDecision(restart *genkit.Part) BudgetDecision {
-	if restart.Restart == nil {
+	if restart.ToolRequest == nil || restart.ToolRequest.Restart == nil {
 		return BudgetDecision{}
 	}
-	if d, ok := restart.Restart.Resume.(BudgetDecision); ok {
+	if d, ok := restart.ToolRequest.Restart.Resume.(BudgetDecision); ok {
 		return d
 	}
-	d, _ := base.ConvertTo[BudgetDecision](restart.Restart.Resume)
+	d, _ := base.ConvertTo[BudgetDecision](restart.ToolRequest.Restart.Resume)
 	return d
 }
 

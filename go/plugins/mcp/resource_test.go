@@ -41,7 +41,7 @@ func TestClientResources(t *testing.T) {
 		t.Errorf("resources = %v, want fx/readme and fx/page", names)
 	}
 	parts, err := c.ReadResource(ctx, "docs://pages/3")
-	if err != nil || len(parts) != 1 || parts[0].ContentType != "image/png" {
+	if err != nil || len(parts) != 1 || parts[0].Media == nil || parts[0].Media.ContentType != "image/png" {
 		t.Errorf("ReadResource(page 3) = %v, %v; want an image", parts, err)
 	}
 }

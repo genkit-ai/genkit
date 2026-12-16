@@ -866,9 +866,9 @@ func streamTurn[State any](conn *genkitx.AgentConnection[State]) (interrupts []*
 			}
 			for _, p := range mc.Content {
 				switch {
-				case p.IsInterrupt():
+				case p.ToolRequest.IsInterrupt():
 					interrupts = append(interrupts, p)
-				case p.IsToolRequest() && !p.ToolRequest.Partial:
+				case p.IsToolRequest() && !p.ToolRequest.IsPartial():
 					stopSpinner()
 					printToolRequest(p.ToolRequest)
 					wrote = true

@@ -408,20 +408,22 @@ func (g *GenerateTelemetry) toPartLogContent(part *genkit.Part) string {
 }
 
 func (g *GenerateTelemetry) toPartLogMedia(part *genkit.Part) string {
-	// For media parts, the content is stored in the Text field
-	// and ContentType indicates the media type
-	if strings.HasPrefix(part.Text, "data:") {
-		splitIdx := strings.Index(part.Text, "base64,")
+	if part.Media == nil {
+		return "<unknown media format>"
+	}
+	rawURL := part.Media.DataURL()
+	if strings.HasPrefix(rawURL, "data:") {
+		splitIdx := strings.Index(rawURL, "base64,")
 		if splitIdx < 0 {
 			return "<unknown media format>"
 		}
-		prefix := part.Text[:splitIdx+7]
+		prefix := rawURL[:splitIdx+7]
 		hasher := sha256.New()
-		hasher.Write([]byte(part.Text[splitIdx+7:]))
+		hasher.Write([]byte(rawURL[splitIdx+7:]))
 		hashedContent := hex.EncodeToString(hasher.Sum(nil))
 		return fmt.Sprintf("%s<sha256(%s)>", prefix, hashedContent)
 	}
-	return truncate(part.Text)
+	return truncate(rawURL)
 }
 
 func (g *GenerateTelemetry) toPartLogToolRequest(tool *genkit.ToolRequest) string {

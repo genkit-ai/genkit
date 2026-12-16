@@ -18,7 +18,6 @@ package googlegenai
 
 import (
 	"context"
-	"encoding/base64"
 
 	"google.golang.org/genai"
 
@@ -35,7 +34,7 @@ func translateImagenCandidates(images []*genai.GeneratedImage) *genkit.ModelResp
 	msg.Role = genkit.RoleModel
 
 	for _, img := range images {
-		msg.Content = append(msg.Content, genkit.NewMediaPart(img.Image.MIMEType, "data:"+img.Image.MIMEType+";base64,"+base64.StdEncoding.EncodeToString(img.Image.ImageBytes)))
+		msg.Content = append(msg.Content, genkit.NewMediaBytesPart(img.Image.MIMEType, img.Image.ImageBytes))
 	}
 
 	m.Message = msg

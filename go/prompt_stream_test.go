@@ -51,7 +51,7 @@ func TestDataPromptExecute(t *testing.T) {
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"message":"Hello, Alice!","count":1}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"message":"Hello, Alice!","count":1}`)},
 				},
 			}, nil
 		})
@@ -132,7 +132,7 @@ func TestDataPromptExecute(t *testing.T) {
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"message":"test","count":0}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"message":"test","count":0}`)},
 				},
 			}, nil
 		})
@@ -505,17 +505,17 @@ func TestDataPromptExecuteStream(t *testing.T) {
 		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if cb != nil {
 				cb(ctx, &genkit.ModelResponseChunk{
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"text":"chunk1","index":1}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"text":"chunk1","index":1}`)},
 				})
 				cb(ctx, &genkit.ModelResponseChunk{
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"text":"final","index":99}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"text":"final","index":99}`)},
 				})
 			}
 			return &genkit.ModelResponse{
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"text":"final","index":99}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"text":"final","index":99}`)},
 				},
 			}, nil
 		})
@@ -687,14 +687,14 @@ func TestDataPromptExecuteStream(t *testing.T) {
 			capturedConfig = req.Config
 			if cb != nil {
 				cb(ctx, &genkit.ModelResponseChunk{
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"text":"chunk","index":1}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"text":"chunk","index":1}`)},
 				})
 			}
 			return &genkit.ModelResponse{
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"text":"done","index":2}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"text":"done","index":2}`)},
 				},
 			}, nil
 		})
@@ -756,7 +756,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 			},
 		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			for i := range 3 {
-				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewJSONPart(fmt.Sprintf(`{"text":"chunk","index":%d}`, i))}}); err != nil {
+				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(fmt.Sprintf(`{"text":"chunk","index":%d}`, i))}}); err != nil {
 					return nil, err
 				}
 			}
@@ -764,7 +764,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"text":"done","index":4}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"text":"done","index":4}`)},
 				},
 			}, nil
 		})

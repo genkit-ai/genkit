@@ -239,6 +239,7 @@ func NewModel[Config any](
 		validateSupport(name, &o),
 		reportUsage(),
 		addAutomaticTelemetry(),
+		stampMessageModel(name),
 	)(typedFn)
 
 	return newModelHandle(action.NewStreaming(action.TypeModel, name, &action.Options{
@@ -1452,7 +1453,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *T
 //     retry replays them instead of re-running them.
 //   - Tool errors (including unknown tool names, input validation failures,
 //     WrapTool hook errors, and recovered tool panics) return to the model as a
-//     [Part.IsToolError] response by default so the model can recover. Return
+//     [ToolResponse.IsError] response by default so the model can recover. Return
 //     [genkit.dev/genkit/v2/tool.Fail] or pass
 //     [WithFailOnToolError] to stop the loop with [ErrToolFailed] instead.
 //     Panics in tools or WrapTool hooks are caught and reported without leaking
@@ -1696,7 +1697,7 @@ func hasExtractableContent(resp *ModelResponse) bool {
 	if resp.Text() != "" {
 		return true
 	}
-	return resp.formatHandler != nil && resp.formatHandler.Config().Format == OutputFormatMedia && resp.Media() != ""
+	return resp.formatHandler != nil && resp.formatHandler.Config().Format == OutputFormatMedia && len(resp.MediaParts()) > 0
 }
 
 // GenerateStreamValue is either a streamed chunk or the final response of a generate request.
@@ -1988,7 +1989,7 @@ func ensureToolRequestRefs(msg *Message) {
 	for _, part := range msg.Content {
 		// The kind is a string a plugin sets, so the pointer it promises is
 		// guarded too rather than dereferenced on trust.
-		if part.IsToolRequest() && part.ToolRequest != nil && part.ToolRequest.Ref == "" {
+		if part.isClientToolRequest() && part.ToolRequest != nil && part.ToolRequest.Ref == "" {
 			part.ToolRequest.Ref = base.NewUUID()
 		}
 	}
@@ -2101,7 +2102,7 @@ func answerToolError(ctx context.Context, name string, resp *ToolResult, err err
 }
 
 // toolErrorAnswer returns the response that answers a call to the named tool
-// with err, in the shape [Part.IsToolError] recognizes, or nil when err must
+// with err, in the shape [ToolResponse.IsError] recognizes, or nil when err must
 // fail the loop instead. By default, tool and WrapTool errors answer the call
 // so the model can recover. Interrupts, caller cancellation (ctx.Err() != nil),
 // early stream termination (errStop), errors made with [base.ToolFailError],
@@ -2173,7 +2174,7 @@ func interruptedPart(p *Part, tie *base.ToolInterruptError) (*Part, error) {
 		return nil, err
 	}
 	newPart := p.typedClone()
-	newPart.Interrupt = &ToolInterrupt{Data: bareIfNil(data), RaisedBy: tie.RaisedBy, ReleasedBy: tie.Released}
+	newPart.ToolRequest.Interrupt = &ToolInterrupt{Data: bareIfNil(data), RaisedBy: tie.RaisedBy, ReleasedBy: tie.Released}
 	return newPart, nil
 }
 
@@ -2181,10 +2182,26 @@ func interruptedPart(p *Part, tie *base.ToolInterruptError) (*Part, error) {
 // if any, as resolved, for the message history.
 func resolvedPart(p *Part) *Part {
 	newPart := p.typedClone()
-	if newPart.Interrupt != nil {
-		newPart.Interrupt.Resolved = true
+	if newPart.ToolRequest != nil && newPart.ToolRequest.Interrupt != nil {
+		newPart.ToolRequest.Interrupt.Resolved = true
 	}
 	return newPart
+}
+
+// toolResponsePartFromMultipart builds a tool response Part from a tool's
+// ToolResult, lifting wire metadata (such as isError) onto typed fields.
+func toolResponsePartFromMultipart(name, ref string, resp *ToolResult) *Part {
+	p := NewToolResponsePart(&ToolResponse{
+		Name:    name,
+		Ref:     ref,
+		Output:  resp.Output,
+		Content: resp.Content,
+	})
+	if len(resp.Metadata) > 0 {
+		p.Metadata = maps.Clone(resp.Metadata)
+		p.liftWireMetadata()
+	}
+	return p
 }
 
 // stripPendingKeys deletes the keys stampPendingToolOutcome writes from m in
@@ -2257,7 +2274,7 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 
 	launched := 0
 	for i, part := range revisedMsg.Content {
-		if !part.IsToolRequest() {
+		if !part.isClientToolRequest() {
 			continue
 		}
 		if sem != nil {
@@ -2389,14 +2406,7 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 		}
 
 		toolReq := revisedMsg.Content[res.index].ToolRequest
-		newToolResp := NewToolResponsePart(&ToolResponse{
-			Name:    toolReq.Name,
-			Ref:     toolReq.Ref,
-			Output:  res.value.Output,
-			Content: res.value.Content,
-		})
-		newToolResp.Metadata = res.value.Metadata
-		toolRespByIndex[res.index] = newToolResp
+		toolRespByIndex[res.index] = toolResponsePartFromMultipart(toolReq.Name, toolReq.Ref, res.value)
 	}
 
 	if toolErr == nil && launched < len(toolRequests) && ctx.Err() != nil {
@@ -2529,7 +2539,8 @@ func (mr *ModelResponse) OutputAs[Out any]() (Out, error) {
 	return out, nil
 }
 
-// ToolRequests returns the tool requests from the response.
+// ToolRequests returns the client tool requests from the response, excluding
+// server-side provider-executed tool calls.
 func (mr *ModelResponse) ToolRequests() []*Part {
 	if mr == nil {
 		return nil
@@ -2543,18 +2554,6 @@ func (mr *ModelResponse) Interrupts() []*Part {
 		return nil
 	}
 	return mr.Message.Interrupts()
-}
-
-// Media returns the media content of the [ModelResponse] as a string.
-//
-// Only the first media part is returned, and its content type is left behind,
-// so a response carrying more than one image, or one whose content type is
-// needed to render it, is better read with [ModelResponse.MediaParts].
-func (mr *ModelResponse) Media() string {
-	if mr == nil {
-		return ""
-	}
-	return mr.Message.Media()
 }
 
 // MediaParts returns every media part of the [ModelResponse], each carrying its
@@ -2599,7 +2598,7 @@ func (c *ModelResponseChunk) Reasoning() string {
 	var sb strings.Builder
 	for _, p := range c.Content {
 		if p.IsReasoning() {
-			sb.WriteString(p.Text)
+			sb.WriteString(p.Reasoning)
 		}
 	}
 	return sb.String()
@@ -2612,21 +2611,22 @@ func (c *ModelResponseChunk) Interrupts() []*Part {
 		return parts
 	}
 	for _, p := range c.Content {
-		if p.IsInterrupt() {
+		if p.isInterrupt() {
 			parts = append(parts, p)
 		}
 	}
 	return parts
 }
 
-// ToolRequests returns the tool request parts from the chunk.
+// ToolRequests returns the client tool request parts from the chunk, excluding
+// server-side provider-executed tool calls.
 func (c *ModelResponseChunk) ToolRequests() []*Part {
 	var parts []*Part
 	if c == nil {
 		return parts
 	}
 	for _, p := range c.Content {
-		if p.IsToolRequest() {
+		if p.isClientToolRequest() {
 			parts = append(parts, p)
 		}
 	}
@@ -2638,7 +2638,7 @@ func (c *ModelResponseChunk) ToolRequests() []*Part {
 // among them unless the tool builds it as a tool response itself: progress
 // is usually a [RoleTool] chunk of text parts. A tool that streams a
 // [NewPartialToolResponsePart] can be told from a final result with
-// [Part.IsPartial].
+// [ToolResponse.IsPartial].
 func (c *ModelResponseChunk) ToolResponses() []*Part {
 	var parts []*Part
 	if c == nil {
@@ -2650,21 +2650,6 @@ func (c *ModelResponseChunk) ToolResponses() []*Part {
 		}
 	}
 	return parts
-}
-
-// Media returns the first media part's URL or data URI from the chunk, or ""
-// if the chunk has none. Use [ModelResponseChunk.MediaParts] when a chunk may
-// carry multiple media parts or when the content type is needed.
-func (c *ModelResponseChunk) Media() string {
-	if c == nil {
-		return ""
-	}
-	for _, p := range c.Content {
-		if p.IsMedia() {
-			return p.Text
-		}
-	}
-	return ""
 }
 
 // MediaParts returns every media part of the chunk, each carrying its content
@@ -2771,20 +2756,21 @@ func (m *Message) Reasoning() string {
 	var sb strings.Builder
 	for _, p := range m.Content {
 		if p.IsReasoning() {
-			sb.WriteString(p.Text)
+			sb.WriteString(p.Reasoning)
 		}
 	}
 	return sb.String()
 }
 
-// ToolRequests returns the tool request parts from the message.
+// ToolRequests returns the client tool request parts from the message,
+// excluding server-side provider-executed tool calls.
 func (m *Message) ToolRequests() []*Part {
 	if m == nil {
 		return nil
 	}
 	var parts []*Part
 	for _, p := range m.Content {
-		if p.IsToolRequest() {
+		if p.isClientToolRequest() {
 			parts = append(parts, p)
 		}
 	}
@@ -2812,26 +2798,11 @@ func (m *Message) Interrupts() []*Part {
 	}
 	var parts []*Part
 	for _, p := range m.Content {
-		if p.IsInterrupt() {
+		if p.isInterrupt() {
 			parts = append(parts, p)
 		}
 	}
 	return parts
-}
-
-// Media returns the first media part's URL or data URI from the message, or ""
-// if the message has none. Use [Message.MediaParts] when a message may carry
-// multiple media parts or when the content type is needed.
-func (m *Message) Media() string {
-	if m == nil {
-		return ""
-	}
-	for _, p := range m.Content {
-		if p.IsMedia() {
-			return p.Text
-		}
-	}
-	return ""
 }
 
 // MediaParts returns every media part of a [Message], each carrying its content
@@ -3058,6 +3029,7 @@ func handleResumedToolRequest(ctx context.Context, step *resumeStep, runTool too
 		// ConvertTo decodes both.
 		if pm, ok := p.Metadata["pendingMetadata"].(map[string]any); ok {
 			maps.Copy(newRespPart.Metadata, pm)
+			newRespPart.liftWireMetadata()
 		}
 		if content, ok := base.ConvertTo[[]*Part](p.Metadata["pendingContent"]); ok && len(content) > 0 {
 			newRespPart.ToolResponse.Content = content
@@ -3068,8 +3040,7 @@ func handleResumedToolRequest(ctx context.Context, step *resumeStep, runTool too
 		}, nil
 
 	case step.respond != nil:
-		newToolResp := NewToolResponsePart(step.respond.ToolResponse)
-		newToolResp.Metadata = step.respond.Metadata
+		newToolResp := step.respond.typedClone()
 		return &resumedToolRequestOutput{
 			toolRequest:  resolvedPart(p),
 			toolResponse: newToolResp,
@@ -3210,13 +3181,7 @@ func restartedToolResponse(ctx context.Context, tool AnyTool, p, restartPart *Pa
 	}
 	multipartResp = foldAttachedParts(multipartResp, sink)
 
-	newToolResp := NewToolResponsePart(&ToolResponse{
-		Name:    name,
-		Ref:     restartPart.ToolRequest.Ref,
-		Output:  multipartResp.Output,
-		Content: multipartResp.Content,
-	})
-	newToolResp.Metadata = multipartResp.Metadata
+	newToolResp := toolResponsePartFromMultipart(name, restartPart.ToolRequest.Ref, multipartResp)
 	return newToolResp, nil, nil
 }
 
@@ -3236,7 +3201,7 @@ func resumeRequested(opts *GenerateActionRequest) bool {
 		return false
 	}
 	last := opts.Messages[len(opts.Messages)-1]
-	return last != nil && last.Role == RoleModel && slices.ContainsFunc(last.Content, (*Part).IsToolRequest)
+	return last != nil && last.Role == RoleModel && slices.ContainsFunc(last.Content, (*Part).isClientToolRequest)
 }
 
 // handleResumeOption amends message history to handle `resume` arguments.
@@ -3278,13 +3243,13 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionR
 	}
 	lastMessage := messages[len(messages)-1]
 
-	if lastMessage.Role != RoleModel || !slices.ContainsFunc(lastMessage.Content, func(p *Part) bool { return p.IsToolRequest() }) {
+	if lastMessage.Role != RoleModel || !slices.ContainsFunc(lastMessage.Content, (*Part).isClientToolRequest) {
 		return nil, status.Errorf(status.ErrFailedPrecondition, "handleResumeOption: cannot resume generation unless the last message is by a model with at least one tool request")
 	}
 
 	toolReqCount := 0
 	for _, part := range lastMessage.Content {
-		if part.IsToolRequest() {
+		if part.isClientToolRequest() {
 			toolReqCount++
 		}
 	}
@@ -3299,7 +3264,7 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionR
 	// cannot go through fails without having run part of it.
 	steps := make(map[int]*resumeStep, toolReqCount)
 	for i, part := range lastMessage.Content {
-		if !part.IsToolRequest() {
+		if !part.isClientToolRequest() {
 			newContent[i] = part
 			continue
 		}
@@ -3404,6 +3369,7 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionR
 	revisedLast := &Message{
 		Role:     lastMessage.Role,
 		Content:  newContent,
+		Model:    lastMessage.Model,
 		Metadata: maps.Clone(lastMessage.Metadata),
 	}
 
@@ -3417,7 +3383,7 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionR
 			stampPendingToolOutcome(newContent[idx], &ToolResult{
 				Output:   respPart.ToolResponse.Output,
 				Content:  respPart.ToolResponse.Content,
-				Metadata: respPart.Metadata,
+				Metadata: respPart.wireMetadata(),
 			})
 		}
 	}

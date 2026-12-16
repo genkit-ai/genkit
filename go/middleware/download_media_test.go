@@ -41,7 +41,7 @@ func TestDownloadMedia(t *testing.T) {
 	request := func(url, contentType string) *genkit.ModelRequest {
 		return &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart(contentType, url))}}
 	}
-	partURL := func(req *genkit.ModelRequest) string { return req.Messages[0].Content[0].Text }
+	partURL := func(req *genkit.ModelRequest) string { return req.Messages[0].Content[0].Media.DataURL() }
 
 	t.Run("inlines the body with the server's content type", func(t *testing.T) {
 		req := request(srv.URL+"/img", "")
