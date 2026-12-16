@@ -191,7 +191,14 @@ type FallbackModel =
   z.infer<typeof ModelReferenceSchema> | ModelAction | string;
 
 function isModelAction(model: FallbackModel): model is ModelAction {
-  return typeof model === 'function';
+  // Not just any function: a model factory passed uninvoked, or a tool or flow
+  // action, also fits the config type. Those fall through to a lookup by name
+  // and are reported as not found.
+  return (
+    typeof model === 'function' &&
+    '__action' in model &&
+    model.__action?.actionType === 'model'
+  );
 }
 
 /** The registry name of a fallback model, for logs and lookups. */

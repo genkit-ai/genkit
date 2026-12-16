@@ -251,6 +251,28 @@ describe('fallback', () => {
       assert.strictEqual(result.text, 'from backup');
     });
 
+    it('reports a function that is not a model action as not found', async () => {
+      const { ai, primary } = setup();
+      const tool = ai.defineTool(
+        { name: 'notAModel', description: 'a tool' },
+        async () => 'x'
+      );
+      // Both fit `{ name: string }`, so they typecheck.
+      for (const notAModel of [tool, function modelFactory() {}]) {
+        primary.reset();
+        const failed = await ai.generate({
+          model: primary,
+          prompt: 'test',
+          use: [fallback({ models: [notAModel] })],
+        });
+        assert.strictEqual(failed.error?.status, 'NOT_FOUND');
+        assert.match(
+          failed.error?.message ?? '',
+          /Fallback model '.+' not found/
+        );
+      }
+    });
+
     it('skips an unknown model and reports it when nothing else is left', async () => {
       const { ai, primary } = setup();
       const skipped = await ai.generate({
