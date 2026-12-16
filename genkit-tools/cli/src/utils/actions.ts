@@ -240,3 +240,123 @@ export function toActionDetail(action: Action): ActionDetail {
   }
   return detail;
 }
+
+/**
+ * Default per-field byte cap (4 KB pretty-printed) for each schema/metadata
+ * block in `view` commands. Bounds individual oversized blocks while keeping
+ * small user schemas inline.
+ */
+export const MAX_INLINE_SCHEMA_BYTES = 4096;
+
+const MAX_SUMMARY_KEYS = 6;
+
+function formatByteSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${bytes} B`;
+}
+
+/**
+ * Returns a copy of `metadata` without `keysToStrip`, or `undefined` when no
+ * keys remain. Used by specialized `view` commands (`model view`, `agent view`)
+ * to avoid duplicating promoted descriptor blocks (`metadata.model`,
+ * `metadata.agent`) in both plain text and `--json` output.
+ */
+export function omitMetadataKeys(
+  metadata: Record<string, unknown> | undefined,
+  keysToStrip: readonly string[]
+): Record<string, unknown> | undefined {
+  if (!metadata) {
+    return undefined;
+  }
+  const excluded = new Set(keysToStrip);
+  const remaining = Object.fromEntries(
+    Object.entries(metadata).filter(([k]) => !excluded.has(k))
+  );
+  return Object.keys(remaining).length > 0 ? remaining : undefined;
+}
+
+/**
+ * Returns a compact 1-line summary for a schema or metadata value whose
+ * pretty-printed JSON exceeds `maxBytes`, or `undefined` if it fits inline.
+ */
+export function summarizeOversizedSchema(
+  value: unknown,
+  fieldName: string,
+  maxBytes: number = MAX_INLINE_SCHEMA_BYTES
+): string | undefined {
+  const serialized = JSON.stringify(value, undefined, 2);
+  if (serialized === undefined) {
+    return undefined;
+  }
+  const bytes = Buffer.byteLength(serialized, 'utf8');
+  if (bytes <= maxBytes) {
+    return undefined;
+  }
+
+  let keysSummary = '';
+  if (isRecord(value)) {
+    const props = isRecord(value['properties'])
+      ? Object.keys(value['properties'])
+      : undefined;
+    const keys = props && props.length > 0 ? props : Object.keys(value);
+    if (keys.length > 0) {
+      const label = props && props.length > 0 ? 'properties' : 'keys';
+      const shown = keys.slice(0, MAX_SUMMARY_KEYS).join(', ');
+      const extra =
+        keys.length > MAX_SUMMARY_KEYS
+          ? `, ... (+${keys.length - MAX_SUMMARY_KEYS} more)`
+          : '';
+      keysSummary = ` — ${label}: ${shown}${extra}`;
+    }
+  }
+
+  return `<omitted: ${formatByteSize(bytes)}${keysSummary}; use --full or --json --fields ${fieldName}>`;
+}
+
+/**
+ * Omits oversized schema/metadata fields from a `view --json` payload unless
+ * `--full` is set or the caller explicitly requested the field via `--fields`.
+ * When any field is omitted in default `--json` output (without `--fields`),
+ * includes an `omittedFields` array so callers can distinguish omitted fields
+ * from absent ones and re-request them with `--full` or `--fields`.
+ */
+export function compactViewJson<T extends object>(
+  payload: T,
+  schemaFields: readonly string[],
+  options: {
+    full?: boolean;
+    fields?: readonly string[];
+    maxBytes?: number;
+  } = {}
+): Record<string, unknown> {
+  const result: Record<string, unknown> = Object.fromEntries(
+    Object.entries(payload)
+  );
+  if (options.full) {
+    return result;
+  }
+  const requestedFields = options.fields ? new Set(options.fields) : undefined;
+  const maxBytes = options.maxBytes ?? MAX_INLINE_SCHEMA_BYTES;
+  const omittedFields: string[] = [];
+  for (const field of schemaFields) {
+    if (requestedFields?.has(field)) {
+      continue;
+    }
+    if (
+      result[field] !== undefined &&
+      summarizeOversizedSchema(result[field], field, maxBytes) !== undefined
+    ) {
+      delete result[field];
+      omittedFields.push(field);
+    }
+  }
+  if (omittedFields.length > 0 && !requestedFields) {
+    result.omittedFields = omittedFields;
+  }
+  return result;
+}

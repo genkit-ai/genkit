@@ -28,6 +28,7 @@ import {
 } from '../../src/utils/action-cli.js';
 import { runWithManager } from '../../src/utils/manager-utils.js';
 import * as output from '../../src/utils/output.js';
+import { makeLargeSchema } from '../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -121,6 +122,37 @@ describe('action-cli', () => {
           `${clc.bold('Name:')}        bareAction`,
         ].join('\n')
       );
+    });
+
+    it('summarizes oversized schemas by default', () => {
+      const detail = {
+        key: '/model/demo',
+        type: 'model',
+        name: 'demo',
+        inputSchema: makeLargeSchema(200),
+      };
+
+      const compact = formatActionDetail(detail, [], { maxSchemaBytes: 100 });
+      expect(compact).toMatch(
+        /<omitted: \d+ B — properties: messages; use --full or --json --fields inputSchema>/
+      );
+      expect(compact).not.toContain('x'.repeat(50));
+    });
+
+    it('prints oversized schemas in full when full=true', () => {
+      const detail = {
+        key: '/model/demo',
+        type: 'model',
+        name: 'demo',
+        inputSchema: makeLargeSchema(200),
+      };
+
+      const full = formatActionDetail(detail, [], {
+        full: true,
+        maxSchemaBytes: 100,
+      });
+      expect(full).toContain('x'.repeat(50));
+      expect(full).not.toContain('<omitted:');
     });
   });
 

@@ -19,7 +19,11 @@ import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import * as clc from 'colorette';
 import { Option, type Command } from 'commander';
 import { writeFile } from 'fs/promises';
-import { ACTION_RUN_JSON_FIELDS, type ActionDetail } from './actions.js';
+import {
+  ACTION_RUN_JSON_FIELDS,
+  summarizeOversizedSchema,
+  type ActionDetail,
+} from './actions.js';
 import { RUNTIME_HELP_SECTION } from './help.js';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
@@ -39,6 +43,13 @@ export interface RuntimeCommandOptions {
   experimentalAuth?: boolean;
 }
 
+/** Shared options for `action view`, `flow view`, `model view`, and `agent view`. */
+export interface ActionViewOptions
+  extends JsonOutputOptions, RuntimeCommandOptions {
+  /** Show full output without omitting large fields. */
+  full?: boolean;
+}
+
 /** Shared options for `action run` and `flow run`. */
 export interface ActionRunOptions
   extends JsonOutputOptions, RuntimeCommandOptions {
@@ -55,12 +66,49 @@ export interface ActionDetailSection {
   multiline?: boolean;
 }
 
+/** Options controlling how {@link formatActionDetail} renders schema blocks. */
+export interface FormatActionDetailOptions {
+  /** Render oversized schema/metadata blocks in full instead of 1-line summaries. */
+  full?: boolean;
+  /** Byte threshold above which schema/metadata blocks are summarized when `full` is not set. */
+  maxSchemaBytes?: number;
+}
+
+/**
+ * Formats a schema or metadata field as an {@link ActionDetailSection},
+ * summarizing it on a single line when it exceeds the inline byte cap and
+ * `full` is not set.
+ */
+export function formatSchemaSection(
+  label: string,
+  jsonField: string,
+  value: unknown,
+  options?: FormatActionDetailOptions
+): ActionDetailSection {
+  if (!options?.full) {
+    const summary = summarizeOversizedSchema(
+      value,
+      jsonField,
+      options?.maxSchemaBytes
+    );
+    if (summary) {
+      return { label, value: summary };
+    }
+  }
+  return {
+    label,
+    value: JSON.stringify(value, undefined, 2),
+    multiline: true,
+  };
+}
+
 /**
  * Formats an action detail record into human-readable sections.
  */
 export function formatActionDetail(
   detail: ActionDetail,
-  extraSections: readonly ActionDetailSection[] = []
+  extraSections: readonly ActionDetailSection[] = [],
+  options?: FormatActionDetailOptions
 ): string {
   const lines: string[] = [
     `${clc.bold('Key:')}         ${detail.key}`,
@@ -72,7 +120,7 @@ export function formatActionDetail(
     lines.push(`${clc.bold('Description:')} ${detail.description}`);
   }
 
-  for (const section of extraSections) {
+  const pushSection = (section: ActionDetailSection) => {
     if (section.multiline) {
       lines.push('', `${clc.bold(`${section.label}:`)}`, section.value);
     } else {
@@ -81,29 +129,37 @@ export function formatActionDetail(
         `${clc.bold(`${section.label}:`)}${' '.repeat(pad)}${section.value}`
       );
     }
+  };
+
+  for (const section of extraSections) {
+    pushSection(section);
   }
 
   if (detail.inputSchema) {
-    lines.push(
-      '',
-      clc.bold('Input Schema:'),
-      JSON.stringify(detail.inputSchema, undefined, 2)
+    pushSection(
+      formatSchemaSection(
+        'Input Schema',
+        'inputSchema',
+        detail.inputSchema,
+        options
+      )
     );
   }
 
   if (detail.outputSchema) {
-    lines.push(
-      '',
-      clc.bold('Output Schema:'),
-      JSON.stringify(detail.outputSchema, undefined, 2)
+    pushSection(
+      formatSchemaSection(
+        'Output Schema',
+        'outputSchema',
+        detail.outputSchema,
+        options
+      )
     );
   }
 
   if (detail.metadata && Object.keys(detail.metadata).length > 0) {
-    lines.push(
-      '',
-      clc.bold('Metadata:'),
-      JSON.stringify(detail.metadata, undefined, 2)
+    pushSection(
+      formatSchemaSection('Metadata', 'metadata', detail.metadata, options)
     );
   }
 
@@ -164,6 +220,22 @@ export function addRuntimeCommandOptions(cmd: Command): Command {
         );
       }
     });
+}
+
+/**
+ * Attaches the shared `view` subcommand options (`--full`, `--json`,
+ * `--fields`, `--experimental-auth`, and `-- <command...>` runtime support).
+ */
+export function addActionViewOptions(
+  cmd: Command,
+  jsonFields: readonly string[]
+): Command {
+  return addRuntimeCommandOptions(
+    addJsonOutputOption(
+      cmd.option('--full', 'Show full output without omitting large fields'),
+      jsonFields
+    )
+  );
 }
 
 /**

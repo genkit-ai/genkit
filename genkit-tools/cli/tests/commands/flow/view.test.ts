@@ -54,6 +54,7 @@ describe('flow view command', () => {
     flowView.args = [];
     flowView.setOptionValue('json', undefined);
     flowView.setOptionValue('fields', undefined);
+    flowView.setOptionValue('full', undefined);
     flowView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };

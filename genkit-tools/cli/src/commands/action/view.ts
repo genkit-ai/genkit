@@ -18,13 +18,14 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
-  addRuntimeCommandOptions,
+  addActionViewOptions,
   formatActionDetail,
   parseRuntimeCommandArgs,
-  type RuntimeCommandOptions,
+  type ActionViewOptions,
 } from '../../utils/action-cli.js';
 import {
   ACTION_VIEW_JSON_FIELDS,
+  compactViewJson,
   findActionByKey,
   normalizeActionKey,
   parseActionKey,
@@ -32,26 +33,24 @@ import {
 } from '../../utils/actions.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
-import {
-  addJsonOutputOption,
-  writeJsonOutput,
-  type JsonOutputOptions,
-} from '../../utils/output-format.js';
+import { writeJsonOutput } from '../../utils/output-format.js';
 import { writeStdout } from '../../utils/output.js';
 
-export { ACTION_VIEW_JSON_FIELDS };
+export { ACTION_VIEW_JSON_FIELDS, type ActionViewOptions };
 
-export type ActionViewOptions = JsonOutputOptions & RuntimeCommandOptions;
+const ACTION_VIEW_SCHEMA_FIELDS = [
+  'inputSchema',
+  'outputSchema',
+  'metadata',
+] as const;
 
 /** Command to inspect a registered action's metadata and input/output schemas. */
-export const actionView = addRuntimeCommandOptions(
-  addJsonOutputOption(
-    new Command('view')
-      .usage('[flags] <key> [-- <command...>]')
-      .description('View metadata and schemas for a registered action')
-      .argument('<key>', 'Action key to inspect (e.g. /flow/myFlow)'),
-    ACTION_VIEW_JSON_FIELDS
-  )
+export const actionView = addActionViewOptions(
+  new Command('view')
+    .usage('[flags] <key> [-- <command...>]')
+    .description('View metadata and schemas for a registered action')
+    .argument('<key>', 'Action key to inspect (e.g. /flow/myFlow)'),
+  ACTION_VIEW_JSON_FIELDS
 )
   .addHelpText(
     'after',
@@ -89,11 +88,14 @@ export const actionView = addRuntimeCommandOptions(
 
         const detail = toActionDetail(action);
         if (options.json) {
-          writeJsonOutput(detail, options);
+          writeJsonOutput(
+            compactViewJson(detail, ACTION_VIEW_SCHEMA_FIELDS, options),
+            options
+          );
           return;
         }
 
-        writeStdout(formatActionDetail(detail));
+        writeStdout(formatActionDetail(detail, [], { full: options.full }));
       },
       {
         runtimeCommand,

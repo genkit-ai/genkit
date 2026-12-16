@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actionView } from '../../../src/commands/action/view.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeAction } from '../../fixtures/actions.js';
+import { makeAction, makeLargeSchema } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -53,6 +53,7 @@ describe('action view command', () => {
     actionView.args = [];
     actionView.setOptionValue('json', undefined);
     actionView.setOptionValue('fields', undefined);
+    actionView.setOptionValue('full', undefined);
     actionView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
@@ -226,5 +227,84 @@ describe('action view command', () => {
       ])
     ).rejects.toThrow(/Unknown JSON field: unknownField/);
     expect(runWithManager).not.toHaveBeenCalled();
+  });
+
+  it('omits oversized schemas by default in --json output', async () => {
+    const largeSchema = makeLargeSchema();
+    mockManager.listActions.mockResolvedValue({
+      '/model/demo': makeAction({
+        key: '/model/demo',
+        name: 'demo',
+        inputSchema: largeSchema,
+      }),
+    });
+
+    await actionView.parseAsync(['node', 'view', '/model/demo', '--json']);
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        {
+          key: '/model/demo',
+          type: 'model',
+          name: 'demo',
+          omittedFields: ['inputSchema'],
+        },
+        undefined,
+        2
+      )
+    );
+  });
+
+  it('includes oversized schemas when --full is passed', async () => {
+    const largeSchema = makeLargeSchema();
+    mockManager.listActions.mockResolvedValue({
+      '/model/demo': makeAction({
+        key: '/model/demo',
+        name: 'demo',
+        inputSchema: largeSchema,
+      }),
+    });
+
+    await actionView.parseAsync([
+      'node',
+      'view',
+      '/model/demo',
+      '--json',
+      '--full',
+    ]);
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        {
+          key: '/model/demo',
+          type: 'model',
+          name: 'demo',
+          inputSchema: largeSchema,
+        },
+        undefined,
+        2
+      )
+    );
+  });
+
+  it('includes oversized schemas when explicitly requested via --json --fields', async () => {
+    const largeSchema = makeLargeSchema();
+    mockManager.listActions.mockResolvedValue({
+      '/model/demo': makeAction({
+        key: '/model/demo',
+        name: 'demo',
+        inputSchema: largeSchema,
+      }),
+    });
+
+    await actionView.parseAsync([
+      'node',
+      'view',
+      '/model/demo',
+      '--json',
+      '--fields',
+      'inputSchema',
+    ]);
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ inputSchema: largeSchema }, undefined, 2)
+    );
   });
 });

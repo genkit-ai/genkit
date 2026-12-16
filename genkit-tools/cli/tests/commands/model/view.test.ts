@@ -21,7 +21,7 @@ import { modelView } from '../../../src/commands/model/view.js';
 import { formatActionDetail } from '../../../src/utils/action-cli.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
-import { makeModelAction } from '../../fixtures/actions.js';
+import { makeLargeSchema, makeModelAction } from '../../fixtures/actions.js';
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
   const actual =
@@ -54,6 +54,7 @@ describe('model view command', () => {
     modelView.args = [];
     modelView.setOptionValue('json', undefined);
     modelView.setOptionValue('fields', undefined);
+    modelView.setOptionValue('full', undefined);
     modelView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
@@ -285,5 +286,87 @@ describe('model view command', () => {
         auth: undefined,
       }
     );
+  });
+
+  it('deduplicates metadata.model and omits oversized schemas in default --json output', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': {
+        ...makeModelAction(
+          'googleai/gemini-4-hydrogen',
+          {
+            label: 'Gemini 4 Hydrogen',
+            supports: { multiturn: true },
+            customOptions: { type: 'object' },
+          },
+          { metadata: { custom: 'value' } }
+        ),
+        inputSchema: makeLargeSchema(),
+      },
+    });
+
+    await modelView.parseAsync([
+      'node',
+      'view',
+      'googleai/gemini-4-hydrogen',
+      '--json',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        {
+          key: '/model/googleai/gemini-4-hydrogen',
+          type: 'model',
+          name: 'googleai/gemini-4-hydrogen',
+          metadata: { custom: 'value' },
+          label: 'Gemini 4 Hydrogen',
+          supports: { multiturn: true },
+          configSchema: { type: 'object' },
+          omittedFields: ['inputSchema'],
+        },
+        undefined,
+        2
+      )
+    );
+  });
+
+  it('summarizes oversized configSchema in default plain-text output', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          customOptions: makeLargeSchema(5000, 'temperature'),
+        }
+      ),
+    });
+
+    await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
+
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0];
+    expect(rendered).toMatch(
+      /<omitted: .+ — properties: temperature; use --full or --json --fields configSchema>/
+    );
+    expect(rendered).not.toContain('x'.repeat(50));
+  });
+
+  it('prints oversized configSchema in full in plain-text output when --full is passed', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          customOptions: makeLargeSchema(5000, 'temperature'),
+        }
+      ),
+    });
+
+    await modelView.parseAsync([
+      'node',
+      'view',
+      'googleai/gemini-4-hydrogen',
+      '--full',
+    ]);
+
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0];
+    expect(rendered).toContain('x'.repeat(50));
+    expect(rendered).not.toContain('<omitted:');
   });
 });

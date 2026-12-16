@@ -18,14 +18,17 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
-  addRuntimeCommandOptions,
+  addActionViewOptions,
   formatActionDetail,
+  formatSchemaSection,
   parseRuntimeCommandArgs,
   type ActionDetailSection,
-  type RuntimeCommandOptions,
+  type ActionViewOptions,
 } from '../../utils/action-cli.js';
 import {
+  compactViewJson,
   findActionByKey,
+  omitMetadataKeys,
   resolveActionCandidateKeys,
   toActionDetail,
 } from '../../utils/actions.js';
@@ -35,11 +38,7 @@ import {
   extractModelMetadata,
   formatModelCapabilities,
 } from '../../utils/model-metadata.js';
-import {
-  addJsonOutputOption,
-  writeJsonOutput,
-  type JsonOutputOptions,
-} from '../../utils/output-format.js';
+import { writeJsonOutput } from '../../utils/output-format.js';
 import { writeStdout } from '../../utils/output.js';
 
 export const MODEL_VIEW_JSON_FIELDS = [
@@ -57,20 +56,25 @@ export const MODEL_VIEW_JSON_FIELDS = [
   'metadata',
 ] as const;
 
-export type ModelViewOptions = JsonOutputOptions & RuntimeCommandOptions;
+export type ModelViewOptions = ActionViewOptions;
+
+const MODEL_VIEW_SCHEMA_FIELDS = [
+  'configSchema',
+  'inputSchema',
+  'outputSchema',
+  'metadata',
+] as const;
 
 /** Command to inspect a model's metadata, capabilities, and config schema. */
-export const modelView = addRuntimeCommandOptions(
-  addJsonOutputOption(
-    new Command('view')
-      .usage('[flags] <name> [-- <command...>]')
-      .description('View metadata, capabilities, and config schema for a model')
-      .argument(
-        '<name>',
-        'Name of the model to inspect (e.g. googleai/gemini-4-hydrogen)'
-      ),
-    MODEL_VIEW_JSON_FIELDS
-  )
+export const modelView = addActionViewOptions(
+  new Command('view')
+    .usage('[flags] <name> [-- <command...>]')
+    .description('View metadata, capabilities, and config schema for a model')
+    .argument(
+      '<name>',
+      'Name of the model to inspect (e.g. googleai/gemini-4-hydrogen)'
+    ),
+  MODEL_VIEW_JSON_FIELDS
 )
   .addHelpText(
     'after',
@@ -102,17 +106,31 @@ export const modelView = addRuntimeCommandOptions(
 
         const detail = toActionDetail(action);
         const meta = extractModelMetadata(action);
+        const remainingMetadata = omitMetadataKeys(detail.metadata, ['model']);
+        const { metadata: _metadata, ...restDetail } = detail;
+        const displayDetail = {
+          ...restDetail,
+          ...(remainingMetadata !== undefined
+            ? { metadata: remainingMetadata }
+            : {}),
+        };
 
         if (options.json) {
           writeJsonOutput(
-            {
-              ...detail,
-              ...(meta.label ? { label: meta.label } : {}),
-              ...(meta.stage ? { stage: meta.stage } : {}),
-              ...(meta.versions ? { versions: meta.versions } : {}),
-              ...(meta.supports ? { supports: meta.supports } : {}),
-              ...(meta.configSchema ? { configSchema: meta.configSchema } : {}),
-            },
+            compactViewJson(
+              {
+                ...displayDetail,
+                ...(meta.label ? { label: meta.label } : {}),
+                ...(meta.stage ? { stage: meta.stage } : {}),
+                ...(meta.versions ? { versions: meta.versions } : {}),
+                ...(meta.supports ? { supports: meta.supports } : {}),
+                ...(meta.configSchema
+                  ? { configSchema: meta.configSchema }
+                  : {}),
+              },
+              MODEL_VIEW_SCHEMA_FIELDS,
+              options
+            ),
             options
           );
           return;
@@ -136,32 +154,26 @@ export const modelView = addRuntimeCommandOptions(
           extraSections.push({ label: 'Capabilities', value: capabilities });
         }
         if (meta.configSchema) {
-          extraSections.push({
-            label: 'Config Schema',
-            value: JSON.stringify(meta.configSchema, undefined, 2),
-            multiline: true,
-          });
+          extraSections.push(
+            formatSchemaSection(
+              'Config Schema',
+              'configSchema',
+              meta.configSchema,
+              { full: options.full }
+            )
+          );
         }
 
-        const remainingMetadata = detail.metadata
-          ? Object.fromEntries(
-              Object.entries(detail.metadata).filter(([k]) => k !== 'model')
-            )
-          : undefined;
         const {
           inputSchema: _inputSchema,
           outputSchema: _outputSchema,
-          metadata: _metadata,
-          ...restDetail
-        } = detail;
-        const displayDetail = {
-          ...restDetail,
-          ...(remainingMetadata && Object.keys(remainingMetadata).length > 0
-            ? { metadata: remainingMetadata }
-            : {}),
-        };
-
-        writeStdout(formatActionDetail(displayDetail, extraSections));
+          ...textDetail
+        } = displayDetail;
+        writeStdout(
+          formatActionDetail(textDetail, extraSections, {
+            full: options.full,
+          })
+        );
       },
       {
         runtimeCommand,
