@@ -940,6 +940,74 @@ describe('prompt', () => {
     });
     assert.strictEqual(overridden.failOnToolError, false);
   });
+
+  describe('plain text templates', () => {
+    // Stands in for a runtime that disallows code generation from strings.
+    // Handlebars compiles on first render, so that is where it throws.
+    function disallowCodegen() {
+      registry.dotprompt.compile = async () => {
+        const render = async () => {
+          throw new EvalError('Code generation from strings disallowed');
+        };
+        return Object.assign(render, { prompt: { template: '' } });
+      };
+    }
+
+    it('renders plain system and prompt text without the compiler', async () => {
+      disallowCodegen();
+      const prompt = definePrompt(registry, {
+        name: 'plain',
+        model: 'echoModel',
+        system: '  Reply terse.\n',
+        prompt: 'Say hi.',
+      });
+
+      const rendered = await prompt.render();
+      assert.deepStrictEqual(rendered.messages, [
+        { role: 'system', content: [{ text: '  Reply terse.\n' }] },
+        { role: 'user', content: [{ text: 'Say hi.' }] },
+      ]);
+    });
+
+    it('renders plain text the same way the compiler does', async () => {
+      const config = {
+        model: 'echoModel',
+        system: '  Line one.\n\nLine two with a { brace } and a - dash.\n',
+        prompt: '\tSay hi.  ',
+      };
+      const viaShortcut = await definePrompt(registry, {
+        name: 'viaShortcut',
+        ...config,
+      }).render();
+      // A mid-word comment forces the compiler path and renders to nothing.
+      const viaCompiler = await definePrompt(registry, {
+        name: 'viaCompiler',
+        ...config,
+        system: config.system.replace('Line', 'Li{{! }}ne'),
+        prompt: config.prompt.replace('Say', 'Sa{{! }}y'),
+      }).render();
+
+      assert.deepStrictEqual(viaShortcut.messages, viaCompiler.messages);
+    });
+
+    it('explains the failure for text that needs the compiler', async () => {
+      disallowCodegen();
+      for (const text of ['Hi {{name}}.', '---\nmodel: echoModel\n---\nHi.']) {
+        const prompt = definePrompt(registry, {
+          name: `compiled-${text.length}`,
+          model: 'echoModel',
+          prompt: text,
+        });
+        await assert.rejects(
+          prompt.render({ name: 'x' }),
+          (e: unknown) =>
+            e instanceof GenkitError &&
+            e.status === 'FAILED_PRECONDITION' &&
+            /compiled at runtime/.test(e.message)
+        );
+      }
+    });
+  });
 });
 
 function stripUndefined(input: any) {
