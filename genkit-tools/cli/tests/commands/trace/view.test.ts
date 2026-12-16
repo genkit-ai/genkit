@@ -15,6 +15,7 @@
  */
 
 import {
+  extractSessionIdFromTrace,
   findProjectRoot,
   logger,
   parseAndSanitizeJson,
@@ -48,6 +49,7 @@ const mockedRunWithManager = runWithManager as MockedFunction<
 >;
 
 const {
+  extractSessionIdFromTrace: actualExtractSessionIdFromTrace,
   stackTraceSpans: actualStackTraceSpans,
   parseAndSanitizeJson: actualParseAndSanitizeJson,
   sanitizeBase64DataUrls: actualSanitizeBase64DataUrls,
@@ -67,6 +69,9 @@ describe('trace view command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedFindProjectRoot.mockResolvedValue(mockProjectRoot);
+    (extractSessionIdFromTrace as MockedFunction<any>).mockImplementation(
+      actualExtractSessionIdFromTrace
+    );
     (stackTraceSpans as MockedFunction<any>).mockImplementation(
       actualStackTraceSpans
     );
@@ -265,6 +270,105 @@ describe('trace view command', () => {
       )
     );
     expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
+  it('prints Session in tree header when trace has a sessionId', async () => {
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
+      const mockManager = {
+        getTrace: vi.fn<any>().mockResolvedValue({
+          traceId: 'test-id',
+          displayName: '/agent/assistant',
+          spans: {
+            root: {
+              spanId: 'root',
+              displayName: '/agent/assistant',
+              attributes: {
+                'genkit:metadata:agent:sessionId': 'sess-abc',
+              },
+            },
+          },
+        }),
+      };
+      await fn(mockManager as any);
+    });
+
+    await createCommand().parseAsync(['node', 'view', 'test-id']);
+
+    const out = (output.writeStdout as Mock).mock.calls[0][0] as string;
+    expect(out.split('\n').slice(0, 3)).toEqual([
+      'Trace ID: test-id',
+      'Session:  sess-abc',
+      'Name:     /agent/assistant',
+    ]);
+  });
+
+  it('preserves long base64-shaped sessionId verbatim in tree header', async () => {
+    const longSessionId = 'A'.repeat(100);
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
+      const mockManager = {
+        getTrace: vi.fn<any>().mockResolvedValue({
+          traceId: 'test-id',
+          displayName: '/agent/assistant',
+          spans: {
+            root: {
+              spanId: 'root',
+              displayName: '/agent/assistant',
+              attributes: {
+                'genkit:metadata:agent:sessionId': longSessionId,
+              },
+            },
+          },
+        }),
+      };
+      await fn(mockManager as any);
+    });
+
+    await createCommand().parseAsync(['node', 'view', 'test-id']);
+
+    const out = (output.writeStdout as Mock).mock.calls[0][0] as string;
+    expect(out.split('\n').slice(0, 3)).toEqual([
+      'Trace ID: test-id',
+      `Session:  ${longSessionId}`,
+      'Name:     /agent/assistant',
+    ]);
+  });
+
+  it('includes sessionId in --json output when present on the trace', async () => {
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
+      const mockManager = {
+        getTrace: vi.fn<any>().mockResolvedValue({
+          traceId: 'test-id',
+          displayName: '/agent/assistant',
+          spans: {
+            root: {
+              spanId: 'root',
+              displayName: '/agent/assistant',
+              attributes: {
+                'genkit:metadata:agent:sessionId': 'sess-abc',
+              },
+            },
+          },
+        }),
+      };
+      await fn(mockManager as any);
+    });
+
+    await createCommand().parseAsync([
+      'node',
+      'view',
+      'test-id',
+      '--json',
+      '--fields',
+      'traceId,sessionId',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        { traceId: 'test-id', sessionId: 'sess-abc' },
+        undefined,
+        2
+      )
+    );
   });
 
   it('should reject invalid --fields before starting manager', async () => {
