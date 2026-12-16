@@ -536,6 +536,27 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
+  plugins/systemone:
+    devDependencies:
+      '@genkit-ai/middleware':
+        specifier: workspace:*
+        version: link:../middleware
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      genkit:
+        specifier: workspace:*
+        version: link:../../genkit
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.4
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.15
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   plugins/vercel-ai:
     dependencies:
       genkit:
@@ -1485,6 +1506,28 @@ importers:
       rimraf:
         specifier: 'catalog:'
         version: 6.1.4
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.15
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
+  testapps/systemone:
+    dependencies:
+      '@genkit-ai/systemone':
+        specifier: workspace:*
+        version: link:../../plugins/systemone
+      genkit:
+        specifier: workspace:*
+        version: link:../../genkit
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      genkit-cli:
+        specifier: link:../../../genkit-tools/cli
+        version: link:../../../genkit-tools/cli
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
