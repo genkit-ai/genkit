@@ -49,10 +49,6 @@ function getLogger() {
   return global[loggerKey];
 }
 
-// Module-level rather than private methods: the Logger's level methods call
-// them without `this`, so a method taken off the logger (`const warn =
-// logger.warn`, or `(failed ? logger.error : logger.warn)(msg)`) still logs
-// instead of throwing "Cannot read properties of undefined (reading '_log')".
 function _mergeErrorMetadata(metadata: any, err?: any): any {
   const mergedMetadata = { ...metadata };
   if (err) {
