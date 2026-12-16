@@ -177,7 +177,13 @@ export class GenkitMcpClient {
     this.roots = options.mcpServer.roots;
     this.sessionId = options.sessionId;
 
-    this._initializeConnection();
+    if (this.disabled) {
+      // No connection attempt, so there is nothing to wait for. enable()
+      // makes the first one.
+      this._ready = true;
+    } else {
+      this._initializeConnection();
+    }
   }
 
   set dynamicActionProvider(dap: DynamicActionProviderAction) {
@@ -339,7 +345,8 @@ export class GenkitMcpClient {
     if (this.isEnabled()) return;
     logger.debug(`[MCP Client] Reenabling MCP server in client '${this.name}'`);
     await this._initializeConnection();
-    this.disabled = !!this._server!.error;
+    // No server ref at all means the transport could not even be created.
+    this.disabled = !this._server || !!this._server.error;
     this._invalidateDapCache();
   }
 
