@@ -120,7 +120,7 @@ validation:
 | -------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `catalog`      | `'basic'`  | The id of the catalog describing what the agent may render.                                                                    |
 | `instructions` | `'system'` | Where to inject catalog capabilities. `'none'` injects nothing.                                                                |
-| `validate`     | `'warn'`   | Validate emitted envelopes against the catalog. `'warn'` logs and drops bad blocks; `'strict'` throws; `'off'` skips checking. |
+| `validate`     | `'warn'`   | Validate emitted envelopes against the catalog. `'warn'` logs and drops bad blocks; `'strict'` fails the turn; `'off'` skips checking. |
 | `surfaceId`    | fresh UUID | Surface id policy. Defaults to a new UUID per surface; pass a fixed string to reuse one id for every surface.                  |
 | `version`      | `'v0.9'`   | Protocol version stamped on envelopes.                                                                                         |
 

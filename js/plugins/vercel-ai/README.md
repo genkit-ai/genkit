@@ -85,7 +85,7 @@ app.listen(3000);
 'use client';
 import { useChat } from '@ai-sdk/react';
 import { GenkitChatTransport } from '@genkit-ai/vercel-ai/client';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 export default function Chat() {
   const transport = useMemo(
@@ -94,10 +94,9 @@ export default function Chat() {
   );
   // The `useChat` `id` is sent to the agent as its `sessionId`; it must be a UUID.
   const chatId = useMemo(() => crypto.randomUUID(), []);
-
-  const { messages, input, handleInputChange, handleSubmit, status } =
-    useChat({ id: chatId, transport });
-
+  const { messages, status, sendMessage } = useChat({ id: chatId, transport });
+  // `useChat` no longer manages the input field.
+  const [input, setInput] = useState('');
 
   return (
     <div>
@@ -110,8 +109,14 @@ export default function Chat() {
             .join('')}
         </div>
       ))}
-      <form onSubmit={handleSubmit}>
-        <input value={input} onChange={handleInputChange} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          sendMessage({ text: input });
+          setInput('');
+        }}
+      >
+        <input value={input} onChange={(e) => setInput(e.target.value)} />
         <button type="submit" disabled={status !== 'ready'}>
           Send
         </button>

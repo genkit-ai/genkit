@@ -18,7 +18,7 @@ import { GenkitError } from 'genkit';
 
 /**
  * Gets the model name without certain prefixes..
- * e.g. for "models/googleai/gemini-2.5-pro" it returns just 'gemini-2.5-pro'
+ * e.g. for "models/googleai/gemini-pro-latest" it returns just 'gemini-pro-latest'
  * @param name A string containing the model string with possible prefixes
  * @returns the model string stripped of certain prefixes
  */
