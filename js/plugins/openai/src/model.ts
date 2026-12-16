@@ -69,6 +69,7 @@ import { effectiveToolChoice } from './tool-choice.js';
 import {
   extractDataFromBase64Url,
   generateFilenameFromContentType,
+  getClientPluginOptions,
   isImageContentType,
   maybeCreateRequestScopedOpenAIClient,
   toModelName,
@@ -1253,6 +1254,8 @@ export function openAIModelRunner(
  * @param params.client The OpenAI client instance.
  * @param params.modelRef Optional reference to the model's configuration and
  * custom options.
+ * @param params.pluginOptions Optional plugin options. Defaults to the options
+ * of the `openAICompatible` plugin that created `client`.
  * @param params.runnerOptions Optional options for the model runner, see
  * {@link ModelRunnerOptions}.
 
@@ -1290,7 +1293,10 @@ export function defineCompatOpenAIModel<
       modelName,
       client,
       requestBuilder,
-      pluginOptions,
+      // Without explicit options, a model defined in a plugin's `initializer`
+      // or `resolver` takes that plugin's request settings (`tokenCapField`).
+      // Naming above stays on the explicit options only.
+      pluginOptions ?? getClientPluginOptions(client),
       runnerOptions,
       modelRef?.info
     )

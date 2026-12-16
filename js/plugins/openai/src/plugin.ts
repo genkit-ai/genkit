@@ -19,7 +19,7 @@ import { ResolvableAction, genkitPlugin } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI, { type ClientOptions } from 'openai';
 import { compatOaiModelRef, defineCompatOpenAIModel } from './model.js';
-import { toModelName } from './utils.js';
+import { setClientPluginOptions, toModelName } from './utils.js';
 
 /** Options for the {@link openAICompatible} plugin. */
 export interface PluginOptions extends Partial<Omit<ClientOptions, 'apiKey'>> {
@@ -36,6 +36,9 @@ export interface PluginOptions extends Partial<Omit<ClientOptions, 'apiKey'>> {
    * The request field that carries `maxOutputTokens` on chat models. Unset,
    * `maxOutputTokens` is not sent and a warning is logged. Set `max_completion_tokens` for OpenAI or
    * Azure OpenAI reasoning models, which reject `max_tokens`.
+   *
+   * Applies to models resolved by name and to models that an `initializer` or
+   * `resolver` defines with the client it is given.
    */
   tokenCapField?: 'max_tokens' | 'max_completion_tokens';
 }
@@ -102,6 +105,7 @@ export const openAICompatible = (options: PluginOptions) => {
       ...restofOptions,
       apiKey: apiKey === false ? 'placeholder' : apiKey,
     });
+    setClientPluginOptions(client, options);
     return client;
   }
   return genkitPlugin({
