@@ -11,7 +11,8 @@
     "plugins/google-cloud",
     "plugins/middleware",
     "plugins/mcp",
-    "plugins/ollama"
+    "plugins/ollama",
+    "plugins/upstash"
   ],
   "name": "Genkit JS API reference",
   "out": "api-refs-js",

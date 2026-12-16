@@ -46,6 +46,7 @@ JS_PACKAGES=(
   js/plugins/firebase
   js/plugins/google-cloud
   js/plugins/ollama
+  js/plugins/upstash
   js/plugins/vertexai
   js/plugins/mcp
   js/plugins/openai
