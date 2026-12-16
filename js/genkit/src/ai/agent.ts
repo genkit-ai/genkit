@@ -660,8 +660,12 @@ function toErrorDetails(e: any, abortSignal?: AbortSignal): AgentErrorDetails {
  * response reports stands in for it.
  */
 function toErrorDetailsPayload(detail: unknown): unknown {
-  const inner = (detail as { response?: { error?: { details?: unknown } } })
-    ?.response?.error?.details;
+  const response = (detail as { response?: unknown } | undefined)?.response;
+  const inner =
+    response instanceof GenerateResponse
+      ? response.toJSON().error?.details
+      : (response as { error?: { details?: unknown } } | undefined)?.error
+          ?.details;
   if (inner !== undefined) return inner;
   return withoutPayloads(detail);
 }

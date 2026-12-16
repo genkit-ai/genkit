@@ -34,7 +34,7 @@ import {
   definePromptAgent,
   type Agent,
 } from '../../src/ai/agent.js';
-import { generate } from '../../src/ai/generate.js';
+import { GenerateResponse, generate } from '../../src/ai/generate.js';
 import { definePrompt } from '../../src/ai/prompt.js';
 import { InMemorySessionStore } from '../../src/ai/session-stores.js';
 import {
@@ -4370,6 +4370,38 @@ Now respond to the latest message.`,
       );
       const row = await store.getSnapshot({ snapshotId: output.snapshotId! });
       assert.deepStrictEqual(row?.error?.details, { code: 7 });
+    });
+
+    it('preserves non-object wire error details from a GenerateResponse', async () => {
+      const store = new InMemorySessionStore();
+      const flow = defineCustomAgent(
+        new Registry(),
+        { name: 'nonObjectDetailsAgent', store },
+        async (sess) => {
+          await sess.run(async () => {
+            const res = new GenerateResponse({
+              finishReason: 'failed',
+              error: {
+                status: 'INVALID_ARGUMENT',
+                message: 'bad list',
+                details: ['a', 'b'],
+              },
+            });
+            throw new CommittedTurnError(res.error!);
+          });
+          return { message: { role: 'model', content: [{ text: 'done' }] } };
+        }
+      );
+
+      const session = flow.streamBidi({});
+      session.send({
+        message: { role: 'user' as const, content: [{ text: 'hi' }] },
+      });
+      session.close();
+      for await (const _ of session.stream) {
+      }
+      const output = await session.output;
+      assert.deepStrictEqual(output.error?.details, ['a', 'b']);
     });
 
     it('does not validate a never-set custom state against a required-field stateSchema across turns', async () => {

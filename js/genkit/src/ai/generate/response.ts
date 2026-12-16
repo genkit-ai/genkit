@@ -31,7 +31,9 @@ import {
   GenerationAbortedError,
   GenerationBlockedError,
   GenerationResponseError,
+  clearErrorCause,
   errorCauseOf,
+  withoutPayloads,
 } from './errors.js';
 
 /**
@@ -93,13 +95,15 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
   }
 
   set error(value: RuntimeError | GenerationResponseError | undefined) {
+    clearErrorCause(this);
     if (value instanceof GenerationResponseError) {
       this.#error = value;
-      const { response: _response, ...rest } = value.detail;
+      const details =
+        value.detail != null ? withoutPayloads(value.detail) : undefined;
       this.#errorData = {
         status: value.status,
         message: value.originalMessage,
-        ...(Object.keys(rest).length > 0 && { details: rest }),
+        ...(details !== undefined && { details }),
       };
     } else {
       this.#errorData = value;

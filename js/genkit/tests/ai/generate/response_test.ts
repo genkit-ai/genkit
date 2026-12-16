@@ -22,6 +22,7 @@ import {
   GenerationBlockedError,
   GenerationResponseError,
 } from '../../../src/ai/generate.js';
+import { setResponseError } from '../../../src/ai/generate/errors.js';
 import { Message } from '../../../src/ai/message.js';
 import type {
   GenerateRequest,
@@ -265,6 +266,53 @@ describe('GenerateResponse', () => {
       response.error = undefined;
       assert.strictEqual(response.error, undefined);
       assert.strictEqual('error' in response.toJSON(), false);
+    });
+
+    it('strips request and response payloads when assigning a GenerationResponseError', () => {
+      const response = new GenerateResponse({ finishReason: 'aborted' });
+      response.error = new GenerationAbortedError(
+        response,
+        'max turns',
+        'ABORTED',
+        {
+          request: { messages: [{ role: 'user', content: [{ text: 'hi' }] }] },
+          turns: 5,
+        }
+      );
+      assert.deepStrictEqual(response.toJSON().error, {
+        status: 'ABORTED',
+        message: 'max turns',
+        details: { turns: 5 },
+      });
+
+      const empty = new GenerationResponseError(response, 'bare', 'INTERNAL');
+      (empty as { detail?: unknown }).detail = undefined;
+      response.error = empty;
+      assert.deepStrictEqual(response.toJSON().error, {
+        status: 'INTERNAL',
+        message: 'bare',
+      });
+    });
+
+    it('clears the recorded cause when overwriting or clearing error', () => {
+      const response = new GenerateResponse({ finishReason: 'failed' });
+      const original = new GenkitError({
+        status: 'UNAVAILABLE',
+        message: 'upstream secret',
+        publicMessage: 'try again',
+        source: 'provider',
+        detail: { internal: true },
+      });
+      setResponseError(response, original);
+      assert.strictEqual(response.error?.cause, original);
+
+      response.error = { status: 'NOT_FOUND', message: 'missing' };
+      const replaced = response.error;
+      assert.ok(replaced);
+      assert.strictEqual(replaced.cause, undefined);
+      assert.strictEqual(replaced.publicMessage, undefined);
+      assert.strictEqual(replaced.source, undefined);
+      assert.strictEqual(replaced.detail.internal, undefined);
     });
 
     it('falls back to INTERNAL for unrecognized error statuses and preserves non-object details', () => {

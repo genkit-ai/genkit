@@ -210,9 +210,16 @@ export function setResponseError<O>(
   abortSignal?: AbortSignal
 ): RuntimeError {
   const error = runtimeErrorOf(cause, abortSignal);
-  errorCauses.set(response, cause);
+  // Assign before recording `cause`: `set error` clears any prior cause entry
+  // and builds the cached GenerationResponseError lazily on read.
   response.error = error;
+  errorCauses.set(response, cause);
   return error;
+}
+
+/** Removes any recorded in-process cause for `response`. */
+export function clearErrorCause(response: object): void {
+  errorCauses.delete(response);
 }
 
 /**
