@@ -297,6 +297,32 @@ describe('json-patch', () => {
       }
       assert.deepStrictEqual(client, { team: 'y' });
     });
+
+    it('does not read members of primitive values', () => {
+      // Object.hasOwn('abc', 'length') and Object.hasOwn('abc', '0') are true,
+      // so own-member reads alone would not stop a pointer at a string.
+      const doc = { s: 'abc', n: 5 };
+      const result = applyPatch(doc, [
+        { op: 'copy', from: '/s/length', path: '/length' },
+        { op: 'copy', from: '/s/0', path: '/first' },
+        { op: 'move', from: '/s/1', path: '/second' },
+        { op: 'copy', from: '/n/toFixed', path: '/toFixed' },
+        { op: 'test', path: '/s/length' },
+        { op: 'remove', path: '/s/0' },
+      ]);
+      assert.deepStrictEqual(result, {
+        s: 'abc',
+        n: 5,
+        length: undefined,
+        first: undefined,
+        second: undefined,
+        toFixed: undefined,
+      });
+      assert.throws(
+        () => applyPatch(doc, [{ op: 'test', path: '/s/length', value: 3 }]),
+        /'test' failed/
+      );
+    });
   });
 
   describe('prototype pollution', () => {
@@ -363,12 +389,19 @@ describe('json-patch', () => {
 
     it('does not walk into Object.prototype on replace / move / copy', () => {
       const before = snapshot();
-      applyPatch({ a: 1 }, [
+      const result = applyPatch({ a: 1 }, [
         { op: 'copy', from: '/a', path: '/constructor/name' },
         { op: 'replace', path: '/valueOf/call', value: 'x' },
         { op: 'move', from: '/hasOwnProperty/call', path: '/b' },
         { op: 'copy', from: '/toString/call', path: '/c' },
       ]);
+      assert.deepStrictEqual(result, {
+        a: 1,
+        constructor: { name: 1 },
+        valueOf: { call: 'x' },
+        b: undefined,
+        c: undefined,
+      });
       assert.deepStrictEqual(snapshot(), before);
       assert.strictEqual(Object.name, 'Object');
       assert.strictEqual(typeof Object.prototype.valueOf.call, 'function');
@@ -394,7 +427,12 @@ describe('json-patch', () => {
         const result = applyPatch({}, [
           { op: 'add', path: '/genkitReadOnly', value: 1 },
           { op: 'add', path: '/genkitSetter', value: 2 },
-          { op: 'add', path: '/genkitSetter/nested', value: 3 },
+        ]);
+        // A fresh document, so creating the intermediate containers also has
+        // to get past the inherited members.
+        const nested = applyPatch({}, [
+          { op: 'add', path: '/genkitReadOnly/nested', value: 3 },
+          { op: 'add', path: '/genkitSetter/nested', value: 4 },
         ]);
         assert.strictEqual(setterCalls, 0);
         assert.deepStrictEqual(Object.getOwnPropertyDescriptors(result), {
@@ -405,11 +443,15 @@ describe('json-patch', () => {
             configurable: true,
           },
           genkitSetter: {
-            value: { nested: 3 },
+            value: 2,
             writable: true,
             enumerable: true,
             configurable: true,
           },
+        });
+        assert.deepStrictEqual(nested, {
+          genkitReadOnly: { nested: 3 },
+          genkitSetter: { nested: 4 },
         });
       } finally {
         Reflect.deleteProperty(Object.prototype, 'genkitReadOnly');
