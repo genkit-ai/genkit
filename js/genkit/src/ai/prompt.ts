@@ -596,7 +596,7 @@ async function renderSystemPrompt<
       ),
     });
   } else if (typeof options.system === 'string') {
-    const staticText = staticTemplateText(options.system);
+    const staticText = staticTemplateText(registry, options.system);
     if (staticText !== undefined) {
       messages.push({ role: 'system', content: [{ text: staticText }] });
       return;
@@ -705,7 +705,7 @@ async function renderUserPrompt<
       ),
     });
   } else if (typeof options.prompt === 'string') {
-    const staticText = staticTemplateText(options.prompt);
+    const staticText = staticTemplateText(registry, options.prompt);
     if (staticText !== undefined) {
       messages.push({ role: 'user', content: [{ text: staticText }] });
       return;
@@ -874,15 +874,20 @@ async function completeInput<T>(
  * Handlebars compiles templates with `new Function`, which runtimes that
  * disallow code generation from strings (e.g. Cloudflare Workers) reject.
  * Plain text renders to itself, so it can skip the compiler and keep working
- * there. The check is deliberately loose: anything that might be an
- * expression (`{{`) or frontmatter (`---`) takes the compiler path.
+ * there.
  */
-function staticTemplateText(source: string): string | undefined {
-  // An empty template also takes the compiler path, which rejects it.
-  if (!source || source.includes('{{') || source.includes('---')) {
-    return undefined;
-  }
-  return source;
+function staticTemplateText(
+  registry: Registry,
+  source: string
+): string | undefined {
+  // Blank templates take the compiler path, which rejects them.
+  if (source.includes('{{') || source.trim() === '') return undefined;
+  // Frontmatter is stripped from the template. Dotprompt's own parser decides
+  // what counts (it needs no code generation), so a Markdown `---` rule in
+  // plain text is not mistaken for it.
+  return registry.dotprompt.parse(source).template === source
+    ? source
+    : undefined;
 }
 
 /**
@@ -903,6 +908,7 @@ async function rethrowCodegenError<T>(render: () => Promise<T>): Promise<T> {
         '(e.g. Cloudflare Workers) does not allow. Use plain text without ' +
         '`{{...}}` expressions, or build the message in a function ' +
         `instead of a template. (${(e as Error).message})`,
+      cause: e,
     });
   }
 }

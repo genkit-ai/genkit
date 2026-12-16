@@ -990,9 +990,32 @@ describe('prompt', () => {
       assert.deepStrictEqual(viaShortcut.messages, viaCompiler.messages);
     });
 
+    it('treats Markdown rules as plain text', async () => {
+      disallowCodegen();
+      for (const text of [
+        'Rules:\n\n---\n\nBe nice.\n\n---\n\nEnd',
+        '| a |\n| --- |\n| 1 |',
+      ]) {
+        const prompt = definePrompt(registry, {
+          name: `markdown-${text.length}`,
+          model: 'echoModel',
+          prompt: text,
+        });
+        assert.deepStrictEqual((await prompt.render()).messages, [
+          { role: 'user', content: [{ text }] },
+        ]);
+      }
+    });
+
     it('explains the failure for text that needs the compiler', async () => {
       disallowCodegen();
-      for (const text of ['Hi {{name}}.', '---\nmodel: echoModel\n---\nHi.']) {
+      for (const text of [
+        'Hi {{name}}.',
+        '---\nmodel: echoModel\n---\nHi.',
+        // Frontmatter may follow comment lines.
+        '# header\n---\nmodel: echoModel\n---\nHi.',
+        '   ',
+      ]) {
         const prompt = definePrompt(registry, {
           name: `compiled-${text.length}`,
           model: 'echoModel',
@@ -1003,7 +1026,8 @@ describe('prompt', () => {
           (e: unknown) =>
             e instanceof GenkitError &&
             e.status === 'FAILED_PRECONDITION' &&
-            /compiled at runtime/.test(e.message)
+            /compiled at runtime/.test(e.message) &&
+            e.cause instanceof EvalError
         );
       }
     });
