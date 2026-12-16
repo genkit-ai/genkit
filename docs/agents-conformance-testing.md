@@ -48,6 +48,7 @@ capability means adding it there and to the table below. Known capabilities:
 |------------|---------|
 | `resumable-failures` | A failed turn commits what the generate call left at its last turn seam and persists it as a `failed` snapshot carrying the error; resume accepts that snapshot, and an input with no payload of its own re-attempts the turn. Gates model `error` entries, the empty input, a `failed` snapshot as a resume target, and the `promptAgentWithToolsAndStore` fixture. Implemented by: Go, JS. |
 | `resumable-aborts` | An aborted invocation persists the state through the last turn that committed, rolling back the one that did not finish, and resume accepts that snapshot. Gates an `aborted` snapshot carrying state, one as a resume target, and the `customAgentAbortable` fixture. Implemented by: Go, JS. |
+| `tool-request-streaming` | A stream shows a tool request before its tool response. When a model returns tool requests in its final message without streaming them, the generate loop sends them in one model chunk before the tools run; requests the model did stream are not repeated. Gates `expectChunks` that include that model chunk. Implemented by: Go, JS. |
 
 ### Step Types
 

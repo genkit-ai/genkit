@@ -61,8 +61,9 @@ const specPath = "../../tests/specs/agent.yaml"
 // adopted yet. A name absent from the spec's own `capabilities` list is a
 // typo instead, and fails.
 var supportedRequires = map[string]bool{
-	"resumable-failures": true,
-	"resumable-aborts":   true,
+	"resumable-failures":     true,
+	"resumable-aborts":       true,
+	"tool-request-streaming": true,
 }
 
 // customState is the single session-state type used by every conformance
