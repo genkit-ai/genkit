@@ -190,7 +190,7 @@ describe('ReflectionServer API', () => {
 
 describe('ReflectionServer HTTP', () => {
   let registry: Registry;
-  let server: ReflectionServer;
+  let server: ReflectionServer | undefined;
   let base: string;
   let ran: unknown[];
 
@@ -208,13 +208,16 @@ describe('ReflectionServer HTTP', () => {
         }
       )
     );
-    server = new ReflectionServer(registry, { port: 0, ...options });
-    await server.start();
-    base = `http://127.0.0.1:${(server as any).server.address().port}`;
+    const started = new ReflectionServer(registry, { port: 0, ...options });
+    server = started;
+    await started.start();
+    base = `http://127.0.0.1:${(started as any).server.address().port}`;
   }
 
   afterEach(async () => {
-    await server.stop();
+    // Not every test starts a server.
+    await server?.stop();
+    server = undefined;
   });
 
   function post(path: string, body: string, headers: Record<string, string>) {
@@ -433,6 +436,13 @@ describe('ReflectionServer HTTP', () => {
     it('rejects a missing key and an unknown action', async () => {
       const noKey = await post('/api/runAction', '{}', JSON_HEADERS);
       assert.strictEqual(noKey.status, 400);
+      // A key that cannot be turned into a string must not get as far as a log line.
+      const badKey = await post(
+        '/api/runAction',
+        JSON.stringify({ key: { toString: 1 } }),
+        JSON_HEADERS
+      );
+      assert.strictEqual(badKey.status, 400);
       const unknown = await post(
         '/api/runAction',
         JSON.stringify({ key: '/custom/nope' }),

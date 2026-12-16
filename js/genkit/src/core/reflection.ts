@@ -589,11 +589,13 @@ export class ReflectionServer {
   ): Promise<void> {
     const { key, input, init, context, telemetryLabels } = request.body;
     const stream = request.query.get('stream');
-    logger.debug(`Running action \`${key}\` with stream=${stream}...`);
+    // Checked before it is logged: interpolating an arbitrary JSON value can
+    // throw.
     if (typeof key !== 'string') {
       sendText(response, 400, 'Request body must have a string "key".');
       return;
     }
+    logger.debug(`Running action \`${key}\` with stream=${stream}...`);
     const runOptions = {
       context: isRecord(context) ? context : {},
       init,
