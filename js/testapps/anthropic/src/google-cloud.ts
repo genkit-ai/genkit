@@ -83,8 +83,8 @@ const getWeather = ai.defineTool(
   async ({ city }) => `It is 21°C and sunny in ${city}.`
 );
 
-// Beta API (no beta headers are sent by default on Google Cloud), a tool
-// call and structured output in one request.
+// Beta API (on Google Cloud only the task budgets beta header is sent by
+// default), a tool call and structured output in one request.
 ai.defineFlow('google-cloud-beta-tool-structured', async () => {
   const response = await ai.generate({
     model: anthropic.model('claude-sonnet-5', { apiVersion: 'beta' }),

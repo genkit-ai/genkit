@@ -16,6 +16,7 @@
 
 import { AnthropicVertex } from '@anthropic-ai/vertex-sdk';
 import * as assert from 'assert';
+import { GenkitError } from 'genkit';
 import { afterEach, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
@@ -145,6 +146,67 @@ describe('createGoogleCloudClient', () => {
     assert.strictEqual(client.baseURL, 'https://aiplatform.googleapis.com/v1');
   });
 
+  it('uses the multi-region endpoint for us', async () => {
+    const client = await createGoogleCloudClient({ location: 'us' });
+    assert.ok(client instanceof AnthropicVertex);
+    assert.strictEqual(
+      client.baseURL,
+      'https://aiplatform.us.rep.googleapis.com/v1'
+    );
+  });
+
+  it('uses the multi-region endpoint for eu', async () => {
+    const client = await createGoogleCloudClient({ location: 'eu' });
+    assert.ok(client instanceof AnthropicVertex);
+    assert.strictEqual(
+      client.baseURL,
+      'https://aiplatform.eu.rep.googleapis.com/v1'
+    );
+  });
+
+  // Well-formed locations, known or not (unknown ones fail at Google).
+  const wellFormedLocations = [
+    'global',
+    'us',
+    'eu',
+    'us-east5',
+    'northamerica-northeast1',
+    'xx-newregion9',
+    'a'.repeat(63),
+  ];
+
+  it('makes a client for every well-formed location', async () => {
+    for (const location of wellFormedLocations) {
+      const client = await createGoogleCloudClient({ location });
+      assert.ok(client instanceof AnthropicVertex, location);
+    }
+  });
+
+  // Values that could move the host the access token goes to, or aren't a
+  // DNS label.
+  const malformedLocations = [
+    '.evil.com',
+    'a/b',
+    'a?b',
+    'a#b',
+    'a@b',
+    'US',
+    '-a',
+    'a-',
+    'a--b',
+    '',
+    'a'.repeat(64),
+  ];
+
+  it('refuses a malformed location', async () => {
+    for (const location of malformedLocations) {
+      await assert.rejects(
+        createGoogleCloudClient({ location }),
+        isInvalidLocationError(location)
+      );
+    }
+  });
+
   it('gives the same client on every call', async () => {
     const getClient = googleCloudClientProvider(
       googleCloud({ projectId: 'my-project' })
@@ -190,7 +252,76 @@ describe('createGoogleCloudClient', () => {
     assert.ok(global instanceof AnthropicVertex);
     assert.strictEqual(global.region, 'global');
   });
+
+  // Non-empty: an empty location falls back to the default.
+  const maliciousLocations = malformedLocations.filter((l) => l !== '');
+
+  it('refuses a malformed plugin location, every time', async () => {
+    for (const location of maliciousLocations) {
+      const getClient = googleCloudClientProvider(googleCloud({ location }));
+      const check = isInvalidLocationError(location);
+      await assert.rejects(getClient(), check);
+      // Nothing was cached for it.
+      await assert.rejects(getClient(), check);
+    }
+  });
+
+  it('refuses a malformed GOOGLE_CLOUD_LOCATION', async () => {
+    process.env.GOOGLE_CLOUD_LOCATION = 'evil.example.com/';
+    const getClient = googleCloudClientProvider(googleCloud());
+    await assert.rejects(
+      getClient(),
+      isInvalidLocationError('evil.example.com/')
+    );
+  });
+
+  it('refuses a malformed requested location, and still serves valid ones', async () => {
+    const getClient = googleCloudClientProvider(
+      googleCloud({ projectId: 'my-project', location: 'us-east5' })
+    );
+    for (const location of maliciousLocations) {
+      await assert.rejects(
+        getClient(location),
+        isInvalidLocationError(location)
+      );
+    }
+    const client = await getClient();
+    assert.ok(client instanceof AnthropicVertex);
+    assert.strictEqual(client.region, 'us-east5');
+  });
+
+  it('keeps at most 50 clients, dropping the oldest', async () => {
+    const getClient = googleCloudClientProvider(
+      googleCloud({ projectId: 'my-project' })
+    );
+    const first = await getClient('region-0');
+    const second = await getClient('region-1');
+    for (let i = 2; i <= 50; i++) await getClient(`region-${i}`);
+    // 51 locations: region-0 was dropped, region-1 is still kept.
+    assert.strictEqual(await getClient('region-1'), second);
+    const again = await getClient('region-0');
+    assert.ok(again instanceof AnthropicVertex);
+    assert.notStrictEqual(again, first);
+  });
+
+  it('resolves the environment at request time', async () => {
+    const getClient = googleCloudClientProvider(googleCloud());
+    process.env.GOOGLE_CLOUD_LOCATION = 'europe-west1';
+    const client = await getClient();
+    assert.ok(client instanceof AnthropicVertex);
+    assert.strictEqual(client.region, 'europe-west1');
+  });
 });
+
+/** Matches the invalid-location error naming `location`. */
+function isInvalidLocationError(location: string) {
+  return (e: unknown) =>
+    e instanceof GenkitError &&
+    e.status === 'INVALID_ARGUMENT' &&
+    e.message.includes(
+      `${JSON.stringify(location)} is not a valid Vertex AI location`
+    );
+}
 
 /** A Model Garden entry as Vertex AI lists it. */
 function publisherModel(name: string, versionId = 'default') {
@@ -249,7 +380,7 @@ describe('listModelGardenModelIds', () => {
     const { fetchPage } = fakePages({
       '': {
         publisherModels: [
-          publisherModel('publishers/google/models/gemini-2.5-flash'),
+          publisherModel('publishers/google/models/gemini-flash-latest'),
           publisherModel('publishers/anthropic/models/claude-haiku-4-5'),
           publisherModel('publishers/anthropic/models/'),
           publisherModel('publishers/anthropic/models/claude/extra'),

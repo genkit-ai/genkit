@@ -116,7 +116,8 @@ export interface RunnerConstructorParams {
   /**
    * Beta headers the beta runner sends when the request config has no
    * `betas`. Defaults to the runner's own list; the Google Cloud backend
-   * passes none (Vertex AI doesn't offer them).
+   * passes GOOGLE_CLOUD_BETA_APIS (task budgets only, the one Vertex AI
+   * needs a header for).
    */
   defaultBetas?: readonly string[];
 }

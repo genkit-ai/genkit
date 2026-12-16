@@ -412,6 +412,86 @@ describe('Google Cloud backend', () => {
     );
   });
 
+  it('refuses a backend with apiVersion', () => {
+    // As made by another package's googleCloud(): the extra key type-checks.
+    const backend = { ...googleCloud(), apiVersion: 'v1' };
+    assert.throws(
+      () => anthropic({ backend }),
+      /apiVersion is not supported by the anthropic plugin/
+    );
+  });
+
+  it('refuses apiKey: false', () => {
+    assert.throws(
+      () => anthropic({ apiKey: false, backend: googleCloud() }),
+      /apiKey is not used with the Google Cloud backend/
+    );
+  });
+
+  it('accepts googleAuth and apiVersion left undefined', () => {
+    const backend = {
+      ...googleCloud(),
+      googleAuth: undefined,
+      apiVersion: undefined,
+    };
+    assert.strictEqual(anthropic({ backend }).name, 'anthropic');
+  });
+
+  /** Expects `generate` to be refused for the malformed `location`. */
+  async function assertLocationRefused(
+    generate: () => Promise<unknown>,
+    location: string
+  ) {
+    await assert.rejects(
+      generate,
+      (e: unknown) =>
+        e instanceof GenkitError &&
+        e.status === 'INVALID_ARGUMENT' &&
+        e.message.includes(
+          `${JSON.stringify(location)} is not a valid Vertex AI location`
+        )
+    );
+  }
+
+  // No test client here, so the real Vertex AI client provider runs; the
+  // location is refused before any client is made, so nothing goes out.
+  it('refuses a malformed per-request config.location', async () => {
+    const ai = genkit({
+      plugins: [anthropic({ backend: googleCloud({ projectId: 'p' }) })],
+    });
+    const location = 'evil.example.com/';
+    await assertLocationRefused(
+      async () =>
+        (
+          await ai.generate({
+            model: 'anthropic/claude-haiku-4-5',
+            prompt: 'Hi',
+            config: { location },
+          })
+        ).throwIfError(),
+      location
+    );
+  });
+
+  it('refuses a malformed plugin location at request time', async () => {
+    const location = 'us-east5.evil.example.com#';
+    const ai = genkit({
+      plugins: [
+        anthropic({ backend: googleCloud({ projectId: 'p', location }) }),
+      ],
+    });
+    await assertLocationRefused(
+      async () =>
+        (
+          await ai.generate({
+            model: 'anthropic/claude-haiku-4-5',
+            prompt: 'Hi',
+          })
+        ).throwIfError(),
+      location
+    );
+  });
+
   it('registers the known models under the same names', async () => {
     const { ai } = recordedGoogleCloudApp();
     for (const modelName of Object.keys(KNOWN_MODELS)) {

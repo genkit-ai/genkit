@@ -71,6 +71,27 @@ export interface ResolvedGoogleCloud {
 
 const DEFAULT_LOCATION = 'global';
 
+/**
+ * What a Vertex AI location looks like: a DNS label (lowercase letters,
+ * digits, single inner hyphens; at most 63 characters, the longest real
+ * region is 23). The location goes into the host that gets the access token
+ * (`<loc>-aiplatform.googleapis.com`, `aiplatform.<loc>.rep.googleapis.com`,
+ * or the global host), and this shape keeps that host inside
+ * googleapis.com. A well-formed but unknown location just fails at Google.
+ */
+const LOCATION_SHAPE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const MAX_LOCATION_LENGTH = 63;
+
+/** Throws unless `location` looks like a Vertex AI location. */
+function checkLocation(location: string): void {
+  if (location.length > MAX_LOCATION_LENGTH || !LOCATION_SHAPE.test(location)) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `${JSON.stringify(location)} is not a valid Vertex AI location: use global, us, eu or a region such as us-east5.`,
+    });
+  }
+}
+
 export function resolveGoogleCloud(
   backend: GoogleCloudBackend
 ): ResolvedGoogleCloud {
@@ -89,7 +110,7 @@ const VERTEX_SDK = '@anthropic-ai/vertex-sdk';
 
 /** Genkit's client header, as the Gemini plugins send it to Google Cloud. */
 function genkitClientHeader(): string {
-  if (process.env.MONOSPACE_ENV == 'true') {
+  if (process.env.MONOSPACE_ENV === 'true') {
     return getClientHeader() + ' firebase-studio-vm';
   }
   return getClientHeader();
@@ -109,6 +130,7 @@ export type GoogleCloudClient = AnthropicClient & Pick<BaseAnthropic, 'get'>;
 export async function createGoogleCloudClient(
   resolved: ResolvedGoogleCloud
 ): Promise<GoogleCloudClient> {
+  checkLocation(resolved.location);
   let sdk: typeof import('@anthropic-ai/vertex-sdk');
   try {
     sdk = await import('@anthropic-ai/vertex-sdk');
@@ -126,22 +148,40 @@ export async function createGoogleCloudClient(
 }
 
 /**
+ * Most clients the provider keeps. `config.location` may come from user
+ * input, so the cache is bounded; real apps use a few locations.
+ */
+const MAX_CACHED_CLIENTS = 50;
+
+/**
  * Returns a function that gives the plugin's Vertex AI client for a location
  * (the request's `config.location`, else the plugin's location). A client
  * covers one region, so there is one per location, made on first use (so the
  * SDK and credentials load only when Claude is called). A failed attempt
- * isn't kept, so the next request tries again.
+ * isn't kept, so the next request tries again. The backend is resolved on
+ * every call, so env vars set after the plugin is made still apply.
  */
 export function googleCloudClientProvider(
   backend: GoogleCloudBackend
 ): (location?: string) => Promise<GoogleCloudClient> {
   const clients = new Map<string, Promise<GoogleCloudClient>>();
   return (location) => {
-    const resolved = resolveGoogleCloud(backend);
-    if (location) resolved.location = location;
+    const defaults = resolveGoogleCloud(backend);
+    const resolved = { ...defaults, location: location || defaults.location };
+    // Before caching, so malformed locations never get a client or a cache entry.
+    try {
+      checkLocation(resolved.location);
+    } catch (e) {
+      return Promise.reject(e);
+    }
     const key = resolved.location;
     let client = clients.get(key);
     if (!client) {
+      // Full: drop the oldest entry (a Map keeps insertion order).
+      if (clients.size >= MAX_CACHED_CLIENTS) {
+        const oldest = clients.keys().next();
+        if (!oldest.done) clients.delete(oldest.value);
+      }
       const attempt = createGoogleCloudClient(resolved);
       client = attempt;
       clients.set(key, attempt);

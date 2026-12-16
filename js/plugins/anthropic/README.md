@@ -299,6 +299,9 @@ const { text } = await ai.generate({
 - `config.location` sends one request to another location, for example
   `config: { location: "us-east5" }`. It's refused without the Google Cloud
   backend.
+- Locations (from `googleCloud()`, `GOOGLE_CLOUD_LOCATION` or
+  `config.location`) must look like a Vertex AI location: `global`, `us`,
+  `eu`, or a region such as `us-east5`. Malformed values are refused.
 - No API key is used: `apiKey` (plugin option or request config) is refused
   with the Google Cloud backend, and `ANTHROPIC_API_KEY` isn't needed.
 - Model IDs are sent as written, so Vertex AI's versioned IDs such as

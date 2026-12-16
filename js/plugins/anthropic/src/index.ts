@@ -79,16 +79,36 @@ function validateApiKey(options?: PluginOptions): void {
   if (options?.backend) {
     // Explicit settings are never dropped silently: a key here would be
     // ignored, so say so instead.
-    if (options.apiKey) {
+    // Any value, `false` too: it would mean the Anthropic API key is checked
+    // at request time, which never happens here.
+    if (options.apiKey !== undefined) {
       throw new Error(
         'apiKey is not used with the Google Cloud backend, which authenticates with Application Default Credentials. Remove apiKey, or remove backend to call the Anthropic API.'
       );
     }
-    // Another package's googleCloud() can take a googleAuth option, and its
-    // backend object type-checks here too; it would be ignored, so refuse it.
-    if ('googleAuth' in options.backend) {
+    // Another package's googleCloud() can take googleAuth and apiVersion
+    // options, and its backend object type-checks here too; they would be
+    // ignored, so refuse them. A key left undefined sets nothing, so it's
+    // accepted.
+    const backend = options.backend;
+    if (
+      typeof backend === 'object' &&
+      backend !== null &&
+      'googleAuth' in backend &&
+      backend.googleAuth !== undefined
+    ) {
       throw new Error(
         'googleAuth is not supported by the anthropic plugin: its Google Cloud backend uses Application Default Credentials only. Use googleCloud() from @genkit-ai/anthropic and set up Application Default Credentials instead.'
+      );
+    }
+    if (
+      typeof backend === 'object' &&
+      backend !== null &&
+      'apiVersion' in backend &&
+      backend.apiVersion !== undefined
+    ) {
+      throw new Error(
+        "apiVersion is not supported by the anthropic plugin's Google Cloud backend (the Anthropic Vertex SDK sets the API version). Use googleCloud() from @genkit-ai/anthropic."
       );
     }
     return;

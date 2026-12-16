@@ -327,6 +327,8 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       version,
       apiKey,
       location,
+      // Out of restConfig, which would otherwise overwrite the resolved betas.
+      betas: _3,
       ...restConfig
     } = request.config ?? {};
 
@@ -387,6 +389,8 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       version,
       apiKey,
       location,
+      // Out of restConfig, which would otherwise overwrite the resolved betas.
+      betas: _3,
       ...restConfig
     } = request.config ?? {};
 
