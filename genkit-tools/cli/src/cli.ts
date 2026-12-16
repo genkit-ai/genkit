@@ -61,12 +61,6 @@ const additionalCommands: Command[] = [config, docs, mcp];
  */
 const hiddenCommands: Command[] = [devTestModel];
 
-const knownCommandNames = new Set(
-  [...coreCommands, ...additionalCommands, ...hiddenCommands].map((c) =>
-    c.name()
-  )
-);
-
 /**
  * Migration hints for 1.x colon-delimited commands retired in 2.0.
  */
@@ -129,10 +123,7 @@ export async function startCLI(): Promise<void> {
     .hook('preAction', async (_command, actionCommand) => {
       const commandPath = getCommandPath(actionCommand);
       const topLevelCommand = commandPath[0];
-      const commandName =
-        topLevelCommand && knownCommandNames.has(topLevelCommand)
-          ? commandPath.join(' ')
-          : 'unknown';
+      const commandName = commandPath.join(' ') || 'unknown';
 
       const opts = program.opts<RootCliOptions>();
       if (
