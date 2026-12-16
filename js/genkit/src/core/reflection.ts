@@ -90,6 +90,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Whether a registry value describes itself through `toJson()`. Functions
+ * count: generate middleware is a callable with `toJson` attached.
+ */
+function hasToJson(value: unknown): value is { toJson(): unknown } {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    'toJson' in value &&
+    typeof value.toJson === 'function'
+  );
+}
+
 /** `value` if it is an object of strings, as telemetry labels must be. */
 function asStringRecord(value: unknown): Record<string, string> | undefined {
   if (!isRecord(value)) return undefined;
@@ -477,10 +490,7 @@ export class ReflectionServer {
       const values = await this.registry.listValues(type);
       const mappedValues: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(values)) {
-        mappedValues[key] =
-          isRecord(value) && typeof value.toJson === 'function'
-            ? value.toJson()
-            : value;
+        mappedValues[key] = hasToJson(value) ? value.toJson() : value;
       }
       sendJson(res, 200, mappedValues);
     });

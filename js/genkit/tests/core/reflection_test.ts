@@ -101,12 +101,21 @@ describe('ReflectionServer API', () => {
     registry.registerValue('middleware', 'mw2', {
       name: 'mw2', // No toJson
     });
+    // What generateMiddleware registers: a callable with toJson attached.
+    registry.registerValue(
+      'middleware',
+      'mw3',
+      Object.assign(() => ({}), {
+        toJson: () => ({ name: 'mw3', description: 'test mw3' }),
+      })
+    );
 
     const res = await fetchApi('/api/values?type=middleware');
     assert.strictEqual(res.status, 200);
     assert.deepStrictEqual(res.body, {
       mw1: { name: 'mw1', description: 'test mw1' },
       mw2: { name: 'mw2' },
+      mw3: { name: 'mw3', description: 'test mw3' },
     });
   });
 
