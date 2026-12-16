@@ -69,9 +69,9 @@ export type DataConnectToolsOptions = DataConnectToolsSource & {
   /** Provide a name for the plugin. All tools will have this prefix, e.g. `myname/myTool` */
   name: string;
   /**
-   * Your Firebase client SDK config or a FirebaseApp or a FirebaseServerApp. If not provided
-   * the plugin will attempt to use `context.firebaseApp` for an in-context app or will fall
-   * back the default app.
+   * Your Firebase client SDK config or a FirebaseApp or a FirebaseServerApp. A
+   * `firebaseApp` on the request context takes precedence over this option. If
+   * neither is present, the plugin falls back to the default app.
    */
   firebaseApp?: FirebaseOptions | FirebaseApp;
   /**

@@ -195,7 +195,7 @@ The plugin uses the Firebase _client_ SDK, so it has no administrative access to
 - `name` (required): plugin name, used as the prefix of every tool.
 - `configFile`: path to the file written by the `llmTools` generator.
 - `config`: the same definitions as an object. Used instead of `configFile` when both are given.
-- `firebaseApp`: a Firebase client config, `FirebaseApp` or `FirebaseServerApp`. Defaults to `context.firebaseApp`, then to the default app.
+- `firebaseApp`: a Firebase client config, `FirebaseApp` or `FirebaseServerApp`. A `firebaseApp` on the request context takes precedence over it. Falls back to the default app if omitted.
 - `onError`: `'return'` (default) hands a failed operation's error to the model, `'throw'` stops execution. A function `(tool, error) => result` customises what the model sees.
 
 ## Migrating from 1.x to 2.x
