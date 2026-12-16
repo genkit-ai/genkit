@@ -233,6 +233,31 @@ if (response.interrupts.length) {
 }
 ```
 
+A restart can be retried (a double click, a retried HTTP request), which would run the tool's side effect twice. `toolRequest.ref` is the model's tool call id and stays the same across restarts of the same call, so use it to dedupe:
+
+```ts
+const sendEmail = ai.defineTool(
+  {
+    name: 'sendEmail',
+    description: 'Sends an email',
+    inputSchema: z.object({ to: z.string(), body: z.string() }),
+    outputSchema: z.object({ sent: z.boolean() }),
+  },
+  async (input, { interrupt, resumed, toolRequest, context }) => {
+    if (!resumed) {
+      interrupt({ message: `Send email to ${input.to}?` });
+    }
+    // Refs are only unique within a conversation, and some providers send
+    // none, so scope the key and decide what a missing ref means for you.
+    if (!toolRequest?.ref) throw new Error('cannot dedupe without a ref');
+    const key = `${context.auth?.uid}:${toolRequest.ref}`;
+    // `outbox` is your own store: it sends once per key and returns the
+    // stored result on a repeat.
+    return await outbox.sendOnce(key, input);
+  }
+);
+```
+
 The `toolApproval` middleware from `@genkit-ai/middleware` automates this pattern, interrupting any tool not in an approved list:
 
 ```ts

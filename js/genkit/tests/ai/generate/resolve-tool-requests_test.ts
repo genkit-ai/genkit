@@ -26,6 +26,7 @@ import {
   ToolInterruptError,
   defineTool,
   type ToolAction,
+  type ToolRunOptions,
 } from '../../../src/ai/tool.js';
 import { z } from '../../../src/core/index.js';
 import { initNodeFeatures } from '../../../src/core/node.js';
@@ -397,9 +398,171 @@ describe('resolveResumeOption', () => {
     assert.strictEqual(content[1].metadata.interrupt, undefined);
     assert.strictEqual(content[1].metadata.resolvedInterrupt, true);
   });
+
+  it('passes the toolRequest to a restartable tool on initial execution and on restart', async () => {
+    const registry = new Registry();
+    registry.apiStability = 'beta';
+    const seen: Pick<ToolRunOptions, 'toolRequest' | 'resumed'>[] = [];
+    const restartableTool = defineTool(
+      registry,
+      {
+        name: 'transferMoney',
+        description: 'transfers money',
+        inputSchema: z.object({ amount: z.number() }),
+        outputSchema: z.string(),
+      },
+      async (_input, options) => {
+        seen.push({
+          toolRequest: options.toolRequest,
+          resumed: options.resumed,
+        });
+        if (!options.resumed) {
+          options.interrupt({ confirm: true });
+        }
+        return 'transferred';
+      }
+    );
+
+    const { revisedModelMessage } = await resolveToolRequests(
+      { messages: [] } as any,
+      {
+        role: 'model',
+        content: [
+          {
+            toolRequest: {
+              name: 'transferMoney',
+              ref: 'call_1',
+              input: { amount: 100 },
+            },
+          },
+        ],
+      },
+      [restartableTool]
+    );
+
+    assert.ok(revisedModelMessage);
+    const interruptPart = revisedModelMessage.content[0] as any;
+    assert.deepStrictEqual(interruptPart.metadata?.interrupt, {
+      confirm: true,
+    });
+
+    const resumed = await resolveResumeOption(
+      registry,
+      {
+        messages: [
+          { role: 'user', content: [{ text: 'transfer' }] },
+          revisedModelMessage,
+        ],
+        resume: {
+          restart: [
+            restartableTool.restart(interruptPart, { status: 'APPROVED' }),
+          ],
+        },
+      } as any,
+      [restartableTool]
+    );
+
+    assert.strictEqual(
+      (resumed.toolMessage?.content[0] as any).toolResponse.output,
+      'transferred'
+    );
+    assert.deepStrictEqual(seen, [
+      {
+        toolRequest: {
+          name: 'transferMoney',
+          ref: 'call_1',
+          input: { amount: 100 },
+        },
+        resumed: undefined,
+      },
+      {
+        toolRequest: {
+          name: 'transferMoney',
+          ref: 'call_1',
+          input: { amount: 100 },
+        },
+        resumed: { status: 'APPROVED' },
+      },
+    ]);
+  });
 });
 
 describe('resolveToolRequests', () => {
+  it('passes the toolRequest in tool options, without a ref when the model sent none', async () => {
+    const registry = new Registry();
+    const seen: ToolRunOptions['toolRequest'][] = [];
+    const echoTool = defineTool(
+      registry,
+      {
+        name: 'echoTool',
+        description: 'echo tool',
+        inputSchema: z.object({}),
+        outputSchema: z.string(),
+      },
+      async (_input, options) => {
+        seen.push(options.toolRequest);
+        return 'ok';
+      }
+    );
+
+    await resolveToolRequests(
+      { messages: [] } as any,
+      {
+        role: 'model',
+        content: [
+          { toolRequest: { name: 'echoTool', ref: 'call_1', input: {} } },
+          { toolRequest: { name: 'echoTool', input: {} } },
+        ],
+      },
+      [echoTool]
+    );
+
+    assert.deepStrictEqual(seen, [
+      { name: 'echoTool', ref: 'call_1', input: {} },
+      { name: 'echoTool', input: {} },
+    ]);
+  });
+
+  it('passes the toolRequest that middleware handed to next, even with fresh options', async () => {
+    const registry = new Registry();
+    const seen: ToolRunOptions['toolRequest'][] = [];
+    const echoTool = defineTool(
+      registry,
+      {
+        name: 'echoTool',
+        description: 'echo tool',
+        inputSchema: z.object({}),
+        outputSchema: z.string(),
+      },
+      async (_input, options) => {
+        seen.push(options.toolRequest);
+        return 'ok';
+      }
+    );
+
+    const { toolMessage } = await resolveToolRequests(
+      { messages: [] },
+      {
+        role: 'model',
+        content: [
+          { toolRequest: { name: 'echoTool', ref: 'call_1', input: {} } },
+        ],
+      },
+      [echoTool],
+      [
+        {
+          tool: async (req, _ctx, next) =>
+            next({ toolRequest: { ...req.toolRequest, ref: 'rewritten' } }, {}),
+        },
+      ]
+    );
+
+    assert.deepStrictEqual(seen, [
+      { name: 'echoTool', ref: 'rewritten', input: {} },
+    ]);
+    assert.strictEqual(toolMessage?.content[0].toolResponse?.ref, 'rewritten');
+  });
+
   it('emits tool responses in request order', async () => {
     const registry = new Registry();
     const slowTool = defineTool(

@@ -277,6 +277,10 @@ export async function resolveToolRequest(
     const existingOnTraceStart = ctx.onTraceStart;
     const response = await tool(req.toolRequest.input, {
       ...(ctx as ToolRunOptions),
+      // Set here rather than in toRunOptions: middleware can hand `next` a
+      // rewritten request or fresh options, and the tool must see the request
+      // it is actually answering.
+      toolRequest: req.toolRequest,
       onTraceStart: (info) => {
         toolSpanStarted = true;
         existingOnTraceStart?.(info);
