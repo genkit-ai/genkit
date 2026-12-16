@@ -327,6 +327,7 @@ describe('Streaming Integration Tests', () => {
     assert.ok(response.usage, 'Should include usage metadata');
     assert.strictEqual(response.usage?.inputTokens, 50);
     assert.strictEqual(response.usage?.outputTokens, 25);
+    assert.strictEqual(response.usage?.totalTokens, 75);
   });
 
   test('should not stream when onChunk is not provided', async () => {

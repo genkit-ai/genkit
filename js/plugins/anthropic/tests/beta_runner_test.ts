@@ -1318,3 +1318,29 @@ describe('BetaRunner', () => {
     assert.strictEqual(docBlock.source.content[0].text, 'First block');
   });
 });
+
+describe('BetaRunner.toGenkitResponse', () => {
+  it('reports total tokens as input plus output', () => {
+    const runner = new BetaRunner({
+      name: 'anthropic/claude-haiku-4-5',
+      client: createMockAnthropicClient(),
+    });
+
+    const result = (runner as any).toGenkitResponse({
+      id: 'msg_1',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-haiku-4-5',
+      content: [{ type: 'text', text: 'hi' }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 7, output_tokens: 5 },
+    });
+
+    assert.deepStrictEqual(result.usage, {
+      inputTokens: 7,
+      outputTokens: 5,
+      totalTokens: 12,
+    });
+  });
+});

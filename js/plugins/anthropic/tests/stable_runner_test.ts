@@ -1003,6 +1003,7 @@ describe('fromAnthropicResponse', () => {
         usage: {
           inputTokens: 10,
           outputTokens: 20,
+          totalTokens: 30,
           custom: {
             cache_creation_input_tokens: 0,
             cache_read_input_tokens: 0,
@@ -1058,6 +1059,7 @@ describe('fromAnthropicResponse', () => {
         usage: {
           inputTokens: 10,
           outputTokens: 20,
+          totalTokens: 30,
           custom: {
             cache_creation_input_tokens: 0,
             cache_read_input_tokens: 0,
@@ -1130,6 +1132,7 @@ describe('fromAnthropicResponse', () => {
         usage: {
           inputTokens: 10,
           outputTokens: 20,
+          totalTokens: 30,
           custom: {
             cache_creation_input_tokens: 0,
             cache_read_input_tokens: 0,
@@ -1959,6 +1962,7 @@ describe('claudeModel', () => {
     assert.ok(result.usage);
     assert.strictEqual(result.usage.inputTokens, 5);
     assert.strictEqual(result.usage.outputTokens, 10);
+    assert.strictEqual(result.usage.totalTokens, 15);
   });
 
   it('should handle tool use in streaming mode', async () => {
