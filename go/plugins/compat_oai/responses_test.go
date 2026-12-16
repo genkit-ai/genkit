@@ -499,11 +499,30 @@ func TestResponsesChaining(t *testing.T) {
 		})
 	}
 
+	// Store true with no id chains onto the newest stored reply; with none
+	// stored, the whole history goes and nothing is chained.
+	body, _ := requestBody(t, &genkit.ModelRequest{Messages: chainHistory()}, responses.ResponseNewParams{Store: openai.Bool(true)})
+	if body["previous_response_id"] != "resp_2" {
+		t.Errorf("store only: previous_response_id = %v, want resp_2", body["previous_response_id"])
+	}
+	if got := asJSON(t, body["input"]); got != `[{"content":[{"text":"Three?","type":"input_text"}],"role":"user"}]` {
+		t.Errorf("store only: input = %s", got)
+	}
+	plain := []*genkit.Message{genkit.NewUserTextMessage("One?")}
+	body, _ = requestBody(t, &genkit.ModelRequest{Messages: plain}, responses.ResponseNewParams{Store: openai.Bool(true)})
+	if v, ok := body["previous_response_id"]; ok {
+		t.Errorf("store only, nothing stored: previous_response_id = %v, want none", v)
+	}
+	body, _ = requestBody(t, &genkit.ModelRequest{Messages: chainHistory()}, responses.ResponseNewParams{})
+	if v, ok := body["previous_response_id"]; ok {
+		t.Errorf("store unset: previous_response_id = %v, want none", v)
+	}
+
 	// The server keeps no instructions, so a chained request still sends the
 	// leading system messages as instructions; a system message after the
 	// chain point goes in place.
 	history := chainHistory()[:5]
-	body, _ := requestBody(t, &genkit.ModelRequest{Messages: history}, responses.ResponseNewParams{PreviousResponseID: openai.String("resp_1")})
+	body, _ = requestBody(t, &genkit.ModelRequest{Messages: history}, responses.ResponseNewParams{PreviousResponseID: openai.String("resp_1")})
 	if body["instructions"] != "Be brief." {
 		t.Errorf("instructions = %v, want the leading system message", body["instructions"])
 	}

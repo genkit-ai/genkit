@@ -173,7 +173,8 @@ Excel and PowerPoint files, which must be inline as `data:` URLs.
 then defaults to `true`. When the history holds that response, or one chained
 onto it, the request chains onto the newest stored reply at or after it and
 sends only the messages after that, so a tool loop advances; otherwise it sends
-the whole history. The leading system messages are always sent, as
+the whole history. `Store: true` with no `PreviousResponseID` chains the same
+way onto the newest stored reply in the history. The leading system messages are always sent, as
 instructions: OpenAI does not keep instructions with a stored response. A
 system message after the chain point is sent in place as a developer message.
 

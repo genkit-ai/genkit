@@ -338,15 +338,24 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 		config.Model = id
 	}
 	chainedAfter := -1
-	if config.PreviousResponseID.Valid() && config.PreviousResponseID.Value != "" {
+	previous := ""
+	if config.PreviousResponseID.Valid() {
+		previous = config.PreviousResponseID.Value
+	}
+	// Store true with no id chains onto the newest stored reply in the
+	// history, so a stored conversation sends only what is new.
+	if previous != "" || (config.Store.Valid() && config.Store.Value) {
+		if index, id, ok := chainPoint(input.Messages, previous); ok {
+			chainedAfter = index
+			previous = id
+		}
+	}
+	if previous != "" {
+		config.PreviousResponseID = openai.String(previous)
 		// A chained request continues a stored response, so it is stored too
 		// unless the config says otherwise.
 		if !config.Store.Valid() {
 			config.Store = openai.Bool(true)
-		}
-		if index, id, ok := chainPoint(input.Messages, config.PreviousResponseID.Value); ok {
-			chainedAfter = index
-			config.PreviousResponseID = openai.String(id)
 		}
 	}
 	if !config.Store.Valid() {
@@ -422,7 +431,8 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 // message whose responseId or previousResponseId is id, so a tool loop
 // advances. Failing that, the same search from the newest model message
 // whose responseId is id, else that message. It reports false when no model
-// message matches, and the request then sends the whole history.
+// message matches, and the request then sends the whole history. An empty id
+// finds the newest stored reply in the history.
 func chainPoint(messages []*genkit.Message, id string) (int, string, bool) {
 	metaOf := func(m *genkit.Message) map[string]any {
 		if m == nil || m.Role != genkit.RoleModel {
@@ -447,6 +457,9 @@ func chainPoint(messages []*genkit.Message, id string) (int, string, bool) {
 			}
 		}
 		return 0, "", false
+	}
+	if id == "" {
+		return storedFrom(0)
 	}
 	start := newest(func(m map[string]any) bool { return m["responseId"] == id || m["previousResponseId"] == id })
 	if start < 0 {

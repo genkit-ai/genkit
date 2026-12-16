@@ -92,6 +92,9 @@ func (o *OpenAI) newModel(id string) *genkit.Model {
 		// A Models entry that says the model takes tools, as one behind a
 		// gateway may, lifts this.
 		if len(input.Tools) > 0 && (chat.Supports == nil || !chat.Supports.Tools) {
+			if isChatOnlyModel(id) {
+				return nil, status.Errorf(status.ErrInvalidArgument, "%s does not support tools", id)
+			}
 			return nil, status.Errorf(status.ErrInvalidArgument,
 				"%s takes no tools over Chat Completions; use the Responses API (openai.ResponsesModelRef, or transport %q)", id, TransportResponses)
 		}
@@ -168,6 +171,9 @@ func (o *OpenAI) resolveMapConfig(id string, m map[string]any) (Transport, opena
 	var resp compat_oai.ResponsesConfig
 	params := maps.Clone(m)
 	delete(params, transportKey)
+	// A cleared field, as the dev UI sends one, is unset rather than an
+	// explicit null.
+	maps.DeleteFunc(params, func(_ string, v any) bool { return v == nil })
 	// A version, which Genkit offers for a model with versions, names the
 	// model the request is served by.
 	if v, ok := params["version"]; ok {

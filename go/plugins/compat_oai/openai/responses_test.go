@@ -589,3 +589,27 @@ func TestTransportMapEdgeCases(t *testing.T) {
 		})
 	}
 }
+
+// TestMapConfigNullIsUnset pins that a cleared field, sent as null by the dev
+// UI, is left out of the request rather than sent as an explicit null.
+func TestMapConfigNullIsUnset(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeOpenAIHost(t)
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
+	for name, config := range map[string]map[string]any{
+		"chat":      {"temperature": nil, "reasoning_effort": nil},
+		"responses": {"transport": "responses", "temperature": nil, "previous_response_id": nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.4"), genkit.WithPrompt("hi"), genkit.WithConfig(config)); err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			body := host.lastBody()
+			for _, k := range []string{"temperature", "reasoning_effort", "previous_response_id"} {
+				if v, ok := body[k]; ok {
+					t.Errorf("%s = %v sent, want it left out", k, v)
+				}
+			}
+		})
+	}
+}
