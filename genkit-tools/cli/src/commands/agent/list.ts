@@ -117,6 +117,6 @@ export const agentList = addRuntimeCommandOptions(
           `\nTip: Use "genkit agent view <name>" to inspect an agent's metadata and state schema.`
         );
       },
-      { runtimeCommand, auth: options.experimentalAuth }
+      { runtimeCommand, auth: options.experimentalAuth, telemetry: false }
     );
   });

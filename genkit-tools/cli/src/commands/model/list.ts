@@ -119,6 +119,6 @@ export const modelList = addRuntimeCommandOptions(
           `\nTip: Use "genkit model view <name>" to inspect a model's capabilities and config schema.`
         );
       },
-      { runtimeCommand, auth: options.experimentalAuth }
+      { runtimeCommand, auth: options.experimentalAuth, telemetry: false }
     );
   });

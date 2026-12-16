@@ -284,6 +284,7 @@ describe('model view command', () => {
           '/background-model/googleai/gemini-4-hydrogen',
         ],
         auth: undefined,
+        telemetry: false,
       }
     );
   });

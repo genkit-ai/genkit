@@ -111,7 +111,11 @@ describe('trace view command', () => {
     await createCommand().parseAsync(['node', 'view', 'test-trace-id']);
 
     expect(mockedFindProjectRoot).toHaveBeenCalled();
-    expect(mockedRunWithManager).toHaveBeenCalled();
+    expect(mockedRunWithManager).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Function),
+      { telemetry: true }
+    );
 
     expect(output.writeStderr).toHaveBeenCalledWith(
       expect.stringContaining('Hint: pass `--json` flag')

@@ -155,6 +155,7 @@ describe('flow view command', () => {
         runtimeCommand: ['npm', 'start'],
         waitForActionKeys: ['/flow/myFlow'],
         auth: undefined,
+        telemetry: false,
       }
     );
   });

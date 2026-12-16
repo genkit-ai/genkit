@@ -173,6 +173,7 @@ describe('agent view command', () => {
         runtimeCommand: ['npm', 'start'],
         waitForActionKeys: ['/agent/supportAgent'],
         auth: undefined,
+        telemetry: false,
       }
     );
   });

@@ -88,7 +88,11 @@ describe('log list command', () => {
     await logList.parseAsync(['node', 'list']);
 
     expect(findProjectRoot).toHaveBeenCalled();
-    expect(runWithManager).toHaveBeenCalled();
+    expect(runWithManager).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Function),
+      { telemetry: true }
+    );
     expect(mockManager.listLogs).toHaveBeenCalledWith({
       limit: 15,
       continuationToken: undefined,

@@ -119,6 +119,11 @@ export async function startManager(options: {
   reflectionV2Host?: string;
   telemetryServerUrl?: string;
   /**
+   * Whether to resolve/start a local telemetry server and pass it to the
+   * manager. When `false`, `telemetryServerUrl` is ignored. Defaults to `true`.
+   */
+  telemetry?: boolean;
+  /**
    * Secret to use. When omitted, falls back to `GENKIT_REFLECTION_SECRET_TOKEN`.
    * Never generated here: a manager without a spawned runtime has nobody to
    * hand a fresh secret to.
@@ -129,7 +134,9 @@ export async function startManager(options: {
   experimentalUseOtel?: boolean;
 }): Promise<BaseRuntimeManager> {
   const telemetryServerUrl =
-    options.telemetryServerUrl ?? (await resolveTelemetryServer(options));
+    options.telemetry === false
+      ? undefined
+      : (options.telemetryServerUrl ?? (await resolveTelemetryServer(options)));
   const manager = RuntimeManager.create({
     telemetryServerUrl,
     manageHealth: options.manageHealth,
@@ -157,6 +164,11 @@ export interface DevProcessManagerOptions {
   /** `--reflection-v2-host`: interface the v2 server binds. */
   reflectionV2Host?: string;
   telemetryServerUrl?: string;
+  /**
+   * Whether to resolve/start a local telemetry server and pass telemetry env
+   * vars to the runtime. Defaults to `true`.
+   */
+  telemetry?: boolean;
   /** `--experimental-auth`: generate a secret and require it from runtimes. */
   auth?: boolean;
   /** Secret already resolved by {@link getDevEnvVars}; reused as-is. */
@@ -172,7 +184,7 @@ export interface DevProcessManagerOptions {
 export interface DevEnv {
   envVars: Record<string, string>;
   reflectionV2Port?: number;
-  telemetryServerUrl: string;
+  telemetryServerUrl?: string;
   /** Set with `--experimental-auth` or an operator-set token. */
   reflectionSecret?: string;
 }
@@ -182,11 +194,13 @@ export async function getDevEnvVars(
   options?: DevProcessManagerOptions
 ): Promise<DevEnv> {
   const telemetryServerUrl =
-    options?.telemetryServerUrl ??
-    (await resolveTelemetryServer({
-      projectRoot,
-      corsOrigin: options?.corsOrigin,
-    }));
+    options?.telemetry === false
+      ? undefined
+      : (options?.telemetryServerUrl ??
+        (await resolveTelemetryServer({
+          projectRoot,
+          corsOrigin: options?.corsOrigin,
+        })));
   const disableRealtimeTelemetry = options?.disableRealtimeTelemetry ?? false;
   const experimentalReflectionV2 = options?.experimentalReflectionV2 ?? false;
   const reflectionSecret = resolveReflectionSecret({
@@ -204,35 +218,41 @@ export async function getDevEnvVars(
     envVars[REFLECTION_SECRET_ENV] = reflectionSecret;
   }
 
-  if (useOtel) {
-    // Drive the app's own OTel SDK to the dev telemetry server's OTLP endpoints.
-    // The protocol is set explicitly to http/protobuf (the OTLP spec default,
-    // supported by Go autoexport, Python, Java, and JS NodeSDK) so a shell
-    // OTEL_EXPORTER_OTLP_*_PROTOCOL=grpc or Python opentelemetry-distro's grpc
-    // default cannot leak in; per-signal endpoints are used verbatim (no /v1/*
-    // appended), so the full path is spelled out. Metrics are deliberately not
-    // redirected: the server doesn't ingest them, so they go wherever the app's
-    // own OTel config sends them.
-    //
-    // GENKIT_TELEMETRY_SERVER is blanked rather than omitted: the child
-    // inherits process.env, so a value exported in the shell (the
-    // reuse-a-server path) would otherwise re-enable native direct export.
-    // All runtimes treat '' as unset. The reflection handshake withholds the
-    // URL too (suppressRuntimeTelemetry), so only OTel-instrumented spans show
-    // up.
-    envVars.GENKIT_TELEMETRY_SERVER = '';
-    // Strip trailing slashes: a user-supplied GENKIT_TELEMETRY_SERVER may end
-    // with one, and naive concatenation would yield a double slash.
-    const baseUrl = telemetryServerUrl.replace(/\/+$/, '');
-    envVars.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = `${baseUrl}/api/otlp/v1/traces`;
-    envVars.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL = 'http/protobuf';
-    envVars.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = `${baseUrl}/api/otlp/v1/logs`;
-    envVars.OTEL_EXPORTER_OTLP_LOGS_PROTOCOL = 'http/protobuf';
-  } else {
-    envVars.GENKIT_TELEMETRY_SERVER = telemetryServerUrl;
-    if (!disableRealtimeTelemetry) {
-      envVars.GENKIT_ENABLE_REALTIME_TELEMETRY = 'true';
+  if (telemetryServerUrl) {
+    if (useOtel) {
+      // Drive the app's own OTel SDK to the dev telemetry server's OTLP endpoints.
+      // The protocol is set explicitly to http/protobuf (the OTLP spec default,
+      // supported by Go autoexport, Python, Java, and JS NodeSDK) so a shell
+      // OTEL_EXPORTER_OTLP_*_PROTOCOL=grpc or Python opentelemetry-distro's grpc
+      // default cannot leak in; per-signal endpoints are used verbatim (no /v1/*
+      // appended), so the full path is spelled out. Metrics are deliberately not
+      // redirected: the server doesn't ingest them, so they go wherever the app's
+      // own OTel config sends them.
+      //
+      // GENKIT_TELEMETRY_SERVER is blanked rather than omitted: the child
+      // inherits process.env, so a value exported in the shell (the
+      // reuse-a-server path) would otherwise re-enable native direct export.
+      // All runtimes treat '' as unset. The reflection handshake withholds the
+      // URL too (suppressRuntimeTelemetry), so only OTel-instrumented spans show
+      // up.
+      envVars.GENKIT_TELEMETRY_SERVER = '';
+      // Strip trailing slashes: a user-supplied GENKIT_TELEMETRY_SERVER may end
+      // with one, and naive concatenation would yield a double slash.
+      const baseUrl = telemetryServerUrl.replace(/\/+$/, '');
+      envVars.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = `${baseUrl}/api/otlp/v1/traces`;
+      envVars.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL = 'http/protobuf';
+      envVars.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = `${baseUrl}/api/otlp/v1/logs`;
+      envVars.OTEL_EXPORTER_OTLP_LOGS_PROTOCOL = 'http/protobuf';
+    } else {
+      envVars.GENKIT_TELEMETRY_SERVER = telemetryServerUrl;
+      if (!disableRealtimeTelemetry) {
+        envVars.GENKIT_ENABLE_REALTIME_TELEMETRY = 'true';
+      }
     }
+  } else {
+    // Blank GENKIT_TELEMETRY_SERVER so the spawned child does not inherit a
+    // shell-exported value from process.env when telemetry is disabled.
+    envVars.GENKIT_TELEMETRY_SERVER = '';
   }
 
   if (experimentalReflectionV2) {
@@ -255,14 +275,19 @@ export async function startDevProcessManager(
   args: string[],
   options?: DevProcessManagerOptions
 ): Promise<{ manager: BaseRuntimeManager; processPromise: Promise<void> }> {
+  const hasPreResolvedTelemetry =
+    options?.telemetry === false || Boolean(options?.telemetryServerUrl);
   const { envVars, reflectionV2Port, telemetryServerUrl } =
     options?.envVars &&
-    options?.telemetryServerUrl &&
+    hasPreResolvedTelemetry &&
     (!options?.experimentalReflectionV2 || options?.reflectionV2Port)
       ? {
           envVars: options.envVars,
           reflectionV2Port: options.reflectionV2Port,
-          telemetryServerUrl: options.telemetryServerUrl,
+          telemetryServerUrl:
+            options.telemetry === false
+              ? undefined
+              : options.telemetryServerUrl,
         }
       : await getDevEnvVars(projectRoot, options);
 
@@ -482,6 +507,14 @@ export interface RunWithManagerOptions {
   waitForAnyActionKey?: string[];
   /** `--experimental-auth`. */
   auth?: boolean;
+  /**
+   * Whether to start or attach a local telemetry server.
+   * Defaults to `true` for ephemeral (`-- <cmd>`) runtimes and `false` for
+   * attached runtimes (which already own their telemetry configuration).
+   * Set to `false` for read-only commands that never read or emit telemetry,
+   * or `true` for telemetry consumer commands (e.g. `trace`, `log`).
+   */
+  telemetry?: boolean;
 }
 
 export async function runWithManager(
@@ -489,8 +522,10 @@ export async function runWithManager(
   fn: (manager: BaseRuntimeManager) => Promise<void>,
   options?: RunWithManagerOptions
 ) {
-  const useEphemeral =
-    options?.runtimeCommand && options.runtimeCommand.length > 0;
+  const useEphemeral = Boolean(
+    options?.runtimeCommand && options.runtimeCommand.length > 0
+  );
+  const telemetry = options?.telemetry ?? useEphemeral;
   let manager: BaseRuntimeManager;
   const oldLevel = logger.level;
 
@@ -499,6 +534,7 @@ export async function runWithManager(
       const devEnv = await getDevEnvVars(projectRoot, {
         experimentalReflectionV2: true,
         auth: options?.auth,
+        telemetry,
       });
       const { envVars, telemetryServerUrl, reflectionV2Port } = devEnv;
 
@@ -508,12 +544,13 @@ export async function runWithManager(
 
       const result = await startDevProcessManager(
         projectRoot,
-        options.runtimeCommand![0],
-        options.runtimeCommand!.slice(1),
+        options!.runtimeCommand![0],
+        options!.runtimeCommand!.slice(1),
         {
           experimentalReflectionV2: true,
           healthCheck: true,
           envVars,
+          telemetry,
           telemetryServerUrl,
           reflectionV2Port,
           nonInteractive: true,
@@ -527,7 +564,11 @@ export async function runWithManager(
             `To share a secret with a runtime you start yourself, set ${REFLECTION_SECRET_ENV}.`
         );
       }
-      manager = await startManager({ projectRoot, manageHealth: false });
+      manager = await startManager({
+        projectRoot,
+        manageHealth: false,
+        telemetry,
+      });
     }
   } catch (e) {
     logger.error('Failed to start manager', e);

@@ -157,6 +157,7 @@ export const agentView = addActionViewOptions(
         runtimeCommand,
         waitForActionKeys: [actionKey],
         auth: options.experimentalAuth,
+        telemetry: false,
       }
     );
   });
