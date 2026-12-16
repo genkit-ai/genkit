@@ -196,14 +196,20 @@ describe('docs utils', () => {
       });
     });
 
-    it('auto-detects supported project language when language is omitted', () => {
-      fs.writeFileSync(path.join(tmpDir, 'go.mod'), 'module example');
+    it.each([
+      ['go.mod', 'go'],
+      ['package.json', 'js'],
+    ])(
+      'auto-detects "%s" marker as "%s" when language is omitted',
+      (marker, expected) => {
+        fs.writeFileSync(path.join(tmpDir, marker), '');
 
-      expect(resolveDocLanguage(undefined, tmpDir)).toEqual({
-        ok: true,
-        language: 'go',
-      });
-    });
+        expect(resolveDocLanguage(undefined, tmpDir)).toEqual({
+          ok: true,
+          language: expected,
+        });
+      }
+    );
 
     it('returns an unsupported-language error when an unsupported project runtime is detected', () => {
       fs.writeFileSync(path.join(tmpDir, 'pom.xml'), '<project/>');

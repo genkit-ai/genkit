@@ -49,7 +49,9 @@ describe('MCP docs tools', () => {
       expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
         undefined,
         '/workspace',
-        expect.objectContaining({ specifyHint: expect.any(String) })
+        expect.objectContaining({
+          specifyHint: "Pass the 'language' parameter (js, go, python, dart).",
+        })
       );
       expect(res.content[0].text).toContain(
         'Genkit Documentation Index (python):'
@@ -100,7 +102,9 @@ describe('MCP docs tools', () => {
       expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
         undefined,
         '/workspace',
-        expect.objectContaining({ specifyHint: expect.any(String) })
+        expect.objectContaining({
+          specifyHint: "Pass the 'language' parameter (js, go, python, dart).",
+        })
       );
       expect(res.content[0].text).toContain('**FilePath**: go/flows.md');
     });
