@@ -48,9 +48,9 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
   list and inspect recorded traces
 
-- `trajectory view [flags] [traceId]`
+- `trajectory view [flags] [traceId]`, `trajectory export [flags] [traceId]`
 
-  inspect agent trajectories (supports `--session [sessionId]`)
+  inspect and export agent trajectories (supports `--session [sessionId]` and ATIF v1.8 export)
 
 - `log list [flags]`
 

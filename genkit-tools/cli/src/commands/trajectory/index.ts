@@ -16,20 +16,23 @@
 
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
+import { trajectoryExport } from './export.js';
 import { trajectoryView } from './view.js';
 
-/** Command group for inspecting trajectories extracted from recorded traces. */
+/** Command group for inspecting and exporting trajectories extracted from recorded traces. */
 export const trajectory = new Command('trajectory')
-  .description('Inspect trajectories extracted from recorded traces')
+  .description('Inspect and export trajectories extracted from recorded traces')
   .addCommand(trajectoryView)
+  .addCommand(trajectoryExport)
   .addHelpText(
     'after',
     [
       formatHelpSection('EXAMPLES', [
         '$ genkit trace list',
         '$ genkit trajectory view <traceId>',
-        '$ genkit trajectory view <traceId> --session',
         '$ genkit trajectory view --session <sessionId> --json',
+        '$ genkit trajectory export <traceId> -o ./out',
+        '$ genkit trajectory export --session <sessionId> -o ./out',
       ]),
       formatHelpSection('NOTES', [
         'Use `genkit trace list` to find trace and session IDs.',
