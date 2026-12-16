@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { logger } from '@genkit-ai/tools-common/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsList } from '../../../src/commands/docs/list.js';
 import * as docsUtils from '../../../src/utils/docs.js';
@@ -42,15 +43,22 @@ describe('docs list command', () => {
   });
 
   afterEach(() => {
+    process.exitCode = undefined;
     vi.restoreAllMocks();
   });
 
   it('auto-detects project language when [language] is omitted', async () => {
-    vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('python');
+    vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+      ok: true,
+      language: 'python',
+    });
 
     await docsList.parseAsync(['node', 'list']);
     const output = stdoutLines.join('\n');
-    expect(docsUtils.detectProjectLanguage).toHaveBeenCalled();
+    expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
+      undefined,
+      expect.any(String)
+    );
     expect(output).toContain('Path: python/flows.md');
     expect(stderrLines).toEqual([
       'Genkit Documentation Index (python):\n',
@@ -59,8 +67,6 @@ describe('docs list command', () => {
   });
 
   it('respects an explicit [language] argument over the detected project language', async () => {
-    vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('go');
-
     await docsList.parseAsync(['node', 'list', 'dart']);
     const output = stdoutLines.join('\n');
     expect(output).toContain('Path: dart/flows.md');
@@ -68,6 +74,35 @@ describe('docs list command', () => {
       'Genkit Documentation Index (dart):\n',
       "Use 'genkit docs view <path>' to read a document.",
     ]);
+  });
+
+  it('logs an error and exits non-zero when language cannot be detected', async () => {
+    vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+      ok: false,
+      error:
+        'Could not detect project language. Specify a language (js, go, python, dart).',
+    });
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await docsList.parseAsync(['node', 'list']);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Could not detect project language. Specify a language (js, go, python, dart).'
+    );
+    expect(process.exitCode).toBe(1);
+    expect(docsUtils.loadDocs).not.toHaveBeenCalled();
+  });
+
+  it('logs an error and exits non-zero when an unsupported language is specified', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await docsList.parseAsync(['node', 'list', 'java']);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      "Docs are not available for 'java'. Supported languages: js, go, python, dart."
+    );
+    expect(process.exitCode).toBe(1);
+    expect(docsUtils.loadDocs).not.toHaveBeenCalled();
   });
 
   it('outputs full JSON doc entries when --json is specified without --fields', async () => {
@@ -101,7 +136,9 @@ describe('docs list command', () => {
   });
 
   it('outputs an empty JSON array when no docs match under --json', async () => {
-    await docsList.parseAsync(['node', 'list', '--json', 'rust']);
+    vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue({});
+
+    await docsList.parseAsync(['node', 'list', '--json', 'python']);
 
     expect(stdoutLines).toEqual(['[]']);
     expect(stderrLines).toEqual([]);

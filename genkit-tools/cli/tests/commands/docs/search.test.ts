@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { logger } from '@genkit-ai/tools-common/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsSearch } from '../../../src/commands/docs/search.js';
 import * as docsUtils from '../../../src/utils/docs.js';
@@ -42,15 +43,22 @@ describe('docs search command', () => {
   });
 
   afterEach(() => {
+    process.exitCode = undefined;
     vi.restoreAllMocks();
   });
 
   it('auto-detects project language when [language] is omitted', async () => {
-    vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('go');
+    vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+      ok: true,
+      language: 'go',
+    });
 
     await docsSearch.parseAsync(['node', 'search', 'Flows']);
     const output = stdoutLines.join('\n');
-    expect(docsUtils.detectProjectLanguage).toHaveBeenCalled();
+    expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
+      undefined,
+      expect.any(String)
+    );
     expect(output).toContain('Path: go/flows.md');
     expect(stderrLines).toEqual([
       expect.stringContaining('matching documents for "Flows":'),
@@ -58,11 +66,38 @@ describe('docs search command', () => {
   });
 
   it('respects an explicit [language] argument over the detected project language', async () => {
-    vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('go');
-
     await docsSearch.parseAsync(['node', 'search', 'Flows', 'python']);
     const output = stdoutLines.join('\n');
     expect(output).toContain('Path: python/flows.md');
+  });
+
+  it('logs an error and exits non-zero when language cannot be detected', async () => {
+    vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+      ok: false,
+      error:
+        'Could not detect project language. Specify a language (js, go, python, dart).',
+    });
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await docsSearch.parseAsync(['node', 'search', 'Flows']);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Could not detect project language. Specify a language (js, go, python, dart).'
+    );
+    expect(process.exitCode).toBe(1);
+    expect(docsUtils.loadDocs).not.toHaveBeenCalled();
+  });
+
+  it('logs an error and exits non-zero when an unsupported language is specified', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await docsSearch.parseAsync(['node', 'search', 'Flows', 'java']);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      "Docs are not available for 'java'. Supported languages: js, go, python, dart."
+    );
+    expect(process.exitCode).toBe(1);
+    expect(docsUtils.loadDocs).not.toHaveBeenCalled();
   });
 
   it('outputs full JSON search results when --json is specified without --fields', async () => {

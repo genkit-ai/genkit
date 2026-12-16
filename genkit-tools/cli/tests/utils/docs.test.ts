@@ -19,7 +19,11 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Doc } from '../../src/utils/docs.js';
-import { detectProjectLanguage, searchDocs } from '../../src/utils/docs.js';
+import {
+  detectProjectLanguage,
+  resolveDocLanguage,
+  searchDocs,
+} from '../../src/utils/docs.js';
 
 describe('docs utils', () => {
   describe('searchDocs', () => {
@@ -115,18 +119,29 @@ describe('docs utils', () => {
       }
     );
 
-    it('falls back to "js" when no marker files exist', () => {
+    it('returns undefined when no marker files exist', () => {
       const emptyDir = path.join(tmpDir, 'empty');
       fs.mkdirSync(emptyDir, { recursive: true });
 
-      expect(detectProjectLanguage(emptyDir)).toBe('js');
+      expect(detectProjectLanguage(emptyDir)).toBeUndefined();
     });
 
-    it('falls back to "js" when projectRoot does not exist', () => {
-      expect(detectProjectLanguage(path.join(tmpDir, 'does-not-exist'))).toBe(
-        'js'
-      );
+    it('returns undefined when projectRoot does not exist', () => {
+      expect(
+        detectProjectLanguage(path.join(tmpDir, 'does-not-exist'))
+      ).toBeUndefined();
     });
+
+    it.each(['pom.xml', 'build.gradle', 'build.gradle.kts'])(
+      'returns undefined for unsupported Java marker "%s"',
+      (file) => {
+        const javaDir = path.join(tmpDir, `java-${file}`);
+        fs.mkdirSync(javaDir, { recursive: true });
+        fs.writeFileSync(path.join(javaDir, file), '');
+
+        expect(detectProjectLanguage(javaDir)).toBeUndefined();
+      }
+    );
 
     it('uses process.cwd() when projectRoot is omitted', () => {
       const pyDir = path.join(tmpDir, 'cwd-py');
@@ -135,6 +150,75 @@ describe('docs utils', () => {
 
       vi.spyOn(process, 'cwd').mockReturnValue(pyDir);
       expect(detectProjectLanguage()).toBe('python');
+    });
+  });
+
+  describe('resolveDocLanguage', () => {
+    let tmpDir: string;
+
+    beforeEach(() => {
+      tmpDir = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), 'genkit-docs-resolve-'))
+      );
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    it('returns the explicit supported language (normalized to lowercase)', () => {
+      expect(resolveDocLanguage('Python', tmpDir)).toEqual({
+        ok: true,
+        language: 'python',
+      });
+    });
+
+    it('returns an unsupported-language error when an explicit language has no docs', () => {
+      expect(resolveDocLanguage('java', tmpDir)).toEqual({
+        ok: false,
+        error:
+          "Docs are not available for 'java'. Supported languages: js, go, python, dart.",
+      });
+    });
+
+    it('auto-detects supported project language when language is omitted', () => {
+      fs.writeFileSync(path.join(tmpDir, 'go.mod'), 'module example');
+
+      expect(resolveDocLanguage(undefined, tmpDir)).toEqual({
+        ok: true,
+        language: 'go',
+      });
+    });
+
+    it('returns an unsupported-language error when an unsupported project runtime is detected', () => {
+      fs.writeFileSync(path.join(tmpDir, 'pom.xml'), '<project/>');
+
+      expect(resolveDocLanguage(undefined, tmpDir)).toEqual({
+        ok: false,
+        error:
+          "Detected project language 'java', but docs are not available for it. Specify a language (js, go, python, dart).",
+      });
+    });
+
+    it('returns an undetected-language error when no project markers exist', () => {
+      expect(resolveDocLanguage(undefined, tmpDir)).toEqual({
+        ok: false,
+        error:
+          'Could not detect project language. Specify a language (js, go, python, dart).',
+      });
+    });
+
+    it('uses a custom specifyHint when provided', () => {
+      expect(
+        resolveDocLanguage(undefined, tmpDir, {
+          specifyHint: "Pass the 'language' parameter (js, go, python, dart).",
+        })
+      ).toEqual({
+        ok: false,
+        error:
+          "Could not detect project language. Pass the 'language' parameter (js, go, python, dart).",
+      });
     });
   });
 });

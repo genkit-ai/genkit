@@ -19,8 +19,8 @@ import * as clc from 'colorette';
 import { Command } from 'commander';
 import {
   SUPPORTED_DOC_LANGUAGES,
-  detectProjectLanguage,
   loadDocs,
+  resolveDocLanguage,
 } from '../../utils/docs.js';
 import { formatHelpSection } from '../../utils/help.js';
 import {
@@ -59,8 +59,16 @@ export const docsList = addJsonOutputOption(
   )
   .action(async (language: string | undefined, options: DocsListOptions) => {
     try {
+      const projectRoot =
+        language === undefined ? await findProjectRoot() : undefined;
+      const resolved = resolveDocLanguage(language, projectRoot);
+      if (!resolved.ok) {
+        logger.error(resolved.error);
+        process.exitCode = 1;
+        return;
+      }
+      const lang = resolved.language;
       const documents = await loadDocs();
-      const lang = language || detectProjectLanguage(await findProjectRoot());
       const fileList = Object.keys(documents)
         .filter((file) => file.startsWith(lang))
         .sort();

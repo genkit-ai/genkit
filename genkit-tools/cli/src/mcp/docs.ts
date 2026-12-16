@@ -18,9 +18,15 @@ import { record } from '@genkit-ai/tools-common/utils';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ContentBlock } from '@modelcontextprotocol/sdk/types.js';
 import z from 'zod';
-import { loadDocs, searchDocs } from '../utils/docs.js';
+import {
+  SUPPORTED_DOC_LANGUAGES,
+  loadDocs,
+  resolveDocLanguage,
+  searchDocs,
+} from '../utils/docs.js';
 import { McpRunToolEvent } from './analytics.js';
-import { SUPPORTED_DOC_LANGUAGES, detectProjectLanguage } from './utils.js';
+
+const MCP_LANGUAGE_HINT = `Pass the 'language' parameter (${SUPPORTED_DOC_LANGUAGES.join(', ')}).`;
 
 export async function defineDocsTool(server: McpServer, projectRoot?: string) {
   const documents = await loadDocs();
@@ -42,7 +48,16 @@ export async function defineDocsTool(server: McpServer, projectRoot?: string) {
     },
     async ({ language }) => {
       await record(new McpRunToolEvent('list_genkit_docs'));
-      const lang = language || detectProjectLanguage(projectRoot);
+      const resolved = resolveDocLanguage(language, projectRoot, {
+        specifyHint: MCP_LANGUAGE_HINT,
+      });
+      if (!resolved.ok) {
+        return {
+          content: [{ type: 'text', text: resolved.error }],
+          isError: true,
+        };
+      }
+      const lang = resolved.language;
 
       const fileList = Object.keys(documents)
         .filter((file) => file.startsWith(lang))
@@ -88,7 +103,16 @@ export async function defineDocsTool(server: McpServer, projectRoot?: string) {
     },
     async ({ query, language }) => {
       await record(new McpRunToolEvent('search_genkit_docs'));
-      const lang = language || detectProjectLanguage(projectRoot);
+      const resolved = resolveDocLanguage(language, projectRoot, {
+        specifyHint: MCP_LANGUAGE_HINT,
+      });
+      if (!resolved.ok) {
+        return {
+          content: [{ type: 'text', text: resolved.error }],
+          isError: true,
+        };
+      }
+      const lang = resolved.language;
 
       const results = searchDocs(documents, query, lang).slice(0, 10); // Top 10
 

@@ -32,19 +32,83 @@ import { version } from './version.js';
 export const SUPPORTED_DOC_LANGUAGES = ['js', 'go', 'python', 'dart'] as const;
 export type SupportedDocLanguage = (typeof SUPPORTED_DOC_LANGUAGES)[number];
 
+export function isSupportedDocLanguage(
+  language: string
+): language is SupportedDocLanguage {
+  return (SUPPORTED_DOC_LANGUAGES as readonly string[]).includes(language);
+}
+
 /**
  * Auto-detects the default Genkit documentation/usage language from project
- * marker files in `projectRoot` (defaulting to `process.cwd()`). Falls back to
- * `'js'` when no recognized language marker is found.
+ * marker files in `projectRoot` (defaulting to `process.cwd()`). Returns
+ * `undefined` when no recognized language marker is found or when the detected
+ * runtime does not have documentation support (e.g. `'java'`).
  */
 export function detectProjectLanguage(
   projectRoot: string = process.cwd()
-): SupportedDocLanguage {
+): SupportedDocLanguage | undefined {
   const runtime = detectRuntimeSync(projectRoot || process.cwd());
-  if (runtime === 'go' || runtime === 'python' || runtime === 'dart') {
+  if (runtime === 'nodejs') {
+    return 'js';
+  }
+  if (runtime && isSupportedDocLanguage(runtime)) {
     return runtime;
   }
-  return 'js';
+  return undefined;
+}
+
+export type DocLanguageResolution =
+  { ok: true; language: SupportedDocLanguage } | { ok: false; error: string };
+
+export interface ResolveDocLanguageOptions {
+  /** Actionable hint appended when auto-detection fails (defaults to CLI hint). */
+  specifyHint?: string;
+}
+
+/**
+ * Resolves the target Genkit documentation language from an explicit `language`
+ * argument or auto-detected project markers in `projectRoot`.
+ *
+ * Returns a structured error when the requested or detected language is
+ * unsupported (e.g. `'java'`) or when no project language can be detected.
+ */
+export function resolveDocLanguage(
+  language?: string,
+  projectRoot: string = process.cwd(),
+  options?: ResolveDocLanguageOptions
+): DocLanguageResolution {
+  const supportedList = SUPPORTED_DOC_LANGUAGES.join(', ');
+  const specifyHint =
+    options?.specifyHint ?? `Specify a language (${supportedList}).`;
+
+  if (language !== undefined) {
+    const normalized = language.trim().toLowerCase();
+    if (isSupportedDocLanguage(normalized)) {
+      return { ok: true, language: normalized };
+    }
+    return {
+      ok: false,
+      error: `Docs are not available for '${language}'. Supported languages: ${supportedList}.`,
+    };
+  }
+
+  const runtime = detectRuntimeSync(projectRoot || process.cwd());
+  if (runtime === 'nodejs') {
+    return { ok: true, language: 'js' };
+  }
+  if (runtime && isSupportedDocLanguage(runtime)) {
+    return { ok: true, language: runtime };
+  }
+  if (runtime) {
+    return {
+      ok: false,
+      error: `Detected project language '${runtime}', but docs are not available for it. ${specifyHint}`,
+    };
+  }
+  return {
+    ok: false,
+    error: `Could not detect project language. ${specifyHint}`,
+  };
 }
 
 export const DOCS_URL =

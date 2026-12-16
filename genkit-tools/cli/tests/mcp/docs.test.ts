@@ -40,11 +40,16 @@ describe('MCP docs tools', () => {
 
   describe('list_genkit_docs', () => {
     it('auto-detects project language when language is omitted', async () => {
-      vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('python');
+      vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+        ok: true,
+        language: 'python',
+      });
 
       const res = await registeredTools['list_genkit_docs']({});
-      expect(docsUtils.detectProjectLanguage).toHaveBeenCalledWith(
-        '/workspace'
+      expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
+        undefined,
+        '/workspace',
+        expect.objectContaining({ specifyHint: expect.any(String) })
       );
       expect(res.content[0].text).toContain(
         'Genkit Documentation Index (python):'
@@ -53,8 +58,6 @@ describe('MCP docs tools', () => {
     });
 
     it('respects an explicit language override', async () => {
-      vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('go');
-
       const res = await registeredTools['list_genkit_docs']({
         language: 'dart',
       });
@@ -63,29 +66,72 @@ describe('MCP docs tools', () => {
       );
       expect(res.content[0].text).toContain('FilePath: dart/flows.md');
     });
+
+    it('returns isError when project language cannot be resolved', async () => {
+      vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+        ok: false,
+        error:
+          "Could not detect project language. Pass the 'language' parameter (js, go, python, dart).",
+      });
+
+      const res = await registeredTools['list_genkit_docs']({});
+      expect(res).toEqual({
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: "Could not detect project language. Pass the 'language' parameter (js, go, python, dart).",
+          },
+        ],
+      });
+    });
   });
 
   describe('search_genkit_docs', () => {
     it('auto-detects project language when language is omitted', async () => {
-      vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('go');
+      vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+        ok: true,
+        language: 'go',
+      });
 
       const res = await registeredTools['search_genkit_docs']({
         query: 'Flows',
       });
-      expect(docsUtils.detectProjectLanguage).toHaveBeenCalledWith(
-        '/workspace'
+      expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
+        undefined,
+        '/workspace',
+        expect.objectContaining({ specifyHint: expect.any(String) })
       );
       expect(res.content[0].text).toContain('**FilePath**: go/flows.md');
     });
 
     it('respects an explicit language override', async () => {
-      vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('go');
-
       const res = await registeredTools['search_genkit_docs']({
         query: 'Flows',
         language: 'python',
       });
       expect(res.content[0].text).toContain('**FilePath**: python/flows.md');
+    });
+
+    it('returns isError when project language cannot be resolved', async () => {
+      vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+        ok: false,
+        error:
+          "Detected project language 'java', but docs are not available for it. Pass the 'language' parameter (js, go, python, dart).",
+      });
+
+      const res = await registeredTools['search_genkit_docs']({
+        query: 'Flows',
+      });
+      expect(res).toEqual({
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: "Detected project language 'java', but docs are not available for it. Pass the 'language' parameter (js, go, python, dart).",
+          },
+        ],
+      });
     });
   });
 });
