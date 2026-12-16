@@ -57,11 +57,6 @@
       "import": "./lib/types/index.js",
       "default": "./lib/types/index.js"
     },
-    "./plugin": {
-      "types": "./lib/plugin/index.d.ts",
-      "import": "./lib/plugin/index.js",
-      "default": "./lib/plugin/index.js"
-    },
     "./manager": {
       "types": "./lib/manager/index.d.ts",
       "import": "./lib/manager/index.js",
@@ -80,9 +75,6 @@
   },
   "typesVersions": {
     "*": {
-      "plugin": [
-        "lib/plugin"
-      ],
       "manager": [
         "lib/manager"
       ],

@@ -327,7 +327,7 @@ export interface HelpConfigOptions {
 /**
  * Recursively attaches {@link GenkitHelp} and scoped unknown-command handling
  * to a command and all of its registered subcommands (including nested
- * subcommands and plugin commands).
+ * subcommands).
  */
 export function applyHelpConfig(
   cmd: Command,

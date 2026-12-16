@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { ToolPluginSubCommandsSchema } from '@genkit-ai/tools-common/plugin';
 import {
   LOG_LEVELS,
   RunCommandEvent,
@@ -37,7 +36,6 @@ import { flow } from './commands/flow/index.js';
 import { log } from './commands/log/index.js';
 import { mcp } from './commands/mcp.js';
 import { model } from './commands/model/index.js';
-import { getPluginCommands, getPluginSubCommand } from './commands/plugins.js';
 import { start } from './commands/start.js';
 import { trace } from './commands/trace/index.js';
 import { applyHelpConfig, formatHelpSection } from './utils/help.js';
@@ -129,9 +127,6 @@ export async function startCLI(): Promise<void> {
       ).argParser(parseCliLogLevel)
     )
     .hook('preAction', async (_command, actionCommand) => {
-      // For now only record known command names, to avoid tools plugins causing
-      // arbitrary text to get recorded. Once we launch tools plugins, we'll have
-      // to give this more thought.
       const commandPath = getCommandPath(actionCommand);
       const topLevelCommand = commandPath[0];
       const commandName =
@@ -203,18 +198,6 @@ export async function startCLI(): Promise<void> {
 
   for (const command of hiddenCommands) {
     program.addCommand(command, { hidden: true });
-  }
-
-  program.commandsGroup('Plugin Commands');
-  for (const command of await getPluginCommands()) {
-    program.addCommand(command);
-  }
-
-  for (const cmd of ToolPluginSubCommandsSchema.keyof().options) {
-    const command = await getPluginSubCommand(cmd);
-    if (command) {
-      program.addCommand(command);
-    }
   }
 
   applyHelpConfig(program, {

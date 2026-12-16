@@ -78,11 +78,6 @@ vi.mock('../src/utils/docs.js', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/commands/plugins.js', () => ({
-  getPluginCommands: vi.fn(() => Promise.resolve([])),
-  getPluginSubCommand: vi.fn(() => Promise.resolve(undefined)),
-}));
-
 async function runAndCaptureStderr(run: () => Promise<void>, argv: string[]) {
   let stderr = '';
   vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
