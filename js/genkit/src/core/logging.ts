@@ -49,65 +49,29 @@ function getLogger() {
   return global[loggerKey];
 }
 
-class Logger {
-  readonly defaultLogger = _defaultLogger;
-
-  constructor() {
-    // The level methods reach the logger through `this`, so a method taken off
-    // it and called later (`const warn = logger.warn`, or
-    // `(failed ? logger.error : logger.warn)(msg)`) would otherwise throw
-    // "Cannot read properties of undefined (reading '_log')" instead of
-    // logging, typically while reporting another error.
-    this.info = this.info.bind(this);
-    this.debug = this.debug.bind(this);
-    this.warn = this.warn.bind(this);
-    this.error = this.error.bind(this);
-  }
-
-  private _emitToInstrumentations(
-    level: string,
-    args: any[],
-    explicitBody?: string,
-    explicitAttributes?: Record<string, any>
-  ) {
-    try {
-      const currentLevel = getLogger().level;
-      if (
-        currentLevel &&
-        LOG_LEVELS.indexOf(currentLevel) > LOG_LEVELS.indexOf(level)
-      ) {
-        return;
-      }
-
-      let body: unknown;
-      if (explicitBody !== undefined) {
-        body = explicitBody;
-      } else if (args.length === 1 && typeof args[0] === 'string') {
-        body = args[0];
-      } else {
-        body = format(...args);
-      }
-
-      const record: GenkitLogRecord = {
-        severity: level as GenkitLogRecord['severity'],
-        body,
-        attributes: explicitAttributes || {},
-      };
-
-      // Fan out to any provider that records logs. Each attaches correlation
-      // from its own context source (e.g. Genkit ALS, or an OTel plugin's
-      // active context).
-      for (const p of activeInstrumentations()) {
-        if (hasRecordLog(p)) {
-          p.recordLog(record);
-        }
-      }
-    } catch (err) {
-      // safe ignore
+// Module-level rather than private methods: the Logger's level methods call
+// them without `this`, so a method taken off the logger (`const warn =
+// logger.warn`, or `(failed ? logger.error : logger.warn)(msg)`) still logs
+// instead of throwing "Cannot read properties of undefined (reading '_log')".
+function _mergeErrorMetadata(metadata: any, err?: any): any {
+  const mergedMetadata = { ...metadata };
+  if (err) {
+    mergedMetadata['exception.type'] = err.name || 'Error';
+    mergedMetadata['exception.message'] = err.message || String(err);
+    if (err.stack) {
+      mergedMetadata['exception.stacktrace'] = err.stack;
     }
   }
+  return mergedMetadata;
+}
 
-  private _log(level: string, ...args: any[]) {
+function _emitToInstrumentations(
+  level: string,
+  args: any[],
+  explicitBody?: string,
+  explicitAttributes?: Record<string, any>
+) {
+  try {
     const currentLevel = getLogger().level;
     if (
       currentLevel &&
@@ -116,58 +80,94 @@ class Logger {
       return;
     }
 
-    if (args.length === 0) return;
-
-    let msg = args[0];
-    let metadata: any = {};
-
-    if (
-      typeof msg === 'object' &&
-      msg !== null &&
-      !(msg instanceof Error) &&
-      'message' in msg
-    ) {
-      const { message, metadata: msgMetadata, error: msgError, ...rest } = msg;
-      metadata = this._mergeErrorMetadata(
-        { ...rest, ...(msgMetadata || {}) },
-        msgError
-      );
-      msg = message;
-    } else if (msg instanceof Error) {
-      metadata = this._mergeErrorMetadata(undefined, msg);
-      msg = msg.message || String(msg);
-    } else if (typeof msg === 'string') {
-      const second = args[1];
-      const third = args[2];
-      if (second instanceof Error) {
-        metadata = this._mergeErrorMetadata(undefined, second);
-      } else if (
-        second &&
-        typeof second === 'object' &&
-        !Array.isArray(second)
-      ) {
-        metadata = this._mergeErrorMetadata(
-          second,
-          third instanceof Error ? third : undefined
-        );
-      } else if (args.length > 1) {
-        getLogger()[level].apply(getLogger(), args);
-        this._emitToInstrumentations(level, args);
-        return;
-      }
+    let body: unknown;
+    if (explicitBody !== undefined) {
+      body = explicitBody;
+    } else if (args.length === 1 && typeof args[0] === 'string') {
+      body = args[0];
     } else {
+      body = format(...args);
+    }
+
+    const record: GenkitLogRecord = {
+      severity: level as GenkitLogRecord['severity'],
+      body,
+      attributes: explicitAttributes || {},
+    };
+
+    // Fan out to any provider that records logs. Each attaches correlation
+    // from its own context source (e.g. Genkit ALS, or an OTel plugin's
+    // active context).
+    for (const p of activeInstrumentations()) {
+      if (hasRecordLog(p)) {
+        p.recordLog(record);
+      }
+    }
+  } catch (err) {
+    // safe ignore
+  }
+}
+
+function _log(level: string, ...args: any[]) {
+  const currentLevel = getLogger().level;
+  if (
+    currentLevel &&
+    LOG_LEVELS.indexOf(currentLevel) > LOG_LEVELS.indexOf(level)
+  ) {
+    return;
+  }
+
+  if (args.length === 0) return;
+
+  let msg = args[0];
+  let metadata: any = {};
+
+  if (
+    typeof msg === 'object' &&
+    msg !== null &&
+    !(msg instanceof Error) &&
+    'message' in msg
+  ) {
+    const { message, metadata: msgMetadata, error: msgError, ...rest } = msg;
+    metadata = _mergeErrorMetadata(
+      { ...rest, ...(msgMetadata || {}) },
+      msgError
+    );
+    msg = message;
+  } else if (msg instanceof Error) {
+    metadata = _mergeErrorMetadata(undefined, msg);
+    msg = msg.message || String(msg);
+  } else if (typeof msg === 'string') {
+    const second = args[1];
+    const third = args[2];
+    if (second instanceof Error) {
+      metadata = _mergeErrorMetadata(undefined, second);
+    } else if (second && typeof second === 'object' && !Array.isArray(second)) {
+      metadata = _mergeErrorMetadata(
+        second,
+        third instanceof Error ? third : undefined
+      );
+    } else if (args.length > 1) {
       getLogger()[level].apply(getLogger(), args);
-      this._emitToInstrumentations(level, args);
+      _emitToInstrumentations(level, args);
       return;
     }
-
-    if (Object.keys(metadata).length > 0) {
-      getLogger()[level](msg, metadata);
-    } else {
-      getLogger()[level](msg);
-    }
-    this._emitToInstrumentations(level, [], msg, metadata);
+  } else {
+    getLogger()[level].apply(getLogger(), args);
+    _emitToInstrumentations(level, args);
+    return;
   }
+
+  if (Object.keys(metadata).length > 0) {
+    getLogger()[level](msg, metadata);
+  } else {
+    getLogger()[level](msg);
+  }
+  _emitToInstrumentations(level, [], msg, metadata);
+}
+
+class Logger {
+  readonly defaultLogger = _defaultLogger;
 
   init(fn: any) {
     global[loggerKey] = fn;
@@ -180,7 +180,7 @@ class Logger {
   }): void;
   info(message: any, metadata?: any, error?: any): void;
   info(...args: any[]) {
-    this._log('info', ...args);
+    _log('info', ...args);
   }
 
   debug(payload: {
@@ -190,7 +190,7 @@ class Logger {
   }): void;
   debug(message: any, metadata?: any, error?: any): void;
   debug(...args: any[]) {
-    this._log('debug', ...args);
+    _log('debug', ...args);
   }
 
   error(payload: {
@@ -200,7 +200,7 @@ class Logger {
   }): void;
   error(message: any, metadata?: any, error?: any): void;
   error(...args: any[]) {
-    this._log('error', ...args);
+    _log('error', ...args);
   }
 
   warn(payload: {
@@ -210,23 +210,11 @@ class Logger {
   }): void;
   warn(message: any, metadata?: any, error?: any): void;
   warn(...args: any[]) {
-    this._log('warn', ...args);
+    _log('warn', ...args);
   }
 
   setLogLevel(level: 'error' | 'warn' | 'info' | 'debug') {
     getLogger().level = level;
-  }
-
-  private _mergeErrorMetadata(metadata: any, err?: any): any {
-    const mergedMetadata = { ...metadata };
-    if (err) {
-      mergedMetadata['exception.type'] = err.name || 'Error';
-      mergedMetadata['exception.message'] = err.message || String(err);
-      if (err.stack) {
-        mergedMetadata['exception.stacktrace'] = err.stack;
-      }
-    }
-    return mergedMetadata;
   }
 }
 
