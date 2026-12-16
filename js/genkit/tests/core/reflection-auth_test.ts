@@ -106,6 +106,40 @@ describe('ReflectionServer auth', () => {
     assert.strictEqual(res.status, 401);
   });
 
+  it('rejects before routing, so routes cannot be probed without the secret', async () => {
+    const port = await startWithSecret(SECRET);
+    const res = await get(port, '/api/no-such-route');
+    assert.strictEqual(res.status, 401);
+  });
+
+  it('rejects without the secret before looking at the body', async () => {
+    const port = await startWithSecret(SECRET);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/api/runAction',
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            // Over the 30mb default, and never actually sent. Had the body
+            // been looked at first, this would be a 413 or a hang.
+            'Content-Length': 31 * 1024 * 1024,
+          },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+          req.destroy();
+        }
+      );
+      req.on('error', reject);
+      req.write('{"key":');
+    });
+    assert.strictEqual(status, 401);
+  });
+
   it('accepts a request with the right secret', async () => {
     const port = await startWithSecret(SECRET);
     const res = await get(port, '/api/actions', {
