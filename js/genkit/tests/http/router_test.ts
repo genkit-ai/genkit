@@ -150,6 +150,42 @@ describe('genkitRouter', () => {
       );
     });
 
+    it('serves actions whose paths require percent-encoding', async () => {
+      const names = ['my flow', '要約', 'a{b}', 'café', 'what?', 'item#1'];
+      const api = genkitRouter({ basePath: '/api' });
+      for (const name of names) {
+        api.add(defineEcho(name), { public: true });
+      }
+      api.add(defineEcho('encoded'), { public: true, path: '/pre%20encoded' });
+      assert.deepStrictEqual(
+        api.routes.map((r) => r.path),
+        [...names.map((n) => `/api/${n}`), '/api/pre%20encoded']
+      );
+
+      serve(api.fetch);
+      for (const name of ['my flow', '要約', 'a{b}', 'café']) {
+        assert.strictEqual(
+          await runFlow({ url: `${BASE}/api/${name}`, input: name }),
+          `${name} from anyone`,
+          `raw: ${name}`
+        );
+      }
+      for (const name of names) {
+        assert.strictEqual(
+          await runFlow({
+            url: `${BASE}/api/${encodeURIComponent(name)}`,
+            input: name,
+          }),
+          `${name} from anyone`,
+          `encoded: ${name}`
+        );
+      }
+      assert.strictEqual(
+        await runFlow({ url: `${BASE}/api/pre%20encoded`, input: 'ok' }),
+        'ok from anyone'
+      );
+    });
+
     it('streams, ignoring the query string', async () => {
       serve(genkitRouter().add(defineEcho(), { public: true }).fetch);
       const { stream, output } = streamFlow<string, string>({
@@ -213,6 +249,17 @@ describe('genkitRouter', () => {
       assert.throws(
         () => api.add(flow, { public: true, path: '/' }),
         /must not end with '\/'/
+      );
+
+      api.add(defineEcho('my flow'), { public: true });
+      assert.throws(
+        () => api.add(flow, { public: true, path: '/my%20flow' }),
+        /Route '\/api\/my%20flow' is already registered/
+      );
+      api.add(flow, { public: true, path: '/caf%C3%A9' });
+      assert.throws(
+        () => api.add(defineEcho('café'), { public: true }),
+        /Route '\/api\/café' is already registered/
       );
     });
 

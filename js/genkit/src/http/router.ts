@@ -255,7 +255,7 @@ export class Router<
   }
 
   protected assertFree(fullPath: string): void {
-    if (this.table.has(fullPath)) {
+    if (this.table.has(routeKey(fullPath))) {
       throw new Error(`Route '${fullPath}' is already registered.`);
     }
   }
@@ -275,7 +275,7 @@ export class Router<
       action: action.__action.name,
       public: access.public,
     };
-    this.table.set(fullPath, {
+    this.table.set(routeKey(fullPath), {
       info,
       action,
       options: { contextProvider: access.contextProvider, streamManager },
@@ -347,4 +347,15 @@ function validatePath(path: string): void {
   if (path.endsWith('/')) {
     throw new Error(`Route path '${path}' must not end with '/'.`);
   }
+}
+
+/**
+ * Normalizes a route path to the `URL.pathname` an incoming request arrives
+ * with (percent-encoding spaces, non-ASCII characters, `{`, `}`, etc.).
+ * `?` and `#` are escaped first so literal characters in a route stay part of
+ * the path instead of starting a query or fragment.
+ */
+function routeKey(fullPath: string): string {
+  const escaped = fullPath.replace(/[?#]/g, (c) => (c === '?' ? '%3F' : '%23'));
+  return new URL(`http://localhost${escaped}`).pathname;
 }
