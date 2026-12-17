@@ -314,36 +314,51 @@ func TestModelsOverrideAppliesToResponsesModels(t *testing.T) {
 	}
 }
 
-// TestResponsesModelRejectsJSONTools pins that a built-in tool in a JSON
-// config, which the SDK params cannot decode, is refused rather than dropped.
-func TestResponsesModelRejectsJSONTools(t *testing.T) {
+// TestResponsesModelBuiltInTools pins that built-in tools in config reach
+// the request whether the config is typed or JSON, which the SDK params alone
+// would drop, and that tools the app runs are refused before any request.
+func TestResponsesModelBuiltInTools(t *testing.T) {
 	host := newFakeOpenAIHost(t)
 	ctx := context.Background()
 	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
-	_, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithPrompt("hi"),
-		genkit.WithConfig(map[string]any{"tools": []any{map[string]any{"type": "web_search"}}}))
-	if err == nil {
-		t.Fatal("Generate() error = nil, want the built-in tool refused")
+
+	if _, err := g.Generate(ctx, genkit.WithModel(ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{
+		Tools: []responses.ToolUnionParam{{OfWebSearchPreview: &responses.WebSearchToolParam{Type: responses.WebSearchToolTypeWebSearchPreview}}},
+	})), genkit.WithPrompt("hi")); err != nil {
+		t.Fatalf("typed config: Generate() error = %v", err)
+	}
+	if got := asJSONString(host.lastBody()["tools"]); got != `[{"type":"web_search_preview"}]` {
+		t.Errorf("typed config: tools = %s", got)
 	}
 
-	if got := host.lastPath(); got != "" {
-		t.Errorf("a request reached %s, want none", got)
+	if _, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{"tools": []any{map[string]any{"type": "web_search", "search_context_size": "low"}}})); err != nil {
+		t.Fatalf("JSON config: Generate() error = %v", err)
+	}
+	if got := asJSONString(host.lastBody()["tools"]); got != `[{"search_context_size":"low","type":"web_search"}]` {
+		t.Errorf("JSON config: tools = %s, want the raw object kept", got)
+	}
+
+	before := len(host.paths)
+	for _, tool := range []map[string]any{
+		{"type": "function", "name": "f", "parameters": map[string]any{}},
+		{"type": "computer_use_preview"},
+		{"type": "mcp", "server_label": "docs", "server_url": "https://example.com/mcp"},
+	} {
+		_, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithPrompt("hi"),
+			genkit.WithConfig(map[string]any{"tools": []any{tool}}))
+		if err == nil {
+			t.Errorf("tool %v: Generate() error = nil, want it refused", tool)
+		}
+	}
+	if len(host.paths) != before {
+		t.Errorf("a refused config sent %d requests, want none", len(host.paths)-before)
 	}
 }
 
-func TestResponsesModelRejectsTypedTools(t *testing.T) {
-	host := newFakeOpenAIHost(t)
-	ctx := context.Background()
-	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
-	_, err := g.Generate(ctx, genkit.WithModel(ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{
-		Tools: []responses.ToolUnionParam{{OfWebSearchPreview: &responses.WebSearchToolParam{Type: responses.WebSearchToolTypeWebSearchPreview}}},
-	})), genkit.WithPrompt("hi"))
-	if err == nil {
-		t.Fatal("Generate() error = nil, want the built-in tool refused")
-	}
-	if got := host.lastPath(); got != "" {
-		t.Errorf("a request reached %s, want none", got)
-	}
+func asJSONString(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 func TestIsNonStreamingResponsesModel(t *testing.T) {

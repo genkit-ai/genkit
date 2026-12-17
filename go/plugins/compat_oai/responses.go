@@ -57,12 +57,42 @@ func responsesSupports() genkit.ModelSupports {
 	}
 }
 
+// ResponsesConfig is the config of a model served over the Responses API:
+// the OpenAI SDK's Responses request params, under their wire names. It
+// exists to decode a JSON config's tools, which the SDK params drop: a
+// built-in tool from the dev UI is kept as the raw object it was sent as.
+type ResponsesConfig struct {
+	responses.ResponseNewParams
+}
+
+// UnmarshalJSON decodes the params, keeping each tool as its raw object.
+func (c *ResponsesConfig) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, &c.ResponseNewParams); err != nil {
+		return err
+	}
+	var raw struct {
+		Tools []json.RawMessage `json:"tools"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	c.Tools = nil
+	for _, t := range raw.Tools {
+		c.Tools = append(c.Tools, param.Override[responses.ToolUnionParam](t))
+	}
+	return nil
+}
+
 // newResponsesModel creates an unregistered model served over OpenAI's
 // Responses API (POST /v1/responses) rather than Chat Completions. Its config
-// is the OpenAI SDK's [responses.ResponseNewParams]: a config Model pins the
-// model version the request is served by, store defaults to false, and the
-// fields Genkit builds from the request (input, tools, tool_choice and the
+// is [ResponsesConfig]: a config Model pins the model version the request is
+// served by, store defaults to false, Tools takes built-in tools OpenAI runs,
+// and the fields Genkit builds from the request (input, tool_choice and the
 // text format) are rejected, naming the option to use instead.
+//
+// Each part of a reply keeps the output item it came from in its metadata,
+// and replay rebuilds the item from it, so ids, encrypted reasoning and items
+// with no Genkit equivalent survive a round trip.
 //
 // Leading system messages become the request's instructions, after which a
 // config's own instructions follow. Genkit tools are sent as function tools.
@@ -84,10 +114,10 @@ func newResponsesModel(o *OpenAICompatible, id string, opts genkit.ModelOptions,
 	return genkit.NewModel(action.NewName(o.Provider, id), &opts, func(
 		ctx context.Context,
 		input *genkit.ModelRequest,
-		config responses.ResponseNewParams,
+		config ResponsesConfig,
 		cb genkit.ModelStreamCallback,
 	) (*genkit.ModelResponse, error) {
-		params, wrapped, err := toResponsesRequest(id, input, config, o.objectSchemaRoot, responsesMediaTypes, opts.Supports.Media)
+		params, wrapped, err := toResponsesRequest(id, input, config.ResponseNewParams, o.objectSchemaRoot, responsesMediaTypes, opts.Supports.Media)
 		if err != nil {
 			return nil, err
 		}
@@ -103,7 +133,7 @@ func newResponsesModel(o *OpenAICompatible, id string, opts genkit.ModelOptions,
 		if err != nil {
 			return nil, classifyAPIError(err, o.ClassifyError)
 		}
-		out, err := fromResponse(resp, wrapped)
+		out, err := fromResponse(resp, wrapped, params.Store.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -143,29 +173,27 @@ var responsesSchemaOverrides = schema.Overrides{
 	},
 	Hidden: []string{
 		"input",       // genkit.WithMessages / genkit.WithPrompt
-		"tools",       // genkit.WithTools
 		"tool_choice", // genkit.WithToolChoice
 		"text",        // genkit.WithOutputType / genkit.WithOutputFormat
 	},
 }
 
 // responsesConfigSchema is the schema advertised by models that take
-// [responses.ResponseNewParams] as their config, built once and shared.
+// [ResponsesConfig] as their config, built once and shared.
 var responsesConfigSchema = sync.OnceValue(func() map[string]any {
-	s := reflectConfigSchema(responses.ResponseNewParams{}, map[string]*jsonschema.Schema{
+	s := reflectConfigSchema(ResponsesConfig{}, map[string]*jsonschema.Schema{
 		// A string, or an input text, image or file object.
 		"ResponsePromptVariableUnionParam": {AnyOf: []*jsonschema.Schema{{Type: "string"}, {Type: "object"}}},
 	})
 	stripParamObjArtifact(s)
 	responsesSchemaOverrides.Apply(s)
-	// The SDK params decode function tools from JSON but drop built-in ones,
-	// so a config from the dev UI would lose them silently, past the check
-	// in rejectManagedResponsesConfig. The schema refuses the field instead,
-	// before the config is decoded.
+	// Built-in tools are open objects: the SDK's types lag the API, and
+	// ResponsesConfig keeps each one as it was sent.
 	if props, ok := s["properties"].(map[string]any); ok {
 		props["tools"] = map[string]any{
-			"not":         map[string]any{},
-			"description": "Not a config field: set tools with genkit.WithTools().",
+			"type":        "array",
+			"items":       map[string]any{"type": "object", "properties": map[string]any{"type": map[string]any{"type": "string"}}, "required": []any{"type"}},
+			"description": "Built-in tools OpenAI runs, such as web_search_preview, file_search, code_interpreter, image_generation or mcp, as OpenAI's tool objects. Declare tools your app runs as Genkit tools.",
 		}
 	}
 	return s
@@ -177,8 +205,6 @@ func rejectManagedResponsesConfig(c *responses.ResponseNewParams) error {
 	switch {
 	case c.Input.OfString.Valid() || len(c.Input.OfInputItemList) > 0:
 		return status.Errorf(status.ErrInvalidArgument, "input must be set using Genkit feature: genkit.WithMessages() or genkit.WithPrompt()")
-	case len(c.Tools) > 0:
-		return status.Errorf(status.ErrInvalidArgument, "tools must be set using Genkit feature: genkit.WithTools()")
 	case c.ToolChoice.OfToolChoiceMode.Valid() || c.ToolChoice.OfHostedTool != nil || c.ToolChoice.OfFunctionTool != nil:
 		return status.Errorf(status.ErrInvalidArgument, "tool choice must be set using Genkit feature: genkit.WithToolChoice()")
 	case c.Text.Format.OfText != nil || c.Text.Format.OfJSONSchema != nil || c.Text.Format.OfJSONObject != nil:
@@ -187,6 +213,68 @@ func rejectManagedResponsesConfig(c *responses.ResponseNewParams) error {
 		return status.Errorf(status.ErrInvalidArgument, "background responses are not supported: the plugin waits for the response")
 	case c.PreviousResponseID.Valid():
 		return status.Errorf(status.ErrUnimplemented, "previous_response_id is not supported yet: the plugin sends the whole conversation")
+	}
+	return checkBuiltInTools(c.Tools)
+}
+
+// neverAsksApproval reports whether an mcp tool's require_approval says its
+// tools need none: "never", or an object listing tools under never and none
+// under always. A tool left off that list may still ask, and the request
+// then fails: the plugin cannot answer an approval request.
+func neverAsksApproval(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return t == "never"
+	case map[string]any:
+		// A never list must name tools; an empty one exempts none.
+		never, _ := t["never"].(map[string]any)
+		_, always := t["always"]
+		return len(never) > 0 && !always
+	}
+	return false
+}
+
+// appRunToolTypes are tool types whose calls come back for the app to run.
+// Genkit answers only function calls, and only for Genkit tools.
+var appRunToolTypes = map[string]bool{
+	"function":             true,
+	"custom":               true,
+	"computer":             true,
+	"computer_use_preview": true,
+	"local_shell":          true,
+	"shell":                true,
+	"apply_patch":          true,
+}
+
+// checkBuiltInTools validates a config's tools, which must be tools OpenAI
+// runs: a tool the app runs is declared as a Genkit tool, and an mcp tool
+// that may ask for approval would need an answer the plugin cannot give.
+func checkBuiltInTools(tools []responses.ToolUnionParam) error {
+	for _, t := range tools {
+		raw, err := json.Marshal(t)
+		if err != nil {
+			return status.Errorf(status.ErrInvalidArgument, "config tools: %v", err)
+		}
+		var tool struct {
+			Type            string `json:"type"`
+			ServerLabel     string `json:"server_label"`
+			RequireApproval any    `json:"require_approval"`
+			Execution       string `json:"execution"`
+		}
+		if err := json.Unmarshal(raw, &tool); err != nil || tool.Type == "" {
+			return status.Errorf(status.ErrInvalidArgument, "config tools must be OpenAI tool objects, each with a string type")
+		}
+		if appRunToolTypes[tool.Type] {
+			return status.Errorf(status.ErrInvalidArgument, "config tools take tools OpenAI runs, not %q: declare tools your app runs with genkit.WithTools()", tool.Type)
+		}
+		// tool_search run by the client hands the search back to the app,
+		// which would have to answer with a tool_search_output.
+		if tool.Type == "tool_search" && tool.Execution == "client" {
+			return status.Errorf(status.ErrInvalidArgument, "config tools take tool_search run by OpenAI, not execution \"client\": the plugin cannot answer a client tool search")
+		}
+		if tool.Type == "mcp" && !neverAsksApproval(tool.RequireApproval) {
+			return status.Errorf(status.ErrInvalidArgument, "config tools mcp entries need require_approval \"never\", or a never list with no always list (server_label %q): the plugin cannot answer an approval request", tool.ServerLabel)
+		}
 	}
 	return nil
 }
@@ -203,7 +291,7 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 	if err != nil {
 		return nil, false, err
 	}
-	if tools := toResponsesTools(input.Tools); len(tools) > 0 {
+	if tools := append(toResponsesTools(input.Tools), config.Tools...); len(tools) > 0 {
 		config.Tools = tools
 		if choice != "" {
 			config.ToolChoice = responses.ResponseNewParamsToolChoiceUnion{OfToolChoiceMode: openai.Opt(choice)}
@@ -219,7 +307,14 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 		config.Include = append(slices.Clip(config.Include), responses.ResponseIncludableMessageOutputTextLogprobs)
 	}
 
-	items, instructions, err := toResponsesInput(input.Messages, mediaTypes, media)
+	// Without a stored response, reasoning replays only from its encrypted
+	// content.
+	stateless := !config.Store.Value
+	if stateless && !slices.Contains(config.Include, responses.ResponseIncludableReasoningEncryptedContent) {
+		config.Include = append(slices.Clip(config.Include), responses.ResponseIncludableReasoningEncryptedContent)
+	}
+
+	items, instructions, err := toResponsesInput(input.Messages, mediaTypes, stateless, media)
 	if err != nil {
 		return nil, false, err
 	}
@@ -281,9 +376,10 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 // Media tools return follows the run of tool messages it came in, in one user
 // message, so parallel function_call_output items stay together. media is
 // whether the model reads media; when not, tool media becomes a note.
-func toResponsesInput(messages []*genkit.Message, mediaTypes []string, media bool) (responses.ResponseInputParam, []string, error) {
+func toResponsesInput(messages []*genkit.Message, mediaTypes []string, stateless, media bool) (responses.ResponseInputParam, []string, error) {
 	items := responses.ResponseInputParam{}
 	var instructions []string
+	sentIDs := map[string]bool{}
 	var toolMedia responses.ResponseInputMessageContentListParam
 	flushToolMedia := func() {
 		if len(toolMedia) > 0 {
@@ -327,7 +423,7 @@ func toResponsesInput(messages []*genkit.Message, mediaTypes []string, media boo
 				items = append(items, responses.ResponseInputItemParamOfMessage(content, responses.EasyInputMessageRoleUser))
 			}
 		case genkit.RoleModel:
-			modelItems, err := toResponsesModelItems(msg.Content)
+			modelItems, err := toModelTurnItems(msg.Content, stateless, sentIDs, messageStored(msg))
 			if err != nil {
 				return nil, nil, err
 			}
@@ -427,8 +523,8 @@ func toResponsesMedia(p *genkit.Part, mediaTypes []string) (responses.ResponseIn
 	}}, nil
 }
 
-// toResponsesModelItems rebuilds a prior model message as input items, in
-// order: neighbouring text parts become the output_text entries of one
+// toResponsesModelItems rebuilds model parts with no usable envelope as input
+// items, with no ids, in order: neighbouring text parts become the output_text entries of one
 // assistant message, and a tool request becomes a function_call item.
 // Reasoning and custom parts carry nothing the API can use, and media is left
 // out: assistant input holds text only.
@@ -595,10 +691,14 @@ func responsesToolChoice(choice genkit.ToolChoice, messages []*genkit.Message) (
 	return "", status.Errorf(status.ErrInvalidArgument, "unsupported tool choice: %q", choice)
 }
 
-// fromResponse converts a Response. A failed response is an error with a
-// status from its error code; an output item the plugin cannot represent yet
-// is an Unimplemented error.
-func fromResponse(resp *responses.Response, wrapped bool) (*genkit.ModelResponse, error) {
+// fromResponse converts a Response. Each part keeps the output item it came
+// from (see [toModelTurnItems]); items with no Genkit equivalent become
+// custom parts, as do function calls that did not complete or whose
+// arguments are not JSON. The model message keeps the response's id and
+// stored, the store value the request was sent with. A failed response is an
+// error with a status from its error code, and an item that asks the caller
+// to act is an Unimplemented error.
+func fromResponse(resp *responses.Response, wrapped, stored bool) (*genkit.ModelResponse, error) {
 	if resp.Status == responses.ResponseStatusFailed {
 		return nil, failedResponseError(resp)
 	}
@@ -608,30 +708,22 @@ func fromResponse(resp *responses.Response, wrapped bool) (*genkit.ModelResponse
 	}
 	out.FinishReason, out.FinishMessage = finishOf(resp)
 
-	msg := &genkit.Message{Role: genkit.RoleModel}
+	msg := &genkit.Message{Role: genkit.RoleModel, Metadata: map[string]any{
+		"openai": map[string]any{"responseId": resp.ID, "stored": stored},
+	}}
+	incomplete := resp.Status != "" && resp.Status != responses.ResponseStatusCompleted
 	var refusals []string
-	for _, item := range resp.Output {
-		switch v := item.AsAny().(type) {
-		case responses.ResponseReasoningItem:
-			for _, s := range v.Summary {
-				if s.Text != "" {
-					msg.Content = append(msg.Content, genkit.NewReasoningPart(s.Text, nil))
-				}
-			}
-		case responses.ResponseFunctionToolCall:
-			msg.Content = append(msg.Content, functionCallPart(v, resp.Status))
-		case responses.ResponseOutputMessage:
-			for _, c := range v.Content {
-				switch c := c.AsAny().(type) {
-				case responses.ResponseOutputText:
-					msg.Content = append(msg.Content, genkit.NewTextPart(c.Text))
-				case responses.ResponseOutputRefusal:
-					refusals = append(refusals, c.Refusal)
-				}
-			}
-		default:
-			return nil, status.Errorf(status.ErrUnimplemented, "OpenAI Responses API output items of type %q are not supported yet", item.Type)
+	for _, o := range resp.Output {
+		item, err := rawItem(o.RawJSON())
+		if err != nil {
+			return nil, err
 		}
+		parts, refusal, err := fromOutputItem(item, incomplete)
+		if err != nil {
+			return nil, err
+		}
+		msg.Content = append(msg.Content, parts...)
+		refusals = append(refusals, refusal...)
 	}
 	if len(refusals) > 0 {
 		out.FinishReason = genkit.FinishReasonBlocked
@@ -648,31 +740,6 @@ func fromResponse(resp *responses.Response, wrapped bool) (*genkit.ModelResponse
 	}
 	out.Message = msg
 	return out, nil
-}
-
-// functionCallPart converts a function_call item to a tool request. A call
-// that did not complete, from a response that did not, or whose arguments are
-// not JSON becomes a custom part instead, keeping the item: Genkit runs every
-// tool request, so a call cut off by the token cap must not become one.
-func functionCallPart(call responses.ResponseFunctionToolCall, status responses.ResponseStatus) *genkit.Part {
-	var input any
-	complete := (status == "" || status == responses.ResponseStatusCompleted) &&
-		(call.Status == "" || call.Status == responses.ResponseFunctionToolCallStatusCompleted)
-	if complete {
-		if call.Arguments == "" {
-			input = map[string]any{}
-		} else if err := json.Unmarshal([]byte(call.Arguments), &input); err != nil {
-			input = nil
-		} else if input == nil {
-			input = map[string]any{} // arguments of null
-		}
-	}
-	if input == nil {
-		part := genkit.NewCustomPart(map[string]any{"openai": map[string]any{"type": "function_call"}})
-		part.Metadata = map[string]any{"openai": map[string]any{"item": json.RawMessage(call.RawJSON())}}
-		return part
-	}
-	return genkit.NewToolRequestPart(&genkit.ToolRequest{Name: call.Name, Ref: call.CallID, Input: input})
 }
 
 // finishOf maps the terminal state of a Response to a finish reason.

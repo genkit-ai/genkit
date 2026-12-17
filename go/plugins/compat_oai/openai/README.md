@@ -129,11 +129,14 @@ response, err := g.Generate(ctx,
 )
 ```
 
-Their config is the SDK's `responses.ResponseNewParams`. `Store` defaults to
-`false`, and `Model` pins a dated snapshot. Leading system messages become the
-request's `instructions`, followed by any `Instructions` the config sets. The
-fields Genkit builds from the request (`input`, `tools`, `tool_choice`, and the
-`text` format) are rejected, as are `background` and, for now,
+Their config is `oai.ResponsesConfig`, which embeds the SDK's
+`responses.ResponseNewParams`; `oai.ResponsesModelRef` takes the params
+directly, and `genkit.WithConfig` takes an `oai.ResponsesConfig` or a map (not
+the bare SDK params). `Store`
+defaults to `false`, and `Model` pins a dated snapshot. Leading system messages
+become the request's `instructions`, followed by any `Instructions` the config
+sets. The fields Genkit builds from the request (`input`, `tool_choice`, and
+the `text` format) are rejected, as are `background` and, for now,
 `previous_response_id`. The Responses API takes no audio or video. Besides
 images and PDFs it reads text, code, CSV, Word, Excel and PowerPoint files,
 which must be inline as `data:` URLs.
@@ -148,6 +151,45 @@ Genkit tools work as on Chat Completions, sent as function tools with
 `genkit.WithToolChoice()` is sent only with tools, and `required` becomes `auto`
 once a tool response follows the last model message. A tool call cut off by
 the token cap comes back as a custom part and never runs.
+
+`Tools` in the config takes built-in tools OpenAI runs, such as web search,
+file search, code interpreter, image generation or a remote MCP server, as the
+SDK's tool params or, from JSON, as OpenAI's raw tool objects:
+
+```go
+oai.ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{
+    Tools: []responses.ToolUnionParam{{OfWebSearchPreview: &responses.WebSearchToolParam{
+        Type: responses.WebSearchToolTypeWebSearchPreview,
+    }}},
+})
+```
+
+Tools your app runs are Genkit tools, so a config `function` tool, and other
+tools whose calls come back to the app (`computer_use_preview`, `local_shell`
+and the like), are rejected. An `mcp` tool needs `require_approval` set to
+`"never"`, or to an object with a `never` list and no `always` list: the plugin
+cannot answer an approval request, so one from a tool left off the list fails
+the request.
+
+Each part of a reply keeps the output item it came from at
+`part.Metadata["openai"]["item"]`, and citations of a text part at
+`part.Metadata["openai"]["annotations"]`. The model message keeps the
+response's id and the request's `store` value at
+`message.Metadata["openai"]["responseId"]` and `["stored"]`. Sending a reply
+back in the history rebuilds each item from that metadata and the part's
+current content, so item ids, encrypted reasoning, and items with no Genkit
+equivalent (web search calls, code interpreter calls, compaction) survive a
+round trip, while an edited part is sent as edited. Items Genkit has no part
+for become custom parts. An image a built-in tool generates becomes a media
+part. Items that ask the app to act, such as a computer call, fail the request
+as unimplemented.
+
+With `Store` false, the request asks for `reasoning.encrypted_content`, which
+reasoning needs to replay without a stored response. A reply made with `Store`
+true has no encrypted reasoning, so sent back with `Store` false it drops its
+reasoning and the ids of its other items, which OpenAI cannot resolve without
+the stored response; a generated image keeps its id. A generated image replays
+only by its id, so one made with `Store` false is not sent back.
 
 Text, reasoning summaries and tool requests stream as they arrive. A tool
 request streams as a partial request when the call starts and again once its

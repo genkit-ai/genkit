@@ -15,6 +15,7 @@
 package openai_test
 
 import (
+	"strings"
 	"testing"
 
 	"genkit.dev/genkit/plugins/compat_oai/openai"
@@ -104,14 +105,72 @@ func TestResponsesLive(t *testing.T) {
 		// OpenAI returns a reasoning summary only some of the time for a short
 		// question, so the summary itself is pinned by the unit tests.
 		ReasoningContent: false,
-		LimitConfig: &responses.ResponseNewParams{
+		LimitConfig: &openai.ResponsesConfig{ResponseNewParams: responses.ResponseNewParams{
 			Reasoning:       shared.ReasoningParam{Effort: shared.ReasoningEffortLow},
 			MaxOutputTokens: openaiGo.Int(16),
-		},
+		}},
 		ToolResponseMedia: true,
-		Skip: map[string]string{
-			"agent/reasoning across turns":               "reasoning is replayed once output items are",
-			"generate/reasoning with tools across turns": "reasoning is replayed once output items are",
-		},
-	})
+	}, livetest.Group{Name: "responses", Cases: responsesReplayCases(t, g)})
+}
+
+// responsesReplayCases replay items with no Genkit equivalent, which only the
+// Responses API produces, on the turn after them.
+func responsesReplayCases(t *testing.T, g *genkit.Genkit) []livetest.Case {
+	followUp := func(t *testing.T, config map[string]any, prompt, next string) {
+		t.Helper()
+		ctx := t.Context()
+		first, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithConfig(config), genkit.WithPrompt(prompt))
+		if err != nil {
+			t.Fatalf("first turn: Generate() error = %v", err)
+		}
+		carried := 0
+		for _, p := range first.Message.Content {
+			if p.IsCustom() {
+				carried++
+			}
+		}
+		if carried == 0 {
+			t.Fatalf("first turn kept no built-in tool items: %+v", first.Message.Content)
+		}
+		second, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithConfig(config),
+			genkit.WithMessages(append(first.History(), genkit.NewUserTextMessage(next))...))
+		if err != nil {
+			t.Fatalf("second turn, replaying %d carried items: Generate() error = %v", carried, err)
+		}
+		if second.Text() == "" {
+			t.Error("second turn: Text() is empty")
+		}
+	}
+	return []livetest.Case{
+		{Name: "web search replay", Run: func(t *testing.T) {
+			followUp(t, map[string]any{"tools": []any{map[string]any{"type": "web_search_preview"}}},
+				"Search the web for the latest Node.js LTS release and name it.", "When was it released?")
+		}},
+		{Name: "code interpreter replay", Run: func(t *testing.T) {
+			followUp(t, map[string]any{"tools": []any{map[string]any{"type": "code_interpreter", "container": map[string]any{"type": "auto"}}}},
+				"Use the python tool to compute 2**100 and reply with the number.", "Now divide that by 3 with the tool.")
+		}},
+		{Name: "edited history", Run: func(t *testing.T) {
+			ctx := t.Context()
+			first, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithPrompt("Reply with the word apple."))
+			if err != nil {
+				t.Fatal(err)
+			}
+			history := first.History()
+			last := history[len(history)-1]
+			for _, p := range last.Content {
+				if p.IsText() {
+					p.Text = "banana"
+				}
+			}
+			resp, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"),
+				genkit.WithMessages(append(history, genkit.NewUserTextMessage("Which fruit did you just say? One word."))...))
+			if err != nil {
+				t.Fatalf("Generate() with an edited reply error = %v", err)
+			}
+			if !strings.Contains(strings.ToLower(resp.Text()), "banana") {
+				t.Errorf("Text() = %q, want the edited reply seen", resp.Text())
+			}
+		}},
+	}
 }

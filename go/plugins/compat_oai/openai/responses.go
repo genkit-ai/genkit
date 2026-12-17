@@ -126,6 +126,12 @@ func (o *OpenAI) responsesModelOptions(id string) genkit.ModelOptions {
 	}, o.Models)
 }
 
+// ResponsesConfig is the config of a model served over the Responses API:
+// the SDK's responses.ResponseNewParams, embedded. Pass it to
+// genkit.WithConfig, or use [ResponsesModelRef], which takes the params
+// directly.
+type ResponsesConfig = compat_oai.ResponsesConfig
+
 // ResponsesModelRef names an OpenAI model served over the Responses API and
 // carries the config to generate with. The config is the OpenAI SDK's
 // Responses request params; a nil config leaves the request's config unset.
@@ -139,6 +145,12 @@ func (o *OpenAI) responsesModelOptions(id string) genkit.ModelOptions {
 // Behind a custom base URL (WithBaseURL or OPENAI_BASE_URL) the same model is
 // served over Chat Completions and takes [ModelRef]'s config instead, so a
 // Responses config fails validation there.
+//
+// Config.Tools takes built-in tools OpenAI runs, such as web search or code
+// interpreter; declare tools your app runs with genkit.WithTools().
 func ResponsesModelRef(id string, config *responses.ResponseNewParams) genkit.ModelRef {
-	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
+	if config == nil {
+		return genkit.NewModelRef(compat_oai.ActionName(provider, id), nil)
+	}
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), &compat_oai.ResponsesConfig{ResponseNewParams: *config})
 }
