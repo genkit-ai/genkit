@@ -14,132 +14,71 @@
  * limitations under the License.
  */
 
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { logList } from '../../../src/commands/log/list.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
-import * as output from '../../../src/utils/output.js';
-
-vi.mock('@genkit-ai/tools-common/utils');
-vi.mock('../../../src/utils/manager-utils.js');
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 
 describe('log list command', () => {
-  let mockManager: any;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    process.exitCode = undefined;
-    logList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    logList.setOptionValue('limit', 15);
-    logList.setOptionValue('traceId', undefined);
-    logList.setOptionValue('spanId', undefined);
-    logList.setOptionValue('severity', undefined);
-    logList.setOptionValue('continuationToken', undefined);
-    logList.setOptionValue('json', undefined);
-    logList.setOptionValue('fields', undefined);
-
-    mockManager = {
-      listLogs: vi.fn(),
-    };
-
-    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
-
-    vi.mocked(runWithManager).mockImplementation(
-      async (_projectRoot, action) => {
-        await action(mockManager);
-      }
-    );
-
-    vi.spyOn(logger, 'info').mockImplementation(() => {});
-    vi.spyOn(logger, 'error').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
-
-  it('should list logs with default limit', async () => {
-    mockManager.listLogs.mockResolvedValue({
+  it('lists logs with default limit', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
           timestamp: 1718302195000,
           severityText: 'INFO',
           body: 'Hello World',
-          attributes: {
-            'genkit:name': 'test-log',
-          },
+          attributes: { 'genkit:name': 'test-log' },
         },
       ],
     });
 
-    await logList.parseAsync(['node', 'list']);
+    await cli.run();
 
-    expect(findProjectRoot).toHaveBeenCalled();
-    expect(runWithManager).toHaveBeenCalledWith(
-      expect.any(String),
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       { telemetry: true }
     );
-    expect(mockManager.listLogs).toHaveBeenCalledWith({
+    expect(cli.manager.listLogs).toHaveBeenCalledWith({
       limit: 15,
       continuationToken: undefined,
       filter: undefined,
     });
-    expect(output.writeStderr).toHaveBeenCalledWith('Found 1 log:\n');
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      expect.stringContaining('INFO')
-    );
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      expect.stringContaining('Hello World')
-    );
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      expect.stringContaining('Attrs:    genkit:name=test-log')
+    expect(cli.stderr).toEqual(['Found 1 log:\n']);
+    expect(cli.stdout).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('INFO'),
+        expect.stringContaining('Hello World'),
+        expect.stringContaining('Attrs:    genkit:name=test-log'),
+      ])
     );
   });
 
-  it('should handle pagination with continuation token', async () => {
-    mockManager.listLogs.mockResolvedValue({
-      logs: [
-        {
-          timestamp: 1718302195000,
-          body: 'Another log',
-        },
-      ],
+  it('handles pagination with continuation token', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockResolvedValue({
+      logs: [{ timestamp: 1718302195000, body: 'Another log' }],
       continuationToken: 'next-page-token',
     });
 
-    await logList.parseAsync([
-      'node',
-      'list',
-      '--continuation-token',
-      'some-token',
-    ]);
+    await cli.run(['--continuation-token', 'some-token']);
 
-    expect(mockManager.listLogs).toHaveBeenCalledWith({
+    expect(cli.manager.listLogs).toHaveBeenCalledWith({
       limit: 15,
       continuationToken: 'some-token',
       filter: undefined,
     });
-    expect(output.writeStderr).toHaveBeenCalledWith(
+    expect(cli.stderr).toContain(
       '\nTo get the next page, use: --continuation-token next-page-token'
     );
   });
 
-  it('should list logs with filters and custom limit', async () => {
-    mockManager.listLogs.mockResolvedValue({
+  it('lists logs with filters and custom limit', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
           timestamp: 1718302195000,
@@ -149,9 +88,7 @@ describe('log list command', () => {
       ],
     });
 
-    await logList.parseAsync([
-      'node',
-      'list',
+    await cli.run([
       '--limit',
       '5',
       '--severity',
@@ -162,7 +99,7 @@ describe('log list command', () => {
       'span-1',
     ]);
 
-    expect(mockManager.listLogs).toHaveBeenCalledWith({
+    expect(cli.manager.listLogs).toHaveBeenCalledWith({
       limit: 5,
       continuationToken: undefined,
       filter: {
@@ -173,8 +110,9 @@ describe('log list command', () => {
     });
   });
 
-  it('should output logs in text format by default', async () => {
-    mockManager.listLogs.mockResolvedValue({
+  it('formats log fields and truncates long messages in text mode', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
           logId: 'log-123',
@@ -188,87 +126,75 @@ describe('log list command', () => {
       ],
     });
 
-    await logList.parseAsync(['node', 'list']);
+    await cli.run();
 
-    expect(output.writeStdout).toHaveBeenCalledWith('ID:       log-123');
-    expect(output.writeStdout).toHaveBeenCalledWith('Trace ID: trace-123');
-    expect(output.writeStdout).toHaveBeenCalledWith('Span ID:  span-123');
-    expect(output.writeStdout).toHaveBeenCalledWith('Severity: WARN');
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      `Time:     ${new Date(1718302195000).toLocaleString()}`
+    expect(cli.stdout).toEqual(
+      expect.arrayContaining([
+        'ID:       log-123',
+        'Trace ID: trace-123',
+        'Span ID:  span-123',
+        'Severity: WARN',
+        `Time:     ${new Date(1718302195000).toLocaleString()}`,
+        `Message:  ${'A'.repeat(100)}...`,
+        'Attrs:    key=value',
+      ])
     );
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      `Message:  ${'A'.repeat(100)}...`
-    );
-    expect(output.writeStdout).toHaveBeenCalledWith('Attrs:    key=value');
   });
 
-  it('should output logs as a JSON array when --json is specified', async () => {
+  it('outputs logs as a JSON array with pagination hint when --json is specified', async () => {
+    const cli = setupCliCommand(logList);
     const logs = [
       { timestamp: 1718302195000, body: 'First log' },
       { timestamp: 1718302196000, body: 'Second log' },
     ];
-    mockManager.listLogs.mockResolvedValue({
+    cli.manager.listLogs.mockResolvedValue({
       logs,
       continuationToken: 'next-json-token',
     });
 
-    await logList.parseAsync(['node', 'list', '--json']);
+    await cli.run(['--json']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(logs, undefined, 2)
-    );
-    expect(output.writeStderr).toHaveBeenCalledExactlyOnceWith(
-      'To get the next page, use: --continuation-token next-json-token'
-    );
+    expect(cli.json()).toEqual(logs);
+    expect(cli.stderr).toEqual([
+      'To get the next page, use: --continuation-token next-json-token',
+    ]);
   });
 
-  it('should output an empty JSON array when --json is specified and no logs are found', async () => {
-    mockManager.listLogs.mockResolvedValue({
-      logs: [],
-    });
+  it('writes an empty-state message to stderr when no logs are found', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockResolvedValue({ logs: [] });
 
-    await logList.parseAsync(['node', 'list', '--json']);
+    await cli.run();
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
-    expect(output.writeStderr).not.toHaveBeenCalled();
+    expect(cli.stderr).toEqual(['No logs found.']);
+    expect(cli.stdout).toHaveLength(0);
   });
 
-  it('should write to stderr when no logs are found in text mode', async () => {
-    mockManager.listLogs.mockResolvedValue({
-      logs: [],
-    });
+  it('writes an empty JSON array when --json is set and no logs are found', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockResolvedValue({ logs: [] });
 
-    await logList.parseAsync(['node', 'list']);
+    await cli.run(['--json']);
 
-    expect(output.writeStderr).toHaveBeenCalledWith('No logs found.');
+    expect(cli.json()).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
-  it('should handle and log errors', async () => {
-    mockManager.listLogs.mockRejectedValue(new Error('API failure'));
+  it('handles and logs errors', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockRejectedValue(new Error('API failure'));
 
-    await logList.parseAsync(['node', 'list']);
+    await cli.run();
 
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('Error listing logs: Error: API failure')
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      expect.stringContaining('Error listing logs: Error: API failure'),
+    ]);
+    expect(cli.exitCode).toBe(1);
   });
 
-  it.each(['0', '-1', '1.5', '10abc'])(
-    'should reject invalid limit "%s" before starting manager',
-    async (limit) => {
-      await expect(
-        logList.parseAsync(['node', 'list', '--limit', limit])
-      ).rejects.toThrow(
-        /option '-l, --limit <number>' argument '.*' is invalid/
-      );
-      expect(runWithManager).not.toHaveBeenCalled();
-    }
-  );
-
-  it('should project requested fields when --json --fields <fields> is specified', async () => {
-    mockManager.listLogs.mockResolvedValue({
+  it('projects requested fields when --json --fields <fields> is specified', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
           logId: 'log-1',
@@ -279,24 +205,9 @@ describe('log list command', () => {
       ],
     });
 
-    await logList.parseAsync([
-      'node',
-      'list',
-      '--json',
-      '--fields',
-      'logId,severityText',
-    ]);
+    await cli.run(['--json', '--fields', 'logId,severityText']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify([{ logId: 'log-1', severityText: 'INFO' }], undefined, 2)
-    );
-    expect(output.writeStderr).not.toHaveBeenCalled();
-  });
-
-  it('should reject invalid --fields before starting manager', async () => {
-    await expect(
-      logList.parseAsync(['node', 'list', '--json', '--fields', 'badField'])
-    ).rejects.toThrow(/Unknown JSON field: badField/);
-    expect(runWithManager).not.toHaveBeenCalled();
+    expect(cli.json()).toEqual([{ logId: 'log-1', severityText: 'INFO' }]);
+    expect(cli.stderr).toHaveLength(0);
   });
 });

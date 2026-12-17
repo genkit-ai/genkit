@@ -17,23 +17,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsView } from '../../../src/commands/docs/view.js';
 import * as docsUtils from '../../../src/utils/docs.js';
-import * as outputUtils from '../../../src/utils/output.js';
+import { setupCliCommand } from '../../fixtures/cli-command.js';
 import { SAMPLE_DOCS } from '../../fixtures/docs.js';
 
 describe('docs view command', () => {
-  let stdoutLines: string[];
-  let stderrLines: string[];
-
   beforeEach(() => {
-    stdoutLines = [];
-    stderrLines = [];
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
-    vi.spyOn(outputUtils, 'writeStdout').mockImplementation((text = '') => {
-      stdoutLines.push(text);
-    });
-    vi.spyOn(outputUtils, 'writeStderr').mockImplementation((text = '') => {
-      stderrLines.push(text);
-    });
   });
 
   afterEach(() => {
@@ -41,11 +30,11 @@ describe('docs view command', () => {
   });
 
   it('writes document title and body to stdout and nothing to stderr', async () => {
-    await docsView.parseAsync(['node', 'view', 'python/flows.md']);
+    const cli = setupCliCommand(docsView);
+    await cli.run(['python/flows.md']);
 
-    const output = stdoutLines.join('\n');
-    expect(output).toContain(SAMPLE_DOCS['python/flows.md'].title);
-    expect(output).toContain(SAMPLE_DOCS['python/flows.md'].text);
-    expect(stderrLines).toEqual([]);
+    expect(cli.stdoutText).toContain(SAMPLE_DOCS['python/flows.md'].title);
+    expect(cli.stdoutText).toContain(SAMPLE_DOCS['python/flows.md'].text);
+    expect(cli.stderr).toHaveLength(0);
   });
 });

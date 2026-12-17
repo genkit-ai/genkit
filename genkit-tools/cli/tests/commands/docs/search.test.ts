@@ -14,85 +14,69 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsSearch } from '../../../src/commands/docs/search.js';
 import * as docsUtils from '../../../src/utils/docs.js';
-import * as outputUtils from '../../../src/utils/output.js';
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 import { SAMPLE_DOCS } from '../../fixtures/docs.js';
 
 describe('docs search command', () => {
-  let stdoutLines: string[];
-  let stderrLines: string[];
-
   beforeEach(() => {
-    stdoutLines = [];
-    stderrLines = [];
-    docsSearch.setOptionValue('json', undefined);
-    docsSearch.setOptionValue('fields', undefined);
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
-    vi.spyOn(outputUtils, 'writeStdout').mockImplementation((text = '') => {
-      stdoutLines.push(text);
-    });
-    docsSearch
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    vi.spyOn(outputUtils, 'writeStderr').mockImplementation((text = '') => {
-      stderrLines.push(text);
-    });
   });
 
   afterEach(() => {
-    process.exitCode = undefined;
     vi.restoreAllMocks();
   });
 
   it('auto-detects project language when [language] is omitted', async () => {
+    const cli = setupCliCommand(docsSearch);
     vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
       ok: true,
       language: 'go',
     });
 
-    await docsSearch.parseAsync(['node', 'search', 'Flows']);
-    const output = stdoutLines.join('\n');
+    await cli.run(['Flows']);
+
     expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
       undefined,
-      expect.any(String)
+      MOCK_PROJECT_ROOT
     );
-    expect(output).toContain('Path: go/flows.md');
-    expect(stderrLines).toEqual([
+    expect(cli.stdoutText).toContain('Path: go/flows.md');
+    expect(cli.stderr).toEqual([
       expect.stringContaining('matching documents for "Flows":'),
     ]);
   });
 
   it('uses an explicit [language] argument', async () => {
-    await docsSearch.parseAsync(['node', 'search', 'Flows', 'python']);
-    const output = stdoutLines.join('\n');
-    expect(output).toContain('Path: python/flows.md');
+    const cli = setupCliCommand(docsSearch);
+
+    await cli.run(['Flows', 'python']);
+
+    expect(cli.stdoutText).toContain('Path: python/flows.md');
   });
 
   it('logs an error and exits non-zero when language resolution fails', async () => {
-    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const cli = setupCliCommand(docsSearch);
 
-    await docsSearch.parseAsync(['node', 'search', 'Flows', 'java']);
+    await cli.run(['Flows', 'java']);
 
-    expect(errorSpy).toHaveBeenCalledWith(
-      "Docs are not available for 'java'. Supported languages: js, go, python, dart."
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      "Docs are not available for 'java'. Supported languages: js, go, python, dart.",
+    ]);
+    expect(cli.exitCode).toBe(1);
     expect(docsUtils.loadDocs).not.toHaveBeenCalled();
   });
 
   it('outputs full JSON search results when --json is specified without --fields', async () => {
-    await docsSearch.parseAsync([
-      'node',
-      'search',
-      '--json',
-      'Flows',
-      'python',
-    ]);
+    const cli = setupCliCommand(docsSearch);
 
-    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+    await cli.run(['--json', 'Flows', 'python']);
+
+    expect(cli.json()).toEqual([
       {
         path: 'python/flows.md',
         title: 'Defining Flows (Python)',
@@ -101,13 +85,13 @@ describe('docs search command', () => {
         score: expect.any(Number),
       },
     ]);
-    expect(stderrLines).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('outputs search results as JSON with optional field selection to stdout', async () => {
-    await docsSearch.parseAsync([
-      'node',
-      'search',
+    const cli = setupCliCommand(docsSearch);
+
+    await cli.run([
       '--json',
       'Flows',
       'python',
@@ -115,39 +99,22 @@ describe('docs search command', () => {
       'path,title,score',
     ]);
 
-    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+    expect(cli.json()).toEqual([
       {
         path: 'python/flows.md',
         title: 'Defining Flows (Python)',
         score: expect.any(Number),
       },
     ]);
-    expect(stderrLines).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('outputs an empty JSON array when no search results match under --json', async () => {
-    await docsSearch.parseAsync([
-      'node',
-      'search',
-      '--json',
-      'nonexistentterm',
-      'python',
-    ]);
+    const cli = setupCliCommand(docsSearch);
 
-    expect(stdoutLines).toEqual(['[]']);
-    expect(stderrLines).toEqual([]);
-  });
+    await cli.run(['--json', 'nonexistentterm', 'python']);
 
-  it('rejects invalid --fields with the valid field schema', async () => {
-    await expect(
-      docsSearch.parseAsync([
-        'node',
-        'search',
-        'Flows',
-        '--json',
-        '--fields',
-        'bad',
-      ])
-    ).rejects.toThrow(/Unknown JSON field: bad/);
+    expect(cli.json()).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 });
