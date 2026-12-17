@@ -172,12 +172,13 @@ function truncateInline(value: string, maxLen = MAX_PREVIEW_LENGTH): string {
     : singleLine;
 }
 
-function formatPartPreview(part: Part): string {
+function formatPartPreview(part: Part): string | undefined {
   if (part.text !== undefined) {
     return truncateInline(part.text);
   }
   if (part.reasoning !== undefined) {
-    return `[Reasoning] ${truncateInline(part.reasoning)}`;
+    const preview = truncateInline(part.reasoning);
+    return preview ? `[Reasoning] ${preview}` : undefined;
   }
   if (part.media) {
     const label = part.media.contentType || 'media';
@@ -203,10 +204,15 @@ function formatActionLine(action: TrajectoryAction): string {
         ? truncateInline(action.output)
         : truncateInline(JSON.stringify(action.output));
     suffixParts.push(`=> ${outStr}`);
-  } else if (action.content?.length) {
-    suffixParts.push(`=> ${action.content.map(formatPartPreview).join(' ')}`);
-  } else if (action.status !== 'success') {
-    suffixParts.push(`[${action.status}]`);
+  } else {
+    const previews = (action.content ?? [])
+      .map(formatPartPreview)
+      .filter((preview): preview is string => preview !== undefined);
+    if (previews.length > 0) {
+      suffixParts.push(`=> ${previews.join(' ')}`);
+    } else if (action.status !== 'success') {
+      suffixParts.push(`[${action.status}]`);
+    }
   }
   if (action.subtrajectoryId) {
     suffixParts.push(`[subagent: ${action.subtrajectoryId}]`);
@@ -227,7 +233,10 @@ function formatStepLines(step: TrajectoryStep): string[] {
   const lines = [`  ${step.stepNumber}. [${step.source}]${meta}`];
 
   for (const part of step.content) {
-    lines.push(`    ${formatPartPreview(part)}`);
+    const preview = formatPartPreview(part);
+    if (preview !== undefined) {
+      lines.push(`    ${preview}`);
+    }
   }
   for (const action of step.actions) {
     lines.push(formatActionLine(action));
