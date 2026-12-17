@@ -86,6 +86,99 @@ describe('downloadAndExtractUiAssets', () => {
     expect(fs.readFileSync(indexPath, 'utf8')).toBe('<h1>Existing</h1>');
   });
 
+  it('skips downloading and re-extracting when marker and expectedPath exist', async () => {
+    const expectedPath = path.join(extractPath, 'ui/browser/index.html');
+    mockedAxios.mockResolvedValue({
+      data: createZipBuffer({ 'ui/browser/index.html': '<h1>Dev UI</h1>' }),
+    });
+
+    await downloadAndExtractUiAssets({
+      fileUrl,
+      extractPath,
+      zipFileName,
+      expectedPath,
+    });
+    mockedAxios.mockClear();
+    fs.writeFileSync(expectedPath, '<h1>Existing</h1>');
+
+    await downloadAndExtractUiAssets({
+      fileUrl,
+      extractPath,
+      zipFileName,
+      expectedPath,
+    });
+
+    expect(mockedAxios).not.toHaveBeenCalled();
+    expect(fs.readFileSync(expectedPath, 'utf8')).toBe('<h1>Existing</h1>');
+  });
+
+  it('re-extracts when a marker exists without extracted content', async () => {
+    fs.writeFileSync(path.join(extractPath, '.extracted'), zipFileName);
+    fs.writeFileSync(
+      path.join(extractPath, zipFileName),
+      createZipBuffer({ 'ui/browser/index.html': '<h1>Restored</h1>' })
+    );
+
+    await downloadAndExtractUiAssets({ fileUrl, extractPath, zipFileName });
+
+    expect(mockedAxios).not.toHaveBeenCalled();
+    expect(
+      fs.readFileSync(path.join(extractPath, 'ui/browser/index.html'), 'utf8')
+    ).toBe('<h1>Restored</h1>');
+  });
+
+  it('re-downloads and extracts when expectedPath is missing despite a marker', async () => {
+    fs.writeFileSync(path.join(extractPath, '.extracted'), zipFileName);
+    fs.writeFileSync(path.join(extractPath, '.DS_Store'), '');
+    mockedAxios.mockResolvedValue({
+      data: createZipBuffer({ 'ui/browser/index.html': '<h1>Restored</h1>' }),
+    });
+
+    await downloadAndExtractUiAssets({
+      fileUrl,
+      extractPath,
+      zipFileName,
+      expectedPath: 'ui/browser/index.html',
+    });
+
+    expect(mockedAxios).toHaveBeenCalledTimes(1);
+    expect(
+      fs.readFileSync(path.join(extractPath, 'ui/browser/index.html'), 'utf8')
+    ).toBe('<h1>Restored</h1>');
+  });
+
+  it('re-downloads and extracts when extractPath is reused with a different zipFileName', async () => {
+    mockedAxios.mockResolvedValueOnce({
+      data: createZipBuffer({ 'ui/browser/index.html': '<h1>v1</h1>' }),
+    });
+    await downloadAndExtractUiAssets({ fileUrl, extractPath, zipFileName });
+    mockedAxios.mockClear();
+
+    const nextFileUrl = 'https://example.invalid/2.0.0.zip';
+    const nextZipFileName = '2.0.0.zip';
+    mockedAxios.mockResolvedValueOnce({
+      data: createZipBuffer({ 'ui/browser/index.html': '<h1>v2</h1>' }),
+    });
+
+    await downloadAndExtractUiAssets({
+      fileUrl: nextFileUrl,
+      extractPath,
+      zipFileName: nextZipFileName,
+    });
+
+    expect(mockedAxios).toHaveBeenCalledWith({
+      url: nextFileUrl,
+      method: 'GET',
+      responseType: 'arraybuffer',
+    });
+    expect(
+      fs.readFileSync(path.join(extractPath, 'ui/browser/index.html'), 'utf8')
+    ).toBe('<h1>v2</h1>');
+    expect(fs.readFileSync(path.join(extractPath, '.extracted'), 'utf8')).toBe(
+      nextZipFileName
+    );
+  });
+
   it('extracts a pre-existing zip without re-downloading when no marker exists', async () => {
     fs.writeFileSync(
       path.join(extractPath, zipFileName),

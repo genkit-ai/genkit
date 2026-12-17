@@ -16,7 +16,14 @@
 
 import AdmZip from 'adm-zip';
 import axios from 'axios';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
 import path from 'path';
 import { logger } from './logger.js';
 
@@ -26,6 +33,34 @@ interface DownloadAndExtractOptions {
   fileUrl: string;
   extractPath: string;
   zipFileName: string;
+  expectedPath?: string;
+}
+
+function isAlreadyExtracted(
+  extractPath: string,
+  zipFileName: string,
+  expectedPath?: string
+): boolean {
+  const markerPath = path.join(extractPath, EXTRACTION_MARKER);
+  try {
+    if (readFileSync(markerPath, 'utf8').trim() !== zipFileName) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
+  if (expectedPath) {
+    return existsSync(path.resolve(extractPath, expectedPath));
+  }
+
+  try {
+    return readdirSync(extractPath).some(
+      (entry) => entry !== EXTRACTION_MARKER && entry !== zipFileName
+    );
+  } catch {
+    return false;
+  }
 }
 
 // Helper function for downloading UI zip file and extracting it to local fs.
@@ -33,12 +68,14 @@ export async function downloadAndExtractUiAssets({
   fileUrl,
   extractPath,
   zipFileName,
+  expectedPath,
 }: DownloadAndExtractOptions) {
   try {
-    const markerPath = path.join(extractPath, EXTRACTION_MARKER);
-    if (existsSync(markerPath)) {
+    if (isAlreadyExtracted(extractPath, zipFileName, expectedPath)) {
       return;
     }
+
+    const markerPath = path.join(extractPath, EXTRACTION_MARKER);
 
     const downloadedFilePath = path.join(extractPath, zipFileName);
     if (!existsSync(downloadedFilePath)) {
@@ -67,7 +104,7 @@ export async function downloadAndExtractUiAssets({
       throw extractError;
     }
 
-    writeFileSync(markerPath, '');
+    writeFileSync(markerPath, zipFileName);
   } catch (error) {
     logger.error('Error downloading or extracting UI assets zip: ', error);
   }
