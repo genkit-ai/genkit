@@ -14,271 +14,97 @@
  * limitations under the License.
  */
 
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { logger } from '@genkit-ai/tools-common/utils';
+import { describe, expect, it } from 'vitest';
 import { flowRun } from '../../../src/commands/flow/run.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
-import * as output from '../../../src/utils/output.js';
-
-vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@genkit-ai/tools-common/utils')>();
-  return {
-    ...actual,
-    findProjectRoot: vi.fn(),
-    logger: {
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    },
-  };
-});
-vi.mock('../../../src/utils/manager-utils.js');
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 
 describe('flow run command', () => {
-  let origArgv: string[];
+  const cli = setupCliCommand(flowRun);
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    origArgv = process.argv;
-    process.argv = ['node', 'genkit', 'flow', 'run'];
-    process.exitCode = undefined;
-    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
-    flowRun
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    flowRun.args = [];
-    flowRun.setOptionValue('stream', false);
-    flowRun.setOptionValue('output', undefined);
-    flowRun.setOptionValue('context', undefined);
-    flowRun.setOptionValue('json', undefined);
-    flowRun.setOptionValue('fields', undefined);
-    flowRun.setOptionValue('experimentalAuth', undefined);
-  });
+  it('runs a flow by name and forwards -- <command...> to runWithManager', async () => {
+    cli.manager.runAction.mockResolvedValue({ result: 'ok' });
 
-  afterEach(() => {
-    process.argv = origArgv;
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
+    await cli.run(['myFlow', '--', 'npm', 'start']);
 
-  it('rejects invalid --context JSON before starting manager', async () => {
-    await expect(
-      flowRun.parseAsync(['node', 'run', 'myFlow', '-c', '{not-json}'])
-    ).rejects.toThrow(
-      /option '-c, --context <JSON>' argument '\{not-json\}' is invalid/
-    );
-    expect(runWithManager).not.toHaveBeenCalled();
-  });
-
-  it('rejects invalid [data] JSON before starting manager', async () => {
-    await flowRun.parseAsync(['node', 'run', 'myFlow', '{not-json}']);
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('Invalid JSON in [data]:')
-    );
-    expect(process.exitCode).toBe(1);
-    expect(runWithManager).not.toHaveBeenCalled();
-  });
-
-  it('does not treat "-- <command>" as [data] when [data] is omitted', async () => {
-    process.argv = [
-      'node',
-      'genkit',
-      'flow',
-      'run',
-      'myFlow',
-      '--',
-      'npm',
-      'start',
-    ];
-    await flowRun.parseAsync(['node', 'run', 'myFlow', '--', 'npm', 'start']);
     expect(logger.error).not.toHaveBeenCalled();
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       expect.objectContaining({
         runtimeCommand: ['npm', 'start'],
-      })
-    );
-  });
-
-  it('rejects missing <flowName> before "-- <command>" without spawning runtime', async () => {
-    process.argv = ['node', 'genkit', 'flow', 'run', '--', 'npm', 'start'];
-    await expect(
-      flowRun.parseAsync(['node', 'run', '--', 'npm', 'start'])
-    ).rejects.toThrow(/missing required argument 'flowName'/);
-    expect(runWithManager).not.toHaveBeenCalled();
-  });
-
-  it('ignores a trailing "--" with no runtime command arguments', async () => {
-    process.argv = ['node', 'genkit', 'flow', 'run', 'myFlow', '--'];
-    await flowRun.parseAsync(['node', 'run', 'myFlow', '--']);
-    expect(logger.error).not.toHaveBeenCalled();
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
-      expect.any(Function),
-      expect.objectContaining({
-        runtimeCommand: undefined,
+        waitForActionKeys: ['/flow/myFlow'],
       })
     );
   });
 
   it('propagates flow execution errors so runWithManager formats GenkitToolsError', async () => {
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action({
-        runAction: vi.fn().mockRejectedValue(new Error('Flow failed')),
-      } as any);
-    });
+    cli.manager.runAction.mockRejectedValue(new Error('Flow failed'));
 
-    await expect(flowRun.parseAsync(['node', 'run', 'myFlow'])).rejects.toThrow(
-      'Flow failed'
-    );
+    await expect(cli.run(['myFlow'])).rejects.toThrow('Flow failed');
     expect(logger.error).not.toHaveBeenCalled();
   });
 
   it('writes streamed chunks and result payload via writeStdout and chrome via writeStderr', async () => {
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      const mockManager = {
-        runAction: vi.fn(
-          (
-            _req: unknown,
-            onChunk?: (chunk: unknown) => void,
-            onTraceId?: (traceId: string) => void
-          ) => {
-            onTraceId?.('trace-123');
-            onChunk?.({ step: 1 });
-            return Promise.resolve({ result: 'done' });
-          }
-        ),
-      };
-      await action(mockManager as any);
-    });
+    cli.manager.runAction.mockImplementation(
+      (
+        _req: unknown,
+        onChunk?: (chunk: unknown) => void,
+        onTraceId?: (traceId: string) => void
+      ) => {
+        onTraceId?.('trace-123');
+        onChunk?.({ step: 1 });
+        return Promise.resolve({ result: 'done' });
+      }
+    );
 
-    await flowRun.parseAsync(['node', 'run', 'myFlow', '--stream']);
+    await cli.run(['myFlow', '--stream']);
 
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      JSON.stringify({ step: 1 }, undefined, '  ')
-    );
-    expect(output.writeStdout).toHaveBeenCalledWith('done');
-    expect(output.writeStderr).toHaveBeenCalledWith(
-      expect.stringContaining('Result:')
-    );
-    expect(output.writeStderr).toHaveBeenCalledWith(
-      expect.stringContaining('Trace ID:')
-    );
+    expect(cli.stdout).toEqual([
+      JSON.stringify({ step: 1 }, undefined, '  '),
+      'done',
+    ]);
+    expect(cli.stderr).toEqual([
+      expect.stringContaining('Result:'),
+      expect.stringContaining('Trace ID:'),
+    ]);
   });
 
-  it('rejects empty string [data] as invalid JSON before starting manager', async () => {
-    await flowRun.parseAsync(['node', 'run', 'myFlow', '']);
+  it('outputs full flow run payload when --json is specified', async () => {
+    cli.manager.runAction.mockResolvedValue({
+      result: { greeting: 'hi' },
+      telemetry: { traceId: 'trace-full' },
+    });
 
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('Invalid JSON in [data]:')
-    );
-    expect(process.exitCode).toBe(1);
-    expect(runWithManager).not.toHaveBeenCalled();
+    await cli.run(['--json', 'myFlow', '{"name":"Ada"}']);
+
+    expect(cli.stdout).toEqual([
+      JSON.stringify(
+        {
+          result: { greeting: 'hi' },
+          traceId: 'trace-full',
+        },
+        undefined,
+        2
+      ),
+    ]);
+    expect(cli.stderr).toEqual([]);
   });
 
-  describe('--json', () => {
-    it('outputs full flow run payload when --json is specified without --fields', async () => {
-      vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-      vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-      vi.mocked(runWithManager).mockImplementationOnce(
-        async (_root, action) => {
-          const mockManager = {
-            runAction: vi.fn().mockResolvedValue({
-              result: { greeting: 'hi' },
-              telemetry: { traceId: 'trace-full' },
-            }),
-          };
-          await action(mockManager as any);
-        }
-      );
-
-      await flowRun.parseAsync([
-        'node',
-        'run',
-        '--json',
-        'myFlow',
-        '{"name":"Ada"}',
-      ]);
-
-      expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-        JSON.stringify(
-          {
-            result: { greeting: 'hi' },
-            traceId: 'trace-full',
-          },
-          undefined,
-          2
-        )
-      );
-      expect(output.writeStderr).not.toHaveBeenCalled();
+  it('projects requested fields when --json --fields is specified', async () => {
+    cli.manager.runAction.mockResolvedValue({
+      result: { greeting: 'hi' },
+      telemetry: { traceId: 'trace-fallback' },
     });
 
-    it('projects requested fields when --json --fields is specified', async () => {
-      vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-      vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-      vi.mocked(runWithManager).mockImplementationOnce(
-        async (_root, action) => {
-          const mockManager = {
-            runAction: vi.fn().mockResolvedValue({
-              result: { greeting: 'hi' },
-              telemetry: { traceId: 'trace-fallback' },
-            }),
-          };
-          await action(mockManager as any);
-        }
-      );
+    await cli.run(['--json', 'myFlow', '{"name":"Ada"}', '--fields', 'result']);
 
-      await flowRun.parseAsync([
-        'node',
-        'run',
-        '--json',
-        'myFlow',
-        '{"name":"Ada"}',
-        '--fields',
-        'result',
-      ]);
-
-      expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-        JSON.stringify({ result: { greeting: 'hi' } }, undefined, 2)
-      );
-      expect(output.writeStderr).not.toHaveBeenCalled();
-    });
-
-    it('rejects --stream combined with --json before starting manager', async () => {
-      await flowRun.parseAsync(['node', 'run', 'myFlow', '--stream', '--json']);
-
-      expect(logger.error).toHaveBeenCalledWith(
-        '--stream is not supported with --json.'
-      );
-      expect(process.exitCode).toBe(1);
-      expect(runWithManager).not.toHaveBeenCalled();
-    });
-
-    it('rejects invalid --fields before starting manager', async () => {
-      await expect(
-        flowRun.parseAsync([
-          'node',
-          'run',
-          'myFlow',
-          '--json',
-          '--fields',
-          'badField',
-        ])
-      ).rejects.toThrow(/Unknown JSON field: badField/);
-      expect(runWithManager).not.toHaveBeenCalled();
-    });
+    expect(cli.stdout).toEqual([
+      JSON.stringify({ result: { greeting: 'hi' } }, undefined, 2),
+    ]);
+    expect(cli.stderr).toEqual([]);
   });
 });

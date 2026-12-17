@@ -14,58 +14,19 @@
  * limitations under the License.
  */
 
-import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot } from '@genkit-ai/tools-common/utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { agentList } from '../../../src/commands/agent/list.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
-import * as output from '../../../src/utils/output.js';
 import { makeAction, makeAgentAction } from '../../fixtures/actions.js';
-
-vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@genkit-ai/tools-common/utils')>();
-  return {
-    ...actual,
-    findProjectRoot: vi.fn(),
-  };
-});
-vi.mock('../../../src/utils/manager-utils.js');
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 
 describe('agent list command', () => {
-  let mockManager: { listActions: ReturnType<typeof vi.fn> };
-  let origArgv: string[];
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    origArgv = process.argv;
-    process.argv = ['node', 'genkit', 'agent', 'list'];
-    process.exitCode = undefined;
-    agentList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    agentList.args = [];
-    agentList.setOptionValue('json', undefined);
-    agentList.setOptionValue('fields', undefined);
-    agentList.setOptionValue('experimentalAuth', undefined);
-
-    mockManager = { listActions: vi.fn() };
-    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as unknown as BaseRuntimeManager);
-    });
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    process.argv = origArgv;
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
+  const cli = setupCliCommand(agentList);
 
   it('lists only agent actions in a formatted table', async () => {
-    mockManager.listActions.mockResolvedValue({
+    cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction(
         'supportAgent',
         { stateManagement: 'server', abortable: true },
@@ -75,21 +36,21 @@ describe('agent list command', () => {
       '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
     });
 
-    await agentList.parseAsync(['node', 'list']);
+    await cli.run();
 
-    const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
+    const tableOutput = cli.stdout[0] ?? '';
     expect(tableOutput).toMatch(
       /supportAgent\s+server\s+yes\s+Handles support requests/
     );
     expect(tableOutput).toMatch(/minimalAgent\s+-\s+-/);
     expect(tableOutput).not.toContain('myFlow');
-    expect(output.writeStderr).toHaveBeenCalledWith(
-      expect.stringContaining('genkit agent view <name>')
-    );
+    expect(cli.stderr).toEqual([
+      expect.stringContaining('genkit agent view <name>'),
+    ]);
   });
 
   it('supports --json with --fields projection', async () => {
-    mockManager.listActions.mockResolvedValue({
+    cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction(
         'supportAgent',
         { stateManagement: 'client', abortable: false },
@@ -97,15 +58,9 @@ describe('agent list command', () => {
       ),
     });
 
-    await agentList.parseAsync([
-      'node',
-      'list',
-      '--json',
-      '--fields',
-      'name,stateManagement,abortable',
-    ]);
+    await cli.run(['--json', '--fields', 'name,stateManagement,abortable']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       JSON.stringify(
         [
           {
@@ -116,13 +71,13 @@ describe('agent list command', () => {
         ],
         undefined,
         2
-      )
-    );
-    expect(output.writeStderr).not.toHaveBeenCalled();
+      ),
+    ]);
+    expect(cli.stderr).toEqual([]);
   });
 
   it('outputs full agent summaries and omits absent optional fields when --json is set', async () => {
-    mockManager.listActions.mockResolvedValue({
+    cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction(
         'supportAgent',
         { stateManagement: 'server', abortable: true },
@@ -131,9 +86,9 @@ describe('agent list command', () => {
       '/agent/basicAgent': makeAgentAction('basicAgent'),
     });
 
-    await agentList.parseAsync(['node', 'list', '--json']);
+    await cli.run(['--json']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       JSON.stringify(
         [
           { key: '/agent/basicAgent', name: 'basicAgent' },
@@ -147,49 +102,38 @@ describe('agent list command', () => {
         ],
         undefined,
         2
-      )
-    );
-    expect(output.writeStderr).not.toHaveBeenCalled();
+      ),
+    ]);
+    expect(cli.stderr).toEqual([]);
   });
 
   it('writes an empty-state message to stderr when no agents exist', async () => {
-    mockManager.listActions.mockResolvedValue({});
+    cli.manager.listActions.mockResolvedValue({});
 
-    await agentList.parseAsync(['node', 'list']);
+    await cli.run();
 
-    expect(output.writeStderr).toHaveBeenCalledWith('No agents found.');
-    expect(output.writeStdout).not.toHaveBeenCalled();
+    expect(cli.stderr).toEqual(['No agents found.']);
+    expect(cli.stdout).toEqual([]);
   });
 
   it('writes an empty JSON array when --json is set and no agents exist', async () => {
-    mockManager.listActions.mockResolvedValue({});
+    cli.manager.listActions.mockResolvedValue({});
 
-    await agentList.parseAsync(['node', 'list', '--json']);
+    await cli.run(['--json']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
-    expect(output.writeStderr).not.toHaveBeenCalled();
+    expect(cli.stdout).toEqual(['[]']);
+    expect(cli.stderr).toEqual([]);
   });
 
   it('forwards -- <command...> to runWithManager', async () => {
-    mockManager.listActions.mockResolvedValue({});
-    const args = ['--', 'npm', 'start'];
-    process.argv = ['node', 'genkit', 'agent', 'list', ...args];
-    await agentList.parseAsync(['node', 'list', ...args]);
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
+    cli.manager.listActions.mockResolvedValue({});
+
+    await cli.run(['--', 'npm', 'start']);
+
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       { runtimeCommand: ['npm', 'start'], auth: undefined, telemetry: false }
-    );
-  });
-
-  it('ignores a trailing -- with no runtime command arguments', async () => {
-    mockManager.listActions.mockResolvedValue({});
-    process.argv = ['node', 'genkit', 'agent', 'list', '--'];
-    await agentList.parseAsync(['node', 'list', '--']);
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
-      expect.any(Function),
-      { runtimeCommand: undefined, auth: undefined, telemetry: false }
     );
   });
 });

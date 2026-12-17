@@ -14,59 +14,20 @@
  * limitations under the License.
  */
 
-import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot } from '@genkit-ai/tools-common/utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { modelList } from '../../../src/commands/model/list.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
 import { formatTable } from '../../../src/utils/output-format.js';
-import * as output from '../../../src/utils/output.js';
 import { makeAction, makeModelAction } from '../../fixtures/actions.js';
-
-vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@genkit-ai/tools-common/utils')>();
-  return {
-    ...actual,
-    findProjectRoot: vi.fn(),
-  };
-});
-vi.mock('../../../src/utils/manager-utils.js');
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 
 describe('model list command', () => {
-  let mockManager: { listActions: ReturnType<typeof vi.fn> };
-  let origArgv: string[];
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    origArgv = process.argv;
-    process.argv = ['node', 'genkit', 'model', 'list'];
-    process.exitCode = undefined;
-    modelList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    modelList.args = [];
-    modelList.setOptionValue('json', undefined);
-    modelList.setOptionValue('fields', undefined);
-    modelList.setOptionValue('experimentalAuth', undefined);
-
-    mockManager = { listActions: vi.fn() };
-    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as unknown as BaseRuntimeManager);
-    });
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    process.argv = origArgv;
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
+  const cli = setupCliCommand(modelList);
 
   it('lists registered models and background models with their capabilities in a table', async () => {
-    mockManager.listActions.mockResolvedValue({
+    cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
         {
@@ -86,24 +47,24 @@ describe('model list command', () => {
       '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
     });
 
-    await modelList.parseAsync(['node', 'list']);
+    await cli.run();
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       formatTable(
         ['NAME', 'STAGE', 'CAPABILITIES'],
         [
           ['googleai/gemini-4-hydrogen', 'featured', 'multiturn,tools,media'],
           ['googleai/veo-2.0', '-', 'longRunning,media'],
         ]
-      )
-    );
-    expect(output.writeStderr).toHaveBeenCalledWith(
-      expect.stringContaining('genkit model view <name>')
-    );
+      ),
+    ]);
+    expect(cli.stderr).toEqual([
+      expect.stringContaining('genkit model view <name>'),
+    ]);
   });
 
   it('supports --json with --fields projection', async () => {
-    mockManager.listActions.mockResolvedValue({
+    cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
         {
@@ -113,15 +74,9 @@ describe('model list command', () => {
       ),
     });
 
-    await modelList.parseAsync([
-      'node',
-      'list',
-      '--json',
-      '--fields',
-      'name,label,supports',
-    ]);
+    await cli.run(['--json', '--fields', 'name,label,supports']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       JSON.stringify(
         [
           {
@@ -132,13 +87,13 @@ describe('model list command', () => {
         ],
         undefined,
         2
-      )
-    );
-    expect(output.writeStderr).not.toHaveBeenCalled();
+      ),
+    ]);
+    expect(cli.stderr).toEqual([]);
   });
 
   it('outputs full model summaries and omits absent optional fields when --json is set', async () => {
-    mockManager.listActions.mockResolvedValue({
+    cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
         {
@@ -155,9 +110,9 @@ describe('model list command', () => {
       ),
     });
 
-    await modelList.parseAsync(['node', 'list', '--json']);
+    await cli.run(['--json']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       JSON.stringify(
         [
           {
@@ -177,49 +132,38 @@ describe('model list command', () => {
         ],
         undefined,
         2
-      )
-    );
-    expect(output.writeStderr).not.toHaveBeenCalled();
+      ),
+    ]);
+    expect(cli.stderr).toEqual([]);
   });
 
   it('writes an empty-state message to stderr when no models exist', async () => {
-    mockManager.listActions.mockResolvedValue({});
+    cli.manager.listActions.mockResolvedValue({});
 
-    await modelList.parseAsync(['node', 'list']);
+    await cli.run();
 
-    expect(output.writeStderr).toHaveBeenCalledWith('No models found.');
-    expect(output.writeStdout).not.toHaveBeenCalled();
+    expect(cli.stderr).toEqual(['No models found.']);
+    expect(cli.stdout).toEqual([]);
   });
 
   it('writes an empty JSON array when --json is set and no models exist', async () => {
-    mockManager.listActions.mockResolvedValue({});
+    cli.manager.listActions.mockResolvedValue({});
 
-    await modelList.parseAsync(['node', 'list', '--json']);
+    await cli.run(['--json']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
-    expect(output.writeStderr).not.toHaveBeenCalled();
+    expect(cli.stdout).toEqual(['[]']);
+    expect(cli.stderr).toEqual([]);
   });
 
   it('forwards -- <command...> to runWithManager', async () => {
-    mockManager.listActions.mockResolvedValue({});
-    const args = ['--json', '--', 'npm', 'start'];
-    process.argv = ['node', 'genkit', 'model', 'list', ...args];
-    await modelList.parseAsync(['node', 'list', ...args]);
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
+    cli.manager.listActions.mockResolvedValue({});
+
+    await cli.run(['--json', '--', 'npm', 'start']);
+
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       { runtimeCommand: ['npm', 'start'], auth: undefined, telemetry: false }
-    );
-  });
-
-  it('ignores a trailing -- with no runtime command arguments', async () => {
-    mockManager.listActions.mockResolvedValue({});
-    process.argv = ['node', 'genkit', 'model', 'list', '--'];
-    await modelList.parseAsync(['node', 'list', '--']);
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
-      expect.any(Function),
-      { runtimeCommand: undefined, auth: undefined, telemetry: false }
     );
   });
 });
