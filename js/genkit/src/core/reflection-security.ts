@@ -21,8 +21,9 @@ import { isLoopbackHost } from './reflection-config.js';
 // on the developer's loopback interface in two ways the server did not ask
 // for: through a name the attacker's DNS points at 127.0.0.1 (DNS rebinding),
 // and through a request a page on another site makes on the visitor's behalf.
-// The behaviour matches the helpers of the same names that guard the tools
-// servers in genkit-tools/common/src/server/security.ts.
+// The helpers follow the ones of the same names that guard the tools servers
+// in genkit-tools/common/src/server/security.ts, and are stricter about
+// header values that no browser sends.
 
 /**
  * Extracts the hostname from an HTTP `Host` header value, with or without a
@@ -56,7 +57,14 @@ export function extractHostnameFromHostHeader(
   if (parts.length === 2 && !/^\d+$/.test(parts[1])) {
     return undefined;
   }
-  return parts[0] || undefined;
+  const hostname = parts[0];
+  // A URL delimiter or whitespace is not part of a host. The loopback check
+  // reads the name as a URL, where `evil@127.0.0.1` and `localhost/evil`
+  // would both come out as loopback.
+  if (!hostname || /[/?#\\@\s]/.test(hostname)) {
+    return undefined;
+  }
+  return hostname;
 }
 
 /**
@@ -75,9 +83,11 @@ export function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
  * Reports whether a request's Fetch Metadata or `Origin` header shows that a
  * browser sent it on behalf of a page that this server did not serve.
  *
- * - With `Sec-Fetch-Site`, `cross-site` and `same-site` are refused. A page
- *   on another loopback port is `same-site`, and this server serves no pages
- *   of its own, so only `same-origin` and `none` pass.
+ * - With `Sec-Fetch-Site`, only `same-origin` and `none` pass. `same-site` is
+ *   refused along with `cross-site`: a page on another loopback port is
+ *   `same-site`, and this server serves no pages of its own. Any other value
+ *   is refused as well, including an empty one and the joined value Node
+ *   makes of a repeated header.
  * - Without it (a browser that sends no Fetch Metadata, or plain HTTP to a
  *   name that is not loopback), `Origin` is compared with `Host`.
  *
@@ -90,10 +100,13 @@ export function isCrossSiteBrowserRequest(
 ): boolean {
   if (secFetchSite !== undefined) {
     const values = Array.isArray(secFetchSite) ? secFetchSite : [secFetchSite];
-    return values.some((v) => {
-      const normalized = v.trim().toLowerCase();
-      return normalized === 'cross-site' || normalized === 'same-site';
-    });
+    return (
+      values.length === 0 ||
+      values.some((v) => {
+        const normalized = v.trim().toLowerCase();
+        return normalized !== 'same-origin' && normalized !== 'none';
+      })
+    );
   }
   if (origin === undefined) {
     return false;
