@@ -66,7 +66,7 @@ describe('docs list command', () => {
     ]);
   });
 
-  it('respects an explicit [language] argument over the detected project language', async () => {
+  it('uses an explicit [language] argument', async () => {
     await docsList.parseAsync(['node', 'list', 'dart']);
     const output = stdoutLines.join('\n');
     expect(output).toContain('Path: dart/flows.md');
@@ -76,24 +76,7 @@ describe('docs list command', () => {
     ]);
   });
 
-  it('logs an error and exits non-zero when language cannot be detected', async () => {
-    vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
-      ok: false,
-      error:
-        'Could not detect project language. Specify a language (js, go, python, dart).',
-    });
-    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
-
-    await docsList.parseAsync(['node', 'list']);
-
-    expect(errorSpy).toHaveBeenCalledWith(
-      'Could not detect project language. Specify a language (js, go, python, dart).'
-    );
-    expect(process.exitCode).toBe(1);
-    expect(docsUtils.loadDocs).not.toHaveBeenCalled();
-  });
-
-  it('logs an error and exits non-zero when an unsupported language is specified', async () => {
+  it('logs an error and exits non-zero when language resolution fails', async () => {
     const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
     await docsList.parseAsync(['node', 'list', 'java']);

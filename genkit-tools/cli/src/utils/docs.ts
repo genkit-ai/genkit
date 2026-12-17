@@ -43,15 +43,15 @@ export const DOCS_BUNDLE_FILE_PATH = path.resolve(
   'bundle.json'
 );
 
-const DOC_LANGUAGE_ALIASES: Record<string, SupportedDocLanguage> = {
-  javascript: 'js',
-  typescript: 'js',
-  ts: 'js',
-  node: 'js',
-  nodejs: 'js',
-  golang: 'go',
-  py: 'python',
-};
+const DOC_LANGUAGE_ALIASES = new Map<string, SupportedDocLanguage>([
+  ['javascript', 'js'],
+  ['typescript', 'js'],
+  ['ts', 'js'],
+  ['node', 'js'],
+  ['nodejs', 'js'],
+  ['golang', 'go'],
+  ['py', 'python'],
+]);
 
 const STOP_WORDS = new Set(['and', 'the', 'for']);
 
@@ -61,7 +61,7 @@ export type DocLanguageResolution =
   { ok: true; language: SupportedDocLanguage } | { ok: false; error: string };
 
 export interface ResolveDocLanguageOptions {
-  /** Actionable hint appended when auto-detection fails (defaults to CLI hint). */
+  /** Actionable hint appended when auto-detection fails. */
   specifyHint?: string;
 }
 
@@ -86,16 +86,10 @@ export function isSupportedDocLanguage(
  * runtime does not have documentation support (e.g. `'java'`).
  */
 export function detectProjectLanguage(
-  projectRoot: string = process.cwd()
+  projectRoot?: string
 ): SupportedDocLanguage | undefined {
   const runtime = detectRuntimeSync(projectRoot || process.cwd());
-  if (runtime === 'nodejs') {
-    return 'js';
-  }
-  if (runtime && isSupportedDocLanguage(runtime)) {
-    return runtime;
-  }
-  return undefined;
+  return runtime ? normalizeDocLanguage(runtime) : undefined;
 }
 
 /**
@@ -107,7 +101,7 @@ export function detectProjectLanguage(
  */
 export function resolveDocLanguage(
   language?: string,
-  projectRoot: string = process.cwd(),
+  projectRoot?: string,
   options?: ResolveDocLanguageOptions
 ): DocLanguageResolution {
   const supportedList = SUPPORTED_DOC_LANGUAGES.join(', ');
@@ -115,9 +109,8 @@ export function resolveDocLanguage(
     options?.specifyHint ?? `Specify a language (${supportedList}).`;
 
   if (language !== undefined) {
-    const raw = language.trim().toLowerCase();
-    const normalized = DOC_LANGUAGE_ALIASES[raw] ?? raw;
-    if (isSupportedDocLanguage(normalized)) {
+    const normalized = normalizeDocLanguage(language);
+    if (normalized) {
       return { ok: true, language: normalized };
     }
     return {
@@ -127,13 +120,11 @@ export function resolveDocLanguage(
   }
 
   const runtime = detectRuntimeSync(projectRoot || process.cwd());
-  if (runtime === 'nodejs') {
-    return { ok: true, language: 'js' };
-  }
-  if (runtime && isSupportedDocLanguage(runtime)) {
-    return { ok: true, language: runtime };
-  }
   if (runtime) {
+    const normalized = normalizeDocLanguage(runtime);
+    if (normalized) {
+      return { ok: true, language: normalized };
+    }
     return {
       ok: false,
       error: `Detected project language '${runtime}', but docs are not available for it. ${specifyHint}`,
@@ -209,6 +200,14 @@ export function searchDocs(
     .sort((a, b) => b.score - a.score);
 
   return results;
+}
+
+function normalizeDocLanguage(
+  language: string
+): SupportedDocLanguage | undefined {
+  const raw = language.trim().toLowerCase();
+  const normalized = DOC_LANGUAGE_ALIASES.get(raw) ?? raw;
+  return isSupportedDocLanguage(normalized) ? normalized : undefined;
 }
 
 function filterCommonWords(term: string) {

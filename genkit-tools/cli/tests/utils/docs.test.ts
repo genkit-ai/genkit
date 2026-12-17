@@ -178,9 +178,11 @@ describe('docs utils', () => {
       ['javascript', 'js'],
       ['typescript', 'js'],
       ['TS', 'js'],
+      ['node', 'js'],
       ['nodejs', 'js'],
       ['golang', 'go'],
       ['py', 'python'],
+      [' py ', 'python'],
     ])('normalizes alias "%s" to "%s"', (alias, expected) => {
       expect(resolveDocLanguage(alias, tmpDir)).toEqual({
         ok: true,
@@ -188,13 +190,15 @@ describe('docs utils', () => {
       });
     });
 
-    it('returns an unsupported-language error when an explicit language has no docs', () => {
-      expect(resolveDocLanguage('java', tmpDir)).toEqual({
-        ok: false,
-        error:
-          "Docs are not available for 'java'. Supported languages: js, go, python, dart.",
-      });
-    });
+    it.each(['java', ''])(
+      'returns an unsupported-language error for explicit "%s"',
+      (lang) => {
+        expect(resolveDocLanguage(lang, tmpDir)).toEqual({
+          ok: false,
+          error: `Docs are not available for '${lang}'. Supported languages: js, go, python, dart.`,
+        });
+      }
+    );
 
     it.each([
       ['go.mod', 'go'],

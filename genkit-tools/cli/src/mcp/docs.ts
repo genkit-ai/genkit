@@ -31,6 +31,18 @@ const MCP_LANGUAGE_HINT = `Pass the 'language' parameter (${SUPPORTED_DOC_LANGUA
 export async function defineDocsTool(server: McpServer, projectRoot?: string) {
   const documents = await loadDocs();
 
+  const resolveLanguageOrError = (language?: string) => {
+    const resolved = resolveDocLanguage(language, projectRoot, {
+      specifyHint: MCP_LANGUAGE_HINT,
+    });
+    return resolved.ok
+      ? resolved.language
+      : {
+          content: [{ type: 'text' as const, text: resolved.error }],
+          isError: true,
+        };
+  };
+
   server.registerTool(
     'list_genkit_docs',
     {
@@ -48,16 +60,10 @@ export async function defineDocsTool(server: McpServer, projectRoot?: string) {
     },
     async ({ language }) => {
       await record(new McpRunToolEvent('list_genkit_docs'));
-      const resolved = resolveDocLanguage(language, projectRoot, {
-        specifyHint: MCP_LANGUAGE_HINT,
-      });
-      if (!resolved.ok) {
-        return {
-          content: [{ type: 'text', text: resolved.error }],
-          isError: true,
-        };
+      const lang = resolveLanguageOrError(language);
+      if (typeof lang !== 'string') {
+        return lang;
       }
-      const lang = resolved.language;
 
       const fileList = Object.keys(documents)
         .filter((file) => file.startsWith(lang))
@@ -103,16 +109,10 @@ export async function defineDocsTool(server: McpServer, projectRoot?: string) {
     },
     async ({ query, language }) => {
       await record(new McpRunToolEvent('search_genkit_docs'));
-      const resolved = resolveDocLanguage(language, projectRoot, {
-        specifyHint: MCP_LANGUAGE_HINT,
-      });
-      if (!resolved.ok) {
-        return {
-          content: [{ type: 'text', text: resolved.error }],
-          isError: true,
-        };
+      const lang = resolveLanguageOrError(language);
+      if (typeof lang !== 'string') {
+        return lang;
       }
-      const lang = resolved.language;
 
       const results = searchDocs(documents, query, lang).slice(0, 10); // Top 10
 
