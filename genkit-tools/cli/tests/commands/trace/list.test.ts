@@ -20,7 +20,7 @@ import {
   MOCK_PROJECT_ROOT,
   setupCliCommand,
 } from '../../fixtures/cli-command.js';
-import { makeSpan, makeTrace } from '../../fixtures/trace.js';
+import { makeAgentTrace, makeSpan, makeTrace } from '../../fixtures/trace.js';
 
 describe('trace list command', () => {
   it('lists traces with default limit', async () => {
@@ -79,16 +79,7 @@ describe('trace list command', () => {
     const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
-        makeTrace(
-          [
-            makeSpan({
-              spanId: 'root',
-              displayName: '/agent/assistant',
-              attributes: { 'genkit:metadata:agent:sessionId': 'sess-abc' },
-            }),
-          ],
-          { traceId: 'trace-sess', displayName: '/agent/assistant' }
-        ),
+        makeAgentTrace({ traceId: 'trace-sess', sessionId: 'sess-abc' }),
       ],
     });
 
@@ -112,16 +103,7 @@ describe('trace list command', () => {
     const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
-        makeTrace(
-          [
-            makeSpan({
-              spanId: 'root',
-              displayName: '/agent/assistant',
-              attributes: { 'genkit:metadata:agent:sessionId': 'sess-abc' },
-            }),
-          ],
-          { traceId: 'trace-sess', displayName: '/agent/assistant' }
-        ),
+        makeAgentTrace({ traceId: 'trace-sess', sessionId: 'sess-abc' }),
       ],
     });
 
