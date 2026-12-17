@@ -32,6 +32,6 @@ describe('docs view command', () => {
     const output = cli.stdout.join('\n');
     expect(output).toContain(SAMPLE_DOCS['python/flows.md'].title);
     expect(output).toContain(SAMPLE_DOCS['python/flows.md'].text);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 });

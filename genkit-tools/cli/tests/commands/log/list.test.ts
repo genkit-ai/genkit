@@ -167,11 +167,11 @@ describe('log list command', () => {
 
     await cli.run();
     expect(cli.stderr).toEqual(['No logs found.']);
-    expect(cli.stdout).toEqual([]);
+    expect(cli.stdout).toHaveLength(0);
 
     await cli.run(['--json']);
     expect(cli.stdout).toEqual(['[]']);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('handles and logs errors', async () => {
@@ -204,6 +204,6 @@ describe('log list command', () => {
     expect(cli.stdout).toEqual([
       JSON.stringify([{ logId: 'log-1', severityText: 'INFO' }], undefined, 2),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 });

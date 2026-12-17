@@ -200,11 +200,11 @@ describe('trace list command', () => {
 
     await cli.run();
     expect(cli.stderr).toEqual(['No traces found.']);
-    expect(cli.stdout).toEqual([]);
+    expect(cli.stdout).toHaveLength(0);
 
     await cli.run(['--json']);
     expect(cli.stdout).toEqual(['[]']);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('handles and logs errors', async () => {
@@ -264,7 +264,7 @@ describe('trace list command', () => {
         2
       ),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('outputs trace summaries as JSON with field selection and pagination hint', async () => {
