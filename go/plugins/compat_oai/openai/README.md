@@ -177,6 +177,8 @@ the whole history. `Store: true` with no `PreviousResponseID` chains the same
 way onto the newest stored reply in the history. The leading system messages are always sent, as
 instructions: OpenAI does not keep instructions with a stored response. A
 system message after the chain point is sent in place as a developer message.
+Messages up to the chain point are not sent: OpenAI uses its stored copy, so
+an edit to them, such as redacting history, does not reach the model.
 
 Genkit tools work as on Chat Completions, sent as function tools with
 `strict: false`. Media a tool returns follows its output in a user message.

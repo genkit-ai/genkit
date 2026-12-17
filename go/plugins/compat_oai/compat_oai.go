@@ -459,15 +459,15 @@ func newSDKModel(o *OpenAICompatible, id string, opts genkit.ModelOptions) *genk
 		config openai.ChatCompletionNewParams,
 		cb genkit.ModelStreamCallback,
 	) (*genkit.ModelResponse, error) {
-		return o.GenerateChat(ctx, id, opts.Supports, input, config, cb)
+		return o.generateChat(ctx, id, opts.Supports, input, config, cb)
 	})
 }
 
-// GenerateChat serves input over Chat Completions with the SDK's request
+// generateChat serves input over Chat Completions with the SDK's request
 // params as config, as a model from [OpenAICompatible.NewModel] does; it is
 // for a plugin whose model picks the API per request. supports is what the
 // model claims.
-func (o *OpenAICompatible) GenerateChat(ctx context.Context, id string, supports *genkit.ModelSupports, input *genkit.ModelRequest, config openai.ChatCompletionNewParams, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+func (o *OpenAICompatible) generateChat(ctx context.Context, id string, supports *genkit.ModelSupports, input *genkit.ModelRequest, config openai.ChatCompletionNewParams, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 	o.checkInitted()
 	if err := rejectManagedConfig(&config); err != nil {
 		return nil, err

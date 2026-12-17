@@ -130,7 +130,9 @@ type ResponsesConfig = compat_oai.ResponsesConfig
 //	}))
 //
 // The config pins the request to the Responses API, for any OpenAI text
-// model and behind any base URL; a gateway must serve /v1/responses.
+// model and behind any base URL; a gateway must serve /v1/responses. A
+// genkit.WithConfig() map replaces the ref's config, and the pin with it:
+// set "transport": "responses" in the map to keep the Responses API.
 //
 // Config.Tools takes built-in tools OpenAI runs, such as web search or code
 // interpreter; declare tools your app runs with genkit.WithTools().

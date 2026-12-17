@@ -83,7 +83,7 @@ func (o *OpenAI) newModel(id string) *genkit.Model {
 			return nil, err
 		}
 		if transport == TransportResponses {
-			return o.openAICompatible.GenerateResponses(ctx, id, input, respConfig, hooks.ResponsesOptions{
+			return hooks.GenerateResponses(&o.openAICompatible, ctx, id, input, respConfig.ResponseNewParams, hooks.ResponsesOptions{
 				NoStreaming:        isNonStreamingResponsesModel(id),
 				EncryptedReasoning: isReasoningModel(id),
 				NoMedia:            opts.Supports == nil || !opts.Supports.Media,
@@ -96,9 +96,9 @@ func (o *OpenAI) newModel(id string) *genkit.Model {
 				return nil, status.Errorf(status.ErrInvalidArgument, "%s does not support tools", id)
 			}
 			return nil, status.Errorf(status.ErrInvalidArgument,
-				"%s takes no tools over Chat Completions; use the Responses API (openai.ResponsesModelRef, or transport %q)", id, TransportResponses)
+				"%s takes no tools over Chat Completions; use the Responses API (openai.ResponsesModelRef, or \"transport\": %q in a map config)", id, TransportResponses)
 		}
-		return o.openAICompatible.GenerateChat(ctx, id, chat.Supports, input, chatParams, cb)
+		return hooks.GenerateChat(&o.openAICompatible, ctx, id, chat.Supports, input, chatParams, cb)
 	})
 }
 
@@ -128,17 +128,18 @@ func (o *OpenAI) resolveConfig(id string, config any) (Transport, openaiGo.ChatC
 	case openaiGo.ChatCompletionNewParams:
 		return TransportChatCompletions, c, resp, nil
 	case *openaiGo.ChatCompletionNewParams:
-		if c != nil {
-			chat = *c
+		// A nil pointer is no config, as a prompt passes ModelRef's nil.
+		if c == nil {
+			return o.defaultTransport(id), chat, resp, nil
 		}
-		return TransportChatCompletions, chat, resp, nil
+		return TransportChatCompletions, *c, resp, nil
 	case compat_oai.ResponsesConfig:
 		return TransportResponses, chat, c, nil
 	case *compat_oai.ResponsesConfig:
-		if c != nil {
-			resp = *c
+		if c == nil {
+			return o.defaultTransport(id), chat, resp, nil
 		}
-		return TransportResponses, chat, resp, nil
+		return TransportResponses, chat, *c, nil
 	case *responsesRefConfig:
 		if c != nil {
 			resp = c.ResponsesConfig
@@ -149,9 +150,10 @@ func (o *OpenAI) resolveConfig(id string, config any) (Transport, openaiGo.ChatC
 	case responses.ResponseNewParams:
 		return TransportResponses, chat, compat_oai.ResponsesConfig{ResponseNewParams: c}, nil
 	case *responses.ResponseNewParams:
-		if c != nil {
-			resp.ResponseNewParams = *c
+		if c == nil {
+			return o.defaultTransport(id), chat, resp, nil
 		}
+		resp.ResponseNewParams = *c
 		return TransportResponses, chat, resp, nil
 	case map[string]any:
 		return o.resolveMapConfig(id, c)
@@ -172,8 +174,8 @@ func (o *OpenAI) resolveMapConfig(id string, m map[string]any) (Transport, opena
 	params := maps.Clone(m)
 	delete(params, transportKey)
 	// A cleared field, as the dev UI sends one, is unset rather than an
-	// explicit null.
-	maps.DeleteFunc(params, func(_ string, v any) bool { return v == nil })
+	// explicit null or empty string.
+	maps.DeleteFunc(params, func(_ string, v any) bool { return v == nil || v == "" })
 	// A version, which Genkit offers for a model with versions, names the
 	// model the request is served by.
 	if v, ok := params["version"]; ok {
@@ -184,7 +186,14 @@ func (o *OpenAI) resolveMapConfig(id string, m map[string]any) (Transport, opena
 			}
 		}
 	}
-	transport := inferTransport(params, o.defaultTransport(id))
+	// A model OpenAI serves only over the Responses API stays there: a chat
+	// key in its config is an error, not a switch to an API that does not
+	// serve it.
+	responsesOnly := o.servesResponses(id)
+	transport := o.defaultTransport(id)
+	if !responsesOnly {
+		transport = inferTransport(params, transport)
+	}
 	if v, ok := m[transportKey]; ok && v != nil {
 		// A Go caller may set the Transport constant itself.
 		var t Transport
@@ -216,6 +225,10 @@ func (o *OpenAI) resolveMapConfig(id string, m map[string]any) (Transport, opena
 		other := TransportResponses
 		if transport == TransportResponses {
 			other = TransportChatCompletions
+		}
+		if responsesOnly && transport == TransportResponses {
+			return "", chat, resp, status.Errorf(status.ErrInvalidArgument,
+				"config keys %s are not %s settings, and %s is served only over the Responses API", strings.Join(foreign, ", "), transport, id)
 		}
 		return "", chat, resp, status.Errorf(status.ErrInvalidArgument,
 			"config keys %s are not %s settings: set transport to %q to use them", strings.Join(foreign, ", "), transport, other)
@@ -312,19 +325,19 @@ func settingKeys(s map[string]any) map[string]bool {
 }
 
 var (
-	chatConfigKeys       = sync.OnceValue(func() map[string]bool { return propertyKeys(compat_oai.ChatConfigSchema()) })
-	responsesConfigKeys  = sync.OnceValue(func() map[string]bool { return propertyKeys(compat_oai.ResponsesConfigSchema()) })
-	chatSettingKeys      = sync.OnceValue(func() map[string]bool { return settingKeys(compat_oai.ChatConfigSchema()) })
-	responsesSettingKeys = sync.OnceValue(func() map[string]bool { return settingKeys(compat_oai.ResponsesConfigSchema()) })
+	chatConfigKeys       = sync.OnceValue(func() map[string]bool { return propertyKeys(hooks.ChatConfigSchema()) })
+	responsesConfigKeys  = sync.OnceValue(func() map[string]bool { return propertyKeys(hooks.ResponsesConfigSchema()) })
+	chatSettingKeys      = sync.OnceValue(func() map[string]bool { return settingKeys(hooks.ChatConfigSchema()) })
+	responsesSettingKeys = sync.OnceValue(func() map[string]bool { return settingKeys(hooks.ResponsesConfigSchema()) })
 )
 
 // unionConfigSchema is the config schema of a model served over either API:
 // every property of both, a property the two define differently accepting
 // either, and transport. Built once and shared.
 var unionConfigSchema = sync.OnceValue(func() map[string]any {
-	s := cloneSchema(compat_oai.ChatConfigSchema())
+	s := cloneSchema(hooks.ChatConfigSchema())
 	props, _ := s["properties"].(map[string]any)
-	respProps, _ := cloneSchema(compat_oai.ResponsesConfigSchema())["properties"].(map[string]any)
+	respProps, _ := cloneSchema(hooks.ResponsesConfigSchema())["properties"].(map[string]any)
 	for k, rs := range respProps {
 		cs, ok := props[k]
 		switch {

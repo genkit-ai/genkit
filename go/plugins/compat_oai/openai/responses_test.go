@@ -613,3 +613,60 @@ func TestMapConfigNullIsUnset(t *testing.T) {
 		})
 	}
 }
+
+// TestResponsesOnlyMapConfigStaysOnResponses pins that a chat key in a map
+// config for a model OpenAI serves only over the Responses API is an error
+// naming that, not a switch to Chat Completions, which does not serve it.
+func TestResponsesOnlyMapConfigStaysOnResponses(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeOpenAIHost(t)
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
+	for _, config := range []map[string]any{{"reasoning_effort": "high"}, {"logprobs": false}} {
+		_, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithPrompt("hi"), genkit.WithConfig(config))
+		if err == nil || !strings.Contains(err.Error(), "served only over the Responses API") || strings.Contains(err.Error(), "chat_completions") {
+			t.Errorf("config %v: error = %v, want one naming the Responses API only", config, err)
+		}
+	}
+	if _, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.3-codex"), genkit.WithPrompt("hi"), genkit.WithConfig(map[string]any{"store": true})); err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if got := host.lastPath(); got != "/v1/responses" {
+		t.Errorf("sent to %s, want /v1/responses", got)
+	}
+}
+
+// TestTypedNilConfigTakesDefault pins that a nil typed config, as a prompt
+// passes for ModelRef's nil config, takes the model's default API.
+func TestTypedNilConfigTakesDefault(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeOpenAIHost(t)
+	o := &OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}
+	genkit.MustInit(ctx, genkit.WithPlugins(o))
+	for _, config := range []any{(*openaiGo.ChatCompletionNewParams)(nil), (*ResponsesConfig)(nil), (*responses.ResponseNewParams)(nil)} {
+		if got, _, _, err := o.resolveConfig("gpt-5.3-codex", config); err != nil || got != TransportResponses {
+			t.Errorf("gpt-5.3-codex %T(nil): transport = %v, %v; want %v", config, got, err, TransportResponses)
+		}
+		if got, _, _, err := o.resolveConfig("gpt-5.4", config); err != nil || got != TransportChatCompletions {
+			t.Errorf("gpt-5.4 %T(nil): transport = %v, %v; want %v", config, got, err, TransportChatCompletions)
+		}
+	}
+	o.Transport = TransportResponses
+	if got, _, _, _ := o.resolveConfig("gpt-5.4", (*openaiGo.ChatCompletionNewParams)(nil)); got != TransportResponses {
+		t.Errorf("gpt-5.4 with plugin Transport responses: transport = %v, want %v", got, TransportResponses)
+	}
+}
+
+// TestEmptyPreviousResponseIDInMap pins that an empty previous_response_id in
+// a map config is no id: it neither switches the request to the Responses
+// API nor goes out.
+func TestEmptyPreviousResponseIDInMap(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeOpenAIHost(t)
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&OpenAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithHTTPClient(host.client())}}))
+	if _, err := g.Generate(ctx, genkit.WithModelName("openai/gpt-5.4"), genkit.WithPrompt("hi"), genkit.WithConfig(map[string]any{"previous_response_id": ""})); err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if got := host.lastPath(); got != "/v1/chat/completions" {
+		t.Errorf("sent to %s, want /v1/chat/completions", got)
+	}
+}

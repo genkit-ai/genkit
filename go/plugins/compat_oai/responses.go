@@ -35,14 +35,6 @@ import (
 	"github.com/openai/openai-go/responses"
 )
 
-func init() {
-	hooks.OnOpenAIHost = func(o any) bool { return o.(*OpenAICompatible).onOpenAIHost() }
-	hooks.NewResponsesModel = func(o any, id string, opts genkit.ModelOptions, ro hooks.ResponsesOptions) *genkit.Model {
-		return newResponsesModel(o.(*OpenAICompatible), id, opts, ro)
-	}
-	hooks.ResponsesSupports = responsesSupports
-}
-
 // responsesSupports returns what a model served over the Responses API
 // supports. Each call returns a fresh value.
 func responsesSupports() genkit.ModelSupports {
@@ -119,14 +111,14 @@ func newResponsesModel(o *OpenAICompatible, id string, opts genkit.ModelOptions,
 		config ResponsesConfig,
 		cb genkit.ModelStreamCallback,
 	) (*genkit.ModelResponse, error) {
-		return o.GenerateResponses(ctx, id, input, config, ro, cb)
+		return o.generateResponses(ctx, id, input, config, ro, cb)
 	})
 }
 
-// GenerateResponses serves input over the Responses API, as a model from
-// newResponsesModel does; it is for a plugin whose model picks the API per
-// request.
-func (o *OpenAICompatible) GenerateResponses(ctx context.Context, id string, input *genkit.ModelRequest, config ResponsesConfig, ro hooks.ResponsesOptions, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+// generateResponses serves input over the Responses API, as a model from
+// [newResponsesModel] does, and as the openai plugin's models do through
+// [hooks.GenerateResponses].
+func (o *OpenAICompatible) generateResponses(ctx context.Context, id string, input *genkit.ModelRequest, config ResponsesConfig, ro hooks.ResponsesOptions, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 	o.checkInitted()
 	params, wrapped, err := toResponsesRequest(id, input, config.ResponseNewParams, requestOptions{
 		objectSchemaRoot:   o.objectSchemaRoot,
@@ -168,13 +160,18 @@ func (o *OpenAICompatible) GenerateResponses(ctx context.Context, id string, inp
 	return out, nil
 }
 
-// ResponsesConfigSchema is the config schema of a model served over the
-// Responses API. It is shared: copy it before changing it.
-func ResponsesConfigSchema() map[string]any { return responsesConfigSchema() }
-
-// ChatConfigSchema is the config schema of a model whose config is the SDK's
-// Chat Completions params. It is shared: copy it before changing it.
-func ChatConfigSchema() map[string]any { return sdkConfigSchema() }
+func init() {
+	hooks.OnOpenAIHost = func(o any) bool { return o.(*OpenAICompatible).onOpenAIHost() }
+	hooks.GenerateResponses = func(o any, ctx context.Context, id string, input *genkit.ModelRequest, config responses.ResponseNewParams, ro hooks.ResponsesOptions, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return o.(*OpenAICompatible).generateResponses(ctx, id, input, ResponsesConfig{ResponseNewParams: config}, ro, cb)
+	}
+	hooks.GenerateChat = func(o any, ctx context.Context, id string, supports *genkit.ModelSupports, input *genkit.ModelRequest, config openai.ChatCompletionNewParams, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return o.(*OpenAICompatible).generateChat(ctx, id, supports, input, config, cb)
+	}
+	hooks.ResponsesSupports = responsesSupports
+	hooks.ResponsesConfigSchema = responsesConfigSchema
+	hooks.ChatConfigSchema = sdkConfigSchema
+}
 
 // responsesSchemaOverrides hides the request fields a Genkit option owns from
 // the dev UI; [rejectManagedResponsesConfig] names the option to a caller who
@@ -350,7 +347,11 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 			previous = id
 		}
 	}
-	if previous != "" {
+	if previous == "" {
+		// An empty id, as an app passes before its first stored reply, is
+		// no id: the API rejects an empty previous_response_id.
+		config.PreviousResponseID = param.Opt[string]{}
+	} else {
 		config.PreviousResponseID = openai.String(previous)
 		// A chained request continues a stored response, so it is stored too
 		// unless the config says otherwise.

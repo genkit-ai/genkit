@@ -517,6 +517,11 @@ func TestResponsesChaining(t *testing.T) {
 	if v, ok := body["previous_response_id"]; ok {
 		t.Errorf("store unset: previous_response_id = %v, want none", v)
 	}
+	// An empty id is no id: the API rejects an empty previous_response_id.
+	body, _ = requestBody(t, &genkit.ModelRequest{Messages: chainHistory()}, responses.ResponseNewParams{PreviousResponseID: openai.String("")})
+	if v, ok := body["previous_response_id"]; ok {
+		t.Errorf("empty id: previous_response_id = %v, want none", v)
+	}
 
 	// The server keeps no instructions, so a chained request still sends the
 	// leading system messages as instructions; a system message after the
