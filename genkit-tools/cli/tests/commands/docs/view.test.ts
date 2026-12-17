@@ -21,13 +21,12 @@ import { setupCliCommand } from '../../fixtures/cli-command.js';
 import { SAMPLE_DOCS } from '../../fixtures/docs.js';
 
 describe('docs view command', () => {
-  const cli = setupCliCommand(docsView);
-
   beforeEach(() => {
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
   });
 
   it('writes document title and body to stdout and nothing to stderr', async () => {
+    const cli = setupCliCommand(docsView);
     await cli.run(['python/flows.md']);
 
     const output = cli.stdout.join('\n');

@@ -24,9 +24,8 @@ import {
 import { makeSpan, makeTrace } from '../../fixtures/trace.js';
 
 describe('trace list command', () => {
-  const cli = setupCliCommand(traceList);
-
   it('lists traces with default limit', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
         makeTrace(
@@ -78,6 +77,7 @@ describe('trace list command', () => {
   });
 
   it('prints session ID when present on a trace and omits it when absent', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
         makeTrace(
@@ -105,6 +105,7 @@ describe('trace list command', () => {
   });
 
   it('includes sessionId in --json output when present on a trace', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
         makeTrace(
@@ -132,6 +133,7 @@ describe('trace list command', () => {
   });
 
   it('lists traces with filters and custom limit', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
         makeTrace({
@@ -171,6 +173,7 @@ describe('trace list command', () => {
   });
 
   it('handles pagination with continuation token', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [makeTrace({ traceId: 'trace-3' })],
       continuationToken: 'next-page-token',
@@ -192,6 +195,7 @@ describe('trace list command', () => {
   });
 
   it('writes empty-state output when no traces are found', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({ traces: [] });
 
     await cli.run();
@@ -204,6 +208,7 @@ describe('trace list command', () => {
   });
 
   it('handles and logs errors', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockRejectedValue(new Error('API failure'));
 
     await cli.run();
@@ -215,6 +220,7 @@ describe('trace list command', () => {
   });
 
   it('outputs full trace summaries when --json is specified without --fields', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
         makeTrace(
@@ -262,6 +268,7 @@ describe('trace list command', () => {
   });
 
   it('outputs trace summaries as JSON with field selection and pagination hint', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
         makeTrace(

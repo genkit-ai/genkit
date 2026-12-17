@@ -23,9 +23,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('log list command', () => {
-  const cli = setupCliCommand(logList);
-
   it('lists logs with default limit', async () => {
+    const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
@@ -60,6 +59,7 @@ describe('log list command', () => {
   });
 
   it('handles pagination with continuation token', async () => {
+    const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockResolvedValue({
       logs: [{ timestamp: 1718302195000, body: 'Another log' }],
       continuationToken: 'next-page-token',
@@ -78,6 +78,7 @@ describe('log list command', () => {
   });
 
   it('lists logs with filters and custom limit', async () => {
+    const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
@@ -111,6 +112,7 @@ describe('log list command', () => {
   });
 
   it('formats log fields and truncates long messages in text mode', async () => {
+    const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
@@ -141,6 +143,7 @@ describe('log list command', () => {
   });
 
   it('outputs logs as a JSON array with pagination hint when --json is specified', async () => {
+    const cli = setupCliCommand(logList);
     const logs = [
       { timestamp: 1718302195000, body: 'First log' },
       { timestamp: 1718302196000, body: 'Second log' },
@@ -159,6 +162,7 @@ describe('log list command', () => {
   });
 
   it('writes empty-state output when no logs are found', async () => {
+    const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockResolvedValue({ logs: [] });
 
     await cli.run();
@@ -171,6 +175,7 @@ describe('log list command', () => {
   });
 
   it('handles and logs errors', async () => {
+    const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockRejectedValue(new Error('API failure'));
 
     await cli.run();
@@ -182,6 +187,7 @@ describe('log list command', () => {
   });
 
   it('projects requested fields when --json --fields <fields> is specified', async () => {
+    const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
