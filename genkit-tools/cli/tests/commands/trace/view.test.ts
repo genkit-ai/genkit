@@ -126,7 +126,7 @@ describe('trace view command', () => {
     expect(cli.stdout).toEqual([
       JSON.stringify({ traceId: 'test-id', spans: {} }, undefined, 2),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('projects requested fields when --json --fields <fields> is specified', async () => {
@@ -154,7 +154,7 @@ describe('trace view command', () => {
         2
       ),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('prints Session in tree header when trace has a sessionId', async () => {
