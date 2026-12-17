@@ -84,7 +84,13 @@ describe('docs search command', () => {
   it('outputs search results as JSON with optional field selection to stdout', async () => {
     const cli = setupCliCommand(docsSearch);
 
-    await cli.run(['--json', 'Flows', 'python', '--fields', 'path,title,score']);
+    await cli.run([
+      '--json',
+      'Flows',
+      'python',
+      '--fields',
+      'path,title,score',
+    ]);
 
     expect(cli.json()).toEqual([
       {
