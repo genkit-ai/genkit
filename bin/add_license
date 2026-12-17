@@ -31,8 +31,6 @@ if ! command -v addlicense &>/dev/null; then
   go install github.com/google/addlicense@latest
 fi
 
-# NOTE: If you edit the ignore patterns, make sure to update the ignore patterns
-# in the corresponding check_license script.
 "$HOME"/go/bin/addlicense \
   -c "Google LLC" \
   -y "$(date +%Y)" \
