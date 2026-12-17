@@ -117,7 +117,8 @@ func (o *OpenAI) servesResponses(id string) bool {
 // ResponsesConfig is the config of a model served over the Responses API:
 // the SDK's responses.ResponseNewParams, embedded. Pass it to
 // genkit.WithConfig, or use [ResponsesModelRef], which takes the params
-// directly.
+// directly. Sent as JSON, as a prompt sends it, it carries "transport":
+// "responses", so it stays on the Responses API.
 type ResponsesConfig = compat_oai.ResponsesConfig
 
 // ResponsesModelRef names an OpenAI model and carries the Responses API
@@ -138,7 +139,7 @@ type ResponsesConfig = compat_oai.ResponsesConfig
 // interpreter; declare tools your app runs with genkit.WithTools().
 func ResponsesModelRef(id string, config *responses.ResponseNewParams) genkit.ModelRef {
 	// A nil config still pins the Responses API, as an empty one.
-	c := &responsesRefConfig{}
+	c := &compat_oai.ResponsesConfig{}
 	if config != nil {
 		c.ResponseNewParams = *config
 	}

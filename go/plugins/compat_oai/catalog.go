@@ -39,10 +39,6 @@ func trimProvider(provider, id string) string {
 	return strings.TrimPrefix(id, provider+"/")
 }
 
-// ProviderLabel is the label of a model the plugin for provider does not
-// curate: "provider - name".
-func ProviderLabel(provider, name string) string { return providerLabel(provider, name) }
-
 // providerLabel joins a provider's display name and a model's into the label
 // the dev UI lists a model under, e.g. "Anthropic - Claude Opus 5".
 func providerLabel(provider, name string) string {

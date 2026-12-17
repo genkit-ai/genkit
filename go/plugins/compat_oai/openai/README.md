@@ -116,11 +116,14 @@ Every OpenAI text model is served over Chat Completions or the Responses API
 
 1. Typed config params pin their API: `oai.ModelRef` with
    `openai.ChatCompletionNewParams` goes over Chat Completions, and
-   `oai.ResponsesModelRef` (with params or nil) over the Responses API.
+   `oai.ResponsesModelRef` (with params or nil), `oai.ResponsesConfig` or the
+   SDK's `responses.ResponseNewParams` over the Responses API. Chat Completions
+   params for a model OpenAI serves only over the Responses API fail before the
+   request.
 2. A map config, as from the Dev UI, picks one with `"transport"`:
-   `"chat_completions"` or `"responses"`, else by keys only one API takes (so a
-   typed config sent as JSON stays on its API). Its other keys must be that
-   API's, and `"version"` names the model.
+   `"chat_completions"` or `"responses"`. Its other keys must be that API's: a
+   key only the other API takes is an error naming `"transport"`, not a switch.
+   `"version"` names the model.
 3. Else the plugin's `Transport` field.
 4. Else the model's default: the Responses API for the models OpenAI serves only
    there (the codex models, the `-pro` models, `codex-mini-latest` and
@@ -141,8 +144,15 @@ response, err := g.Generate(ctx,
 plugin := &oai.OpenAI{Transport: oai.TransportResponses}
 ```
 
+A config sent as JSON, as a prompt or the Dev UI sends it, keeps its pin only
+through `"transport"`. `oai.ResponsesModelRef` and `oai.ResponsesConfig` write
+`"transport": "responses"` into their JSON, so a prompt with
+`genkit.WithConfig(&oai.ResponsesConfig{...})` runs over the Responses API from
+the Dev UI too. The SDK's `responses.ResponseNewParams` has no such key: use
+`oai.ResponsesConfig` in a prompt, or set `"transport"` in a map.
+
 `gpt-5.2-pro`, `gpt-5.4-pro`, `gpt-5.5-pro` and `gpt-5.3-codex` register at
-`Init` with the catalog, on OpenAI's own host; other Responses-only models, and
+`Init` with the catalog, on any host; other Responses-only models, and
 dated snapshots such as `o3-pro-2025-06-10`, resolve by name. A model
 advertises what either API supports (`gpt-5-search-api`, served over Chat
 Completions only, what that supports), and its config schema holds both APIs'

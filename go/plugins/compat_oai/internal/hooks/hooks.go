@@ -39,6 +39,10 @@ var SetObjectSchemaRoot func(o any)
 // over HTTPS on the default port. It panics before Init.
 var OnOpenAIHost func(o any) bool
 
+// ProviderLabel is the label of a model a plugin does not curate:
+// "provider - name".
+var ProviderLabel func(provider, name string) string
+
 // ResponsesOptions is how [GenerateResponses] serves a model.
 type ResponsesOptions struct {
 	// NoStreaming is for a model that rejects streaming: a streaming request

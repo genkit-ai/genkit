@@ -26,7 +26,6 @@ import (
 	"genkit.dev/genkit/plugins/compat_oai/internal/hooks"
 
 	"genkit.dev/genkit/v2"
-	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/schema"
 	"genkit.dev/genkit/v2/status"
 	"github.com/invopop/jsonschema"
@@ -57,8 +56,43 @@ type ResponsesConfig struct {
 	responses.ResponseNewParams
 }
 
-// UnmarshalJSON decodes the params, keeping each tool as its raw object.
+// responsesTransportKey is the config key the openai plugin picks a request's
+// API with.
+const responsesTransportKey = "transport"
+
+// MarshalJSON encodes the params with "transport": "responses", so a config
+// sent as JSON, as a prompt or the dev UI sends it, stays on the Responses
+// API in a plugin that serves both APIs.
+func (c ResponsesConfig) MarshalJSON() ([]byte, error) {
+	b, err := json.Marshal(c.ResponseNewParams)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	if m == nil {
+		m = map[string]any{}
+	}
+	m[responsesTransportKey] = "responses"
+	return json.Marshal(m)
+}
+
+// UnmarshalJSON decodes the params, keeping each tool as its raw object. A
+// "transport" key is not a Responses API field and is left out.
 func (c *ResponsesConfig) UnmarshalJSON(b []byte) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	if _, ok := m[responsesTransportKey]; ok {
+		delete(m, responsesTransportKey)
+		var err error
+		if b, err = json.Marshal(m); err != nil {
+			return err
+		}
+	}
 	if err := json.Unmarshal(b, &c.ResponseNewParams); err != nil {
 		return err
 	}
@@ -75,10 +109,11 @@ func (c *ResponsesConfig) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// newResponsesModel creates an unregistered model served over OpenAI's
-// Responses API (POST /v1/responses) rather than Chat Completions. Its config
-// is [ResponsesConfig]: a config Model pins the model version the request is
-// served by, store defaults to false, Tools takes built-in tools OpenAI runs,
+// generateResponses serves input over OpenAI's Responses API (POST
+// /v1/responses), as the openai plugin's models do through
+// [hooks.GenerateResponses]. Its config is [ResponsesConfig]: a config Model
+// pins the model version the request is served by, store defaults to false,
+// or to true for a chained request, Tools takes built-in tools OpenAI runs,
 // and the fields Genkit builds from the request (input, tool_choice and the
 // text format) are rejected, naming the option to use instead.
 //
@@ -91,33 +126,6 @@ func (c *ResponsesConfig) UnmarshalJSON(b []byte) error {
 // Text, reasoning summaries and tool requests stream as they arrive, unless
 // ro.NoStreaming is set, for a model that rejects streaming: a streaming
 // request to it gets the whole reply as one chunk.
-func newResponsesModel(o *OpenAICompatible, id string, opts genkit.ModelOptions, ro hooks.ResponsesOptions) *genkit.Model {
-	o.checkInitted()
-	if opts.ConfigSchema == nil {
-		opts.ConfigSchema = responsesConfigSchema()
-	}
-	if opts.Label == "" {
-		opts.Label = providerLabel(o.Provider, id)
-	}
-	if opts.Supports == nil {
-		supports := responsesSupports()
-		opts.Supports = &supports
-	}
-	ro.EncryptedReasoning = true
-	ro.NoMedia = !opts.Supports.Media
-	return genkit.NewModel(action.NewName(o.Provider, id), &opts, func(
-		ctx context.Context,
-		input *genkit.ModelRequest,
-		config ResponsesConfig,
-		cb genkit.ModelStreamCallback,
-	) (*genkit.ModelResponse, error) {
-		return o.generateResponses(ctx, id, input, config, ro, cb)
-	})
-}
-
-// generateResponses serves input over the Responses API, as a model from
-// [newResponsesModel] does, and as the openai plugin's models do through
-// [hooks.GenerateResponses].
 func (o *OpenAICompatible) generateResponses(ctx context.Context, id string, input *genkit.ModelRequest, config ResponsesConfig, ro hooks.ResponsesOptions, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 	o.checkInitted()
 	params, wrapped, err := toResponsesRequest(id, input, config.ResponseNewParams, requestOptions{
@@ -162,6 +170,7 @@ func (o *OpenAICompatible) generateResponses(ctx context.Context, id string, inp
 
 func init() {
 	hooks.OnOpenAIHost = func(o any) bool { return o.(*OpenAICompatible).onOpenAIHost() }
+	hooks.ProviderLabel = providerLabel
 	hooks.GenerateResponses = func(o any, ctx context.Context, id string, input *genkit.ModelRequest, config responses.ResponseNewParams, ro hooks.ResponsesOptions, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return o.(*OpenAICompatible).generateResponses(ctx, id, input, ResponsesConfig{ResponseNewParams: config}, ro, cb)
 	}
@@ -503,7 +512,7 @@ func toResponsesInput(messages []*genkit.Message, mediaTypes []string, stateless
 		}
 	}
 	leading := 0
-	for leading < len(messages) && messages[leading] != nil && messages[leading].Role == genkit.RoleSystem {
+	for leading < len(messages) && (messages[leading] == nil || messages[leading].Role == genkit.RoleSystem) {
 		leading++
 	}
 	for index, msg := range messages {

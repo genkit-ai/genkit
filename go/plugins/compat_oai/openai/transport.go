@@ -70,7 +70,7 @@ func (o *OpenAI) newModel(id string) *genkit.Model {
 		opts.ConfigSchema = unionConfigSchema()
 	}
 	if opts.Label == "" {
-		opts.Label = compat_oai.ProviderLabel(provider, id)
+		opts.Label = hooks.ProviderLabel(provider, id)
 	}
 	return genkit.NewModel(action.NewName(provider, id), &opts, func(
 		ctx context.Context,
@@ -118,7 +118,8 @@ func (o *OpenAI) defaultTransport(id string) Transport {
 // resolveConfig picks a request's API from its config and converts the
 // config to that API's params. Typed SDK params pin their own API. A map
 // config, as from the dev UI, picks one with its transport key, else the
-// default; its other keys must all belong to that API.
+// default; its other keys must all belong to that API. A ResponsesConfig sent
+// as JSON carries "transport", so it stays on the Responses API.
 func (o *OpenAI) resolveConfig(id string, config any) (Transport, openaiGo.ChatCompletionNewParams, compat_oai.ResponsesConfig, error) {
 	var chat openaiGo.ChatCompletionNewParams
 	var resp compat_oai.ResponsesConfig
@@ -126,13 +127,13 @@ func (o *OpenAI) resolveConfig(id string, config any) (Transport, openaiGo.ChatC
 	case nil:
 		return o.defaultTransport(id), chat, resp, nil
 	case openaiGo.ChatCompletionNewParams:
-		return TransportChatCompletions, c, resp, nil
+		return o.chatParams(id, c)
 	case *openaiGo.ChatCompletionNewParams:
 		// A nil pointer is no config, as a prompt passes ModelRef's nil.
 		if c == nil {
 			return o.defaultTransport(id), chat, resp, nil
 		}
-		return TransportChatCompletions, *c, resp, nil
+		return o.chatParams(id, *c)
 	case compat_oai.ResponsesConfig:
 		return TransportResponses, chat, c, nil
 	case *compat_oai.ResponsesConfig:
@@ -140,13 +141,6 @@ func (o *OpenAI) resolveConfig(id string, config any) (Transport, openaiGo.ChatC
 			return o.defaultTransport(id), chat, resp, nil
 		}
 		return TransportResponses, chat, *c, nil
-	case *responsesRefConfig:
-		if c != nil {
-			resp = c.ResponsesConfig
-		}
-		return TransportResponses, chat, resp, nil
-	case responsesRefConfig:
-		return TransportResponses, chat, c.ResponsesConfig, nil
 	case responses.ResponseNewParams:
 		return TransportResponses, chat, compat_oai.ResponsesConfig{ResponseNewParams: c}, nil
 	case *responses.ResponseNewParams:
@@ -165,6 +159,16 @@ func (o *OpenAI) resolveConfig(id string, config any) (Transport, openaiGo.ChatC
 	}
 	return "", chat, resp, status.Errorf(status.ErrInvalidArgument,
 		"invalid config type %T: want openai.ChatCompletionNewParams, openai.ResponsesConfig, responses.ResponseNewParams, or map[string]any", config)
+}
+
+// chatParams is [OpenAI.resolveConfig] for typed Chat Completions params,
+// which a model OpenAI serves only over the Responses API cannot take.
+func (o *OpenAI) chatParams(id string, c openaiGo.ChatCompletionNewParams) (Transport, openaiGo.ChatCompletionNewParams, compat_oai.ResponsesConfig, error) {
+	if o.servesResponses(id) {
+		return "", c, compat_oai.ResponsesConfig{}, status.Errorf(status.ErrInvalidArgument,
+			"%s is served only over the Responses API and takes no Chat Completions params: use openai.ResponsesConfig or openai.ResponsesModelRef", id)
+	}
+	return TransportChatCompletions, c, compat_oai.ResponsesConfig{}, nil
 }
 
 // resolveMapConfig is [OpenAI.resolveConfig] for a map config.
@@ -186,14 +190,10 @@ func (o *OpenAI) resolveMapConfig(id string, m map[string]any) (Transport, opena
 			}
 		}
 	}
-	// A model OpenAI serves only over the Responses API stays there: a chat
-	// key in its config is an error, not a switch to an API that does not
-	// serve it.
+	// Only the transport key picks the API; a key the other API takes is an
+	// error naming it, not a switch.
 	responsesOnly := o.servesResponses(id)
 	transport := o.defaultTransport(id)
-	if !responsesOnly {
-		transport = inferTransport(params, transport)
-	}
 	if v, ok := m[transportKey]; ok && v != nil {
 		// A Go caller may set the Transport constant itself.
 		var t Transport
@@ -209,6 +209,12 @@ func (o *OpenAI) resolveMapConfig(id string, m map[string]any) (Transport, opena
 		default:
 			return "", chat, resp, status.Errorf(status.ErrInvalidArgument, "unknown transport %v: use %q or %q", v, TransportChatCompletions, TransportResponses)
 		}
+	}
+	// Config tools are the Responses API's built-in tools; Chat Completions
+	// takes Genkit tools only.
+	if _, ok := params["tools"]; ok && transport == TransportChatCompletions {
+		return "", chat, resp, status.Errorf(status.ErrInvalidArgument,
+			"config tools are built-in tools of the Responses API: set transport to %q to use them, and pass Genkit tools with genkit.WithTools", TransportResponses)
 	}
 	keys := chatConfigKeys()
 	if transport == TransportResponses {
@@ -248,52 +254,6 @@ func (o *OpenAI) resolveMapConfig(id string, m map[string]any) (Transport, opena
 	return transport, chat, resp, nil
 }
 
-// inferTransport is the API a map config with no transport belongs to: the
-// one whose keys only it takes, when the config has some, else def. A
-// config typed for one API and sent through JSON, as a prompt or the dev UI
-// sends it, so stays on that API.
-//
-// Keys an API hides as Genkit-managed (its tools, say) do not count for it:
-// a config that sets tools is a Responses config with built-in tools.
-func inferTransport(params map[string]any, def Transport) Transport {
-	chatOnly, respOnly := false, false
-	for k := range params {
-		inChat, inResp := chatSettingKeys()[k], responsesSettingKeys()[k]
-		chatOnly = chatOnly || (inChat && !inResp)
-		respOnly = respOnly || (inResp && !inChat)
-	}
-	switch {
-	case respOnly && !chatOnly:
-		return TransportResponses
-	case chatOnly && !respOnly:
-		return TransportChatCompletions
-	}
-	return def
-}
-
-// responsesRefConfig is the config [ResponsesModelRef] carries: it pins the
-// Responses API, and keeps that pin when it is sent as JSON.
-type responsesRefConfig struct {
-	compat_oai.ResponsesConfig
-}
-
-// MarshalJSON adds the transport to the params.
-func (c responsesRefConfig) MarshalJSON() ([]byte, error) {
-	b, err := json.Marshal(c.ResponseNewParams)
-	if err != nil {
-		return nil, err
-	}
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, err
-	}
-	if m == nil {
-		m = map[string]any{}
-	}
-	m[transportKey] = string(TransportResponses)
-	return json.Marshal(m)
-}
-
 // isChatOnlyModel reports whether id names a model OpenAI serves only over
 // Chat Completions, which claims only what Chat Completions supports.
 func isChatOnlyModel(id string) bool {
@@ -311,24 +271,9 @@ func propertyKeys(s map[string]any) map[string]bool {
 	return keys
 }
 
-// settingKeys is the set of top-level properties of a schema that are not
-// hidden as Genkit-managed, whose schema is true.
-func settingKeys(s map[string]any) map[string]bool {
-	props, _ := s["properties"].(map[string]any)
-	keys := map[string]bool{}
-	for k, v := range props {
-		if v != true {
-			keys[k] = true
-		}
-	}
-	return keys
-}
-
 var (
-	chatConfigKeys       = sync.OnceValue(func() map[string]bool { return propertyKeys(hooks.ChatConfigSchema()) })
-	responsesConfigKeys  = sync.OnceValue(func() map[string]bool { return propertyKeys(hooks.ResponsesConfigSchema()) })
-	chatSettingKeys      = sync.OnceValue(func() map[string]bool { return settingKeys(hooks.ChatConfigSchema()) })
-	responsesSettingKeys = sync.OnceValue(func() map[string]bool { return settingKeys(hooks.ResponsesConfigSchema()) })
+	chatConfigKeys      = sync.OnceValue(func() map[string]bool { return propertyKeys(hooks.ChatConfigSchema()) })
+	responsesConfigKeys = sync.OnceValue(func() map[string]bool { return propertyKeys(hooks.ResponsesConfigSchema()) })
 )
 
 // unionConfigSchema is the config schema of a model served over either API:
