@@ -95,6 +95,23 @@ function parsePointer(pointer: string): string[] {
 }
 
 /**
+ * Parses an array reference token per RFC 6901 section 4.
+ *
+ * A valid array index is `0` or a digit string without leading zeros
+ * (`/^(0|[1-9]\d*)$/`). Anything else (`''`, `' 0 '`, `'0x1'`, `'1e1'`,
+ * `'-1'`, `'1.5'`, `'01'`, `'-'`) is not an index and returns `undefined`.
+ * The `-` end-of-array token is handled separately by `add`.
+ *
+ * Digit strings too long to be a safe integer are returned as `Infinity`,
+ * which is never in range, so callers' bounds checks treat them as missing.
+ */
+function arrayIndex(token: string): number | undefined {
+  if (!/^(0|[1-9]\d*)$/.test(token)) return undefined;
+  const idx = Number(token);
+  return Number.isSafeInteger(idx) ? idx : Infinity;
+}
+
+/**
  * Returns `true` for values that are plain JSON objects (not arrays / null).
  */
 function isObject(value: unknown): value is Record<string, any> {
@@ -316,7 +333,13 @@ function getValue(doc: any, tokens: string[]): any {
   let cur = doc;
   for (const token of tokens) {
     if (cur == null) return undefined;
-    cur = Array.isArray(cur) ? cur[Number(token)] : cur[token];
+    if (Array.isArray(cur)) {
+      const idx = arrayIndex(token);
+      if (idx === undefined || idx >= cur.length) return undefined;
+      cur = cur[idx];
+    } else {
+      cur = cur[token];
+    }
   }
   return cur;
 }
@@ -340,11 +363,15 @@ function setValue(
       parent.push(value);
       return;
     }
-    const idx = Number(last);
-    if (Number.isNaN(idx)) return;
+    const idx = arrayIndex(last);
+    if (idx === undefined) return;
     if (isAdd) {
+      // RFC 6902: an `add` index may equal the array length (append).
+      if (idx > parent.length) return;
       parent.splice(idx, 0, value);
     } else {
+      // Lenient: `replace` on a missing index is a no-op, never grows the array.
+      if (idx >= parent.length) return;
       parent[idx] = value;
     }
     return;
@@ -360,8 +387,8 @@ function removeValue(doc: any, tokens: string[]): void {
   if (parent == null) return;
   const last = tokens[tokens.length - 1];
   if (Array.isArray(parent)) {
-    const idx = Number(last);
-    if (!Number.isNaN(idx) && idx >= 0 && idx < parent.length) {
+    const idx = arrayIndex(last);
+    if (idx !== undefined && idx < parent.length) {
       parent.splice(idx, 1);
     }
     return;
@@ -380,11 +407,21 @@ function ensureParent(doc: any, tokens: string[]): any {
   for (let i = 0; i < tokens.length - 1; i++) {
     const token = tokens[i];
     if (cur == null) return undefined;
-    const next = Array.isArray(cur) ? cur[Number(token)] : cur[token];
+    let next: any;
+    let idx: number | undefined;
+    if (Array.isArray(cur)) {
+      // Lenient: an invalid or missing intermediate array index is a no-op
+      // rather than a reason to grow the array with holes.
+      idx = arrayIndex(token);
+      if (idx === undefined || idx >= cur.length) return undefined;
+      next = cur[idx];
+    } else {
+      next = cur[token];
+    }
     if (next == null || typeof next !== 'object') {
       const created: any = {};
       if (Array.isArray(cur)) {
-        cur[Number(token)] = created;
+        cur[idx!] = created;
       } else {
         cur[token] = created;
       }
