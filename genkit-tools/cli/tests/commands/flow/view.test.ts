@@ -14,65 +14,19 @@
  * limitations under the License.
  */
 
-import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { flowView } from '../../../src/commands/flow/view.js';
 import { formatActionDetail } from '../../../src/utils/action-cli.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
-import * as output from '../../../src/utils/output.js';
 import { makeAction } from '../../fixtures/actions.js';
-
-vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@genkit-ai/tools-common/utils')>();
-  return {
-    ...actual,
-    findProjectRoot: vi.fn(),
-    logger: {
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    },
-  };
-});
-vi.mock('../../../src/utils/manager-utils.js');
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 
 describe('flow view command', () => {
-  let mockManager: { listActions: ReturnType<typeof vi.fn> };
-  let origArgv: string[];
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    origArgv = process.argv;
-    process.argv = ['node', 'genkit', 'flow', 'view'];
-    process.exitCode = undefined;
-    flowView
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    flowView.args = [];
-    flowView.setOptionValue('json', undefined);
-    flowView.setOptionValue('fields', undefined);
-    flowView.setOptionValue('full', undefined);
-    flowView.setOptionValue('experimentalAuth', undefined);
-
-    mockManager = { listActions: vi.fn() };
-    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as unknown as BaseRuntimeManager);
-    });
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    process.argv = origArgv;
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
-
   it('displays flow metadata and schemas by short name', async () => {
-    mockManager.listActions.mockResolvedValue({
+    const cli = setupCliCommand(flowView);
+    cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({
         key: '/flow/myFlow',
         name: 'myFlow',
@@ -82,9 +36,9 @@ describe('flow view command', () => {
       }),
     });
 
-    await flowView.parseAsync(['node', 'view', 'myFlow']);
+    await cli.run(['myFlow']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       formatActionDetail({
         key: '/flow/myFlow',
         type: 'flow',
@@ -92,12 +46,13 @@ describe('flow view command', () => {
         description: 'Demo flow',
         inputSchema: { type: 'string' },
         outputSchema: { type: 'object' },
-      })
-    );
+      }),
+    ]);
   });
 
   it('supports --json --fields and full /flow/ key input', async () => {
-    mockManager.listActions.mockResolvedValue({
+    const cli = setupCliCommand(flowView);
+    cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({
         key: '/flow/myFlow',
         name: 'myFlow',
@@ -105,51 +60,35 @@ describe('flow view command', () => {
       }),
     });
 
-    await flowView.parseAsync([
-      'node',
-      'view',
-      '/flow/myFlow',
-      '--json',
-      '--fields',
-      'name,inputSchema',
-    ]);
+    await cli.run(['/flow/myFlow', '--json', '--fields', 'name,inputSchema']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(
-        { name: 'myFlow', inputSchema: { type: 'string' } },
-        undefined,
-        2
-      )
-    );
+    expect(cli.json()).toEqual({
+      name: 'myFlow',
+      inputSchema: { type: 'string' },
+    });
   });
 
   it('logs an error and sets exitCode=1 when flow is not found', async () => {
-    mockManager.listActions.mockResolvedValue({});
+    const cli = setupCliCommand(flowView);
+    cli.manager.listActions.mockResolvedValue({});
 
-    await flowView.parseAsync(['node', 'view', 'missingFlow']);
+    await cli.run(['missingFlow']);
 
-    expect(logger.error).toHaveBeenCalledWith("Flow 'missingFlow' not found.");
-    expect(process.exitCode).toBe(1);
-    expect(output.writeStdout).not.toHaveBeenCalled();
+    expect(cli.errors).toEqual(["Flow 'missingFlow' not found."]);
+    expect(cli.exitCode).toBe(1);
+    expect(cli.stdout).toHaveLength(0);
   });
 
   it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
-    mockManager.listActions.mockResolvedValue({
+    const cli = setupCliCommand(flowView);
+    cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
     });
-    process.argv = [
-      'node',
-      'genkit',
-      'flow',
-      'view',
-      'myFlow',
-      '--',
-      'npm',
-      'start',
-    ];
-    await flowView.parseAsync(['node', 'view', 'myFlow', '--', 'npm', 'start']);
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
+
+    await cli.run(['myFlow', '--', 'npm', 'start']);
+
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       {
         runtimeCommand: ['npm', 'start'],

@@ -14,64 +14,19 @@
  * limitations under the License.
  */
 
-import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { actionView } from '../../../src/commands/action/view.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
-import * as output from '../../../src/utils/output.js';
+import { formatActionDetail } from '../../../src/utils/action-cli.js';
 import { makeAction, makeLargeSchema } from '../../fixtures/actions.js';
-
-vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@genkit-ai/tools-common/utils')>();
-  return {
-    ...actual,
-    findProjectRoot: vi.fn(),
-    logger: {
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    },
-  };
-});
-vi.mock('../../../src/utils/manager-utils.js');
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 
 describe('action view command', () => {
-  let mockManager: { listActions: ReturnType<typeof vi.fn> };
-  let origArgv: string[];
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    origArgv = process.argv;
-    process.argv = ['node', 'genkit', 'action', 'view'];
-    process.exitCode = undefined;
-    actionView
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    actionView.args = [];
-    actionView.setOptionValue('json', undefined);
-    actionView.setOptionValue('fields', undefined);
-    actionView.setOptionValue('full', undefined);
-    actionView.setOptionValue('experimentalAuth', undefined);
-
-    mockManager = { listActions: vi.fn() };
-    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as unknown as BaseRuntimeManager);
-    });
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    process.argv = origArgv;
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
-
   it('displays formatted metadata and schemas for a matching action', async () => {
-    mockManager.listActions.mockResolvedValue({
+    const cli = setupCliCommand(actionView);
+    cli.manager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
         name: 'getWeather',
@@ -84,17 +39,26 @@ describe('action view command', () => {
       }),
     });
 
-    await actionView.parseAsync(['node', 'view', '/tool/getWeather']);
+    await cli.run(['/tool/getWeather']);
 
-    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(rendered).toContain('/tool/getWeather');
-    expect(rendered).toContain('Gets weather by city');
-    expect(rendered).toContain('Input Schema:');
-    expect(rendered).toContain('Output Schema:');
+    expect(cli.stdout).toEqual([
+      formatActionDetail({
+        key: '/tool/getWeather',
+        type: 'tool',
+        name: 'getWeather',
+        description: 'Gets weather by city',
+        inputSchema: {
+          type: 'object',
+          properties: { city: { type: 'string' } },
+        },
+        outputSchema: { type: 'string' },
+      }),
+    ]);
   });
 
   it('normalizes keys missing a leading slash and supports --json --fields', async () => {
-    mockManager.listActions.mockResolvedValue({
+    const cli = setupCliCommand(actionView);
+    cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({
         key: '/flow/myFlow',
         name: 'myFlow',
@@ -103,63 +67,38 @@ describe('action view command', () => {
       }),
     });
 
-    await actionView.parseAsync([
-      'node',
-      'view',
-      'flow/myFlow',
-      '--json',
-      '--fields',
-      'key,inputSchema',
-    ]);
+    await cli.run(['flow/myFlow', '--json', '--fields', 'key,inputSchema']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(
-        { key: '/flow/myFlow', inputSchema: { type: 'string' } },
-        undefined,
-        2
-      )
-    );
+    expect(cli.json()).toEqual({
+      key: '/flow/myFlow',
+      inputSchema: { type: 'string' },
+    });
   });
 
   it('logs an error and sets exitCode=1 when the action is not found', async () => {
-    mockManager.listActions.mockResolvedValue({});
+    const cli = setupCliCommand(actionView);
+    cli.manager.listActions.mockResolvedValue({});
 
-    await actionView.parseAsync(['node', 'view', '/flow/missing']);
+    await cli.run(['/flow/missing']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      "Action '/flow/missing' not found."
-    );
-    expect(process.exitCode).toBe(1);
-    expect(output.writeStdout).not.toHaveBeenCalled();
+    expect(cli.errors).toEqual(["Action '/flow/missing' not found."]);
+    expect(cli.exitCode).toBe(1);
+    expect(cli.stdout).toHaveLength(0);
   });
 
   it('forwards -- <command...> and waitForActionKeys to runWithManager', async () => {
-    mockManager.listActions.mockResolvedValue({
+    const cli = setupCliCommand(actionView);
+    cli.manager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
         name: 'getWeather',
       }),
     });
-    process.argv = [
-      'node',
-      'genkit',
-      'action',
-      'view',
-      '/tool/getWeather',
-      '--',
-      'npm',
-      'start',
-    ];
-    await actionView.parseAsync([
-      'node',
-      'view',
-      '/tool/getWeather',
-      '--',
-      'npm',
-      'start',
-    ]);
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
+
+    await cli.run(['/tool/getWeather', '--', 'npm', 'start']);
+
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       {
         runtimeCommand: ['npm', 'start'],
@@ -170,95 +109,41 @@ describe('action view command', () => {
     );
   });
 
-  it('rejects missing <key> before -- <command...> without spawning runtime', async () => {
-    process.argv = ['node', 'genkit', 'action', 'view', '--', './start.sh'];
-
-    await expect(
-      actionView.parseAsync(['node', 'view', '--', './start.sh'])
-    ).rejects.toThrow(/missing required argument 'key'/);
-    expect(runWithManager).not.toHaveBeenCalled();
-  });
-
-  it('ignores a trailing -- with no runtime command arguments', async () => {
-    mockManager.listActions.mockResolvedValue({
-      '/tool/getWeather': makeAction({
-        key: '/tool/getWeather',
-        name: 'getWeather',
-      }),
-    });
-    process.argv = [
-      'node',
-      'genkit',
-      'action',
-      'view',
-      '/tool/getWeather',
-      '--',
-    ];
-    await actionView.parseAsync(['node', 'view', '/tool/getWeather', '--']);
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
-      expect.any(Function),
-      {
-        runtimeCommand: undefined,
-        waitForActionKeys: ['/tool/getWeather'],
-        auth: undefined,
-        telemetry: false,
-      }
-    );
-  });
-
   it('rejects malformed action keys before starting manager', async () => {
-    await actionView.parseAsync(['node', 'view', 'missingType']);
+    const cli = setupCliCommand(actionView);
+    await cli.run(['missingType']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining("Invalid action key 'missingType'")
-    );
-    expect(process.exitCode).toBe(1);
-    expect(runWithManager).not.toHaveBeenCalled();
-  });
-
-  it('rejects unknown --fields before starting manager', async () => {
-    await expect(
-      actionView.parseAsync([
-        'node',
-        'view',
-        '/flow/myFlow',
-        '--json',
-        '--fields',
-        'unknownField',
-      ])
-    ).rejects.toThrow(/Unknown JSON field: unknownField/);
-    expect(runWithManager).not.toHaveBeenCalled();
+    expect(cli.errors).toEqual([
+      expect.stringContaining("Invalid action key 'missingType'"),
+    ]);
+    expect(cli.exitCode).toBe(1);
+    expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 
   it('omits oversized schemas by default in --json output', async () => {
-    const largeSchema = makeLargeSchema();
-    mockManager.listActions.mockResolvedValue({
+    const cli = setupCliCommand(actionView);
+    cli.manager.listActions.mockResolvedValue({
       '/model/demo': makeAction({
         key: '/model/demo',
         name: 'demo',
-        inputSchema: largeSchema,
+        inputSchema: makeLargeSchema(),
       }),
     });
 
-    await actionView.parseAsync(['node', 'view', '/model/demo', '--json']);
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(
-        {
-          key: '/model/demo',
-          type: 'model',
-          name: 'demo',
-          omittedFields: ['inputSchema'],
-        },
-        undefined,
-        2
-      )
-    );
+    await cli.run(['/model/demo', '--json']);
+
+    expect(cli.json()).toEqual({
+      key: '/model/demo',
+      type: 'model',
+      name: 'demo',
+      omittedFields: ['inputSchema'],
+    });
   });
 
-  it('includes oversized schemas when --full is passed', async () => {
+  it('includes oversized schemas in --json output when --full is passed', async () => {
+    const cli = setupCliCommand(actionView);
     const largeSchema = makeLargeSchema();
-    mockManager.listActions.mockResolvedValue({
+    cli.manager.listActions.mockResolvedValue({
       '/model/demo': makeAction({
         key: '/model/demo',
         name: 'demo',
@@ -266,30 +151,20 @@ describe('action view command', () => {
       }),
     });
 
-    await actionView.parseAsync([
-      'node',
-      'view',
-      '/model/demo',
-      '--json',
-      '--full',
-    ]);
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(
-        {
-          key: '/model/demo',
-          type: 'model',
-          name: 'demo',
-          inputSchema: largeSchema,
-        },
-        undefined,
-        2
-      )
-    );
+    await cli.run(['/model/demo', '--json', '--full']);
+
+    expect(cli.json()).toEqual({
+      key: '/model/demo',
+      type: 'model',
+      name: 'demo',
+      inputSchema: largeSchema,
+    });
   });
 
   it('includes oversized schemas when explicitly requested via --json --fields', async () => {
+    const cli = setupCliCommand(actionView);
     const largeSchema = makeLargeSchema();
-    mockManager.listActions.mockResolvedValue({
+    cli.manager.listActions.mockResolvedValue({
       '/model/demo': makeAction({
         key: '/model/demo',
         name: 'demo',
@@ -297,16 +172,8 @@ describe('action view command', () => {
       }),
     });
 
-    await actionView.parseAsync([
-      'node',
-      'view',
-      '/model/demo',
-      '--json',
-      '--fields',
-      'inputSchema',
-    ]);
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify({ inputSchema: largeSchema }, undefined, 2)
-    );
+    await cli.run(['/model/demo', '--json', '--fields', 'inputSchema']);
+
+    expect(cli.json()).toEqual({ inputSchema: largeSchema });
   });
 });

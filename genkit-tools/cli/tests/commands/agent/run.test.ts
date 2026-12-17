@@ -14,70 +14,17 @@
  * limitations under the License.
  */
 
-import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { agentRun } from '../../../src/commands/agent/run.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
-import * as output from '../../../src/utils/output.js';
-
-vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@genkit-ai/tools-common/utils')>();
-  return {
-    ...actual,
-    findProjectRoot: vi.fn(),
-    logger: {
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    },
-  };
-});
-vi.mock('../../../src/utils/manager-utils.js');
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 
 describe('agent run command', () => {
-  let mockManager: { runAction: ReturnType<typeof vi.fn> };
-  let origArgv: string[];
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    origArgv = process.argv;
-    process.argv = ['node', 'genkit', 'agent', 'run'];
-    process.exitCode = undefined;
-    agentRun
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    agentRun.args = [];
-    agentRun.setOptionValue('prompt', undefined);
-    agentRun.setOptionValue('sessionId', undefined);
-    agentRun.setOptionValue('snapshotId', undefined);
-    agentRun.setOptionValue('state', undefined);
-    agentRun.setOptionValue('stream', false);
-    agentRun.setOptionValue('output', undefined);
-    agentRun.setOptionValue('context', undefined);
-    agentRun.setOptionValue('json', undefined);
-    agentRun.setOptionValue('fields', undefined);
-    agentRun.setOptionValue('experimentalAuth', undefined);
-
-    mockManager = { runAction: vi.fn() };
-    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
-    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as unknown as BaseRuntimeManager);
-    });
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    process.argv = origArgv;
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
-
   it('builds an AgentInput user message from --prompt and passes session init', async () => {
-    mockManager.runAction.mockResolvedValue({
+    const cli = setupCliCommand(agentRun);
+    cli.manager.runAction.mockResolvedValue({
       result: {
         sessionId: 'sess_1',
         result: { message: { role: 'model', content: [{ text: 'Done' }] } },
@@ -85,9 +32,7 @@ describe('agent run command', () => {
       telemetry: { traceId: 'trace-agent-1' },
     });
 
-    await agentRun.parseAsync([
-      'node',
-      'run',
+    await cli.run([
       'supportAgent',
       '--prompt',
       'Check my order',
@@ -100,7 +45,7 @@ describe('agent run command', () => {
       'result,traceId',
     ]);
 
-    expect(mockManager.runAction).toHaveBeenCalledWith(
+    expect(cli.manager.runAction).toHaveBeenCalledWith(
       {
         key: '/agent/supportAgent',
         input: {
@@ -112,44 +57,37 @@ describe('agent run command', () => {
       undefined,
       expect.any(Function)
     );
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       expect.objectContaining({
         waitForActionKeys: ['/agent/supportAgent'],
       })
     );
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(
-        {
-          result: {
-            sessionId: 'sess_1',
-            result: {
-              message: { role: 'model', content: [{ text: 'Done' }] },
-            },
-          },
-          traceId: 'trace-agent-1',
+    expect(cli.json()).toEqual({
+      result: {
+        sessionId: 'sess_1',
+        result: {
+          message: { role: 'model', content: [{ text: 'Done' }] },
         },
-        undefined,
-        2
-      )
-    );
+      },
+      traceId: 'trace-agent-1',
+    });
   });
 
   it('accepts raw JSON AgentInput payloads without --prompt', async () => {
-    mockManager.runAction.mockResolvedValue({
+    const cli = setupCliCommand(agentRun);
+    cli.manager.runAction.mockResolvedValue({
       result: { finishReason: 'stop' },
       telemetry: { traceId: 'trace-agent-2' },
     });
 
-    await agentRun.parseAsync([
-      'node',
-      'run',
+    await cli.run([
       'supportAgent',
       '{"message":{"role":"user","content":[{"text":"Hi"}]}}',
     ]);
 
-    expect(mockManager.runAction).toHaveBeenCalledWith(
+    expect(cli.manager.runAction).toHaveBeenCalledWith(
       {
         key: '/agent/supportAgent',
         input: { message: { role: 'user', content: [{ text: 'Hi' }] } },
@@ -162,30 +100,28 @@ describe('agent run command', () => {
   });
 
   it('rejects specifying both [data] and --prompt before starting manager', async () => {
-    await agentRun.parseAsync([
-      'node',
-      'run',
+    const cli = setupCliCommand(agentRun);
+    await cli.run([
       'supportAgent',
       '{"message":{"role":"user","content":[{"text":"Hi"}]}}',
       '--prompt',
       'Hello',
     ]);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      'Cannot specify both [data] and --prompt <text>.'
-    );
-    expect(process.exitCode).toBe(1);
-    expect(runWithManager).not.toHaveBeenCalled();
+    expect(cli.errors).toEqual([
+      'Cannot specify both [data] and --prompt <text>.',
+    ]);
+    expect(cli.exitCode).toBe(1);
+    expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 
   it('allows --prompt with -- <command...> without treating runtime command as [data]', async () => {
-    mockManager.runAction.mockResolvedValue({ result: { ok: true } });
-    const args = ['supportAgent', '--prompt', 'Hello', '--', 'npm', 'start'];
-    process.argv = ['node', 'genkit', 'agent', 'run', ...args];
+    const cli = setupCliCommand(agentRun);
+    cli.manager.runAction.mockResolvedValue({ result: { ok: true } });
 
-    await agentRun.parseAsync(['node', 'run', ...args]);
+    await cli.run(['supportAgent', '--prompt', 'Hello', '--', 'npm', 'start']);
 
-    expect(mockManager.runAction).toHaveBeenCalledWith(
+    expect(cli.manager.runAction).toHaveBeenCalledWith(
       {
         key: '/agent/supportAgent',
         input: { message: { role: 'user', content: [{ text: 'Hello' }] } },
@@ -195,8 +131,8 @@ describe('agent run command', () => {
       undefined,
       expect.any(Function)
     );
-    expect(runWithManager).toHaveBeenCalledWith(
-      '/mock/project/root',
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       expect.objectContaining({
         runtimeCommand: ['npm', 'start'],
@@ -206,7 +142,8 @@ describe('agent run command', () => {
   });
 
   it('rejects specifying both [data] and --prompt before -- <command...>', async () => {
-    const args = [
+    const cli = setupCliCommand(agentRun);
+    await cli.run([
       'supportAgent',
       '{"a":1}',
       '--prompt',
@@ -214,20 +151,18 @@ describe('agent run command', () => {
       '--',
       'npm',
       'start',
-    ];
-    process.argv = ['node', 'genkit', 'agent', 'run', ...args];
+    ]);
 
-    await agentRun.parseAsync(['node', 'run', ...args]);
-
-    expect(logger.error).toHaveBeenCalledWith(
-      'Cannot specify both [data] and --prompt <text>.'
-    );
-    expect(process.exitCode).toBe(1);
-    expect(runWithManager).not.toHaveBeenCalled();
+    expect(cli.errors).toEqual([
+      'Cannot specify both [data] and --prompt <text>.',
+    ]);
+    expect(cli.exitCode).toBe(1);
+    expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 
   it('forwards parsed --state JSON in init for client-managed agents', async () => {
-    mockManager.runAction.mockResolvedValue({
+    const cli = setupCliCommand(agentRun);
+    cli.manager.runAction.mockResolvedValue({
       result: { finishReason: 'stop' },
     });
     const stateJson = JSON.stringify({
@@ -235,9 +170,7 @@ describe('agent run command', () => {
       data: { units: 'metric' },
     });
 
-    await agentRun.parseAsync([
-      'node',
-      'run',
+    await cli.run([
       'weatherAgentStateless',
       '--prompt',
       'Follow up',
@@ -245,7 +178,7 @@ describe('agent run command', () => {
       stateJson,
     ]);
 
-    expect(mockManager.runAction).toHaveBeenCalledWith(
+    expect(cli.manager.runAction).toHaveBeenCalledWith(
       {
         key: '/agent/weatherAgentStateless',
         input: {
@@ -265,19 +198,14 @@ describe('agent run command', () => {
   });
 
   it('defaults input to an empty object when neither --prompt nor [data] is given', async () => {
-    mockManager.runAction.mockResolvedValue({
+    const cli = setupCliCommand(agentRun);
+    cli.manager.runAction.mockResolvedValue({
       result: { finishReason: 'stop' },
     });
 
-    await agentRun.parseAsync([
-      'node',
-      'run',
-      'supportAgent',
-      '--session-id',
-      'sess_1',
-    ]);
+    await cli.run(['supportAgent', '--session-id', 'sess_1']);
 
-    expect(mockManager.runAction).toHaveBeenCalledWith(
+    expect(cli.manager.runAction).toHaveBeenCalledWith(
       {
         key: '/agent/supportAgent',
         input: {},

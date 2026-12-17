@@ -21,6 +21,7 @@ import { Command } from 'commander';
 import { writeFile } from 'fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addActionRunOptions,
   addRuntimeCommandOptions,
   executeActionRun,
   formatActionDetail,
@@ -262,6 +263,26 @@ describe('action-cli', () => {
     });
   });
 
+  describe('addActionRunOptions', () => {
+    it('rejects invalid --context JSON before running the action', async () => {
+      const actionSpy = vi.fn();
+      const cmd = addActionRunOptions(
+        new Command('run').argument('<flowName>', 'Flow name'),
+        'flow'
+      )
+        .exitOverride()
+        .configureOutput({ writeOut: () => {}, writeErr: () => {} })
+        .action(actionSpy);
+
+      await expect(
+        cmd.parseAsync(['node', 'run', 'myFlow', '-c', '{not-json}'])
+      ).rejects.toThrow(
+        /option '-c, --context <JSON>' argument '\{not-json\}' is invalid/
+      );
+      expect(actionSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('executeActionRun', () => {
     let mockRunAction: ReturnType<typeof vi.fn>;
     let origArgv: string[];
@@ -464,18 +485,24 @@ describe('action-cli', () => {
       expect(runWithManager).not.toHaveBeenCalled();
     });
 
-    it('rejects invalid JSON in [data] before starting manager', async () => {
-      const cmd = new Command();
-      cmd.args = ['/flow/greet', '{bad json'];
+    it.each([
+      { name: 'malformed JSON', data: '{bad json' },
+      { name: 'empty string', data: '' },
+    ])(
+      'rejects invalid [data] ($name) before starting manager',
+      async ({ data }) => {
+        const cmd = new Command();
+        cmd.args = ['/flow/greet', data];
 
-      await executeActionRun('/flow/greet', '{bad json', {}, cmd);
+        await executeActionRun('/flow/greet', data, {}, cmd);
 
-      expect(logger.error).toHaveBeenCalledWith(
-        expect.stringContaining('Invalid JSON in [data]:')
-      );
-      expect(process.exitCode).toBe(1);
-      expect(runWithManager).not.toHaveBeenCalled();
-    });
+        expect(logger.error).toHaveBeenCalledWith(
+          expect.stringContaining('Invalid JSON in [data]:')
+        );
+        expect(process.exitCode).toBe(1);
+        expect(runWithManager).not.toHaveBeenCalled();
+      }
+    );
 
     it('forwards extras.init and prefers extras.inputOverride over raw [data]', async () => {
       const cmd = new Command();
