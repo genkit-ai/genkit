@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { traceList } from '../../../src/commands/trace/list.js';
 import {
@@ -123,12 +122,8 @@ describe('trace list command', () => {
 
     await cli.run(['--json', '--fields', 'traceId,sessionId']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [{ traceId: 'trace-sess', sessionId: 'sess-abc' }],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      { traceId: 'trace-sess', sessionId: 'sess-abc' },
     ]);
   });
 
@@ -198,13 +193,13 @@ describe('trace list command', () => {
     const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({ traces: [] });
 
-    await cli.run();
-    expect(cli.stderr).toEqual(['No traces found.']);
-    expect(cli.stdout).toHaveLength(0);
+    const text = await cli.run();
+    const json = await cli.run(['--json']);
 
-    await cli.run(['--json']);
-    expect(cli.stdout).toEqual(['[]']);
-    expect(cli.stderr).toHaveLength(0);
+    expect(text.stderr).toEqual(['No traces found.']);
+    expect(text.stdout).toHaveLength(0);
+    expect(json.json()).toEqual([]);
+    expect(json.stderr).toHaveLength(0);
   });
 
   it('handles and logs errors', async () => {
@@ -213,10 +208,10 @@ describe('trace list command', () => {
 
     await cli.run();
 
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('Error listing traces: Error: API failure')
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      expect.stringContaining('Error listing traces: Error: API failure'),
+    ]);
+    expect(cli.exitCode).toBe(1);
   });
 
   it('outputs full trace summaries when --json is specified without --fields', async () => {
@@ -246,23 +241,17 @@ describe('trace list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [
-          {
-            traceId: 'trace-full',
-            displayName: 'Full Trace',
-            type: 'flow',
-            status: '2',
-            startTime: 1000,
-            endTime: 2500,
-            durationMs: 1500,
-            input: { topic: 'pizza' },
-          },
-        ],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      {
+        traceId: 'trace-full',
+        displayName: 'Full Trace',
+        type: 'flow',
+        status: '2',
+        startTime: 1000,
+        endTime: 2500,
+        durationMs: 1500,
+        input: { topic: 'pizza' },
+      },
     ]);
     expect(cli.stderr).toHaveLength(0);
   });
@@ -311,24 +300,18 @@ describe('trace list command', () => {
       'traceId,displayName,status,durationMs',
     ]);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [
-          {
-            traceId: 'trace-1',
-            displayName: 'Test Trace 1',
-            status: 'success',
-            durationMs: 1500,
-          },
-          {
-            traceId: 'trace-in-progress',
-            displayName: 'In Progress',
-            status: 'success',
-          },
-        ],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      {
+        traceId: 'trace-1',
+        displayName: 'Test Trace 1',
+        status: 'success',
+        durationMs: 1500,
+      },
+      {
+        traceId: 'trace-in-progress',
+        displayName: 'In Progress',
+        status: 'success',
+      },
     ]);
     expect(cli.stderr).toEqual([
       'To get the next page, use: --continuation-token next-page-token',

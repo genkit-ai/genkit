@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { logList } from '../../../src/commands/log/list.js';
 import {
@@ -155,7 +154,7 @@ describe('log list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual([JSON.stringify(logs, undefined, 2)]);
+    expect(cli.json()).toEqual(logs);
     expect(cli.stderr).toEqual([
       'To get the next page, use: --continuation-token next-json-token',
     ]);
@@ -165,13 +164,13 @@ describe('log list command', () => {
     const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockResolvedValue({ logs: [] });
 
-    await cli.run();
-    expect(cli.stderr).toEqual(['No logs found.']);
-    expect(cli.stdout).toHaveLength(0);
+    const text = await cli.run();
+    const json = await cli.run(['--json']);
 
-    await cli.run(['--json']);
-    expect(cli.stdout).toEqual(['[]']);
-    expect(cli.stderr).toHaveLength(0);
+    expect(text.stderr).toEqual(['No logs found.']);
+    expect(text.stdout).toHaveLength(0);
+    expect(json.json()).toEqual([]);
+    expect(json.stderr).toHaveLength(0);
   });
 
   it('handles and logs errors', async () => {
@@ -180,10 +179,10 @@ describe('log list command', () => {
 
     await cli.run();
 
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('Error listing logs: Error: API failure')
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      expect.stringContaining('Error listing logs: Error: API failure'),
+    ]);
+    expect(cli.exitCode).toBe(1);
   });
 
   it('projects requested fields when --json --fields <fields> is specified', async () => {
@@ -201,9 +200,7 @@ describe('log list command', () => {
 
     await cli.run(['--json', '--fields', 'logId,severityText']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify([{ logId: 'log-1', severityText: 'INFO' }], undefined, 2),
-    ]);
+    expect(cli.json()).toEqual([{ logId: 'log-1', severityText: 'INFO' }]);
     expect(cli.stderr).toHaveLength(0);
   });
 });

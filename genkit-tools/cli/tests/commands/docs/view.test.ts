@@ -29,9 +29,8 @@ describe('docs view command', () => {
     const cli = setupCliCommand(docsView);
     await cli.run(['python/flows.md']);
 
-    const output = cli.stdout.join('\n');
-    expect(output).toContain(SAMPLE_DOCS['python/flows.md'].title);
-    expect(output).toContain(SAMPLE_DOCS['python/flows.md'].text);
+    expect(cli.stdoutText).toContain(SAMPLE_DOCS['python/flows.md'].title);
+    expect(cli.stdoutText).toContain(SAMPLE_DOCS['python/flows.md'].text);
     expect(cli.stderr).toHaveLength(0);
   });
 });
