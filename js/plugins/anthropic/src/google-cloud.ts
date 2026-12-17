@@ -31,9 +31,9 @@ export interface GoogleCloudOptions {
    */
   projectId?: string;
   /**
-   * Vertex AI location. Defaults to `GOOGLE_CLOUD_LOCATION`, then `global`
-   * (every project that enables Claude gets quota on the global endpoint;
-   * regional endpoints need regional quota).
+   * Vertex AI location. Defaults to `GOOGLE_CLOUD_LOCATION`, then
+   * `GCLOUD_LOCATION`, then `global` (every project that enables Claude gets
+   * quota on the global endpoint; regional endpoints need regional quota).
    */
   location?: string;
 }
@@ -41,6 +41,32 @@ export interface GoogleCloudOptions {
 /** A Google Cloud backend, made with {@link googleCloud}. */
 export interface GoogleCloudBackend extends GoogleCloudOptions {
   kind: 'googleCloud';
+}
+
+/**
+ * Every key of {@link GoogleCloudBackend}. A Record over its keys, so adding
+ * an option without listing it here fails to compile.
+ */
+const BACKEND_KEYS: Record<keyof GoogleCloudBackend, true> = {
+  kind: true,
+  projectId: true,
+  location: true,
+};
+
+/**
+ * The keys of `backend` the plugin doesn't know, among those that are set.
+ * A typo, or another package's `googleCloud()` with options of its own (its
+ * object can type-check here too), would otherwise be ignored silently. A key
+ * left undefined sets nothing, so it isn't reported.
+ */
+export function unknownBackendOptions(backend: GoogleCloudBackend): string[] {
+  return Object.entries(backend)
+    .filter(
+      ([key, value]) =>
+        value !== undefined &&
+        !Object.prototype.hasOwnProperty.call(BACKEND_KEYS, key)
+    )
+    .map(([key]) => key);
 }
 
 /**
@@ -102,7 +128,10 @@ export function resolveGoogleCloud(
       process.env.GCLOUD_PROJECT ||
       undefined,
     location:
-      backend.location || process.env.GOOGLE_CLOUD_LOCATION || DEFAULT_LOCATION,
+      backend.location ||
+      process.env.GOOGLE_CLOUD_LOCATION ||
+      process.env.GCLOUD_LOCATION ||
+      DEFAULT_LOCATION,
   };
 }
 
@@ -159,7 +188,8 @@ const MAX_CACHED_CLIENTS = 50;
  * covers one region, so there is one per location, made on first use (so the
  * SDK and credentials load only when Claude is called). A failed attempt
  * isn't kept, so the next request tries again. The backend is resolved on
- * every call, so env vars set after the plugin is made still apply.
+ * every call and clients are kept per project and location, so env vars set
+ * after the plugin is made still apply.
  */
 export function googleCloudClientProvider(
   backend: GoogleCloudBackend
@@ -174,7 +204,9 @@ export function googleCloudClientProvider(
     } catch (e) {
       return Promise.reject(e);
     }
-    const key = resolved.location;
+    // JSON keeps the pair unambiguous; an unknown project (left to the SDK)
+    // is null.
+    const key = JSON.stringify([resolved.projectId ?? null, resolved.location]);
     let client = clients.get(key);
     if (!client) {
       // Full: drop the oldest entry (a Map keeps insertion order).

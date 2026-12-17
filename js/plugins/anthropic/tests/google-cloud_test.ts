@@ -34,6 +34,7 @@ const ENV_KEYS = [
   'GOOGLE_CLOUD_PROJECT',
   'GCLOUD_PROJECT',
   'GOOGLE_CLOUD_LOCATION',
+  'GCLOUD_LOCATION',
   'ANTHROPIC_VERTEX_PROJECT_ID',
   'ANTHROPIC_VERTEX_BASE_URL',
   'CLOUD_ML_REGION',
@@ -93,7 +94,9 @@ describe('resolveGoogleCloud', () => {
     );
   });
 
-  it('reads GOOGLE_CLOUD_LOCATION', () => {
+  it('reads GOOGLE_CLOUD_LOCATION before GCLOUD_LOCATION', () => {
+    process.env.GCLOUD_LOCATION = 'us-east5';
+    assert.strictEqual(resolveGoogleCloud(googleCloud()).location, 'us-east5');
     process.env.GOOGLE_CLOUD_LOCATION = 'europe-west1';
     assert.strictEqual(
       resolveGoogleCloud(googleCloud()).location,
@@ -310,6 +313,21 @@ describe('createGoogleCloudClient', () => {
     const client = await getClient();
     assert.ok(client instanceof AnthropicVertex);
     assert.strictEqual(client.region, 'europe-west1');
+  });
+
+  it('makes a new client when the project changes', async () => {
+    const getClient = googleCloudClientProvider(googleCloud());
+    process.env.GOOGLE_CLOUD_PROJECT = 'project-a';
+    const first = await getClient();
+    assert.ok(first instanceof AnthropicVertex);
+    assert.strictEqual(first.projectId, 'project-a');
+    process.env.GOOGLE_CLOUD_PROJECT = 'project-b';
+    const second = await getClient();
+    assert.ok(second instanceof AnthropicVertex);
+    assert.strictEqual(second.projectId, 'project-b');
+    // Back to the first project: its client is still kept.
+    process.env.GOOGLE_CLOUD_PROJECT = 'project-a';
+    assert.strictEqual(await getClient(), first);
   });
 });
 

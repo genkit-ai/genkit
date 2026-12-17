@@ -290,30 +290,43 @@ const { text } = await ai.generate({
 - `projectId` defaults to `GOOGLE_CLOUD_PROJECT`, then `GCLOUD_PROJECT`, then
   the SDK's own lookup (`ANTHROPIC_VERTEX_PROJECT_ID`, then the project of
   your credentials).
-- `location` defaults to `GOOGLE_CLOUD_LOCATION`, then `global`. Every project
-  that enables Claude gets quota on the global endpoint; regional endpoints
-  (for example `us-east5`) need regional quota. If `GOOGLE_CLOUD_LOCATION` is
-  set for other models (for example `us-central1` for Gemini), Claude goes
-  there too: pass `location` to `googleCloud()` (or use `config.location`)
-  to choose Claude's location.
+- `location` defaults to `GOOGLE_CLOUD_LOCATION`, then `GCLOUD_LOCATION`, then
+  `global`. Every project that enables Claude gets quota on the global
+  endpoint; regional endpoints (for example `us-east5`) need regional quota.
+  If one of these variables is set for other models (for example
+  `us-central1` for Gemini), Claude goes there too: pass `location` to
+  `googleCloud()` (or use `config.location`) to choose Claude's location.
 - `config.location` sends one request to another location, for example
   `config: { location: "us-east5" }`. It's refused without the Google Cloud
   backend.
-- Locations (from `googleCloud()`, `GOOGLE_CLOUD_LOCATION` or
-  `config.location`) must look like a Vertex AI location: `global`, `us`,
-  `eu`, or a region such as `us-east5`. Malformed values are refused.
+- Locations (from `googleCloud()`, the environment or `config.location`)
+  must look like a Vertex AI location: `global`, `us`, `eu`, or a region
+  such as `us-east5`. Malformed values are refused.
 - No API key is used: `apiKey` (plugin option or request config) is refused
   with the Google Cloud backend, and `ANTHROPIC_API_KEY` isn't needed.
 - Model IDs are sent as written, so Vertex AI's versioned IDs such as
   `claude-sonnet-4-5@20250929` work too.
-- On Google Cloud the beta API sends only the task budgets beta header by
-  default (Vertex AI requires it for `output_config.task_budget`); the Files
-  API, which the plugin also enables by default on the Anthropic API, isn't
-  offered there. Betas you list in `config.betas` are sent instead, as given.
 - The Dev UI lists the Claude models Vertex AI Model Garden offers, which may
   include models your project hasn't enabled. Listing needs the project (set
   `projectId` in `googleCloud()` or `GOOGLE_CLOUD_PROJECT`), which is sent as
   the `x-goog-user-project` header.
+
+### What's different on Google Cloud
+
+Requests and responses are the same as on the Anthropic API (caching,
+citations, thinking and effort, tools, the beta API), except:
+
+- Images given by URL are rejected by Vertex AI ("URL sources are not
+  supported"). Send them as base64 `data:` URLs, or add the
+  `downloadRequestMedia()` middleware from `@genkit-ai/middleware`, which
+  downloads them for you:
+  `use: [downloadRequestMedia({ maxBytes: 5 * 1024 * 1024 })]`.
+- `service_tier` and `inference_geo` aren't accepted in the request config.
+- Anthropic's web fetch and code execution tools aren't offered.
+- The beta API sends only the task budgets beta header by default (Vertex AI
+  requires it for `output_config.task_budget`); the Files API, which the
+  plugin also enables by default on the Anthropic API, isn't offered there.
+  Betas you list in `config.betas` are sent instead, as given.
 
 ## Acknowledgements
 

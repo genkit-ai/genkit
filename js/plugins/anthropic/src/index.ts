@@ -32,6 +32,7 @@ import {
   listModelGardenModelIds,
   modelGardenPageFetcher,
   resolveGoogleCloud,
+  unknownBackendOptions,
 } from './google-cloud.js';
 import { listActions, modelIdsToActionMetadata } from './list.js';
 import {
@@ -86,29 +87,12 @@ function validateApiKey(options?: PluginOptions): void {
         'apiKey is not used with the Google Cloud backend, which authenticates with Application Default Credentials. Remove apiKey, or remove backend to call the Anthropic API.'
       );
     }
-    // Another package's googleCloud() can take googleAuth and apiVersion
-    // options, and its backend object type-checks here too; they would be
-    // ignored, so refuse them. A key left undefined sets nothing, so it's
-    // accepted.
-    const backend = options.backend;
-    if (
-      typeof backend === 'object' &&
-      backend !== null &&
-      'googleAuth' in backend &&
-      backend.googleAuth !== undefined
-    ) {
+    // Explicit settings are never dropped silently: googleCloud() options
+    // this plugin doesn't know would be ignored, so refuse them.
+    const unknown = unknownBackendOptions(options.backend);
+    if (unknown.length > 0) {
       throw new Error(
-        'googleAuth is not supported by the anthropic plugin: its Google Cloud backend uses Application Default Credentials only. Use googleCloud() from @genkit-ai/anthropic and set up Application Default Credentials instead.'
-      );
-    }
-    if (
-      typeof backend === 'object' &&
-      backend !== null &&
-      'apiVersion' in backend &&
-      backend.apiVersion !== undefined
-    ) {
-      throw new Error(
-        "apiVersion is not supported by the anthropic plugin's Google Cloud backend (the Anthropic Vertex SDK sets the API version). Use googleCloud() from @genkit-ai/anthropic."
+        `Unknown Google Cloud backend option${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}: the anthropic plugin's googleCloud() takes projectId and location, and credentials come from Application Default Credentials. Use googleCloud() from @genkit-ai/anthropic.`
       );
     }
     return;
@@ -177,6 +161,9 @@ function anthropicPlugin(
     : undefined;
 
   let listActionsCache: ActionMetadata[] | null = null;
+  // The Dev UI lists often; one warning about a failing Model Garden list is
+  // enough.
+  let listFailureLogged = false;
 
   return genkitPlugin({
     name: 'anthropic',
@@ -220,9 +207,12 @@ function anthropicPlugin(
         } catch (e) {
           // The known models are registered at init, so they stay usable;
           // nothing is cached, so the next list tries again.
-          logger.warn(
-            `Couldn't list the Claude models from Vertex AI Model Garden: ${e instanceof Error ? e.message : String(e)}`
-          );
+          if (!listFailureLogged) {
+            listFailureLogged = true;
+            logger.warn(
+              `Couldn't list the Claude models from Vertex AI Model Garden (only the built-in models are shown; this warning isn't repeated): ${e instanceof Error ? e.message : String(e)}`
+            );
+          }
           return [];
         }
         return listActionsCache;

@@ -16,6 +16,7 @@
 
 import * as assert from 'assert';
 import { GenkitError, genkit, type ActionMetadata } from 'genkit';
+import { logger } from 'genkit/logging';
 import type { ModelInfo } from 'genkit/model';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { ModelGardenPageFetcher } from '../src/google-cloud.js';
@@ -403,21 +404,21 @@ describe('Google Cloud backend', () => {
     );
   });
 
-  it('refuses a backend with googleAuth', () => {
-    // As made by another package's googleCloud(): the extra key type-checks.
-    const backend = { ...googleCloud(), googleAuth: {} };
+  it('refuses googleCloud() options it does not know', () => {
+    // As made by another package's googleCloud(): the extra keys type-check.
+    const backend = { ...googleCloud(), googleAuth: {}, apiVersion: 'v1' };
     assert.throws(
       () => anthropic({ backend }),
-      /googleAuth is not supported by the anthropic plugin/
+      /Unknown Google Cloud backend options googleAuth, apiVersion: the anthropic plugin's googleCloud\(\) takes projectId and location/
     );
   });
 
-  it('refuses a backend with apiVersion', () => {
-    // As made by another package's googleCloud(): the extra key type-checks.
-    const backend = { ...googleCloud(), apiVersion: 'v1' };
+  it('refuses a misspelled googleCloud() option', () => {
+    // Plain JavaScript can pass any key; this object type-checks as well.
+    const backend = { ...googleCloud(), projectID: 'p' };
     assert.throws(
       () => anthropic({ backend }),
-      /apiVersion is not supported by the anthropic plugin/
+      /Unknown Google Cloud backend option projectID:/
     );
   });
 
@@ -428,7 +429,7 @@ describe('Google Cloud backend', () => {
     );
   });
 
-  it('accepts googleAuth and apiVersion left undefined', () => {
+  it('accepts unknown options left undefined', () => {
     const backend = {
       ...googleCloud(),
       googleAuth: undefined,
@@ -568,6 +569,20 @@ describe('Google Cloud backend', () => {
       ['anthropic/claude-haiku-4-5']
     );
     assert.strictEqual(calls, 2);
+  });
+
+  it('warns only once when Model Garden keeps failing', async (t) => {
+    const warn = t.mock.method(logger, 'warn', () => {});
+    const plugin = modelGardenPlugin(async () => {
+      throw new Error('PERMISSION_DENIED');
+    });
+    assert.deepStrictEqual(await plugin.list?.(), []);
+    assert.deepStrictEqual(await plugin.list?.(), []);
+    assert.strictEqual(warn.mock.callCount(), 1);
+    assert.match(
+      String(warn.mock.calls[0].arguments[0]),
+      /Couldn't list the Claude models from Vertex AI Model Garden.*PERMISSION_DENIED/
+    );
   });
 
   it('refuses a per-request config.apiKey', async () => {
