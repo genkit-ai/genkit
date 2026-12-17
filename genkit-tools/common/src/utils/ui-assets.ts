@@ -16,9 +16,11 @@
 
 import AdmZip from 'adm-zip';
 import axios from 'axios';
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import path from 'path';
 import { logger } from './logger.js';
+
+const EXTRACTION_MARKER = '.extracted';
 
 interface DownloadAndExtractOptions {
   fileUrl: string;
@@ -33,6 +35,11 @@ export async function downloadAndExtractUiAssets({
   zipFileName,
 }: DownloadAndExtractOptions) {
   try {
+    const markerPath = path.join(extractPath, EXTRACTION_MARKER);
+    if (existsSync(markerPath)) {
+      return;
+    }
+
     const downloadedFilePath = path.join(extractPath, zipFileName);
     if (!existsSync(downloadedFilePath)) {
       const response = await axios({
@@ -47,8 +54,20 @@ export async function downloadAndExtractUiAssets({
     }
 
     // Extract the entire content of the zip file
-    const zip = new AdmZip(downloadedFilePath);
-    zip.extractAllTo(extractPath, true /* overwrite any existing files*/);
+    try {
+      const zip = new AdmZip(downloadedFilePath);
+      zip.extractAllTo(extractPath, true /* overwrite any existing files */);
+    } catch (extractError) {
+      // Remove corrupt or truncated zip so the next startup can re-download cleanly.
+      try {
+        rmSync(downloadedFilePath, { force: true });
+      } catch {
+        // Best-effort cleanup; surface the original extraction error.
+      }
+      throw extractError;
+    }
+
+    writeFileSync(markerPath, '');
   } catch (error) {
     logger.error('Error downloading or extracting UI assets zip: ', error);
   }
