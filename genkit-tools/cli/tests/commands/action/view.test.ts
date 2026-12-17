@@ -80,7 +80,7 @@ describe('action view command', () => {
       "Action '/flow/missing' not found."
     );
     expect(process.exitCode).toBe(1);
-    expect(cli.stdout).toEqual([]);
+    expect(cli.stdout).toHaveLength(0);
   });
 
   it('forwards -- <command...> and waitForActionKeys to runWithManager', async () => {

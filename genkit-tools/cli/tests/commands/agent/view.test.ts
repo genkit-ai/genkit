@@ -112,7 +112,7 @@ describe('agent view command', () => {
       "Agent 'missingAgent' not found."
     );
     expect(process.exitCode).toBe(1);
-    expect(cli.stdout).toEqual([]);
+    expect(cli.stdout).toHaveLength(0);
   });
 
   it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {

@@ -70,7 +70,7 @@ describe('action list command', () => {
         2
       ),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('supports --json with --fields projection', async () => {
@@ -97,7 +97,7 @@ describe('action list command', () => {
     await cli.run(['--json']);
 
     expect(cli.stdout).toEqual(['[]']);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('writes empty-state message to stderr when no actions match', async () => {
@@ -107,7 +107,7 @@ describe('action list command', () => {
     await cli.run(['--type', 'retriever']);
 
     expect(cli.stderr).toEqual(["No actions found for type 'retriever'."]);
-    expect(cli.stdout).toEqual([]);
+    expect(cli.stdout).toHaveLength(0);
   });
 
   it('forwards -- <command...> and --experimental-auth to runWithManager', async () => {

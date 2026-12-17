@@ -163,7 +163,7 @@ describe('model view command', () => {
       "Model 'googleai/missing' not found."
     );
     expect(process.exitCode).toBe(1);
-    expect(cli.stdout).toEqual([]);
+    expect(cli.stdout).toHaveLength(0);
   });
 
   it('resolves background models by short name', async () => {

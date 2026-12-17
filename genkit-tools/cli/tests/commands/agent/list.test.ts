@@ -73,7 +73,7 @@ describe('agent list command', () => {
         2
       ),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('outputs full agent summaries and omits absent optional fields when --json is set', async () => {
@@ -105,7 +105,7 @@ describe('agent list command', () => {
         2
       ),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('writes an empty-state message to stderr when no agents exist', async () => {
@@ -115,7 +115,7 @@ describe('agent list command', () => {
     await cli.run();
 
     expect(cli.stderr).toEqual(['No agents found.']);
-    expect(cli.stdout).toEqual([]);
+    expect(cli.stdout).toHaveLength(0);
   });
 
   it('writes an empty JSON array when --json is set and no agents exist', async () => {
@@ -125,7 +125,7 @@ describe('agent list command', () => {
     await cli.run(['--json']);
 
     expect(cli.stdout).toEqual(['[]']);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('forwards -- <command...> to runWithManager', async () => {

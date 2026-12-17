@@ -89,7 +89,7 @@ describe('model list command', () => {
         2
       ),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('outputs full model summaries and omits absent optional fields when --json is set', async () => {
@@ -135,7 +135,7 @@ describe('model list command', () => {
         2
       ),
     ]);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('writes an empty-state message to stderr when no models exist', async () => {
@@ -145,7 +145,7 @@ describe('model list command', () => {
     await cli.run();
 
     expect(cli.stderr).toEqual(['No models found.']);
-    expect(cli.stdout).toEqual([]);
+    expect(cli.stdout).toHaveLength(0);
   });
 
   it('writes an empty JSON array when --json is set and no models exist', async () => {
@@ -155,7 +155,7 @@ describe('model list command', () => {
     await cli.run(['--json']);
 
     expect(cli.stdout).toEqual(['[]']);
-    expect(cli.stderr).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('forwards -- <command...> to runWithManager', async () => {
