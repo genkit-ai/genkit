@@ -15,11 +15,13 @@
  */
 
 import * as assert from 'assert';
-import type { Part } from 'genkit';
+import type { GenerateRequest, Part } from 'genkit';
 import { describe, it } from 'node:test';
 
-import { BetaRunner } from '../src/runner/beta.js';
+import { BetaRunner, GOOGLE_CLOUD_BETA_APIS } from '../src/runner/beta.js';
+import type { AnthropicConfigSchema } from '../src/types.js';
 import { createMockAnthropicClient } from './mocks/anthropic-client.js';
+import { createRecordingClient } from './mocks/recording-client.js';
 
 describe('BetaRunner.toAnthropicMessageContent', () => {
   function createRunner() {
@@ -1316,5 +1318,55 @@ describe('BetaRunner', () => {
     assert.strictEqual(docBlock.source.type, 'content');
     assert.strictEqual(docBlock.source.content.length, 2);
     assert.strictEqual(docBlock.source.content[0].text, 'First block');
+  });
+});
+
+/** Exposes the request builders, without a cast. */
+class BodyBuildingBetaRunner extends BetaRunner {
+  bodies(request: GenerateRequest<typeof AnthropicConfigSchema>) {
+    return [
+      this.toAnthropicRequestBody('claude-haiku-4-5', request),
+      this.toAnthropicStreamingRequestBody('claude-haiku-4-5', request),
+    ];
+  }
+}
+
+describe('BetaRunner betas', () => {
+  function googleCloudRunner() {
+    return new BodyBuildingBetaRunner({
+      name: 'claude-haiku-4-5',
+      client: createRecordingClient().client,
+      defaultBetas: GOOGLE_CLOUD_BETA_APIS,
+    });
+  }
+
+  it('keeps the default betas when config.betas is undefined', () => {
+    const runner = googleCloudRunner();
+    for (const body of runner.bodies({
+      messages: [],
+      config: { betas: undefined },
+    })) {
+      assert.deepStrictEqual(body.betas, ['task-budgets-2026-03-13']);
+    }
+  });
+
+  it('does not send a non-array config.betas as is', () => {
+    const runner = googleCloudRunner();
+    for (const body of runner.bodies({
+      messages: [],
+      config: { betas: 'context-1m-2025-08-07' },
+    })) {
+      assert.deepStrictEqual(body.betas, ['task-budgets-2026-03-13']);
+    }
+  });
+
+  it('sends an array config.betas as given', () => {
+    const runner = googleCloudRunner();
+    for (const body of runner.bodies({
+      messages: [],
+      config: { betas: ['context-1m-2025-08-07'] },
+    })) {
+      assert.deepStrictEqual(body.betas, ['context-1m-2025-08-07']);
+    }
   });
 });

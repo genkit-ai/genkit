@@ -35,33 +35,35 @@ export async function listActions(
 ): Promise<ActionMetadata[]> {
   // Use beta.models.list to get the list of ALL (stable and beta) models
   const clientModels = (await client.beta.models.list()).data;
+  return modelIdsToActionMetadata(
+    clientModels.map((modelInfo) => modelInfo.id)
+  );
+}
+
+/**
+ * Converts listed model IDs into Genkit action metadata, so every backend
+ * lists a model the same way: known models with their info, others with
+ * generic info.
+ *
+ * @param modelIds - Model IDs as the backend lists them
+ * @returns Action metadata, one per model name (duplicates are dropped)
+ */
+export function modelIdsToActionMetadata(modelIds: string[]): ActionMetadata[] {
   const seenNames = new Set<string>();
-
-  return clientModels
-    .filter((modelInfo) => {
-      const modelId = modelInfo.id;
-      if (!modelId) {
-        return false;
-      }
-
-      const ref = claudeModelReference(modelId);
-      const name = ref.name;
-
-      // Deduplicate by name
-      if (seenNames.has(name)) {
-        return false;
-      }
-      seenNames.add(name);
-      return true;
-    })
-    .map((modelInfo) => {
-      const modelId = modelInfo.id!;
-      const ref = claudeModelReference(modelId);
-
-      return modelActionMetadata({
+  const actions: ActionMetadata[] = [];
+  for (const modelId of modelIds) {
+    if (!modelId) continue;
+    const ref = claudeModelReference(modelId);
+    // Deduplicate by name
+    if (seenNames.has(ref.name)) continue;
+    seenNames.add(ref.name);
+    actions.push(
+      modelActionMetadata({
         name: ref.name,
         info: ref.info,
         configSchema: ref.configSchema,
-      });
-    });
+      })
+    );
+  }
+  return actions;
 }

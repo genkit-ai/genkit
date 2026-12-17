@@ -89,6 +89,15 @@ const BETA_APIS = [
   'task-budgets-2026-03-13',
 ];
 
+/**
+ * Default betas on Google Cloud (Vertex AI): only task budgets, which Vertex
+ * AI rejects without their header (checked live). The Files API isn't
+ * offered there, and effort works without a header.
+ */
+export const GOOGLE_CLOUD_BETA_APIS: readonly string[] = [
+  'task-budgets-2026-03-13',
+];
+
 interface BetaRunnerTypes extends RunnerTypes {
   Message: BetaMessage;
   Stream: BetaMessageStream;
@@ -113,8 +122,24 @@ interface BetaRunnerTypes extends RunnerTypes {
  * Runner for the Anthropic Beta API.
  */
 export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
+  private readonly defaultBetas: readonly string[];
+
   constructor(params: RunnerConstructorParams) {
     super(params);
+    this.defaultBetas = params.defaultBetas ?? BETA_APIS;
+  }
+
+  /**
+   * The request's own `betas` when set (sent as given), otherwise the
+   * runner's defaults; none at all when there are no defaults.
+   */
+  private resolveBetas(
+    request: GenerateRequest<typeof AnthropicConfigSchema>
+  ): string[] | undefined {
+    if (Array.isArray(request.config?.betas)) {
+      return [...request.config.betas];
+    }
+    return this.defaultBetas.length > 0 ? [...this.defaultBetas] : undefined;
   }
 
   /**
@@ -301,6 +326,9 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       stopSequences,
       version,
       apiKey,
+      location,
+      // Out of restConfig, which would otherwise overwrite the resolved betas.
+      betas: _3,
       ...restConfig
     } = request.config ?? {};
 
@@ -317,9 +345,7 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       metadata: request.config?.metadata,
       tools: request.tools?.map((tool) => this.toAnthropicTool(tool)),
       thinking: thinkingConfig,
-      betas: Array.isArray(request.config?.betas)
-        ? [...(request.config?.betas ?? [])]
-        : [...BETA_APIS],
+      betas: this.resolveBetas(request),
       ...restConfig,
       // After `restConfig` so they aren't overwritten; see toAnthropicOutputConfig.
       output_format: this.isStructuredOutputEnabled(request)
@@ -362,6 +388,9 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       stopSequences,
       version,
       apiKey,
+      location,
+      // Out of restConfig, which would otherwise overwrite the resolved betas.
+      betas: _3,
       ...restConfig
     } = request.config ?? {};
 
@@ -379,9 +408,7 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       metadata: request.config?.metadata,
       tools: request.tools?.map((tool) => this.toAnthropicTool(tool)),
       thinking: thinkingConfig,
-      betas: Array.isArray(request.config?.betas)
-        ? [...(request.config?.betas ?? [])]
-        : [...BETA_APIS],
+      betas: this.resolveBetas(request),
       ...restConfig,
       // After `restConfig` so they aren't overwritten; see toAnthropicOutputConfig.
       output_format: this.isStructuredOutputEnabled(request)

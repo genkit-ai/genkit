@@ -24,9 +24,17 @@ import {
   type ModelReference,
   type Part,
 } from 'genkit';
+import { logger } from 'genkit/logging';
 import { type ModelAction } from 'genkit/model';
 import { type ActionType } from 'genkit/registry';
-import { listActions } from './list.js';
+import {
+  googleCloudClientProvider,
+  listModelGardenModelIds,
+  modelGardenPageFetcher,
+  resolveGoogleCloud,
+  unknownBackendOptions,
+} from './google-cloud.js';
+import { listActions, modelIdsToActionMetadata } from './list.js';
 import {
   claudeModel,
   claudeModelReference,
@@ -36,6 +44,7 @@ import {
 } from './models.js';
 import {
   __testClient,
+  __testModelGardenPages,
   type AnthropicConfigSchemaType,
   type AnthropicDocumentOptions,
   type ClaudeConfig,
@@ -44,6 +53,11 @@ import {
 } from './types.js';
 
 // Re-export types and utilities for consumers
+export {
+  googleCloud,
+  type GoogleCloudBackend,
+  type GoogleCloudOptions,
+} from './google-cloud.js';
 export type { AnthropicCacheControl, AnthropicCitation } from './types.js';
 export { cacheControl } from './utils.js';
 
@@ -63,6 +77,27 @@ function getTestClient(options?: PluginOptions): Anthropic | undefined {
  * @throws Error if API key is required but not available
  */
 function validateApiKey(options?: PluginOptions): void {
+  if (options?.backend) {
+    // Explicit settings are never dropped silently: a key here would be
+    // ignored, so say so instead.
+    // Any value, `false` too: it would mean the Anthropic API key is checked
+    // at request time, which never happens here.
+    if (options.apiKey !== undefined) {
+      throw new Error(
+        'apiKey is not used with the Google Cloud backend, which authenticates with Application Default Credentials. Remove apiKey, or remove backend to call the Anthropic API.'
+      );
+    }
+    // Explicit settings are never dropped silently: googleCloud() options
+    // this plugin doesn't know would be ignored, so refuse them.
+    const unknown = unknownBackendOptions(options.backend);
+    if (unknown.length > 0) {
+      throw new Error(
+        `Unknown Google Cloud backend option${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}: the anthropic plugin's googleCloud() takes projectId and location, and credentials come from Application Default Credentials. Use googleCloud() from @genkit-ai/anthropic.`
+      );
+    }
+    return;
+  }
+
   // If apiKey is explicitly false, defer validation to request time
   if (options?.apiKey === false) {
     return;
@@ -111,22 +146,36 @@ function validateApiKey(options?: PluginOptions): void {
  * const model = anthropic.model('claude-sonnet-5-5');
  * ```
  */
-function anthropicPlugin(options?: PluginOptions): GenkitPluginInstance {
+function anthropicPlugin(
+  options?: InternalPluginOptions
+): GenkitPluginInstance {
   // Validate API key at plugin init (unless deferred with apiKey: false)
   validateApiKey(options);
 
   const pluginApiKey = options?.apiKey;
   const defaultApiVersion = options?.apiVersion;
   const testClient = getTestClient(options);
+  const backend = options?.backend;
+  const googleCloudClient = backend
+    ? googleCloudClientProvider(backend)
+    : undefined;
 
   let listActionsCache: ActionMetadata[] | null = null;
+  // The Dev UI lists often; one warning about a failing Model Garden list is
+  // enough.
+  let listFailureLogged = false;
 
   return genkitPlugin({
     name: 'anthropic',
     init: async () => {
       const actions: ModelAction[] = [];
       actions.push(
-        ...listKnownModels({ pluginApiKey, defaultApiVersion, testClient })
+        ...listKnownModels({
+          pluginApiKey,
+          defaultApiVersion,
+          testClient,
+          googleCloudClient,
+        })
       );
       return actions;
     },
@@ -137,12 +186,37 @@ function anthropicPlugin(options?: PluginOptions): GenkitPluginInstance {
           pluginApiKey,
           defaultApiVersion,
           testClient,
+          googleCloudClient,
         });
       }
       return undefined;
     },
     list: async () => {
       if (listActionsCache) return listActionsCache;
+      if (backend && googleCloudClient) {
+        const fetchPage =
+          options?.[__testModelGardenPages] ??
+          modelGardenPageFetcher(
+            () => googleCloudClient(),
+            resolveGoogleCloud(backend).projectId
+          );
+        try {
+          listActionsCache = modelIdsToActionMetadata(
+            await listModelGardenModelIds(fetchPage)
+          );
+        } catch (e) {
+          // The known models are registered at init, so they stay usable;
+          // nothing is cached, so the next list tries again.
+          if (!listFailureLogged) {
+            listFailureLogged = true;
+            logger.warn(
+              `Couldn't list the Claude models from Vertex AI Model Garden (only the built-in models are shown; this warning isn't repeated): ${e instanceof Error ? e.message : String(e)}`
+            );
+          }
+          return [];
+        }
+        return listActionsCache;
+      }
       // For listing, we need a client. Create one if we have an API key available.
       const listApiKey =
         pluginApiKey !== false
