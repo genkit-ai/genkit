@@ -48,13 +48,14 @@ interface Reply {
 
 /**
  * One request on a connection of its own that closes with the response, so a
- * server that stops itself while answering is not left waiting on it.
+ * server that stops itself while answering is not left waiting on it. A header
+ * given as a list goes out once per value.
  */
 function request(
   method: 'GET' | 'POST',
   port: number,
   path: string,
-  headers: Record<string, string> = {},
+  headers: Record<string, string | string[]> = {},
   json?: unknown
 ): Promise<Reply> {
   const payload = json === undefined ? undefined : JSON.stringify(json);
@@ -117,6 +118,14 @@ describe('extractHostnameFromHostHeader', () => {
       '[::1',
       '[::1]3100',
       '[::1]:port',
+      'attacker.example@127.0.0.1',
+      'attacker.example@localhost:3100',
+      'localhost/attacker.example',
+      '127.0.0.1?attacker.example',
+      '127.0.0.1#attacker.example',
+      'localhost\\attacker.example',
+      'local host',
+      'local\thost:3100',
     ]) {
       assert.strictEqual(
         extractHostnameFromHostHeader(value),
@@ -159,6 +168,26 @@ describe('isLoopbackHostHeader', () => {
       assert.strictEqual(isLoopbackHostHeader(value), false, String(value));
     }
   });
+
+  it('refuses a loopback name that sits next to a URL delimiter', () => {
+    // Read as a URL, each of these has a loopback host.
+    for (const value of [
+      'attacker.example@127.0.0.1',
+      'attacker.example@127.0.0.1:3100',
+      'attacker.example@localhost:3100',
+      'localhost/attacker.example',
+      '127.0.0.1?attacker.example',
+      '127.0.0.1#attacker.example',
+      'localhost\\attacker.example',
+      'local\thost:3100',
+    ]) {
+      assert.strictEqual(
+        isLoopbackHostHeader(value),
+        false,
+        JSON.stringify(value)
+      );
+    }
+  });
 });
 
 describe('isCrossSiteBrowserRequest', () => {
@@ -177,6 +206,32 @@ describe('isCrossSiteBrowserRequest', () => {
   it('lets same-origin and user-initiated requests pass', () => {
     assert.strictEqual(isCrossSiteBrowserRequest('same-origin'), false);
     assert.strictEqual(isCrossSiteBrowserRequest('none'), false);
+    assert.strictEqual(isCrossSiteBrowserRequest(' Same-Origin '), false);
+    assert.strictEqual(isCrossSiteBrowserRequest(['same-origin']), false);
+  });
+
+  it('refuses a Sec-Fetch-Site value it does not recognize', () => {
+    for (const value of [
+      '',
+      '   ',
+      'cross-origin',
+      // Node joins a repeated header into one value.
+      'same-origin, cross-site',
+      'same-origin, same-origin',
+      [],
+      ['same-origin', ''],
+    ]) {
+      assert.strictEqual(
+        isCrossSiteBrowserRequest(value),
+        true,
+        JSON.stringify(value)
+      );
+    }
+    // A matching Origin does not make up for it.
+    assert.strictEqual(
+      isCrossSiteBrowserRequest('', `http://${HOST}`, HOST),
+      true
+    );
   });
 
   it('goes by Fetch Metadata when it is present', () => {
@@ -321,6 +376,21 @@ describe('ReflectionServer request checks', () => {
       }
     });
 
+    it('refuses a loopback name that sits next to a URL delimiter', async () => {
+      const port = await start();
+      for (const host of [
+        `attacker.example@127.0.0.1:${port}`,
+        `attacker.example@localhost:${port}`,
+        'localhost/attacker.example',
+        '127.0.0.1?attacker.example',
+        '127.0.0.1#attacker.example',
+      ]) {
+        const res = await request('GET', port, '/api/actions', { host });
+        assert.strictEqual(res.status, 403, host);
+        assert.strictEqual(res.body, HOST_REFUSED, host);
+      }
+    });
+
     it('accepts every spelling of loopback', async () => {
       const port = await start();
       for (const host of [
@@ -364,6 +434,25 @@ describe('ReflectionServer request checks', () => {
         { origin: 'https://attacker.example' },
         { origin: `http://127.0.0.1:${port + 1}` },
         { origin: 'null' },
+      ];
+      for (const [path, json] of MUTATING) {
+        for (const headers of refused) {
+          const res = await request('POST', port, path, headers, json);
+          const label = `${path} ${JSON.stringify(headers)}`;
+          assert.strictEqual(res.status, 403, label);
+          assert.strictEqual(res.body, CROSS_SITE_REFUSED, label);
+        }
+      }
+    });
+
+    it('refuse a Sec-Fetch-Site value they do not recognize', async () => {
+      const port = await start();
+      const refused: Array<Record<string, string | string[]>> = [
+        { 'sec-fetch-site': ['same-origin', 'cross-site'] },
+        { 'sec-fetch-site': ['cross-site', 'same-origin'] },
+        { 'sec-fetch-site': '', origin: 'https://attacker.example' },
+        { 'sec-fetch-site': '', origin: `http://127.0.0.1:${port}` },
+        { 'sec-fetch-site': 'cross-origin' },
       ];
       for (const [path, json] of MUTATING) {
         for (const headers of refused) {
