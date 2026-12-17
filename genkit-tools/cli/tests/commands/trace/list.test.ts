@@ -30,10 +30,6 @@ describe('trace list command', () => {
         makeTrace(
           [
             makeSpan({
-              spanId: 'root',
-              displayName: 'Test Trace 1',
-              startTime: 1000,
-              endTime: 2000,
               attributes: {
                 'genkit:state': 'success',
                 'genkit:input': 'my input string',
@@ -257,15 +253,9 @@ describe('trace list command', () => {
         makeTrace(
           [
             makeSpan({
-              spanId: 'root',
               startTime: 1000,
               endTime: 2500,
-              attributes: {
-                'genkit:type': 'flow',
-                'genkit:state': 'success',
-                'genkit:input': '{"topic":"pizza"}',
-                'genkit:output': '{"answer":"yum"}',
-              },
+              attributes: { 'genkit:state': 'success' },
             }),
           ],
           { traceId: 'trace-1', displayName: 'Test Trace 1' }
@@ -273,13 +263,9 @@ describe('trace list command', () => {
         makeTrace(
           [
             makeSpan({
-              spanId: 'root',
               startTime: 2000,
               endTime: 0,
-              attributes: {
-                'genkit:type': 'flow',
-                'genkit:state': 'success',
-              },
+              attributes: { 'genkit:state': 'success' },
             }),
           ],
           { traceId: 'trace-in-progress', displayName: 'In Progress' }

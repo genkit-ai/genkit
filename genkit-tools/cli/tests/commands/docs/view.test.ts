@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsView } from '../../../src/commands/docs/view.js';
 import * as docsUtils from '../../../src/utils/docs.js';
 import { setupCliCommand } from '../../fixtures/cli-command.js';
@@ -23,6 +23,10 @@ import { SAMPLE_DOCS } from '../../fixtures/docs.js';
 describe('docs view command', () => {
   beforeEach(() => {
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('writes document title and body to stdout and nothing to stderr', async () => {

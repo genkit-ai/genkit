@@ -14,15 +14,22 @@
  * limitations under the License.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsList } from '../../../src/commands/docs/list.js';
 import * as docsUtils from '../../../src/utils/docs.js';
-import { setupCliCommand } from '../../fixtures/cli-command.js';
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
 import { SAMPLE_DOCS } from '../../fixtures/docs.js';
 
 describe('docs list command', () => {
   beforeEach(() => {
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('auto-detects project language when [language] is omitted', async () => {
@@ -36,7 +43,7 @@ describe('docs list command', () => {
 
     expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
       undefined,
-      expect.any(String)
+      MOCK_PROJECT_ROOT
     );
     expect(cli.stdoutText).toContain('Path: python/flows.md');
     expect(cli.stderr).toEqual([
