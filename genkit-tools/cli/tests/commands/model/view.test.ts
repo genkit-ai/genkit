@@ -114,9 +114,17 @@ describe('model view command', () => {
 
     await cli.run(['googleai/gemini-4-hydrogen']);
 
-    expect(cli.stdoutText).toContain('Metadata:');
-    expect(cli.stdoutText).toContain('"custom": "value"');
-    expect(cli.stdoutText).not.toContain('"model":');
+    expect(cli.stdout).toEqual([
+      formatActionDetail(
+        {
+          key: '/model/googleai/gemini-4-hydrogen',
+          type: 'model',
+          name: 'googleai/gemini-4-hydrogen',
+          metadata: { custom: 'value' },
+        },
+        [{ label: 'Label', value: 'Gemini 4 Hydrogen' }]
+      ),
+    ]);
   });
 
   it('supports --json with --fields projection', async () => {
@@ -193,9 +201,19 @@ describe('model view command', () => {
 
     await cli.run(['/background-model/googleai/veo-2.0']);
 
-    expect(cli.stdoutText).toContain('/background-model/googleai/veo-2.0');
-    expect(cli.stdoutText).toContain('background-model');
-    expect(cli.stdoutText).toContain('Veo 2.0');
+    expect(cli.stdout).toEqual([
+      formatActionDetail(
+        {
+          key: '/background-model/googleai/veo-2.0',
+          type: 'background-model',
+          name: 'googleai/veo-2.0',
+        },
+        [
+          { label: 'Label', value: 'Veo 2.0' },
+          { label: 'Capabilities', value: 'longRunning,media' },
+        ]
+      ),
+    ]);
   });
 
   it('forwards -- <command...> with waitForAnyActionKey to runWithManager', async () => {
