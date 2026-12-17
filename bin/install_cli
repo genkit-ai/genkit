@@ -12,7 +12,7 @@
 : ==========================================
 
 # This script allows you to install the latest version of the "genkit" command
-# into $HOME/.local/bin/genkit (no sudo required) with SHA-256 verification by running:
+# with SHA-256 checksum verification by running:
 #
 :   curl -sL cli.genkit.dev | bash
 #
@@ -104,20 +104,17 @@
 #
 
 : -----------------------------------------
-:  Install location - default: $HOME/.local/bin/genkit
+:  Local install switch
 : -----------------------------------------
 
-# By default, the binary is installed for the current user at
-# $HOME/.local/bin/genkit without invoking sudo.
+# To force a user-local install into $HOME/.local/bin (useful on systems without sudo),
+# you can pass the following:
 #
-# You can explicitly set a custom target path:
+: curl -sL cli.genkit.dev | local=true bash
 #
-: curl -sL cli.genkit.dev | GENKIT_BINARY="$HOME/bin/genkit" bash
+# You can also explicitly set a target path:
 #
-# If you want a system-wide installation (e.g. /usr/local/bin/genkit),
-# explicitly elevate when running the script:
-#
-#   curl -sL cli.genkit.dev | sudo GENKIT_BINARY="/usr/local/bin/genkit" bash
+: curl -sL cli.genkit.dev | GENKIT_BINARY="$HOME/.local/bin/genkit" bash
 #
 
 : -----------------------------------------
@@ -225,6 +222,24 @@ else
     VERBOSE_STDERR="/dev/null"
 fi
 
+# Helper: check whether sudo exists *and* is usable (non-interactive).
+has_usable_sudo() {
+    if command -v sudo >/dev/null 2>&1; then
+        sudo -n true >/dev/null 2>&1 || return 1
+        return 0
+    fi
+    return 1
+}
+
+# Helper: get effective UID in shells where $EUID may not be set.
+get_euid() {
+    if [ -n "${EUID-}" ]; then
+        printf '%s' "$EUID"
+    else
+        id -u
+    fi
+}
+
 # Detect OS early so Windows installs preserve the .exe extension.
 UNAME=$(uname -s | tr '[:upper:]' '[:lower:]')
 BINARY_EXT=""
@@ -235,7 +250,7 @@ esac
 # Capture any user-provided desired install target, but keep detection separate.
 DESIRED_BINARY="${GENKIT_BINARY:-}"
 
-# Explicit local-install switch (kept for backwards compatibility; local is now default).
+# Explicit local-install switch.
 if [ "${local:-}" = "true" ]; then
     DESIRED_BINARY="$HOME/.local/bin/genkit${BINARY_EXT}"
 fi
@@ -243,6 +258,8 @@ fi
 # We try to detect any existing binaries on $PATH or two common locations.
 EXISTING_BINARY="$(command -v genkit 2>/dev/null || true)"
 LOCAL_BINARY="$HOME/.local/bin/genkit${BINARY_EXT}"
+# For info about why we place the binary at this location, see
+# https://unix.stackexchange.com/a/8658
 GLOBAL_BINARY="/usr/local/bin/genkit${BINARY_EXT}"
 if [[ -z "$EXISTING_BINARY" ]]; then
     if [ -e "$LOCAL_BINARY" ] || [ -L "$LOCAL_BINARY" ]; then
@@ -252,7 +269,7 @@ if [[ -z "$EXISTING_BINARY" ]]; then
     fi
 fi
 
-# If the user asked for us to uninstall genkit, then do so (never invoking sudo).
+# If the user asked for us to uninstall genkit, then do so.
 if [ "$uninstall" = "true" ]; then
     if [[ -z "$DESIRED_BINARY" ]]; then
         TARGET="$EXISTING_BINARY"
@@ -264,18 +281,14 @@ if [ "$uninstall" = "true" ]; then
         echo "Cannot detect any Genkit CLI installations."
         echo "Please manually remove any \"genkit\" binaries not in \$PATH."
     else
-        uninstall_dir="$(dirname -- "$TARGET")"
-        if ([ -e "$TARGET" ] || [ -L "$TARGET" ]) && [ ! -w "$uninstall_dir" ]; then
-            echo "Error: Cannot remove '$TARGET' because '$uninstall_dir' is not writable." >&2
-            echo "If this is a system-wide installation, remove it manually with elevated privileges:" >&2
-            echo "  sudo rm -f -- \"$TARGET\"" >&2
-            exit 1
-        fi
         echo "-- Removing binary file: $TARGET"
-        if ! rm -f -- "$TARGET"; then
-            echo "Error: Failed to remove '$TARGET'." >&2
-            exit 1
+        uninstall_sudo=""
+        uninstall_dir="$(dirname -- "$TARGET")"
+        euid="$(get_euid)"
+        if [ "$euid" -ne 0 ] && [ ! -w "$uninstall_dir" ] && has_usable_sudo; then
+            uninstall_sudo="sudo"
         fi
+        $uninstall_sudo rm -f -- "$TARGET" 2>/dev/null || true
     fi
     echo "-- Removing genkit cache..."
     rm -rf ~/.cache/genkit
@@ -484,10 +497,30 @@ fi
 
 echo "-- Verified SHA-256 checksum: $ACTUAL_SHA256"
 
-# Determine install target: prefer user-provided location, otherwise user-local default.
-# Never invoke sudo automatically.
-GENKIT_BINARY="${DESIRED_BINARY:-$LOCAL_BINARY}"
+# Determine install target: prefer user-provided location, otherwise global default.
+GENKIT_BINARY="${DESIRED_BINARY:-$GLOBAL_BINARY}"
 INSTALL_DIR=$(dirname -- "$GENKIT_BINARY")
+
+# Ensure INSTALL_DIR exists (non-destructive).
+mkdir -p -- "$INSTALL_DIR" 2>/dev/null || true
+
+# If the directory does not exist or is not writable, resort to sudo when available
+# and usable; otherwise fall back to a user-local install.
+sudo_cmd=""
+if [ ! -w "$INSTALL_DIR" ]; then
+    euid="$(get_euid)"
+    if [ "$euid" -eq 0 ]; then
+        sudo_cmd=""  # already root
+    elif has_usable_sudo; then
+        sudo_cmd="sudo"
+    else
+        echo "-- '$INSTALL_DIR' is not writable and 'sudo' is not available; falling back to a user-local install."
+        GENKIT_BINARY="$LOCAL_BINARY"
+        INSTALL_DIR=$(dirname -- "$GENKIT_BINARY")
+        mkdir -p -- "$INSTALL_DIR" 2>/dev/null || true
+        sudo_cmd=""
+    fi
+fi
 
 if [ -d "$GENKIT_BINARY" ]; then
     echo "Error: Target path '$GENKIT_BINARY' is an existing directory." >&2
@@ -495,9 +528,8 @@ if [ -d "$GENKIT_BINARY" ]; then
     exit 1
 fi
 
-if ! mkdir -p -- "$INSTALL_DIR" 2>/dev/null || [ ! -w "$INSTALL_DIR" ]; then
-    echo "Error: Install directory '$INSTALL_DIR' is not writable." >&2
-    echo "Use a user-writable path (default: $LOCAL_BINARY), or explicitly re-run with elevated privileges if you want a system-wide install." >&2
+if ! $sudo_cmd mkdir -p -- "$INSTALL_DIR"; then
+    echo "Error: Failed to create install directory '$INSTALL_DIR'." >&2
     send_analytics_event install_dir_not_writable
     exit 1
 fi
@@ -510,7 +542,7 @@ if ! chmod +rx "$TMP_BINARY"; then
     exit 1
 fi
 
-if ! mv -f -- "$TMP_BINARY" "$GENKIT_BINARY"; then
+if ! $sudo_cmd mv -f -- "$TMP_BINARY" "$GENKIT_BINARY"; then
     echo "Error: Failed to install binary to '$GENKIT_BINARY'." >&2
     send_analytics_event install_failure
     exit 1

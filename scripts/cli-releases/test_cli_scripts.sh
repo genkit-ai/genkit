@@ -77,35 +77,35 @@ EOF
   chmod +x "$d/bin/sudo" "$d/bin/curl"
 }
 
-test_install_verification_and_no_sudo() {
+test_install_sha256_verification() {
   local d="$1" rc=0
   setup_install_mocks "$d"
 
   # 1. Tampered binary fails closed without installing or executing
-  HOME="$d/home" PATH="$d/bin:$SAFE_PATH" MOCK_BIN="$d/f/bad" PWNED_FILE="$d/pwned" analytics=false \
+  HOME="$d/home" PATH="$d/bin:$SAFE_PATH" MOCK_BIN="$d/f/bad" PWNED_FILE="$d/pwned" local=true analytics=false \
     bash "$INSTALL_SCRIPT" >/dev/null 2>&1 || rc=$?
   [[ "$rc" -ne 0 && ! -e "$d/home/.local/bin/$BIN_NAME" && ! -e "$d/pwned" ]]
 
   # 2. Missing GitHub SHA256SUMS on prod fails closed
   rc=0
-  HOME="$d/home" PATH="$d/bin:$SAFE_PATH" MOCK_SHA="$d/f/missing" analytics=false \
+  HOME="$d/home" PATH="$d/bin:$SAFE_PATH" MOCK_SHA="$d/f/missing" local=true analytics=false \
     bash "$INSTALL_SCRIPT" >/dev/null 2>&1 || rc=$?
   [[ "$rc" -ne 0 && ! -e "$d/home/.local/bin/$BIN_NAME" ]]
 
-  # 3. Unwritable target fails closed and never invokes sudo
-  mkdir -p "$d/ro" && chmod 555 "$d/ro"
-  rc=0
-  HOME="$d/home" PATH="$d/bin:$SAFE_PATH" GENKIT_BINARY="$d/ro/genkit" analytics=false \
-    bash "$INSTALL_SCRIPT" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -ne 0 && ! -f "$d/logs/sudo.log" ]]
-
-  # 4. Happy path: installs immutable v1.46.0 to ~/.local/bin without sudo or /latest
+  # 3. local=true installs verified immutable v1.46.0 to ~/.local/bin without sudo or /latest
   : > "$d/logs/curl.log"
-  HOME="$d/home" PATH="$d/bin:$SAFE_PATH" analytics=false bash "$INSTALL_SCRIPT" >/dev/null
+  HOME="$d/home" PATH="$d/bin:$SAFE_PATH" local=true analytics=false bash "$INSTALL_SCRIPT" >/dev/null
   [[ -x "$d/home/.local/bin/$BIN_NAME" && ! -f "$d/logs/sudo.log" ]]
   grep -qx "https://storage.googleapis.com/genkit-assets-cli/prod/$MACHINE/v1.46.0/$BIN_NAME" "$d/logs/curl.log"
   grep -qx "https://github.com/genkit-ai/genkit/releases/download/genkit-cli@1.46.0/SHA256SUMS" "$d/logs/curl.log"
   ! grep -q "/latest$" "$d/logs/curl.log"
+
+  # 4. Unwritable target falls back to ~/.local/bin when sudo is unavailable
+  rm -f "$d/home/.local/bin/$BIN_NAME"
+  mkdir -p "$d/ro" && chmod 555 "$d/ro"
+  HOME="$d/home" PATH="$d/bin:$SAFE_PATH" GENKIT_BINARY="$d/ro/genkit" analytics=false \
+    bash "$INSTALL_SCRIPT" >/dev/null
+  [[ -x "$d/home/.local/bin/$BIN_NAME" ]]
 }
 
 setup_release_mocks() {
@@ -198,6 +198,6 @@ test_promote_and_metadata_invariants() {
   [[ ! -s "$d/bad_gcloud.log" ]]
 }
 
-run_case test_install_verification_and_no_sudo
+run_case test_install_sha256_verification
 run_case test_promote_and_metadata_invariants
 [[ "$FAILS" -eq 0 ]]
