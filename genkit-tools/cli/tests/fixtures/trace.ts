@@ -14,7 +14,71 @@
  * limitations under the License.
  */
 
-import type { Part, TraceData } from '@genkit-ai/tools-common';
+import type { Part, SpanData, TraceData } from '@genkit-ai/tools-common';
+
+/** Builds a minimal valid `SpanData` with sensible defaults and partial overrides. */
+export function makeSpan(overrides: Partial<SpanData> = {}): SpanData {
+  const spanId = overrides.spanId ?? 'span-1';
+  return {
+    traceId: 'trace-1',
+    spanId,
+    startTime: 100,
+    endTime: 200,
+    attributes: {},
+    instrumentationLibrary: { name: 'genkit-tracer', version: 'v1' },
+    spanKind: 'INTERNAL',
+    status: { code: 0 },
+    ...overrides,
+    displayName: overrides.displayName ?? spanId,
+  };
+}
+
+/**
+ * Builds a minimal valid `TraceData` record.
+ *
+ * Accepts either a list of spans (auto-keyed by `spanId`, with `startTime` and
+ * `endTime` inferred when not explicitly overridden) plus optional overrides,
+ * or partial `TraceData` overrides directly.
+ */
+export function makeTrace(overrides?: Partial<TraceData>): TraceData;
+export function makeTrace(
+  spans: SpanData[],
+  overrides?: Partial<TraceData>
+): TraceData;
+export function makeTrace(
+  spansOrOverrides: SpanData[] | Partial<TraceData> = [],
+  maybeOverrides: Partial<TraceData> = {}
+): TraceData {
+  const spans = Array.isArray(spansOrOverrides) ? spansOrOverrides : [];
+  const overrides = Array.isArray(spansOrOverrides)
+    ? maybeOverrides
+    : spansOrOverrides;
+
+  const traceId = overrides.traceId ?? spans[0]?.traceId ?? 'trace-1';
+  const keyedSpans: Record<string, SpanData> = {};
+  let minStart = Number.POSITIVE_INFINITY;
+  let maxEnd = 0;
+
+  for (const span of spans) {
+    keyedSpans[span.spanId] = overrides.traceId
+      ? { ...span, traceId }
+      : { ...span };
+    if (span.startTime < minStart) minStart = span.startTime;
+    if (span.endTime > maxEnd) maxEnd = span.endTime;
+  }
+
+  return {
+    traceId,
+    ...(spans.length > 0
+      ? {
+          startTime: Number.isFinite(minStart) ? minStart : 0,
+          endTime: maxEnd,
+        }
+      : {}),
+    ...overrides,
+    spans: overrides.spans ? { ...keyedSpans, ...overrides.spans } : keyedSpans,
+  };
+}
 
 /** Options for {@link makeAgentTrace}. */
 export interface MakeAgentTraceOptions {
