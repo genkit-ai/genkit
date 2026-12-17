@@ -18,7 +18,7 @@ import EventEmitter from 'events';
 import getPort, { portNumbers } from 'get-port';
 import path from 'path';
 import type { RawData, WebSocket } from 'ws';
-import { WebSocketServer } from 'ws';
+import { WebSocket as WebSocketClient, WebSocketServer } from 'ws';
 import type { Action, RunActionResponse } from '../types/action.js';
 import { RunActionResponseSchema } from '../types/action.js';
 import type * as apis from '../types/apis.js';
@@ -47,6 +47,7 @@ import {
   REFLECTION_AUTH_ERROR_CODE,
   REFLECTION_SECRET_ENV,
   isLoopbackHost,
+  isLoopbackUrl,
   reflectionV2Url,
   secretsEqual,
 } from './reflection-auth.js';
@@ -58,6 +59,9 @@ const REGISTER_TIMEOUT_MS = 10_000;
 
 /** WebSocket close code for policy violations (RFC 6455). */
 const WS_POLICY_VIOLATION = 1008;
+
+/** JSON-RPC error code returned when a socket tries to claim an active runtime ID. */
+const DUPLICATE_RUNTIME_ID_ERROR_CODE = -32002;
 
 const SKIP_CHECK_HINT = `To skip this check, restart the CLI without --experimental-auth and with ${REFLECTION_SECRET_ENV} unset.`;
 
@@ -260,8 +264,17 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     this._port = port;
     logger.info(`Starting reflection server: ${reflectionV2Url(host, port)}`);
 
-    this.wss.on('connection', (ws) => {
+    this.wss.on('connection', (ws, req) => {
       ws.on('error', (err) => logger.error(`WebSocket error: ${err}`));
+
+      const origin = req.headers.origin;
+      if (origin !== undefined && !isLoopbackUrl(origin)) {
+        logger.warn(
+          `Rejected reflection WebSocket connection from non-loopback origin: ${origin}`
+        );
+        ws.close(WS_POLICY_VIOLATION, 'non-loopback origin');
+        return;
+      }
 
       this.unregistered.set(
         ws,
@@ -401,6 +414,36 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
       this.rejectRegister(ws, request, params, failure);
       return;
     }
+
+    const existing = this.runtimes.get(params.id);
+    if (
+      existing &&
+      existing.ws !== ws &&
+      existing.ws.readyState === WebSocketClient.OPEN
+    ) {
+      this.clearUnregistered(ws);
+      this.rejected.add(ws);
+      logger.warn(
+        `Rejected duplicate runtime registration for id "${params.id}" (pid ${params.pid}) while an active connection exists.`
+      );
+      if (request.id) {
+        ws.send(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            error: {
+              code: DUPLICATE_RUNTIME_ID_ERROR_CODE,
+              message: `Runtime ID "${params.id}" is already registered.`,
+            },
+            id: request.id,
+          }),
+          () => this.closeUnregistered(ws, 'duplicate runtime id')
+        );
+        return;
+      }
+      this.closeUnregistered(ws, 'duplicate runtime id');
+      return;
+    }
+
     this.clearUnregistered(ws);
 
     const runtimeInfo: RuntimeInfo = {

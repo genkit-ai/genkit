@@ -235,4 +235,84 @@ describe('createTelemetryApp', () => {
       streamB.close();
     }
   });
+
+  describe('browser-to-loopback hardening', () => {
+    const sseHeaders = (
+      port: number,
+      path: string,
+      headers: http.OutgoingHttpHeaders
+    ) =>
+      new Promise<{ status?: number; headers: http.IncomingHttpHeaders }>(
+        (resolve, reject) => {
+          const req = http.get(
+            { host: '127.0.0.1', port, path, headers, agent: false },
+            (res) => {
+              const result = { status: res.statusCode, headers: res.headers };
+              res.destroy();
+              resolve(result);
+            }
+          );
+          req.on('error', reject);
+        }
+      );
+
+    it.each(['/api/__health', '/api/traces', '/api/traces/abc/stream'])(
+      'rejects %s with 403 when Host header is non-loopback',
+      async (path) => {
+        const server = await setupTelemetryServer();
+
+        const res = await server.get(path, {
+          headers: { Host: 'attacker.evil.com' },
+        });
+
+        expect(res.status).toBe(403);
+      }
+    );
+
+    it('omits Access-Control-Allow-Origin on SSE stream for foreign Origin', async () => {
+      const server = await setupTelemetryServer(
+        createStubStores({
+          traceStore: {
+            load: vi.fn(async (traceId) => ({ traceId, spans: {} })),
+          },
+        })
+      );
+
+      const res = await sseHeaders(server.port, '/api/traces/abc/stream', {
+        Origin: 'https://evil.example.com',
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    });
+
+    it('reflects localhost Origin on SSE stream via app CORS middleware', async () => {
+      const server = await setupTelemetryServer(
+        createStubStores({
+          traceStore: {
+            load: vi.fn(async (traceId) => ({ traceId, spans: {} })),
+          },
+        })
+      );
+
+      const res = await sseHeaders(server.port, '/api/traces/abc/stream', {
+        Origin: 'http://localhost:4000',
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['access-control-allow-origin']).toBe(
+        'http://localhost:4000'
+      );
+    });
+
+    it('skips Host check when explicitly bound to a non-loopback interface', async () => {
+      const server = await setupTelemetryServer({ host: '0.0.0.0' });
+
+      const res = await server.get('/api/__health', {
+        headers: { Host: 'remote.dev.example' },
+      });
+
+      expect(res.status).toBe(200);
+    });
+  });
 });

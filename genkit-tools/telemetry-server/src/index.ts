@@ -20,6 +20,7 @@ import {
   TraceQueryFilterSchema,
   type SpanData,
 } from '@genkit-ai/tools-common';
+import { requireLoopbackHost } from '@genkit-ai/tools-common/server';
 import { isRecord, logger } from '@genkit-ai/tools-common/utils';
 import cors from 'cors';
 import express from 'express';
@@ -136,10 +137,6 @@ export interface TelemetryAppParams {
    */
   maxRequestBodySize?: string | number;
   corsOrigin?: string | RegExp;
-}
-
-export interface StartTelemetryServerParams extends TelemetryAppParams {
-  port: number;
   /**
    * The network interface to bind to. Defaults to '127.0.0.1' so the
    * telemetry server is only reachable from the local machine. This is a
@@ -147,6 +144,10 @@ export interface StartTelemetryServerParams extends TelemetryAppParams {
    * to other hosts by default.
    */
   host?: string;
+}
+
+export interface StartTelemetryServerParams extends TelemetryAppParams {
+  port: number;
 }
 
 /**
@@ -158,7 +159,8 @@ export function createTelemetryApp(
 ): express.Express {
   const broadcastManager = new BroadcastManager();
   const api = express();
-  // Allow all origins and expose trace ID header
+  api.use(requireLoopbackHost(params.host ?? '127.0.0.1'));
+  // Allow localhost origins and expose trace ID header
   api.use(
     cors({
       // By default, allow connections from localhost on any port.
@@ -200,8 +202,6 @@ export function createTelemetryApp(
       response.setHeader('Content-Type', 'text/event-stream');
       response.setHeader('Cache-Control', 'no-cache');
       response.setHeader('Connection', 'keep-alive');
-      response.setHeader('Access-Control-Allow-Origin', '*');
-      response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
       // Send initial snapshot of current trace data
       const currentTrace = await params.traceStore.load(traceId);

@@ -504,3 +504,141 @@ describe('RuntimeManagerV2 register reply', () => {
     expect(manager.telemetryServerUrl).toBe(TELEMETRY_URL);
   });
 });
+
+describe('RuntimeManagerV2 origin and duplicate-registration hardening', () => {
+  it.each(['http://evil.test', 'null'])(
+    'closes WebSocket connection with 1008 for non-loopback Origin %j',
+    async (origin) => {
+      const { manager, openSocket } = await setupRuntimeV2();
+      const ws = await openSocket({ origin });
+
+      const closeCode = await new Promise<number>((resolve, reject) => {
+        ws.once('error', reject);
+        ws.once('close', (code) => resolve(code));
+      });
+
+      expect(closeCode).toBe(1008);
+      expect(manager.listRuntimes()).toHaveLength(0);
+    }
+  );
+
+  it('allows WebSocket registration from a loopback Origin', async () => {
+    const { manager, register } = await setupRuntimeV2();
+
+    const { message } = await register(
+      { id: 'loopback-origin-runtime', pid: 1234 },
+      { origin: 'http://localhost:4000' }
+    );
+
+    expect(message?.error).toBeUndefined();
+    expect(manager.listRuntimes().map((r) => r.id)).toEqual([
+      'loopback-origin-runtime',
+    ]);
+  });
+
+  it('rejects duplicate runtime ID registration while an active socket is open', async () => {
+    const { manager, register } = await setupRuntimeV2();
+    await register({ id: 'shared-id', pid: 1111 });
+
+    const { message, closeCode } = await register({
+      id: 'shared-id',
+      pid: 6666,
+    });
+
+    expect({ errorCode: message?.error?.code, closeCode }).toEqual({
+      errorCode: -32002,
+      closeCode: 1008,
+    });
+    expect(manager.listRuntimes()).toMatchObject([
+      { id: 'shared-id', pid: 1111 },
+    ]);
+  });
+
+  it('allows re-registering the same runtime ID after the previous socket closes', async () => {
+    const { manager, register } = await setupRuntimeV2();
+    const { ws: first } = await register({
+      id: 'reconnecting-id',
+      pid: 1111,
+    });
+
+    await new Promise<void>((resolve) => {
+      const unsubscribe = manager.onRuntimeEvent((event) => {
+        if (event === RuntimeEvent.REMOVE) {
+          unsubscribe();
+          resolve();
+        }
+      });
+      first.close();
+    });
+
+    const { message } = await register({
+      id: 'reconnecting-id',
+      pid: 2222,
+    });
+
+    expect(message?.error).toBeUndefined();
+    expect(manager.listRuntimes()).toMatchObject([
+      { id: 'reconnecting-id', pid: 2222 },
+    ]);
+  });
+
+  it('allows the same open socket to re-register its own runtime ID', async () => {
+    const { manager, register } = await setupRuntimeV2();
+    const { ws, message: first } = await register({
+      id: 'same-socket-id',
+      pid: 1111,
+      name: 'Initial',
+    });
+
+    const second = await new Promise<any>((resolve, reject) => {
+      ws.once('error', reject);
+      ws.once('message', (data) => resolve(JSON.parse(rawDataToString(data))));
+      ws.send(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'register',
+          params: { id: 'same-socket-id', pid: 1111, name: 'Updated' },
+          id: '2',
+        })
+      );
+    });
+
+    expect(first?.error).toBeUndefined();
+    expect(second.error).toBeUndefined();
+    expect(manager.listRuntimes()).toMatchObject([
+      { id: 'same-socket-id', pid: 1111, name: 'Updated' },
+    ]);
+  });
+
+  it('closes duplicate register notification without id using 1008 and no error frame', async () => {
+    const { manager, openSocket, register } = await setupRuntimeV2();
+    await register({ id: 'notif-shared-id', pid: 1111 });
+
+    const second = await openSocket();
+    const result = await new Promise<{
+      receivedMessage: boolean;
+      closeCode: number;
+    }>((resolve, reject) => {
+      let receivedMessage = false;
+      second.on('error', reject);
+      second.on('message', () => {
+        receivedMessage = true;
+      });
+      second.once('close', (closeCode) =>
+        resolve({ receivedMessage, closeCode })
+      );
+      second.send(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'register',
+          params: { id: 'notif-shared-id', pid: 6666 },
+        })
+      );
+    });
+
+    expect(result).toEqual({ receivedMessage: false, closeCode: 1008 });
+    expect(manager.listRuntimes()).toMatchObject([
+      { id: 'notif-shared-id', pid: 1111 },
+    ]);
+  });
+});
