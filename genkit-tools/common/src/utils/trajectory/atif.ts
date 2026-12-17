@@ -331,7 +331,9 @@ function convertParts(
 
   for (const part of parts) {
     if (extractReasoning && part.reasoning !== undefined) {
-      reasoningParts.push(part.reasoning);
+      if (part.reasoning.trim().length > 0) {
+        reasoningParts.push(part.reasoning);
+      }
     } else if (part.text !== undefined) {
       contentParts.push({ type: 'text', text: part.text });
     } else if (part.media !== undefined) {

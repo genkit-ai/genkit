@@ -602,4 +602,56 @@ describe('formatTrajectoryDetail', () => {
       ].join('\n')
     );
   });
+
+  it('omits empty or whitespace-only reasoning carrier parts', () => {
+    const bundle = makeTrajectoryBundle({
+      trajectoryId: 't-empty-reasoning',
+      startTime: 1000,
+      endTime: 1100,
+      steps: [
+        makeTrajectoryStep({
+          stepNumber: 1,
+          source: 'agent',
+          startTime: 1000,
+          endTime: 1100,
+          content: [
+            { reasoning: '', metadata: { thoughtSignature: 'sig-1' } },
+            { reasoning: '   \n\t  ' },
+            { text: 'Final answer.' },
+          ],
+          actions: [
+            {
+              actionId: 'a1',
+              name: 'mcpTool',
+              type: 'tool',
+              status: 'success',
+              content: [{ reasoning: '' }, { text: 'Result' }],
+            },
+            {
+              actionId: 'a2',
+              name: 'stalledTool',
+              type: 'tool',
+              status: 'interrupted',
+              content: [{ reasoning: '   ' }],
+            },
+          ],
+        }),
+      ],
+    });
+
+    expect(formatTrajectoryDetail(bundle)).toBe(
+      [
+        'Trajectory ID: t-empty-reasoning',
+        'Status:        success',
+        'Duration:      100ms',
+        'Steps:         1',
+        '',
+        'Steps:',
+        '  1. [agent] (100ms)',
+        '    Final answer.',
+        '    -> mcpTool() => Result',
+        '    -> stalledTool() [interrupted]',
+      ].join('\n')
+    );
+  });
 });
