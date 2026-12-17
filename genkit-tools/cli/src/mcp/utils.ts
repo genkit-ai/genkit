@@ -19,21 +19,10 @@ import { GenkitToolsError } from '@genkit-ai/tools-common/manager';
 import path from 'path';
 import { z } from 'zod';
 import {
-  SUPPORTED_DOC_LANGUAGES,
-  detectProjectLanguage,
-  type SupportedDocLanguage,
-} from '../utils/docs.js';
-import {
   resolveTelemetryServer,
   startDevProcessManager,
   startManager,
 } from '../utils/manager-utils.js';
-
-export {
-  SUPPORTED_DOC_LANGUAGES,
-  detectProjectLanguage,
-  type SupportedDocLanguage,
-};
 
 export function formatMcpError(err: unknown): string {
   if (err instanceof GenkitToolsError) {

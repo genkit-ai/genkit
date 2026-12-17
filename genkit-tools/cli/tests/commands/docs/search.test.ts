@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { logger } from '@genkit-ai/tools-common/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsSearch } from '../../../src/commands/docs/search.js';
 import * as docsUtils from '../../../src/utils/docs.js';
@@ -42,27 +43,44 @@ describe('docs search command', () => {
   });
 
   afterEach(() => {
+    process.exitCode = undefined;
     vi.restoreAllMocks();
   });
 
   it('auto-detects project language when [language] is omitted', async () => {
-    vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('go');
+    vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
+      ok: true,
+      language: 'go',
+    });
 
     await docsSearch.parseAsync(['node', 'search', 'Flows']);
     const output = stdoutLines.join('\n');
-    expect(docsUtils.detectProjectLanguage).toHaveBeenCalled();
+    expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
+      undefined,
+      expect.any(String)
+    );
     expect(output).toContain('Path: go/flows.md');
     expect(stderrLines).toEqual([
       expect.stringContaining('matching documents for "Flows":'),
     ]);
   });
 
-  it('respects an explicit [language] argument over the detected project language', async () => {
-    vi.spyOn(docsUtils, 'detectProjectLanguage').mockReturnValue('go');
-
+  it('uses an explicit [language] argument', async () => {
     await docsSearch.parseAsync(['node', 'search', 'Flows', 'python']);
     const output = stdoutLines.join('\n');
     expect(output).toContain('Path: python/flows.md');
+  });
+
+  it('logs an error and exits non-zero when language resolution fails', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await docsSearch.parseAsync(['node', 'search', 'Flows', 'java']);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      "Docs are not available for 'java'. Supported languages: js, go, python, dart."
+    );
+    expect(process.exitCode).toBe(1);
+    expect(docsUtils.loadDocs).not.toHaveBeenCalled();
   });
 
   it('outputs full JSON search results when --json is specified without --fields', async () => {
