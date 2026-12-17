@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { traceView } from '../../../src/commands/trace/view.js';
 import { setupCliCommand } from '../../fixtures/cli-command.js';
@@ -41,7 +40,7 @@ describe('trace view command', () => {
     expect(cli.stderr).toEqual([
       expect.stringContaining('Hint: pass `--json` flag'),
     ]);
-    expect(cli.stdout).toEqual([expect.stringContaining('Trace ID: test-id')]);
+    expect(cli.stdoutText).toContain('Trace ID: test-id');
   });
 
   it('prints trace in json format and sanitizes base64 when --json is specified', async () => {
@@ -63,7 +62,7 @@ describe('trace view command', () => {
 
     await cli.run(['test-trace-id', '--json']);
 
-    const parsed = JSON.parse(cli.stdout[0]);
+    const parsed = cli.json();
     expect(parsed.spans.s1.attributes['genkit:input']).toEqual({
       query: 'hello',
     });
@@ -86,8 +85,7 @@ describe('trace view command', () => {
 
     await cli.run(['test-trace-id', '--json', '--keep-base64']);
 
-    const parsed = JSON.parse(cli.stdout[0]);
-    expect(parsed.spans.s1.attributes.img).toBe(SAMPLE_PNG_DATA_URL);
+    expect(cli.json().spans.s1.attributes.img).toBe(SAMPLE_PNG_DATA_URL);
   });
 
   it('handles trace not found', async () => {
@@ -95,10 +93,8 @@ describe('trace view command', () => {
 
     await cli.run(['missing-trace-id']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      "Trace with ID 'missing-trace-id' not found."
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual(["Trace with ID 'missing-trace-id' not found."]);
+    expect(cli.exitCode).toBe(1);
   });
 
   it('handles errors thrown by getTrace', async () => {
@@ -108,10 +104,8 @@ describe('trace view command', () => {
 
     await cli.run(['error-trace-id']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      `Error retrieving trace: Error: ${errorMsg}`
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([`Error retrieving trace: Error: ${errorMsg}`]);
+    expect(cli.exitCode).toBe(1);
   });
 
   it('supports boolean --json placed before <traceId>', async () => {
@@ -123,9 +117,7 @@ describe('trace view command', () => {
 
     await cli.run(['--json', 'test-trace-id']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify({ traceId: 'test-id', spans: {} }, undefined, 2),
-    ]);
+    expect(cli.json()).toEqual({ traceId: 'test-id', spans: {} });
     expect(cli.stderr).toHaveLength(0);
   });
 
@@ -147,13 +139,7 @@ describe('trace view command', () => {
       'traceId,displayName',
     ]);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        { traceId: 'test-id', displayName: 'myFlow' },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({ traceId: 'test-id', displayName: 'myFlow' });
     expect(cli.stderr).toHaveLength(0);
   });
 
@@ -174,7 +160,7 @@ describe('trace view command', () => {
 
     await cli.run(['test-id']);
 
-    expect(cli.stdout[0].split('\n').slice(0, 3)).toEqual([
+    expect(cli.stdoutText.split('\n').slice(0, 3)).toEqual([
       'Trace ID: test-id',
       'Session:  sess-abc',
       'Name:     /agent/assistant',
@@ -199,7 +185,7 @@ describe('trace view command', () => {
 
     await cli.run(['test-id']);
 
-    expect(cli.stdout[0].split('\n').slice(0, 3)).toEqual([
+    expect(cli.stdoutText.split('\n').slice(0, 3)).toEqual([
       'Trace ID: test-id',
       `Session:  ${longSessionId}`,
       'Name:     /agent/assistant',
@@ -223,13 +209,7 @@ describe('trace view command', () => {
 
     await cli.run(['test-id', '--json', '--fields', 'traceId,sessionId']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        { traceId: 'test-id', sessionId: 'sess-abc' },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({ traceId: 'test-id', sessionId: 'sess-abc' });
   });
 
   it('rejects invalid --fields before starting manager', async () => {

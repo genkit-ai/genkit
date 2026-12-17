@@ -55,25 +55,43 @@ export interface SetupCliCommandOptions {
   projectRoot?: string;
 }
 
-/** Captured output returned by {@link CliCommandHarness.run}. */
+/** Captured output snapshot returned by {@link CliCommandHarness.run}. */
 export interface CliRunResult {
+  /** Lines written via `writeStdout` during this run. */
   stdout: string[];
+  /** Lines written via `writeStderr` during this run. */
   stderr: string[];
+  /** Error messages logged via `logger.error` during this run. */
+  errors: string[];
+  /** `process.exitCode` after the command finished (`undefined` if unset). */
+  exitCode: number | string | undefined;
+  /** `stdout` joined with newlines. */
+  stdoutText: string;
+  /** Parses `stdoutText` as JSON. */
+  json: <T = any>() => T;
 }
 
 /** Harness returned by {@link setupCliCommand} for driving a Commander command in a unit test. */
 export interface CliCommandHarness {
   /**
    * Parses and executes the command with the given CLI arguments (excluding
-   * `'node'` and the command name). Resets stdout/stderr, `process.exitCode`,
-   * and Commander state before each run, and syncs `process.argv` so
-   * `-- <command...>` runtime arguments are detected properly.
+   * `'node'` and the command name). Resets stdout/stderr/errors,
+   * `process.exitCode`, and Commander state before each run, and syncs
+   * `process.argv` so `-- <command...>` runtime arguments are detected properly.
    */
   run: (args?: string[]) => Promise<CliRunResult>;
   /** Lines written via `writeStdout` during the latest `run()` call. */
   stdout: string[];
   /** Lines written via `writeStderr` during the latest `run()` call. */
   stderr: string[];
+  /** Error messages logged via `logger.error` during the latest `run()` call. */
+  errors: string[];
+  /** `process.exitCode` after the latest `run()` call (`undefined` if unset). */
+  readonly exitCode: number | string | undefined;
+  /** `stdout` joined with newlines. */
+  readonly stdoutText: string;
+  /** Parses `stdoutText` as JSON. */
+  json: <T = any>() => T;
   /** Mock `RuntimeManager` passed into `runWithManager`'s callback. */
   manager: MockRuntimeManager;
   /** Spy on `runWithManager` for asserting manager options or non-invocation. */
@@ -134,7 +152,7 @@ function resetCommand(command: Command): void {
  * Call inside an `it(...)` block to:
  * - Configure `exitOverride()` and silence Commander's own stdout/stderr.
  * - Reset `command.args`, Commander option values, `process.argv`, and `process.exitCode`.
- * - Capture `writeStdout` / `writeStderr` and silence `logger.*`.
+ * - Capture `writeStdout`, `writeStderr`, and `logger.error` (and silence other `logger.*` levels).
  * - Wire `runWithManager` to invoke its action callback with a mock `RuntimeManager`.
  * - Automatically restore all spies and globals when the test finishes.
  */
@@ -146,6 +164,7 @@ export function setupCliCommand(
   const origArgv = process.argv;
   const stdout: string[] = [];
   const stderr: string[] = [];
+  const errors: string[] = [];
   const manager = createMockManager(options.manager);
 
   process.argv = ['node', 'genkit'];
@@ -177,7 +196,11 @@ export function setupCliCommand(
   vi.spyOn(commonUtils.logger, 'debug').mockImplementation(() => {});
   vi.spyOn(commonUtils.logger, 'info').mockImplementation(() => {});
   vi.spyOn(commonUtils.logger, 'warn').mockImplementation(() => {});
-  vi.spyOn(commonUtils.logger, 'error').mockImplementation(() => {});
+  vi.spyOn(commonUtils.logger, 'error').mockImplementation(
+    (...args: unknown[]) => {
+      errors.push(args.map((arg) => String(arg)).join(' '));
+    }
+  );
 
   const restore = () => {
     process.argv = origArgv;
@@ -190,14 +213,34 @@ export function setupCliCommand(
     async run(args: string[] = []): Promise<CliRunResult> {
       stdout.length = 0;
       stderr.length = 0;
+      errors.length = 0;
       process.exitCode = undefined;
       resetCommand(command);
       process.argv = ['node', 'genkit', ...args];
       await command.parseAsync(['node', command.name() || 'cmd', ...args]);
-      return { stdout: [...stdout], stderr: [...stderr] };
+      const stdoutSnapshot = [...stdout];
+      const stderrSnapshot = [...stderr];
+      const errorsSnapshot = [...errors];
+      const stdoutText = stdoutSnapshot.join('\n');
+      return {
+        stdout: stdoutSnapshot,
+        stderr: stderrSnapshot,
+        errors: errorsSnapshot,
+        exitCode: process.exitCode ?? undefined,
+        stdoutText,
+        json: <T = any>() => JSON.parse(stdoutText) as T,
+      };
     },
     stdout,
     stderr,
+    errors,
+    get exitCode() {
+      return process.exitCode ?? undefined;
+    },
+    get stdoutText() {
+      return stdout.join('\n');
+    },
+    json: <T = any>() => JSON.parse(stdout.join('\n')) as T,
     manager,
     runWithManager,
     restore,

@@ -63,12 +63,8 @@ describe('flow list command', () => {
 
     await cli.run(['--json', '--fields', 'name,description']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [{ name: 'summarize', description: 'Summarizes articles' }],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      { name: 'summarize', description: 'Summarizes articles' },
     ]);
     expect(cli.stderr).toHaveLength(0);
   });
@@ -89,19 +85,13 @@ describe('flow list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [
-          { key: '/flow/ping', name: 'ping' },
-          {
-            key: '/flow/summarize',
-            name: 'summarize',
-            description: 'Summarizes articles',
-          },
-        ],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      { key: '/flow/ping', name: 'ping' },
+      {
+        key: '/flow/summarize',
+        name: 'summarize',
+        description: 'Summarizes articles',
+      },
     ]);
     expect(cli.stderr).toHaveLength(0);
   });
@@ -132,7 +122,7 @@ describe('flow list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual(['[]']);
+    expect(cli.json()).toEqual([]);
     expect(cli.stderr).toHaveLength(0);
   });
 
