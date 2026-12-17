@@ -21,6 +21,10 @@ description: Guide for writing and reviewing Vitest unit tests (*.test.ts) in ge
 
 - **Mirror `src/` in `tests/`**: Place tests in `tests/<subpath>/<name>.test.ts` (kebab-case) mirroring `src/<subpath>/<name>.ts`.
 - **Keep fixtures separate from test suites**: Put reusable builders (with sensible defaults + partial overrides), test helpers, and large fixture constants in `tests/fixtures/<domain>.ts` (nesting under `tests/fixtures/<domain>/` only if a single domain grows large) rather than embedding verbose inline objects in `*.test.ts`.
+- **Reuse existing `tests/fixtures/` helpers before writing new mocks or literals**:
+  - For `genkit-tools/cli` commands, call `setupCliCommand` (`cli/tests/fixtures/cli-command.ts`) inside each `it(...)` block instead of repeating `vi.mock(...)`, Commander setup, `process.argv`/`exitCode` plumbing, or stdio/logger spies.
+  - Check `tests/fixtures/` (`actions.ts`, `trace.ts`, `docs.ts`, etc.) for existing domain builders before inlining `Action`, `TraceData`, or `SpanData` literals.
+  - Keep CLI command tests focused on command-specific wiring and output; don't repeat shared flag, runtime-arg, or error-formatting edge cases already covered in the underlying `tests/utils/` suites.
 
 ## 3. Shared HTTP & WebSocket Server Harnesses
 

@@ -14,292 +14,141 @@
  * limitations under the License.
  */
 
-import {
-  extractSessionIdFromTrace,
-  findProjectRoot,
-  logger,
-  parseAndSanitizeJson,
-  sanitizeBase64DataUrls,
-  stackTraceSpans,
-} from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-  type Mocked,
-  type MockedFunction,
-} from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { traceView } from '../../../src/commands/trace/view.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
-import * as output from '../../../src/utils/output.js';
-
-vi.mock('@genkit-ai/tools-common/utils');
-vi.mock('../../../src/utils/manager-utils.js');
-
-const mockedFindProjectRoot = findProjectRoot as MockedFunction<
-  typeof findProjectRoot
->;
-const mockedLogger = logger as Mocked<typeof logger>;
-const mockedRunWithManager = runWithManager as MockedFunction<
-  typeof runWithManager
->;
-
-const {
-  extractSessionIdFromTrace: actualExtractSessionIdFromTrace,
-  stackTraceSpans: actualStackTraceSpans,
-  parseAndSanitizeJson: actualParseAndSanitizeJson,
-  sanitizeBase64DataUrls: actualSanitizeBase64DataUrls,
-} = await vi.importActual<typeof import('@genkit-ai/tools-common/utils')>(
-  '@genkit-ai/tools-common/utils'
-);
+import { setupCliCommand } from '../../fixtures/cli-command.js';
+import {
+  SAMPLE_PNG_DATA_URL,
+  makeAgentTrace,
+  makeSpan,
+  makeTrace,
+} from '../../fixtures/trace.js';
 
 describe('trace view command', () => {
-  const createCommand = () =>
-    traceView.exitOverride().configureOutput({
-      writeOut: () => {},
-      writeErr: () => {},
-    });
+  it('views and prints trace details in tree format by default', async () => {
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(makeTrace({ traceId: 'test-id' }));
 
-  const mockProjectRoot = '/mock/project/root';
+    await cli.run(['test-trace-id']);
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockedFindProjectRoot.mockResolvedValue(mockProjectRoot);
-    (extractSessionIdFromTrace as MockedFunction<any>).mockImplementation(
-      actualExtractSessionIdFromTrace
-    );
-    (stackTraceSpans as MockedFunction<any>).mockImplementation(
-      actualStackTraceSpans
-    );
-    (parseAndSanitizeJson as MockedFunction<any>).mockImplementation(
-      actualParseAndSanitizeJson
-    );
-    (sanitizeBase64DataUrls as MockedFunction<any>).mockImplementation(
-      actualSanitizeBase64DataUrls
-    );
-
-    // Reset option values on the commander object
-    traceView.setOptionValue('json', undefined);
-    traceView.setOptionValue('fields', undefined);
-    traceView.setOptionValue('keepBase64', false);
-
-    // Mock writeStdout and writeStderr to avoid spamming test output
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-
-    // Provide a default implementation for runWithManager
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi
-          .fn<any>()
-          .mockResolvedValue({ traceId: 'test-id', details: 'mock-trace' }),
-      };
-      await fn(mockManager as any);
-    });
-  });
-
-  afterEach(() => {
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
-
-  it('should view and print trace details in tree format by default', async () => {
-    await createCommand().parseAsync(['node', 'view', 'test-trace-id']);
-
-    expect(mockedFindProjectRoot).toHaveBeenCalled();
-    expect(mockedRunWithManager).toHaveBeenCalledWith(
+    expect(cli.runWithManager).toHaveBeenCalledWith(
       expect.any(String),
       expect.any(Function),
       { telemetry: true }
     );
-
-    expect(output.writeStderr).toHaveBeenCalledWith(
-      expect.stringContaining('Hint: pass `--json` flag')
-    );
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      expect.stringContaining('Trace ID: test-id')
-    );
+    expect(cli.stderr).toEqual([
+      expect.stringContaining('Hint: pass `--json` flag'),
+    ]);
+    expect(cli.stdoutText).toContain('Trace ID: test-id');
   });
 
-  it('should print trace in json format when --json is specified', async () => {
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi.fn<any>().mockResolvedValue({
-          traceId: 'test-id',
-          spans: {
-            s1: {
-              spanId: 's1',
-              attributes: {
-                'genkit:input': '{"query":"hello"}',
-                img: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-              },
+  it('prints trace in json format and sanitizes base64 when --json is specified', async () => {
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(
+      makeTrace(
+        [
+          makeSpan({
+            spanId: 's1',
+            attributes: {
+              'genkit:input': '{"query":"hello"}',
+              img: SAMPLE_PNG_DATA_URL,
             },
-          },
-        }),
-      };
-      await fn(mockManager as any);
-    });
+          }),
+        ],
+        { traceId: 'test-id' }
+      )
+    );
 
-    await createCommand().parseAsync([
-      'node',
-      'view',
-      'test-trace-id',
-      '--json',
-    ]);
+    await cli.run(['test-trace-id', '--json']);
 
-    const loggedStr = (output.writeStdout as Mock).mock.calls[0][0] as string;
-    const parsed = JSON.parse(loggedStr);
+    const parsed = cli.json();
     expect(parsed.spans.s1.attributes['genkit:input']).toEqual({
       query: 'hello',
     });
     expect(parsed.spans.s1.attributes.img).toContain('base64 data');
   });
 
-  it('should preserve base64 data when --keep-base64 is specified', async () => {
-    const rawImage =
-      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi.fn<any>().mockResolvedValue({
-          traceId: 'test-id',
-          spans: {
-            s1: {
-              spanId: 's1',
-              attributes: {
-                img: rawImage,
-              },
-            },
-          },
-        }),
-      };
-      await fn(mockManager as any);
-    });
-
-    await createCommand().parseAsync([
-      'node',
-      'view',
-      'test-trace-id',
-      '--json',
-      '--keep-base64',
-    ]);
-
-    const loggedStr = (output.writeStdout as Mock).mock.calls[0][0] as string;
-    const parsed = JSON.parse(loggedStr);
-    expect(parsed.spans.s1.attributes.img).toEqual(rawImage);
-  });
-
-  it('should handle trace not found', async () => {
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi.fn<any>().mockResolvedValue(undefined),
-      };
-      await fn(mockManager as any);
-    });
-
-    await createCommand().parseAsync(['node', 'view', 'missing-trace-id']);
-
-    expect(mockedLogger.error).toHaveBeenCalledWith(
-      "Trace with ID 'missing-trace-id' not found."
-    );
-    expect(process.exitCode).toBe(1);
-  });
-
-  it('should handle errors thrown by getTrace', async () => {
-    const errorMsg = 'Failed to connect to telemetry server';
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi.fn<any>().mockRejectedValue(new Error(errorMsg)),
-      };
-      await fn(mockManager as any);
-    });
-
-    await createCommand().parseAsync(['node', 'view', 'error-trace-id']);
-
-    expect(mockedLogger.error).toHaveBeenCalledWith(
-      `Error retrieving trace: Error: ${errorMsg}`
-    );
-    expect(process.exitCode).toBe(1);
-  });
-
-  it('should support boolean --json placed before <traceId>', async () => {
-    await createCommand().parseAsync([
-      'node',
-      'view',
-      '--json',
-      'test-trace-id',
-    ]);
-
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(
-        { traceId: 'test-id', details: 'mock-trace' },
-        undefined,
-        2
+  it('preserves base64 data when --keep-base64 is specified', async () => {
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(
+      makeTrace(
+        [
+          makeSpan({
+            spanId: 's1',
+            attributes: { img: SAMPLE_PNG_DATA_URL },
+          }),
+        ],
+        { traceId: 'test-id' }
       )
     );
-    expect(output.writeStderr).not.toHaveBeenCalled();
+
+    await cli.run(['test-trace-id', '--json', '--keep-base64']);
+
+    expect(cli.json().spans.s1.attributes.img).toBe(SAMPLE_PNG_DATA_URL);
   });
 
-  it('should project requested fields when --json --fields <fields> is specified', async () => {
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi.fn<any>().mockResolvedValue({
-          traceId: 'test-id',
-          displayName: 'myFlow',
-          startTime: 1000,
-          endTime: 2000,
-          spans: {},
-        }),
-      };
-      await fn(mockManager as any);
-    });
+  it('handles trace not found', async () => {
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(undefined);
 
-    await createCommand().parseAsync([
-      'node',
-      'view',
+    await cli.run(['missing-trace-id']);
+
+    expect(cli.errors).toEqual(["Trace with ID 'missing-trace-id' not found."]);
+    expect(cli.exitCode).toBe(1);
+  });
+
+  it('handles errors thrown by getTrace', async () => {
+    const cli = setupCliCommand(traceView);
+    const errorMsg = 'Failed to connect to telemetry server';
+    cli.manager.getTrace.mockRejectedValue(new Error(errorMsg));
+
+    await cli.run(['error-trace-id']);
+
+    expect(cli.errors).toEqual([`Error retrieving trace: Error: ${errorMsg}`]);
+    expect(cli.exitCode).toBe(1);
+  });
+
+  it('supports boolean --json placed before <traceId>', async () => {
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(makeTrace({ traceId: 'test-id' }));
+
+    await cli.run(['--json', 'test-trace-id']);
+
+    expect(cli.json()).toEqual({ traceId: 'test-id', spans: {} });
+    expect(cli.stderr).toHaveLength(0);
+  });
+
+  it('projects requested fields when --json --fields <fields> is specified', async () => {
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(
+      makeTrace({
+        traceId: 'test-id',
+        displayName: 'myFlow',
+        startTime: 1000,
+        endTime: 2000,
+      })
+    );
+
+    await cli.run([
       'test-trace-id',
       '--json',
       '--fields',
       'traceId,displayName',
     ]);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(
-        { traceId: 'test-id', displayName: 'myFlow' },
-        undefined,
-        2
-      )
-    );
-    expect(output.writeStderr).not.toHaveBeenCalled();
+    expect(cli.json()).toEqual({ traceId: 'test-id', displayName: 'myFlow' });
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('prints Session in tree header when trace has a sessionId', async () => {
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi.fn<any>().mockResolvedValue({
-          traceId: 'test-id',
-          displayName: '/agent/assistant',
-          spans: {
-            root: {
-              spanId: 'root',
-              displayName: '/agent/assistant',
-              attributes: {
-                'genkit:metadata:agent:sessionId': 'sess-abc',
-              },
-            },
-          },
-        }),
-      };
-      await fn(mockManager as any);
-    });
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(
+      makeAgentTrace({ traceId: 'test-id', sessionId: 'sess-abc' })
+    );
 
-    await createCommand().parseAsync(['node', 'view', 'test-id']);
+    await cli.run(['test-id']);
 
-    const out = (output.writeStdout as Mock).mock.calls[0][0] as string;
-    expect(out.split('\n').slice(0, 3)).toEqual([
+    expect(cli.stdoutText.split('\n').slice(0, 3)).toEqual([
       'Trace ID: test-id',
       'Session:  sess-abc',
       'Name:     /agent/assistant',
@@ -307,30 +156,15 @@ describe('trace view command', () => {
   });
 
   it('preserves long base64-shaped sessionId verbatim in tree header', async () => {
+    const cli = setupCliCommand(traceView);
     const longSessionId = 'A'.repeat(100);
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi.fn<any>().mockResolvedValue({
-          traceId: 'test-id',
-          displayName: '/agent/assistant',
-          spans: {
-            root: {
-              spanId: 'root',
-              displayName: '/agent/assistant',
-              attributes: {
-                'genkit:metadata:agent:sessionId': longSessionId,
-              },
-            },
-          },
-        }),
-      };
-      await fn(mockManager as any);
-    });
+    cli.manager.getTrace.mockResolvedValue(
+      makeAgentTrace({ traceId: 'test-id', sessionId: longSessionId })
+    );
 
-    await createCommand().parseAsync(['node', 'view', 'test-id']);
+    await cli.run(['test-id']);
 
-    const out = (output.writeStdout as Mock).mock.calls[0][0] as string;
-    expect(out.split('\n').slice(0, 3)).toEqual([
+    expect(cli.stdoutText.split('\n').slice(0, 3)).toEqual([
       'Trace ID: test-id',
       `Session:  ${longSessionId}`,
       'Name:     /agent/assistant',
@@ -338,54 +172,22 @@ describe('trace view command', () => {
   });
 
   it('includes sessionId in --json output when present on the trace', async () => {
-    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
-      const mockManager = {
-        getTrace: vi.fn<any>().mockResolvedValue({
-          traceId: 'test-id',
-          displayName: '/agent/assistant',
-          spans: {
-            root: {
-              spanId: 'root',
-              displayName: '/agent/assistant',
-              attributes: {
-                'genkit:metadata:agent:sessionId': 'sess-abc',
-              },
-            },
-          },
-        }),
-      };
-      await fn(mockManager as any);
-    });
-
-    await createCommand().parseAsync([
-      'node',
-      'view',
-      'test-id',
-      '--json',
-      '--fields',
-      'traceId,sessionId',
-    ]);
-
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify(
-        { traceId: 'test-id', sessionId: 'sess-abc' },
-        undefined,
-        2
-      )
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(
+      makeAgentTrace({ traceId: 'test-id', sessionId: 'sess-abc' })
     );
+
+    await cli.run(['test-id', '--json', '--fields', 'traceId,sessionId']);
+
+    expect(cli.json()).toEqual({ traceId: 'test-id', sessionId: 'sess-abc' });
   });
 
-  it('should reject invalid --fields before starting manager', async () => {
+  it('rejects invalid --fields before starting manager', async () => {
+    const cli = setupCliCommand(traceView);
+
     await expect(
-      createCommand().parseAsync([
-        'node',
-        'view',
-        'test-trace-id',
-        '--json',
-        '--fields',
-        'notAField',
-      ])
+      cli.run(['test-trace-id', '--json', '--fields', 'notAField'])
     ).rejects.toThrow(/Unknown JSON field: notAField/);
-    expect(mockedRunWithManager).not.toHaveBeenCalled();
+    expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 });
