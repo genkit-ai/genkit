@@ -95,8 +95,6 @@ class PushableAsyncIterable<T> implements AsyncIterable<T> {
   }
 }
 
-const activeInputStreams = new Map<string, PushableAsyncIterable<unknown>>();
-
 const loggedExpressRoute = (routeName: string, projectRuntime?: string) => {
   return (
     req: express.Request,
@@ -138,15 +136,23 @@ const loggedExpressRoute = (routeName: string, projectRuntime?: string) => {
   };
 };
 
+export interface CreateToolsAppOptions {
+  /**
+   * Callback invoked when `POST /api/__quitquitquit` is received.
+   */
+  onQuit: () => void;
+}
+
 /**
- * Starts up the Genkit Tools server which includes static files for the UI and the Tools API.
+ * Creates the Express app for the Genkit Tools API and static Dev UI assets
+ * without binding a socket or triggering side effects like UI asset downloads.
  */
-export function startServer(
+export function createToolsApp(
   manager: BaseRuntimeManager,
-  port: number,
-  host: string = DEFAULT_HOST
-) {
+  options: CreateToolsAppOptions
+): express.Express {
   const projectRuntime = detectRuntimeSync(manager.projectRoot) || 'unknown';
+  const activeInputStreams = new Map<string, PushableAsyncIterable<unknown>>();
   const app = express();
 
   app.use(
@@ -157,12 +163,6 @@ export function startServer(
     })
   );
 
-  // Download UI assets from public GCS bucket and serve locally
-  void downloadAndExtractUiAssets({
-    fileUrl: UI_ASSETS_ZIP_GCS_PATH,
-    extractPath: UI_ASSETS_ROOT,
-    zipFileName: UI_ASSETS_ZIP_FILE_NAME,
-  });
   app.use(express.static(UI_ASSETS_SERVE_PATH));
 
   // tRPC doesn't support simple streaming mutations (https://github.com/trpc/trpc/issues/4477).
@@ -358,9 +358,7 @@ export function startServer(
   app.post('/api/__quitquitquit', (_, res) => {
     logger.debug('Shutting down tools API');
     res.status(200).send('Server is shutting down');
-    server.close(() => {
-      process.exit(0);
-    });
+    options.onQuit();
   });
 
   // Endpoints for CLI control
@@ -391,7 +389,31 @@ export function startServer(
   };
   app.use(errorHandler);
 
-  const server: Server = app.listen(port, host, () => {
+  return app;
+}
+
+/**
+ * Starts up the Genkit Tools server which includes static files for the UI and the Tools API.
+ */
+export function startServer(
+  manager: BaseRuntimeManager,
+  port: number,
+  host: string = DEFAULT_HOST
+) {
+  // Download UI assets from public GCS bucket and serve locally
+  void downloadAndExtractUiAssets({
+    fileUrl: UI_ASSETS_ZIP_GCS_PATH,
+    extractPath: UI_ASSETS_ROOT,
+    zipFileName: UI_ASSETS_ZIP_FILE_NAME,
+  });
+
+  const server: Server = createToolsApp(manager, {
+    onQuit: () => {
+      server.close(() => {
+        process.exit(0);
+      });
+    },
+  }).listen(port, host, () => {
     const uiUrl = 'http://localhost:' + port;
     const projectRoot = manager.projectRoot;
     logger.info(`${clc.green(clc.bold('Project root:'))} ${projectRoot}`);
