@@ -26,11 +26,8 @@ import {
 
 describe('trace view command', () => {
   it('views and prints trace details in tree format by default', async () => {
-    const cli = setupCliCommand(traceView, {
-      manager: {
-        getTrace: () => Promise.resolve(makeTrace({ traceId: 'test-id' })),
-      },
-    });
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(makeTrace({ traceId: 'test-id' }));
 
     await cli.run(['test-trace-id']);
 
@@ -92,6 +89,7 @@ describe('trace view command', () => {
 
   it('handles trace not found', async () => {
     const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(undefined);
 
     await cli.run(['missing-trace-id']);
 
@@ -111,11 +109,8 @@ describe('trace view command', () => {
   });
 
   it('supports boolean --json placed before <traceId>', async () => {
-    const cli = setupCliCommand(traceView, {
-      manager: {
-        getTrace: () => Promise.resolve(makeTrace({ traceId: 'test-id' })),
-      },
-    });
+    const cli = setupCliCommand(traceView);
+    cli.manager.getTrace.mockResolvedValue(makeTrace({ traceId: 'test-id' }));
 
     await cli.run(['--json', 'test-trace-id']);
 

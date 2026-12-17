@@ -47,11 +47,11 @@ describe('trace-formatter', () => {
 
       expect(sanitized.traceId).toBe('test-id');
       expect(sanitized).not.toBe(originalTrace);
-      const attrs = sanitized.spans.s1.attributes;
-      expect((attrs['genkit:input'] as { img: string }).img).toContain(
-        'base64 data'
-      );
-      expect(attrs.imgRaw).toContain('base64 data');
+      const placeholder = 'data:image/png;base64,<... 72 B base64 data ...>';
+      expect(sanitized.spans.s1.attributes).toEqual({
+        'genkit:input': { img: placeholder },
+        imgRaw: placeholder,
+      });
     });
 
     it('deep clones and preserves base64 media data when keepBase64 is true', () => {

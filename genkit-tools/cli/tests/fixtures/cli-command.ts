@@ -43,43 +43,19 @@ export interface MockRuntimeManager {
 
 /** Options for {@link setupCliCommand}. */
 export interface SetupCliCommandOptions {
-  /**
-   * Partial overrides merged onto the default mock `RuntimeManager`.
-   * Every override function is wrapped in a fresh `vi.fn()` to prevent
-   * cross-test leakage.
-   */
-  manager?: Partial<
-    Record<keyof MockRuntimeManager, (...args: any[]) => unknown>
-  >;
   /** Project root returned by `findProjectRoot`. Defaults to {@link MOCK_PROJECT_ROOT}. */
   projectRoot?: string;
-}
-
-/** Captured output snapshot returned by {@link CliCommandHarness.run}. */
-export interface CliRunResult {
-  /** Lines written via `writeStdout` during this run. */
-  stdout: string[];
-  /** Lines written via `writeStderr` during this run. */
-  stderr: string[];
-  /** Error messages logged via `logger.error` during this run. */
-  errors: string[];
-  /** `process.exitCode` after the command finished (`undefined` if unset). */
-  exitCode: number | string | undefined;
-  /** `stdout` joined with newlines. */
-  stdoutText: string;
-  /** Parses `stdoutText` as JSON. */
-  json: <T = any>() => T;
 }
 
 /** Harness returned by {@link setupCliCommand} for driving a Commander command in a unit test. */
 export interface CliCommandHarness {
   /**
    * Parses and executes the command with the given CLI arguments (excluding
-   * `'node'` and the command name). Resets stdout/stderr/errors,
-   * `process.exitCode`, and Commander state before each run, and syncs
-   * `process.argv` so `-- <command...>` runtime arguments are detected properly.
+   * `'node'` and the command name). Resets stdout/stderr/errors and
+   * `process.exitCode` before each run, and syncs `process.argv` so
+   * `-- <command...>` runtime arguments are detected properly.
    */
-  run: (args?: string[]) => Promise<CliRunResult>;
+  run: (args?: string[]) => Promise<void>;
   /** Lines written via `writeStdout` during the latest `run()` call. */
   stdout: string[];
   /** Lines written via `writeStderr` during the latest `run()` call. */
@@ -96,14 +72,12 @@ export interface CliCommandHarness {
   manager: MockRuntimeManager;
   /** Spy on `runWithManager` for asserting manager options or non-invocation. */
   runWithManager: MockInstance<typeof managerUtils.runWithManager>;
-  /** Restores `process.argv`, `process.exitCode`, and all spies. Called automatically via `onTestFinished`. */
+  /** Restores `process.argv`, `process.exitCode`, and harness spies. Called automatically via `onTestFinished`. */
   restore: () => void;
 }
 
-function createMockManager(
-  overrides?: SetupCliCommandOptions['manager']
-): MockRuntimeManager {
-  const base: MockRuntimeManager = {
+function createMockManager(): MockRuntimeManager {
+  return {
     listActions: vi.fn().mockResolvedValue({}),
     runAction: vi.fn(),
     cancelAction: vi.fn(),
@@ -118,31 +92,6 @@ function createMockManager(
     onRuntimeEvent: vi.fn().mockReturnValue(() => {}),
     stop: vi.fn().mockResolvedValue(undefined),
   };
-
-  if (overrides) {
-    for (const [key, value] of Object.entries(overrides) as [
-      keyof MockRuntimeManager,
-      ((...args: unknown[]) => unknown) | undefined,
-    ][]) {
-      if (typeof value === 'function') {
-        base[key] = vi.fn((...args: unknown[]) => value(...args));
-      }
-    }
-  }
-
-  return base;
-}
-
-function resetCommand(command: Command): void {
-  command.args = [];
-  for (const option of command.options) {
-    const key = option.attributeName();
-    if (option.defaultValue !== undefined) {
-      command.setOptionValueWithSource(key, option.defaultValue, 'default');
-    } else {
-      command.setOptionValue(key, undefined);
-    }
-  }
 }
 
 /**
@@ -151,10 +100,10 @@ function resetCommand(command: Command): void {
  *
  * Call inside an `it(...)` block to:
  * - Configure `exitOverride()` and silence Commander's own stdout/stderr.
- * - Reset `command.args`, Commander option values, `process.argv`, and `process.exitCode`.
+ * - Save/reset `process.argv` and `process.exitCode`.
  * - Capture `writeStdout`, `writeStderr`, and `logger.error` (and silence other `logger.*` levels).
  * - Wire `runWithManager` to invoke its action callback with a mock `RuntimeManager`.
- * - Automatically restore all spies and globals when the test finishes.
+ * - Automatically restore only harness-created spies and globals when the test finishes.
  */
 export function setupCliCommand(
   command: Command,
@@ -165,7 +114,8 @@ export function setupCliCommand(
   const stdout: string[] = [];
   const stderr: string[] = [];
   const errors: string[] = [];
-  const manager = createMockManager(options.manager);
+  const manager = createMockManager();
+  const spies: MockInstance[] = [];
 
   process.argv = ['node', 'genkit'];
   process.exitCode = undefined;
@@ -173,12 +123,13 @@ export function setupCliCommand(
   command
     .exitOverride()
     .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-  resetCommand(command);
 
   if (vi.isMockFunction(commonUtils.findProjectRoot)) {
     vi.mocked(commonUtils.findProjectRoot).mockResolvedValue(projectRoot);
   } else {
-    vi.spyOn(commonUtils, 'findProjectRoot').mockResolvedValue(projectRoot);
+    spies.push(
+      vi.spyOn(commonUtils, 'findProjectRoot').mockResolvedValue(projectRoot)
+    );
   }
 
   const runWithManager = vi
@@ -186,50 +137,42 @@ export function setupCliCommand(
     .mockImplementation(async (_root, action) => {
       await action(manager as unknown as BaseRuntimeManager);
     });
+  spies.push(runWithManager);
 
-  vi.spyOn(output, 'writeStdout').mockImplementation((text = '') => {
-    stdout.push(text);
-  });
-  vi.spyOn(output, 'writeStderr').mockImplementation((text = '') => {
-    stderr.push(text);
-  });
-  vi.spyOn(commonUtils.logger, 'debug').mockImplementation(() => {});
-  vi.spyOn(commonUtils.logger, 'info').mockImplementation(() => {});
-  vi.spyOn(commonUtils.logger, 'warn').mockImplementation(() => {});
-  vi.spyOn(commonUtils.logger, 'error').mockImplementation(
-    (...args: unknown[]) => {
-      errors.push(args.map((arg) => String(arg)).join(' '));
-    }
+  spies.push(
+    vi.spyOn(output, 'writeStdout').mockImplementation((text = '') => {
+      stdout.push(text);
+    }),
+    vi.spyOn(output, 'writeStderr').mockImplementation((text = '') => {
+      stderr.push(text);
+    }),
+    vi.spyOn(commonUtils.logger, 'debug').mockImplementation(() => {}),
+    vi.spyOn(commonUtils.logger, 'info').mockImplementation(() => {}),
+    vi.spyOn(commonUtils.logger, 'warn').mockImplementation(() => {}),
+    vi
+      .spyOn(commonUtils.logger, 'error')
+      .mockImplementation((...args: unknown[]) => {
+        errors.push(args.map((arg) => String(arg)).join(' '));
+      })
   );
 
   const restore = () => {
     process.argv = origArgv;
     process.exitCode = undefined;
-    vi.restoreAllMocks();
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
   };
   onTestFinished(restore);
 
   return {
-    async run(args: string[] = []): Promise<CliRunResult> {
+    async run(args: string[] = []): Promise<void> {
       stdout.length = 0;
       stderr.length = 0;
       errors.length = 0;
       process.exitCode = undefined;
-      resetCommand(command);
       process.argv = ['node', 'genkit', ...args];
       await command.parseAsync(['node', command.name() || 'cmd', ...args]);
-      const stdoutSnapshot = [...stdout];
-      const stderrSnapshot = [...stderr];
-      const errorsSnapshot = [...errors];
-      const stdoutText = stdoutSnapshot.join('\n');
-      return {
-        stdout: stdoutSnapshot,
-        stderr: stderrSnapshot,
-        errors: errorsSnapshot,
-        exitCode: process.exitCode ?? undefined,
-        stdoutText,
-        json: <T = any>() => JSON.parse(stdoutText) as T,
-      };
     },
     stdout,
     stderr,
