@@ -101,8 +101,10 @@ jobs:
             samples: samples/**
             specs: tests/specs/**
 
-      # Keep the exclusions in sync with the areas above. `every` means a file
-      # counts only if it matches `**` and none of the exclusions.
+      # Keep the exclusions in sync with the areas above, plus non-code agent
+      # skills/rules/docs that should not trigger full repo builds/tests.
+      # `every` means a file counts only if it matches `**` and none of the
+      # exclusions.
       - id: other
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
@@ -116,3 +118,5 @@ jobs:
               - "!genkit-tools/**"
               - "!samples/**"
               - "!tests/specs/**"
+              - "!.agents/**"
+              - "!AGENTS.md"
