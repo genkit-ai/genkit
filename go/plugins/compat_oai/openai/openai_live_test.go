@@ -22,6 +22,7 @@ import (
 	"genkit.dev/genkit/plugins/internal/oailive"
 	"genkit.dev/genkit/v2"
 	openaiGo "github.com/openai/openai-go"
+	"github.com/openai/openai-go/responses"
 	"github.com/openai/openai-go/shared"
 )
 
@@ -82,5 +83,38 @@ func TestPluginLive(t *testing.T) {
 		if resp.Text() == "" {
 			t.Error("Text() is empty")
 		}
+	})
+}
+
+// TestResponsesLive runs the shared checklist against a model OpenAI serves
+// only over the Responses API. Tools are not offered there yet, so the tool
+// cases skip.
+func TestResponsesLive(t *testing.T) {
+	apiKey := livetest.Env(t, "OPENAI_API_KEY")
+	g := livetest.Init(t, &openai.OpenAI{APIKey: apiKey})
+	codex := openai.ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{
+		Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffortLow},
+	})
+	livetest.Run(t, g, livetest.Suite{
+		Model:         codex,
+		VisionModel:   codex,
+		DocumentModel: codex,
+		ReasoningModel: openai.ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{
+			Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffortMedium, Summary: shared.ReasoningSummaryDetailed},
+		}),
+		ReasoningContent: true,
+		LimitConfig: &responses.ResponseNewParams{
+			Reasoning:       shared.ReasoningParam{Effort: shared.ReasoningEffortLow},
+			MaxOutputTokens: openaiGo.Int(16),
+		},
+		Skip: map[string]string{
+			"generate/streaming":              "the reply arrives as one chunk until the Responses stream is mapped",
+			"generate/cancel while streaming": "the reply arrives as one chunk until the Responses stream is mapped",
+			"generate/array output streaming": "the reply arrives as one chunk until the Responses stream is mapped",
+			"generate/jsonl output streaming": "the reply arrives as one chunk until the Responses stream is mapped",
+			"generate/reasoning streaming":    "the reply arrives as one chunk until the Responses stream is mapped",
+			"agent/abort while streaming":     "the reply arrives as one chunk until the Responses stream is mapped",
+			"agent/reasoning across turns":    "reasoning streams once the Responses stream is mapped and is replayed once output items are",
+		},
 	})
 }

@@ -598,6 +598,7 @@ func TestListActionsListsChatModelsOnly(t *testing.T) {
 	slices.Sort(got)
 	want := []string{
 		"openai/ft:gpt-4o-mini-2024-07-18:acme::abc123",
+		"openai/gpt-5.5-pro",
 		"openai/gpt-6-sol",
 		"openai/gpt-audio-1.5",
 		"openai/meta-llama/Llama-3.1-8B-Instruct",
@@ -620,8 +621,8 @@ type listingFixture struct {
 }
 
 // TestListActionsMatchesFixture pins, against a models list holding every ID
-// in the fixture, that each chat ID is listed and nothing else is, and
-// which listed models advertise tools.
+// in the fixture, that each chat ID and each Responses-only ID is listed and
+// nothing else is, and which listed chat models advertise tools.
 func TestListActionsMatchesFixture(t *testing.T) {
 	raw, err := os.ReadFile("testdata/openai-listing-fixture.json")
 	if err != nil {
@@ -680,18 +681,20 @@ func TestListActionsMatchesFixture(t *testing.T) {
 		t.Run(tc.class, func(t *testing.T) {
 			for _, id := range tc.ids {
 				supports, ok := listed[id]
-				if ok != tc.listed {
-					t.Errorf("%s listed = %v, want %v", id, ok, tc.listed)
+				want := tc.listed || isResponsesOnlyModel(id)
+				if ok != want {
+					t.Errorf("%s listed = %v, want %v", id, ok, want)
 					continue
 				}
-				if ok && supports["tools"] != !noTools[id] {
+				if ok && tc.listed && supports["tools"] != !noTools[id] {
 					t.Errorf("%s tools = %v, want %v", id, supports["tools"], !noTools[id])
 				}
 			}
 		})
 	}
-	if len(listed) != len(fx.Chat) {
-		t.Errorf("listed %d models, want the %d chat IDs", len(listed), len(fx.Chat))
+	responsesOnly := slices.DeleteFunc(slices.Clone(fx.Hidden), func(id string) bool { return !isResponsesOnlyModel(id) })
+	if len(listed) != len(fx.Chat)+len(responsesOnly) {
+		t.Errorf("listed %d models, want the %d chat IDs and %d Responses-only IDs", len(listed), len(fx.Chat), len(responsesOnly))
 	}
 }
 
