@@ -56,7 +56,7 @@ func convertOutput(t *testing.T, output string, stored bool) *genkit.ModelRespon
 // as JSON values.
 func replay(t *testing.T, stateless bool, history ...*genkit.Message) []any {
 	t.Helper()
-	items, _, err := toResponsesInput(history, nil, stateless, true)
+	items, _, err := toResponsesInput(history, nil, stateless, true, -1)
 	if err != nil {
 		t.Fatalf("toResponsesInput() error = %v", err)
 	}
@@ -429,5 +429,28 @@ func TestReplayForgedEnvelopeValues(t *testing.T) {
 	}
 	if !strings.Contains(got, `"call_id":"lookup"`) {
 		t.Errorf("items = %s, want a missing call id to fall back to the tool name", got)
+	}
+}
+
+// TestChainedInputSkipsNilBeforeSystem pins that a nil first message does not
+// end the leading system messages, which a chained request still sends as
+// instructions.
+func TestChainedInputSkipsNilBeforeSystem(t *testing.T) {
+	msgs := []*genkit.Message{
+		nil,
+		genkit.NewSystemTextMessage("Be brief."),
+		genkit.NewUserTextMessage("hi"),
+		genkit.NewModelTextMessage("hello"),
+		genkit.NewUserTextMessage("again"),
+	}
+	items, instructions, err := toResponsesInput(msgs, nil, false, true, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(instructions, "") != "Be brief." {
+		t.Errorf("instructions = %q, want the system message", instructions)
+	}
+	if got := asJSON(t, items); strings.Contains(got, "hello") || !strings.Contains(got, "again") {
+		t.Errorf("items = %s, want only the message after the chain point", got)
 	}
 }

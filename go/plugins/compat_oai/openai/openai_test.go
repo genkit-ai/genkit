@@ -686,8 +686,13 @@ func TestListActionsMatchesFixture(t *testing.T) {
 					t.Errorf("%s listed = %v, want %v", id, ok, want)
 					continue
 				}
-				if ok && tc.listed && supports["tools"] != !noTools[id] {
-					t.Errorf("%s tools = %v, want %v", id, supports["tools"], !noTools[id])
+				// The model claims what either API supports; Chat
+				// Completions alone still takes no tools on these.
+				if want := !isChatOnlyModel(id) || !noTools[id]; ok && tc.listed && supports["tools"] != want {
+					t.Errorf("%s tools = %v, want %v", id, supports["tools"], want)
+				}
+				if ok && tc.listed && o.modelOptions(id).Supports.Tools != !noTools[id] {
+					t.Errorf("%s Chat Completions tools = %v, want %v", id, o.modelOptions(id).Supports.Tools, !noTools[id])
 				}
 			}
 		})

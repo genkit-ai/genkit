@@ -59,6 +59,18 @@ var servedResponsesOnlyModels = []string{
 // announced shutdown, marked deprecated. gpt-5.3-codex shuts down 2027-04-01.
 var deprecatedResponsesOnlyModels = []string{"gpt-5.3-codex"}
 
+// isDeprecatedResponsesOnlyModel reports whether id names one of
+// [deprecatedResponsesOnlyModels] or a suffixed form of one.
+func isDeprecatedResponsesOnlyModel(id string) bool {
+	id = strings.TrimPrefix(id, provider+"/")
+	for _, d := range deprecatedResponsesOnlyModels {
+		if id == d || strings.HasPrefix(id, d+"-") {
+			return true
+		}
+	}
+	return false
+}
+
 // nonStreamingResponsesModels are the [responsesOnlyModels] that reject
 // stream: true. A suffixed ID matches like its base.
 var nonStreamingResponsesModels = []string{"o1-pro", "o3-pro"}
@@ -102,55 +114,34 @@ func (o *OpenAI) servesResponses(id string) bool {
 	return isResponsesOnlyModel(id) && hooks.OnOpenAIHost(&o.openAICompatible)
 }
 
-// newResponsesModel creates an OpenAI model served over the Responses API
-// without registering it.
-func (o *OpenAI) newResponsesModel(id string) *genkit.Model {
-	return hooks.NewResponsesModel(&o.openAICompatible, id, o.responsesModelOptions(id), hooks.ResponsesOptions{NoStreaming: isNonStreamingResponsesModel(id)})
-}
-
-// responsesModelOptions is [OpenAI.modelOptions] for a model served over the
-// Responses API.
-func (o *OpenAI) responsesModelOptions(id string) genkit.ModelOptions {
-	supports := hooks.ResponsesSupports()
-	stage := genkit.ModelStageStable
-	base := strings.TrimPrefix(id, provider+"/")
-	for _, d := range deprecatedResponsesOnlyModels {
-		if base == d || strings.HasPrefix(base, d+"-") {
-			stage = genkit.ModelStageDeprecated
-		}
-	}
-	return compat_oai.ModelOptionsFor(provider, id, nil, genkit.ModelOptions{
-		Supports: &supports,
-		Versions: []string{},
-		Stage:    stage,
-	}, o.Models)
-}
-
 // ResponsesConfig is the config of a model served over the Responses API:
 // the SDK's responses.ResponseNewParams, embedded. Pass it to
 // genkit.WithConfig, or use [ResponsesModelRef], which takes the params
-// directly.
+// directly. Sent as JSON, as a prompt sends it, it carries "transport":
+// "responses", so it stays on the Responses API.
 type ResponsesConfig = compat_oai.ResponsesConfig
 
-// ResponsesModelRef names an OpenAI model served over the Responses API and
-// carries the config to generate with. The config is the OpenAI SDK's
-// Responses request params; a nil config leaves the request's config unset.
+// ResponsesModelRef names an OpenAI model and carries the Responses API
+// config to generate with. The config is the OpenAI SDK's
+// Responses request params; a nil config sends none, still over the Responses
+// API.
 //
 //	genkit.WithModel(openai.ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{
 //		Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffortHigh},
 //	}))
 //
-// Only the models OpenAI serves over the Responses API alone, such as the
-// codex and -pro models, are served over it, and only on OpenAI's own host.
-// Behind a custom base URL (WithBaseURL or OPENAI_BASE_URL) the same model is
-// served over Chat Completions and takes [ModelRef]'s config instead, so a
-// Responses config fails validation there.
+// The config pins the request to the Responses API, for any OpenAI text
+// model and behind any base URL; a gateway must serve /v1/responses. A
+// genkit.WithConfig() map replaces the ref's config, and the pin with it:
+// set "transport": "responses" in the map to keep the Responses API.
 //
 // Config.Tools takes built-in tools OpenAI runs, such as web search or code
 // interpreter; declare tools your app runs with genkit.WithTools().
 func ResponsesModelRef(id string, config *responses.ResponseNewParams) genkit.ModelRef {
-	if config == nil {
-		return genkit.NewModelRef(compat_oai.ActionName(provider, id), nil)
+	// A nil config still pins the Responses API, as an empty one.
+	c := &compat_oai.ResponsesConfig{}
+	if config != nil {
+		c.ResponseNewParams = *config
 	}
-	return genkit.NewModelRef(compat_oai.ActionName(provider, id), &compat_oai.ResponsesConfig{ResponseNewParams: *config})
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), c)
 }

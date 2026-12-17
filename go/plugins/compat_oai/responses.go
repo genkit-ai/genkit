@@ -26,7 +26,6 @@ import (
 	"genkit.dev/genkit/plugins/compat_oai/internal/hooks"
 
 	"genkit.dev/genkit/v2"
-	"genkit.dev/genkit/v2/action"
 	"genkit.dev/genkit/v2/schema"
 	"genkit.dev/genkit/v2/status"
 	"github.com/invopop/jsonschema"
@@ -34,14 +33,6 @@ import (
 	"github.com/openai/openai-go/packages/param"
 	"github.com/openai/openai-go/responses"
 )
-
-func init() {
-	hooks.OnOpenAIHost = func(o any) bool { return o.(*OpenAICompatible).onOpenAIHost() }
-	hooks.NewResponsesModel = func(o any, id string, opts genkit.ModelOptions, ro hooks.ResponsesOptions) *genkit.Model {
-		return newResponsesModel(o.(*OpenAICompatible), id, opts, ro)
-	}
-	hooks.ResponsesSupports = responsesSupports
-}
 
 // responsesSupports returns what a model served over the Responses API
 // supports. Each call returns a fresh value.
@@ -65,8 +56,43 @@ type ResponsesConfig struct {
 	responses.ResponseNewParams
 }
 
-// UnmarshalJSON decodes the params, keeping each tool as its raw object.
+// responsesTransportKey is the config key the openai plugin picks a request's
+// API with.
+const responsesTransportKey = "transport"
+
+// MarshalJSON encodes the params with "transport": "responses", so a config
+// sent as JSON, as a prompt or the dev UI sends it, stays on the Responses
+// API in a plugin that serves both APIs.
+func (c ResponsesConfig) MarshalJSON() ([]byte, error) {
+	b, err := json.Marshal(c.ResponseNewParams)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	if m == nil {
+		m = map[string]any{}
+	}
+	m[responsesTransportKey] = "responses"
+	return json.Marshal(m)
+}
+
+// UnmarshalJSON decodes the params, keeping each tool as its raw object. A
+// "transport" key is not a Responses API field and is left out.
 func (c *ResponsesConfig) UnmarshalJSON(b []byte) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	if _, ok := m[responsesTransportKey]; ok {
+		delete(m, responsesTransportKey)
+		var err error
+		if b, err = json.Marshal(m); err != nil {
+			return err
+		}
+	}
 	if err := json.Unmarshal(b, &c.ResponseNewParams); err != nil {
 		return err
 	}
@@ -83,10 +109,11 @@ func (c *ResponsesConfig) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// newResponsesModel creates an unregistered model served over OpenAI's
-// Responses API (POST /v1/responses) rather than Chat Completions. Its config
-// is [ResponsesConfig]: a config Model pins the model version the request is
-// served by, store defaults to false, Tools takes built-in tools OpenAI runs,
+// generateResponses serves input over OpenAI's Responses API (POST
+// /v1/responses), as the openai plugin's models do through
+// [hooks.GenerateResponses]. Its config is [ResponsesConfig]: a config Model
+// pins the model version the request is served by, store defaults to false,
+// or to true for a chained request, Tools takes built-in tools OpenAI runs,
 // and the fields Genkit builds from the request (input, tool_choice and the
 // text format) are rejected, naming the option to use instead.
 //
@@ -99,52 +126,60 @@ func (c *ResponsesConfig) UnmarshalJSON(b []byte) error {
 // Text, reasoning summaries and tool requests stream as they arrive, unless
 // ro.NoStreaming is set, for a model that rejects streaming: a streaming
 // request to it gets the whole reply as one chunk.
-func newResponsesModel(o *OpenAICompatible, id string, opts genkit.ModelOptions, ro hooks.ResponsesOptions) *genkit.Model {
+func (o *OpenAICompatible) generateResponses(ctx context.Context, id string, input *genkit.ModelRequest, config ResponsesConfig, ro hooks.ResponsesOptions, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 	o.checkInitted()
-	if opts.ConfigSchema == nil {
-		opts.ConfigSchema = responsesConfigSchema()
+	params, wrapped, err := toResponsesRequest(id, input, config.ResponseNewParams, requestOptions{
+		objectSchemaRoot:   o.objectSchemaRoot,
+		mediaTypes:         responsesMediaTypes,
+		encryptedReasoning: ro.EncryptedReasoning,
+		media:              !ro.NoMedia,
+	})
+	if err != nil {
+		return nil, err
 	}
-	if opts.Label == "" {
-		opts.Label = providerLabel(o.Provider, id)
-	}
-	if opts.Supports == nil {
-		supports := responsesSupports()
-		opts.Supports = &supports
-	}
-	return genkit.NewModel(action.NewName(o.Provider, id), &opts, func(
-		ctx context.Context,
-		input *genkit.ModelRequest,
-		config ResponsesConfig,
-		cb genkit.ModelStreamCallback,
-	) (*genkit.ModelResponse, error) {
-		params, wrapped, err := toResponsesRequest(id, input, config.ResponseNewParams, o.objectSchemaRoot, responsesMediaTypes, opts.Supports.Media)
-		if err != nil {
-			return nil, err
-		}
-		if cb != nil && !ro.NoStreaming {
-			out, err := streamResponse(ctx, o, *params, wrapped, cb)
-			if err != nil {
-				return nil, err
-			}
-			out.Request = input
-			return out, nil
-		}
-		resp, err := o.client.Responses.New(ctx, *params)
-		if err != nil {
-			return nil, classifyAPIError(err, o.ClassifyError)
-		}
-		out, err := fromResponse(resp, wrapped, params.Store.Value)
+	if cb != nil && !ro.NoStreaming {
+		out, err := streamResponse(ctx, o, *params, wrapped, cb)
 		if err != nil {
 			return nil, err
 		}
 		out.Request = input
-		if cb != nil && out.Message != nil && len(out.Message.Content) > 0 {
-			if err := cb(ctx, &genkit.ModelResponseChunk{Role: genkit.RoleModel, Content: out.Message.Content}); err != nil {
-				return nil, err
-			}
-		}
 		return out, nil
-	})
+	}
+	resp, err := o.client.Responses.New(ctx, *params)
+	if err != nil {
+		return nil, classifyAPIError(err, o.ClassifyError)
+	}
+	out, err := fromResponse(resp, wrapped, params.Store.Value)
+	if err != nil {
+		return nil, err
+	}
+	out.Request = input
+	if cb != nil && out.Message != nil && len(out.Message.Content) > 0 {
+		// The chunk gets copies, so a caller that changes a streamed part
+		// does not change the final message.
+		content := make([]*genkit.Part, len(out.Message.Content))
+		for i, p := range out.Message.Content {
+			content[i] = p.Clone()
+		}
+		if err := cb(ctx, &genkit.ModelResponseChunk{Role: genkit.RoleModel, Content: content}); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func init() {
+	hooks.OnOpenAIHost = func(o any) bool { return o.(*OpenAICompatible).onOpenAIHost() }
+	hooks.ProviderLabel = providerLabel
+	hooks.GenerateResponses = func(o any, ctx context.Context, id string, input *genkit.ModelRequest, config responses.ResponseNewParams, ro hooks.ResponsesOptions, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return o.(*OpenAICompatible).generateResponses(ctx, id, input, ResponsesConfig{ResponseNewParams: config}, ro, cb)
+	}
+	hooks.GenerateChat = func(o any, ctx context.Context, id string, supports *genkit.ModelSupports, input *genkit.ModelRequest, config openai.ChatCompletionNewParams, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return o.(*OpenAICompatible).generateChat(ctx, id, supports, input, config, cb)
+	}
+	hooks.ResponsesSupports = responsesSupports
+	hooks.ResponsesConfigSchema = responsesConfigSchema
+	hooks.ChatConfigSchema = sdkConfigSchema
 }
 
 // responsesSchemaOverrides hides the request fields a Genkit option owns from
@@ -169,7 +204,7 @@ var responsesSchemaOverrides = schema.Overrides{
 		"parallel_tool_calls":  "Whether the model may call several tools in parallel during a single turn.",
 		"max_tool_calls":       "Maximum number of calls to built-in tools in one response.",
 		"background":           "Not supported: the plugin waits for the response.",
-		"previous_response_id": "Not supported yet: the plugin sends the whole conversation.",
+		"previous_response_id": "Chains the request onto a stored response, sending only the messages after it and the leading system messages. Store then defaults to true.",
 	},
 	Hidden: []string{
 		"input",       // genkit.WithMessages / genkit.WithPrompt
@@ -211,8 +246,6 @@ func rejectManagedResponsesConfig(c *responses.ResponseNewParams) error {
 		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: genkit.WithOutputType() or genkit.WithOutputFormat()")
 	case c.Background.Valid() && c.Background.Value:
 		return status.Errorf(status.ErrInvalidArgument, "background responses are not supported: the plugin waits for the response")
-	case c.PreviousResponseID.Valid():
-		return status.Errorf(status.ErrUnimplemented, "previous_response_id is not supported yet: the plugin sends the whole conversation")
 	}
 	return checkBuiltInTools(c.Tools)
 }
@@ -279,10 +312,20 @@ func checkBuiltInTools(tools []responses.ToolUnionParam) error {
 	return nil
 }
 
+// requestOptions is how [toResponsesRequest] builds a request.
+type requestOptions struct {
+	objectSchemaRoot   bool
+	mediaTypes         []string
+	encryptedReasoning bool
+	// media is whether the model reads media; when not, media a tool
+	// returns becomes a note.
+	media bool
+}
+
 // toResponsesRequest builds the Responses API request for input, starting
 // from config. It reports whether the output schema went out wrapped in an
 // object, which the reply has to be unwrapped from.
-func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.ResponseNewParams, objectSchemaRoot bool, mediaTypes []string, media bool) (*responses.ResponseNewParams, bool, error) {
+func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.ResponseNewParams, ro requestOptions) (*responses.ResponseNewParams, bool, error) {
 	if err := rejectManagedResponsesConfig(&config); err != nil {
 		return nil, false, err
 	}
@@ -300,6 +343,31 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 	if config.Model == "" {
 		config.Model = id
 	}
+	chainedAfter := -1
+	previous := ""
+	if config.PreviousResponseID.Valid() {
+		previous = config.PreviousResponseID.Value
+	}
+	// Store true with no id chains onto the newest stored reply in the
+	// history, so a stored conversation sends only what is new.
+	if previous != "" || (config.Store.Valid() && config.Store.Value) {
+		if index, id, ok := chainPoint(input.Messages, previous); ok {
+			chainedAfter = index
+			previous = id
+		}
+	}
+	if previous == "" {
+		// An empty id, as an app passes before its first stored reply, is
+		// no id: the API rejects an empty previous_response_id.
+		config.PreviousResponseID = param.Opt[string]{}
+	} else {
+		config.PreviousResponseID = openai.String(previous)
+		// A chained request continues a stored response, so it is stored too
+		// unless the config says otherwise.
+		if !config.Store.Valid() {
+			config.Store = openai.Bool(true)
+		}
+	}
 	if !config.Store.Valid() {
 		config.Store = openai.Bool(false)
 	}
@@ -310,11 +378,11 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 	// Without a stored response, reasoning replays only from its encrypted
 	// content.
 	stateless := !config.Store.Value
-	if stateless && !slices.Contains(config.Include, responses.ResponseIncludableReasoningEncryptedContent) {
+	if stateless && ro.encryptedReasoning && !slices.Contains(config.Include, responses.ResponseIncludableReasoningEncryptedContent) {
 		config.Include = append(slices.Clip(config.Include), responses.ResponseIncludableReasoningEncryptedContent)
 	}
 
-	items, instructions, err := toResponsesInput(input.Messages, mediaTypes, stateless, media)
+	items, instructions, err := toResponsesInput(input.Messages, ro.mediaTypes, stateless, ro.media, chainedAfter)
 	if err != nil {
 		return nil, false, err
 	}
@@ -344,7 +412,7 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 			}
 		} else {
 			s := out.Schema
-			if objectSchemaRoot && !hasObjectRoot(s) {
+			if ro.objectSchemaRoot && !hasObjectRoot(s) {
 				s = wrapSchemaRoot(s)
 				wrapped = true
 			}
@@ -368,6 +436,58 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 	return &config, wrapped, nil
 }
 
+// chainPoint finds the model message a request chained onto the response
+// id continues from: the newest stored reply at or after the newest model
+// message whose responseId or previousResponseId is id, so a tool loop
+// advances. Failing that, the same search from the newest model message
+// whose responseId is id, else that message. It reports false when no model
+// message matches, and the request then sends the whole history. An empty id
+// finds the newest stored reply in the history.
+func chainPoint(messages []*genkit.Message, id string) (int, string, bool) {
+	metaOf := func(m *genkit.Message) map[string]any {
+		if m == nil || m.Role != genkit.RoleModel {
+			return nil
+		}
+		meta, _ := m.Metadata["openai"].(map[string]any)
+		return meta
+	}
+	newest := func(match func(map[string]any) bool) int {
+		for i := len(messages) - 1; i >= 0; i-- {
+			if meta := metaOf(messages[i]); meta != nil && match(meta) {
+				return i
+			}
+		}
+		return -1
+	}
+	storedFrom := func(start int) (int, string, bool) {
+		for i := len(messages) - 1; i >= start; i-- {
+			meta := metaOf(messages[i])
+			if rid, _ := meta["responseId"].(string); rid != "" && meta["stored"] == true {
+				return i, rid, true
+			}
+		}
+		return 0, "", false
+	}
+	if id == "" {
+		return storedFrom(0)
+	}
+	start := newest(func(m map[string]any) bool { return m["responseId"] == id || m["previousResponseId"] == id })
+	if start < 0 {
+		return 0, "", false
+	}
+	if i, rid, ok := storedFrom(start); ok {
+		return i, rid, true
+	}
+	own := newest(func(m map[string]any) bool { return m["responseId"] == id })
+	if own < 0 {
+		return 0, "", false
+	}
+	if i, rid, ok := storedFrom(own); ok {
+		return i, rid, true
+	}
+	return own, id, true
+}
+
 // toResponsesInput converts Genkit messages to Responses API input items.
 // System messages before any other message become instructions; later ones
 // stay in place as developer messages, since moving them to the front would
@@ -376,7 +496,11 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 // Media tools return follows the run of tool messages it came in, in one user
 // message, so parallel function_call_output items stay together. media is
 // whether the model reads media; when not, tool media becomes a note.
-func toResponsesInput(messages []*genkit.Message, mediaTypes []string, stateless, media bool) (responses.ResponseInputParam, []string, error) {
+//
+// A request chained onto the model message at chainedAfter (-1 for none)
+// sends none of the messages up to it but the leading system messages: the
+// server does not keep instructions.
+func toResponsesInput(messages []*genkit.Message, mediaTypes []string, stateless, media bool, chainedAfter int) (responses.ResponseInputParam, []string, error) {
 	items := responses.ResponseInputParam{}
 	var instructions []string
 	sentIDs := map[string]bool{}
@@ -387,8 +511,12 @@ func toResponsesInput(messages []*genkit.Message, mediaTypes []string, stateless
 			toolMedia = nil
 		}
 	}
-	for _, msg := range messages {
-		if msg == nil {
+	leading := 0
+	for leading < len(messages) && (messages[leading] == nil || messages[leading].Role == genkit.RoleSystem) {
+		leading++
+	}
+	for index, msg := range messages {
+		if msg == nil || (index >= leading && index <= chainedAfter) {
 			continue
 		}
 		if msg.Role != genkit.RoleTool {
@@ -409,7 +537,7 @@ func toResponsesInput(messages []*genkit.Message, mediaTypes []string, stateless
 			if text.Len() == 0 {
 				continue
 			}
-			if len(items) == 0 {
+			if index < leading {
 				instructions = append(instructions, text.String())
 				continue
 			}
@@ -708,9 +836,11 @@ func fromResponse(resp *responses.Response, wrapped, stored bool) (*genkit.Model
 	}
 	out.FinishReason, out.FinishMessage = finishOf(resp)
 
-	msg := &genkit.Message{Role: genkit.RoleModel, Metadata: map[string]any{
-		"openai": map[string]any{"responseId": resp.ID, "stored": stored},
-	}}
+	meta := map[string]any{"responseId": resp.ID, "stored": stored}
+	if resp.PreviousResponseID != "" {
+		meta["previousResponseId"] = resp.PreviousResponseID
+	}
+	msg := &genkit.Message{Role: genkit.RoleModel, Metadata: map[string]any{"openai": meta}}
 	incomplete := resp.Status != "" && resp.Status != responses.ResponseStatusCompleted
 	var refusals []string
 	for _, o := range resp.Output {

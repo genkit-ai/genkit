@@ -18,6 +18,7 @@ package openai
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"regexp"
@@ -328,6 +329,14 @@ type OpenAI struct {
 	// Embedders is [OpenAI.Models] for embedders, keyed by embedder ID.
 	Embedders map[string]genkit.EmbedderOptions
 
+	// Transport is the API a request goes over when its config does not pick
+	// one: [TransportChatCompletions] or [TransportResponses]. Unset, each
+	// model takes its own default: the Responses API for the models OpenAI
+	// serves only there, on OpenAI's own host, and Chat Completions for the
+	// rest. Typed config params pin their own API, and a map config may set
+	// "transport".
+	Transport Transport
+
 	openAICompatible compat_oai.OpenAICompatible
 }
 
@@ -347,6 +356,11 @@ func (o *OpenAI) Init(ctx context.Context) ([]action.Any, error) {
 
 	if apiKey == "" {
 		return nil, errors.New("openai plugin initialization failed: apiKey is required")
+	}
+	switch o.Transport {
+	case "", TransportChatCompletions, TransportResponses:
+	default:
+		return nil, fmt.Errorf("openai plugin initialization failed: unknown Transport %q: use %q or %q", o.Transport, TransportChatCompletions, TransportResponses)
 	}
 
 	// The base plugin does not inherit the identity the OpenAI SDK reads from
@@ -374,11 +388,12 @@ func (o *OpenAI) Init(ctx context.Context) ([]action.Any, error) {
 
 	// define default models
 	for model := range supportedModels {
-		actions = append(actions, o.newModel(model, o.modelOptions(model)))
+		actions = append(actions, o.newModel(model))
 	}
-	// Elsewhere a gateway may serve them over Chat Completions.
+	// They register on any host: elsewhere a gateway may serve them, over
+	// Chat Completions.
 	for _, model := range servedResponsesOnlyModels {
-		actions = append(actions, o.resolveModel(model))
+		actions = append(actions, o.newModel(model))
 	}
 
 	// define default embedders
@@ -387,11 +402,6 @@ func (o *OpenAI) Init(ctx context.Context) ([]action.Any, error) {
 	}
 
 	return actions, nil
-}
-
-// newModel creates an OpenAI model without registering it.
-func (o *OpenAI) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
-	return o.openAICompatible.NewModel(id, opts)
 }
 
 // newEmbedder creates an OpenAI embedder without registering it.
@@ -442,8 +452,11 @@ func (o *OpenAI) embedderOptions(id string) genkit.EmbedderOptions {
 
 // ModelRef names an OpenAI model and carries the config to generate with, so
 // the config is typed at the call site instead of an any the model checks at
-// runtime. The config is the OpenAI SDK's request params, the raw request the
-// plugin sends; a nil config leaves the request's config unset.
+// runtime. The config is the OpenAI SDK's Chat Completions params, the raw
+// request the plugin sends, and pins the request to Chat Completions; a nil
+// config leaves the request's config unset, so the request goes over the
+// model's default API (see [OpenAI.Transport]). [ResponsesModelRef] is the
+// same for the Responses API.
 //
 //	genkit.WithModel(openai.ModelRef("gpt-5.4", &openaiGo.ChatCompletionNewParams{
 //		Temperature: openaiGo.Float(0.7),
@@ -484,7 +497,7 @@ func NewEmbedderRef(id string, config *TextEmbeddingConfig) genkit.EmbedderRef {
 // nothing is listed.
 func (o *OpenAI) ListActions(ctx context.Context) ([]action.Desc, error) {
 	actions, err := compat_oai.ListActionsFunc(ctx, &o.openAICompatible, func(id string) action.Desc {
-		return o.resolveModel(id).Desc()
+		return o.newModel(id).Desc()
 	})
 	if err != nil {
 		return nil, err
@@ -501,17 +514,7 @@ func (o *OpenAI) ResolveAction(atype action.Type, id string) action.Any {
 	if atype != action.TypeModel {
 		return nil
 	}
-	return o.resolveModel(id)
-}
-
-// resolveModel builds the model id names: over the Responses API for a
-// Responses-only model on OpenAI's own host, and over Chat Completions for
-// every other.
-func (o *OpenAI) resolveModel(id string) *genkit.Model {
-	if o.servesResponses(id) {
-		return o.newResponsesModel(id)
-	}
-	return o.newModel(id, o.modelOptions(id))
+	return o.newModel(id)
 }
 
 // nonChatPrefixes start the IDs of OpenAI's models that are not chat models
