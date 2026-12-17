@@ -20,10 +20,12 @@ import {
   formatTraceTree,
   summarizeTrace,
 } from '../../src/utils/trace-formatter.js';
-import { makeSpan, makeTrace } from '../fixtures/trace.js';
-
-const SAMPLE_PNG_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+import {
+  SAMPLE_PNG_DATA_URL,
+  makeAgentTrace,
+  makeSpan,
+  makeTrace,
+} from '../fixtures/trace.js';
 
 describe('trace-formatter', () => {
   describe('cleanTraceJson', () => {
@@ -117,16 +119,10 @@ describe('trace-formatter', () => {
     });
 
     it('includes Session line in header when trace has a sessionId', () => {
-      const trace = makeTrace(
-        [
-          makeSpan({
-            spanId: 'root',
-            displayName: '/agent/assistant',
-            attributes: { 'genkit:metadata:agent:sessionId': 'sess-123' },
-          }),
-        ],
-        { traceId: 'test-id', displayName: '/agent/assistant' }
-      );
+      const trace = makeAgentTrace({
+        traceId: 'test-id',
+        sessionId: 'sess-123',
+      });
 
       expect(formatTraceTree(trace).split('\n').slice(0, 3)).toEqual([
         'Trace ID: test-id',
@@ -202,16 +198,10 @@ describe('trace-formatter', () => {
     });
 
     it('includes sessionId when present on the trace root span', () => {
-      const trace = makeTrace(
-        [
-          makeSpan({
-            spanId: 'root',
-            displayName: '/agent/assistant',
-            attributes: { 'genkit:metadata:agent:sessionId': 'sess-123' },
-          }),
-        ],
-        { traceId: 'trace-sess', displayName: '/agent/assistant' }
-      );
+      const trace = makeAgentTrace({
+        traceId: 'trace-sess',
+        sessionId: 'sess-123',
+      });
 
       expect(summarizeTrace(trace)).toMatchObject({
         traceId: 'trace-sess',

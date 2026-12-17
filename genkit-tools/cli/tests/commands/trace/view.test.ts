@@ -17,10 +17,12 @@
 import { describe, expect, it } from 'vitest';
 import { traceView } from '../../../src/commands/trace/view.js';
 import { setupCliCommand } from '../../fixtures/cli-command.js';
-import { makeSpan, makeTrace } from '../../fixtures/trace.js';
-
-const SAMPLE_PNG_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+import {
+  SAMPLE_PNG_DATA_URL,
+  makeAgentTrace,
+  makeSpan,
+  makeTrace,
+} from '../../fixtures/trace.js';
 
 describe('trace view command', () => {
   it('views and prints trace details in tree format by default', async () => {
@@ -146,16 +148,7 @@ describe('trace view command', () => {
   it('prints Session in tree header when trace has a sessionId', async () => {
     const cli = setupCliCommand(traceView);
     cli.manager.getTrace.mockResolvedValue(
-      makeTrace(
-        [
-          makeSpan({
-            spanId: 'root',
-            displayName: '/agent/assistant',
-            attributes: { 'genkit:metadata:agent:sessionId': 'sess-abc' },
-          }),
-        ],
-        { traceId: 'test-id', displayName: '/agent/assistant' }
-      )
+      makeAgentTrace({ traceId: 'test-id', sessionId: 'sess-abc' })
     );
 
     await cli.run(['test-id']);
@@ -171,16 +164,7 @@ describe('trace view command', () => {
     const cli = setupCliCommand(traceView);
     const longSessionId = 'A'.repeat(100);
     cli.manager.getTrace.mockResolvedValue(
-      makeTrace(
-        [
-          makeSpan({
-            spanId: 'root',
-            displayName: '/agent/assistant',
-            attributes: { 'genkit:metadata:agent:sessionId': longSessionId },
-          }),
-        ],
-        { traceId: 'test-id', displayName: '/agent/assistant' }
-      )
+      makeAgentTrace({ traceId: 'test-id', sessionId: longSessionId })
     );
 
     await cli.run(['test-id']);
@@ -195,16 +179,7 @@ describe('trace view command', () => {
   it('includes sessionId in --json output when present on the trace', async () => {
     const cli = setupCliCommand(traceView);
     cli.manager.getTrace.mockResolvedValue(
-      makeTrace(
-        [
-          makeSpan({
-            spanId: 'root',
-            displayName: '/agent/assistant',
-            attributes: { 'genkit:metadata:agent:sessionId': 'sess-abc' },
-          }),
-        ],
-        { traceId: 'test-id', displayName: '/agent/assistant' }
-      )
+      makeAgentTrace({ traceId: 'test-id', sessionId: 'sess-abc' })
     );
 
     await cli.run(['test-id', '--json', '--fields', 'traceId,sessionId']);

@@ -16,6 +16,10 @@
 
 import type { Part, SpanData, TraceData } from '@genkit-ai/tools-common';
 
+/** Minimal 1x1 PNG data URL for testing base64 media sanitization. */
+export const SAMPLE_PNG_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
 /** Builds a minimal valid `SpanData` with sensible defaults and partial overrides. */
 export function makeSpan(overrides: Partial<SpanData> = {}): SpanData {
   const spanId = overrides.spanId ?? 'span-1';
