@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { actionView } from '../../../src/commands/action/view.js';
+import { formatActionDetail } from '../../../src/utils/action-cli.js';
 import { makeAction, makeLargeSchema } from '../../fixtures/actions.js';
 import {
   MOCK_PROJECT_ROOT,
@@ -40,10 +41,19 @@ describe('action view command', () => {
 
     await cli.run(['/tool/getWeather']);
 
-    expect(cli.stdoutText).toContain('/tool/getWeather');
-    expect(cli.stdoutText).toContain('Gets weather by city');
-    expect(cli.stdoutText).toContain('Input Schema:');
-    expect(cli.stdoutText).toContain('Output Schema:');
+    expect(cli.stdout).toEqual([
+      formatActionDetail({
+        key: '/tool/getWeather',
+        type: 'tool',
+        name: 'getWeather',
+        description: 'Gets weather by city',
+        inputSchema: {
+          type: 'object',
+          properties: { city: { type: 'string' } },
+        },
+        outputSchema: { type: 'string' },
+      }),
+    ]);
   });
 
   it('normalizes keys missing a leading slash and supports --json --fields', async () => {

@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { agentList } from '../../../src/commands/agent/list.js';
+import { formatTable } from '../../../src/utils/output-format.js';
 import { makeAction, makeAgentAction } from '../../fixtures/actions.js';
 import {
   MOCK_PROJECT_ROOT,
@@ -37,11 +38,15 @@ describe('agent list command', () => {
 
     await cli.run();
 
-    expect(cli.stdoutText).toMatch(
-      /supportAgent\s+server\s+yes\s+Handles support requests/
-    );
-    expect(cli.stdoutText).toMatch(/minimalAgent\s+-\s+-/);
-    expect(cli.stdoutText).not.toContain('myFlow');
+    expect(cli.stdout).toEqual([
+      formatTable(
+        ['NAME', 'STATE', 'ABORTABLE', 'DESCRIPTION'],
+        [
+          ['minimalAgent', '-', '-', ''],
+          ['supportAgent', 'server', 'yes', 'Handles support requests'],
+        ]
+      ),
+    ]);
     expect(cli.stderr).toEqual([
       expect.stringContaining('genkit agent view <name>'),
     ]);

@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { agentView } from '../../../src/commands/agent/view.js';
+import { formatActionDetail } from '../../../src/utils/action-cli.js';
 import { makeAgentAction, makeLargeSchema } from '../../fixtures/actions.js';
 import {
   MOCK_PROJECT_ROOT,
@@ -42,14 +43,32 @@ describe('agent view command', () => {
 
     await cli.run(['supportAgent']);
 
-    expect(cli.stdoutText).toContain('/agent/supportAgent');
-    expect(cli.stdoutText).toContain('Handles support requests');
-    expect(cli.stdoutText).toContain('server');
-    expect(cli.stdoutText).toContain('Abortable:');
-    expect(cli.stdoutText).toContain('yes');
-    expect(cli.stdoutText).toContain('State Schema:');
-    expect(cli.stdoutText).toContain('ticketId');
-    expect(cli.stdoutText).not.toContain('Metadata:');
+    expect(cli.stdout).toEqual([
+      formatActionDetail(
+        {
+          key: '/agent/supportAgent',
+          type: 'agent',
+          name: 'supportAgent',
+          description: 'Handles support requests',
+        },
+        [
+          { label: 'State', value: 'server' },
+          { label: 'Abortable', value: 'yes' },
+          {
+            label: 'State Schema',
+            value: JSON.stringify(
+              {
+                type: 'object',
+                properties: { ticketId: { type: 'string' } },
+              },
+              undefined,
+              2
+            ),
+            multiline: true,
+          },
+        ]
+      ),
+    ]);
   });
 
   it('preserves non-agent metadata keys under Metadata while omitting duplicated agent block', async () => {
@@ -64,9 +83,17 @@ describe('agent view command', () => {
 
     await cli.run(['supportAgent']);
 
-    expect(cli.stdoutText).toContain('Metadata:');
-    expect(cli.stdoutText).toContain('"custom": "value"');
-    expect(cli.stdoutText).not.toContain('"agent":');
+    expect(cli.stdout).toEqual([
+      formatActionDetail(
+        {
+          key: '/agent/supportAgent',
+          type: 'agent',
+          name: 'supportAgent',
+          metadata: { custom: 'value' },
+        },
+        [{ label: 'State', value: 'server' }]
+      ),
+    ]);
   });
 
   it('supports --json with --fields projection', async () => {

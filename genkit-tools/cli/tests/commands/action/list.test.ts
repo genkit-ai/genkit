@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { actionList } from '../../../src/commands/action/list.js';
+import { formatTable } from '../../../src/utils/output-format.js';
 import { makeAction } from '../../fixtures/actions.js';
 import {
   MOCK_PROJECT_ROOT,
@@ -39,9 +40,15 @@ describe('action list command', () => {
 
     await cli.run();
 
-    expect(cli.stdoutText).toContain('/flow/myFlow');
-    expect(cli.stdoutText).toContain('/tool/getWeather');
-    expect(cli.stdoutText).toContain('Fetches weather');
+    expect(cli.stdout).toEqual([
+      formatTable(
+        ['KEY', 'TYPE', 'DESCRIPTION'],
+        [
+          ['/flow/myFlow', 'flow', ''],
+          ['/tool/getWeather', 'tool', 'Fetches weather'],
+        ]
+      ),
+    ]);
     expect(cli.stderr).toEqual([
       expect.stringContaining('genkit action view <key>'),
     ]);
