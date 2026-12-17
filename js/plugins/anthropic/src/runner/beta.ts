@@ -413,6 +413,9 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       usage: {
         inputTokens: message.usage.input_tokens,
         outputTokens: message.usage.output_tokens,
+        // The sum of the two counts above. Like `inputTokens`, it leaves out
+        // cached input, which Anthropic counts apart.
+        totalTokens: message.usage.input_tokens + message.usage.output_tokens,
       },
       raw: message,
     };

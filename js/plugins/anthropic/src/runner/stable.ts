@@ -470,6 +470,9 @@ export class Runner extends BaseRunner<RunnerTypes> {
       usage: {
         inputTokens: response.usage.input_tokens,
         outputTokens: response.usage.output_tokens,
+        // The sum of the two counts above. Like `inputTokens`, it leaves out
+        // cached input, which Anthropic reports apart (see `custom`).
+        totalTokens: response.usage.input_tokens + response.usage.output_tokens,
         custom: {
           cache_creation_input_tokens:
             response.usage.cache_creation_input_tokens ?? 0,
