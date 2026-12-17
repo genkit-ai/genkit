@@ -24,13 +24,13 @@ const SAMPLE_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 describe('trace view command', () => {
-  const cli = setupCliCommand(traceView, {
-    manager: {
-      getTrace: () => Promise.resolve(makeTrace({ traceId: 'test-id' })),
-    },
-  });
-
   it('views and prints trace details in tree format by default', async () => {
+    const cli = setupCliCommand(traceView, {
+      manager: {
+        getTrace: () => Promise.resolve(makeTrace({ traceId: 'test-id' })),
+      },
+    });
+
     await cli.run(['test-trace-id']);
 
     expect(cli.runWithManager).toHaveBeenCalledWith(
@@ -45,6 +45,7 @@ describe('trace view command', () => {
   });
 
   it('prints trace in json format and sanitizes base64 when --json is specified', async () => {
+    const cli = setupCliCommand(traceView);
     cli.manager.getTrace.mockResolvedValue(
       makeTrace(
         [
@@ -70,6 +71,7 @@ describe('trace view command', () => {
   });
 
   it('preserves base64 data when --keep-base64 is specified', async () => {
+    const cli = setupCliCommand(traceView);
     cli.manager.getTrace.mockResolvedValue(
       makeTrace(
         [
@@ -89,7 +91,7 @@ describe('trace view command', () => {
   });
 
   it('handles trace not found', async () => {
-    cli.manager.getTrace.mockResolvedValue(undefined);
+    const cli = setupCliCommand(traceView);
 
     await cli.run(['missing-trace-id']);
 
@@ -100,6 +102,7 @@ describe('trace view command', () => {
   });
 
   it('handles errors thrown by getTrace', async () => {
+    const cli = setupCliCommand(traceView);
     const errorMsg = 'Failed to connect to telemetry server';
     cli.manager.getTrace.mockRejectedValue(new Error(errorMsg));
 
@@ -112,6 +115,12 @@ describe('trace view command', () => {
   });
 
   it('supports boolean --json placed before <traceId>', async () => {
+    const cli = setupCliCommand(traceView, {
+      manager: {
+        getTrace: () => Promise.resolve(makeTrace({ traceId: 'test-id' })),
+      },
+    });
+
     await cli.run(['--json', 'test-trace-id']);
 
     expect(cli.stdout).toEqual([
@@ -121,6 +130,7 @@ describe('trace view command', () => {
   });
 
   it('projects requested fields when --json --fields <fields> is specified', async () => {
+    const cli = setupCliCommand(traceView);
     cli.manager.getTrace.mockResolvedValue(
       makeTrace({
         traceId: 'test-id',
@@ -148,6 +158,7 @@ describe('trace view command', () => {
   });
 
   it('prints Session in tree header when trace has a sessionId', async () => {
+    const cli = setupCliCommand(traceView);
     cli.manager.getTrace.mockResolvedValue(
       makeTrace(
         [
@@ -171,6 +182,7 @@ describe('trace view command', () => {
   });
 
   it('preserves long base64-shaped sessionId verbatim in tree header', async () => {
+    const cli = setupCliCommand(traceView);
     const longSessionId = 'A'.repeat(100);
     cli.manager.getTrace.mockResolvedValue(
       makeTrace(
@@ -195,6 +207,7 @@ describe('trace view command', () => {
   });
 
   it('includes sessionId in --json output when present on the trace', async () => {
+    const cli = setupCliCommand(traceView);
     cli.manager.getTrace.mockResolvedValue(
       makeTrace(
         [
@@ -220,6 +233,8 @@ describe('trace view command', () => {
   });
 
   it('rejects invalid --fields before starting manager', async () => {
+    const cli = setupCliCommand(traceView);
+
     await expect(
       cli.run(['test-trace-id', '--json', '--fields', 'notAField'])
     ).rejects.toThrow(/Unknown JSON field: notAField/);

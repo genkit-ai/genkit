@@ -24,9 +24,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('flow list command', () => {
-  const cli = setupCliCommand(flowList);
-
   it('lists only flow actions in a formatted table', async () => {
+    const cli = setupCliCommand(flowList);
     cli.manager.listActions.mockResolvedValue({
       '/flow/summarize': makeAction({
         key: '/flow/summarize',
@@ -53,6 +52,7 @@ describe('flow list command', () => {
   });
 
   it('supports --json with --fields projection', async () => {
+    const cli = setupCliCommand(flowList);
     cli.manager.listActions.mockResolvedValue({
       '/flow/summarize': makeAction({
         key: '/flow/summarize',
@@ -74,6 +74,7 @@ describe('flow list command', () => {
   });
 
   it('outputs full flow summaries without type or empty description when --json is set', async () => {
+    const cli = setupCliCommand(flowList);
     cli.manager.listActions.mockResolvedValue({
       '/flow/summarize': makeAction({
         key: '/flow/summarize',
@@ -106,6 +107,7 @@ describe('flow list command', () => {
   });
 
   it('writes an empty-state message to stderr when no flows exist', async () => {
+    const cli = setupCliCommand(flowList);
     cli.manager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
@@ -120,6 +122,7 @@ describe('flow list command', () => {
   });
 
   it('writes an empty JSON array when --json is set and no flows exist', async () => {
+    const cli = setupCliCommand(flowList);
     cli.manager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
@@ -134,7 +137,7 @@ describe('flow list command', () => {
   });
 
   it('forwards -- <command...> to runWithManager', async () => {
-    cli.manager.listActions.mockResolvedValue({});
+    const cli = setupCliCommand(flowList);
 
     await cli.run(['--', 'go', 'run', '.']);
 
@@ -146,7 +149,7 @@ describe('flow list command', () => {
   });
 
   it('ignores a trailing -- with no runtime command arguments', async () => {
-    cli.manager.listActions.mockResolvedValue({});
+    const cli = setupCliCommand(flowList);
 
     await cli.run(['--']);
 
