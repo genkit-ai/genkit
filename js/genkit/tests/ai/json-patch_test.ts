@@ -198,6 +198,142 @@ describe('json-patch', () => {
       );
     });
   });
+  describe('array indices', () => {
+    const invalid = ['', ' 0 ', '0x1', '1e1', '-1', '1.5', '01', '+1', 'foo'];
+
+    it('ignores tokens that are not valid RFC 6901 array indices', () => {
+      for (const token of invalid) {
+        const doc = { arr: [1, 2] };
+        assert.deepStrictEqual(
+          applyPatch(doc, [
+            { op: 'replace', path: `/arr/${token}`, value: 'v' },
+          ]),
+          { arr: [1, 2] },
+          `replace ${JSON.stringify(token)}`
+        );
+        assert.deepStrictEqual(
+          applyPatch(doc, [{ op: 'add', path: `/arr/${token}`, value: 'v' }]),
+          { arr: [1, 2] },
+          `add ${JSON.stringify(token)}`
+        );
+        assert.deepStrictEqual(
+          applyPatch(doc, [{ op: 'remove', path: `/arr/${token}` }]),
+          { arr: [1, 2] },
+          `remove ${JSON.stringify(token)}`
+        );
+      }
+    });
+
+    it('does not add hidden own properties for negative or fractional tokens', () => {
+      const out = applyPatch({ arr: [1, 2] }, [
+        { op: 'replace', path: '/arr/-1', value: 'v' },
+        { op: 'replace', path: '/arr/1.5', value: 'v' },
+      ]);
+      assert.deepStrictEqual(Object.getOwnPropertyNames(out.arr), [
+        '0',
+        '1',
+        'length',
+      ]);
+    });
+
+    it('keeps appending on "-" and ignores it for remove', () => {
+      // Unchanged behavior: "-" appends for add and replace alike.
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1] }, [
+          { op: 'replace', path: '/arr/-', value: 'v' },
+        ]),
+        { arr: [1, 'v'] }
+      );
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1] }, [{ op: 'remove', path: '/arr/-' }]),
+        { arr: [1] }
+      );
+    });
+
+    it('treats out-of-range replace and remove as a no-op', () => {
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1, 2] }, [
+          { op: 'replace', path: '/arr/5', value: 'v' },
+        ]),
+        { arr: [1, 2] }
+      );
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1, 2] }, [
+          { op: 'replace', path: '/arr/4294967294', value: 1 },
+        ]),
+        { arr: [1, 2] }
+      );
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1, 2] }, [
+          { op: 'replace', path: '/arr/99999999999999999999', value: 1 },
+        ]),
+        { arr: [1, 2] }
+      );
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1, 2] }, [{ op: 'remove', path: '/arr/5' }]),
+        { arr: [1, 2] }
+      );
+    });
+
+    it('allows add at an index equal to the array length', () => {
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1, 2] }, [
+          { op: 'add', path: '/arr/2', value: 'v' },
+        ]),
+        { arr: [1, 2, 'v'] }
+      );
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1, 2] }, [
+          { op: 'add', path: '/arr/1', value: 'v' },
+        ]),
+        { arr: [1, 'v', 2] }
+      );
+    });
+
+    it('treats add past the end of the array as a no-op', () => {
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1, 2] }, [
+          { op: 'add', path: '/arr/3', value: 'v' },
+        ]),
+        { arr: [1, 2] }
+      );
+    });
+
+    it('does not grow arrays through intermediate segments', () => {
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1] }, [{ op: 'add', path: '/arr/7/x', value: 1 }]),
+        { arr: [1] }
+      );
+      assert.deepStrictEqual(
+        applyPatch({ arr: [{ x: 1 }] }, [
+          { op: 'replace', path: '/arr/1e1/x', value: 2 },
+        ]),
+        { arr: [{ x: 1 }] }
+      );
+    });
+
+    it('still writes through existing intermediate array elements', () => {
+      assert.deepStrictEqual(
+        applyPatch({ arr: [{ x: 1 }, null] }, [
+          { op: 'replace', path: '/arr/0/x', value: 2 },
+          { op: 'add', path: '/arr/1/y', value: 3 },
+        ]),
+        { arr: [{ x: 2 }, { y: 3 }] }
+      );
+    });
+
+    it('does not resolve invalid indices in test, move, and copy', () => {
+      assert.throws(() =>
+        applyPatch({ arr: [1, 2] }, [{ op: 'test', path: '/arr/01', value: 2 }])
+      );
+      assert.deepStrictEqual(
+        applyPatch({ arr: [1, 2], b: 0 }, [
+          { op: 'copy', from: '/b', path: '/arr/1e1' },
+        ]),
+        { arr: [1, 2], b: 0 }
+      );
+    });
+  });
 
   describe('prototype pollution', () => {
     for (const token of ['__proto__', 'prototype', 'constructor']) {
