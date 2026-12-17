@@ -120,7 +120,27 @@ describe('action view command', () => {
     expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 
-  it('omits oversized schemas by default in --json output and includes them with --full', async () => {
+  it('omits oversized schemas by default in --json output', async () => {
+    const cli = setupCliCommand(actionView);
+    cli.manager.listActions.mockResolvedValue({
+      '/model/demo': makeAction({
+        key: '/model/demo',
+        name: 'demo',
+        inputSchema: makeLargeSchema(),
+      }),
+    });
+
+    await cli.run(['/model/demo', '--json']);
+
+    expect(cli.json()).toEqual({
+      key: '/model/demo',
+      type: 'model',
+      name: 'demo',
+      omittedFields: ['inputSchema'],
+    });
+  });
+
+  it('includes oversized schemas in --json output when --full is passed', async () => {
     const cli = setupCliCommand(actionView);
     const largeSchema = makeLargeSchema();
     cli.manager.listActions.mockResolvedValue({
@@ -131,20 +151,29 @@ describe('action view command', () => {
       }),
     });
 
-    const compact = await cli.run(['/model/demo', '--json']);
-    const full = await cli.run(['/model/demo', '--json', '--full']);
+    await cli.run(['/model/demo', '--json', '--full']);
 
-    expect(compact.json()).toEqual({
-      key: '/model/demo',
-      type: 'model',
-      name: 'demo',
-      omittedFields: ['inputSchema'],
-    });
-    expect(full.json()).toEqual({
+    expect(cli.json()).toEqual({
       key: '/model/demo',
       type: 'model',
       name: 'demo',
       inputSchema: largeSchema,
     });
+  });
+
+  it('includes oversized schemas when explicitly requested via --json --fields', async () => {
+    const cli = setupCliCommand(actionView);
+    const largeSchema = makeLargeSchema();
+    cli.manager.listActions.mockResolvedValue({
+      '/model/demo': makeAction({
+        key: '/model/demo',
+        name: 'demo',
+        inputSchema: largeSchema,
+      }),
+    });
+
+    await cli.run(['/model/demo', '--json', '--fields', 'inputSchema']);
+
+    expect(cli.json()).toEqual({ inputSchema: largeSchema });
   });
 });

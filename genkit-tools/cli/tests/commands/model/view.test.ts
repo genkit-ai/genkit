@@ -272,7 +272,7 @@ describe('model view command', () => {
     });
   });
 
-  it('summarizes oversized configSchema by default and prints it in full with --full', async () => {
+  it('summarizes oversized configSchema in default plain-text output', async () => {
     const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
@@ -283,14 +283,28 @@ describe('model view command', () => {
       ),
     });
 
-    const compact = await cli.run(['googleai/gemini-4-hydrogen']);
-    const full = await cli.run(['googleai/gemini-4-hydrogen', '--full']);
+    await cli.run(['googleai/gemini-4-hydrogen']);
 
-    expect(compact.stdoutText).toMatch(
+    expect(cli.stdoutText).toMatch(
       /<omitted: .+ — properties: temperature; use --full or --json --fields configSchema>/
     );
-    expect(compact.stdoutText).not.toContain('x'.repeat(50));
-    expect(full.stdoutText).toContain('x'.repeat(50));
-    expect(full.stdoutText).not.toContain('<omitted:');
+    expect(cli.stdoutText).not.toContain('x'.repeat(50));
+  });
+
+  it('prints oversized configSchema in full when --full is passed', async () => {
+    const cli = setupCliCommand(modelView);
+    cli.manager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': makeModelAction(
+        'googleai/gemini-4-hydrogen',
+        {
+          customOptions: makeLargeSchema(5000, 'temperature'),
+        }
+      ),
+    });
+
+    await cli.run(['googleai/gemini-4-hydrogen', '--full']);
+
+    expect(cli.stdoutText).toContain('x'.repeat(50));
+    expect(cli.stdoutText).not.toContain('<omitted:');
   });
 });

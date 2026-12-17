@@ -182,7 +182,7 @@ describe('agent view command', () => {
     });
   });
 
-  it('summarizes oversized stateSchema by default and prints it in full with --full', async () => {
+  it('summarizes oversized stateSchema in default plain-text output', async () => {
     const cli = setupCliCommand(agentView);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction('supportAgent', {
@@ -190,14 +190,25 @@ describe('agent view command', () => {
       }),
     });
 
-    const compact = await cli.run(['supportAgent']);
-    const full = await cli.run(['supportAgent', '--full']);
+    await cli.run(['supportAgent']);
 
-    expect(compact.stdoutText).toMatch(
+    expect(cli.stdoutText).toMatch(
       /<omitted: .+ — properties: history; use --full or --json --fields stateSchema>/
     );
-    expect(compact.stdoutText).not.toContain('x'.repeat(50));
-    expect(full.stdoutText).toContain('x'.repeat(50));
-    expect(full.stdoutText).not.toContain('<omitted:');
+    expect(cli.stdoutText).not.toContain('x'.repeat(50));
+  });
+
+  it('prints oversized stateSchema in full when --full is passed', async () => {
+    const cli = setupCliCommand(agentView);
+    cli.manager.listActions.mockResolvedValue({
+      '/agent/supportAgent': makeAgentAction('supportAgent', {
+        stateSchema: makeLargeSchema(5000, 'history'),
+      }),
+    });
+
+    await cli.run(['supportAgent', '--full']);
+
+    expect(cli.stdoutText).toContain('x'.repeat(50));
+    expect(cli.stdoutText).not.toContain('<omitted:');
   });
 });
