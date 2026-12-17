@@ -45,16 +45,18 @@ export interface MockRuntimeManager {
   getMostRecentDevUI: Mock;
   onRuntimeEvent: Mock;
   stop: Mock;
-  [key: string]: unknown;
 }
 
 /** Options for {@link setupCliCommand}. */
 export interface SetupCliCommandOptions {
   /**
    * Partial overrides merged onto the default mock `RuntimeManager` for every
-   * test in the suite. Plain functions are wrapped with `vi.fn()`.
+   * test in the suite. Every override function is wrapped in a fresh `vi.fn()`
+   * per test to avoid cross-test leakage.
    */
-  manager?: Partial<Record<keyof MockRuntimeManager, unknown>>;
+  manager?: Partial<
+    Record<keyof MockRuntimeManager, (...args: any[]) => unknown>
+  >;
   /** Project root returned by `findProjectRoot`. Defaults to {@link MOCK_PROJECT_ROOT}. */
   projectRoot?: string;
 }
@@ -84,7 +86,7 @@ export interface CliCommandHandle {
 }
 
 function createMockManager(
-  overrides?: Partial<Record<keyof MockRuntimeManager, unknown>>
+  overrides?: SetupCliCommandOptions['manager']
 ): MockRuntimeManager {
   const base: MockRuntimeManager = {
     listActions: vi.fn().mockResolvedValue({}),
@@ -103,11 +105,13 @@ function createMockManager(
   };
 
   if (overrides) {
-    for (const [key, value] of Object.entries(overrides)) {
-      base[key] =
-        typeof value === 'function' && !vi.isMockFunction(value)
-          ? vi.fn(value as (...args: any[]) => unknown)
-          : value;
+    for (const [key, value] of Object.entries(overrides) as [
+      keyof MockRuntimeManager,
+      ((...args: unknown[]) => unknown) | undefined,
+    ][]) {
+      if (typeof value === 'function') {
+        base[key] = vi.fn((...args: unknown[]) => value(...args));
+      }
     }
   }
 
@@ -196,6 +200,7 @@ export function setupCliCommand(
     async run(args: string[] = []): Promise<CliRunResult> {
       stdoutLines.length = 0;
       stderrLines.length = 0;
+      process.exitCode = undefined;
       resetCommand(command);
       process.argv = ['node', 'genkit', ...args];
       await command.parseAsync(['node', command.name() || 'cmd', ...args]);
