@@ -197,6 +197,54 @@ describe('downloadAndExtractUiAssets', () => {
     expect(fs.readFileSync(indexPath, 'utf8')).toBe('<h1>Unchanged</h1>');
   });
 
+  it('clears a stale marker before extraction so a partial failure retries', async () => {
+    const markerPath = path.join(extractPath, '.extracted');
+    const expectedPath = 'ui/browser/index.html';
+    const blockingFile = path.join(extractPath, 'ui/browser/static');
+    fs.writeFileSync(markerPath, zipFileName);
+    fs.mkdirSync(path.dirname(blockingFile), { recursive: true });
+    fs.writeFileSync(blockingFile, 'obstacle');
+    fs.writeFileSync(
+      path.join(extractPath, zipFileName),
+      createZipBuffer({
+        [expectedPath]: '<h1>Partial</h1>',
+        'ui/browser/static/app.js': 'console.log("app");',
+      })
+    );
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await downloadAndExtractUiAssets({
+      fileUrl,
+      extractPath,
+      zipFileName,
+      expectedPath,
+    });
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(path.join(extractPath, expectedPath))).toBe(true);
+    expect(fs.existsSync(markerPath)).toBe(false);
+
+    fs.rmSync(blockingFile, { force: true });
+    mockedAxios.mockResolvedValue({
+      data: createZipBuffer({
+        [expectedPath]: '<h1>Complete</h1>',
+        'ui/browser/static/app.js': 'console.log("app");',
+      }),
+    });
+
+    await downloadAndExtractUiAssets({
+      fileUrl,
+      extractPath,
+      zipFileName,
+      expectedPath,
+    });
+
+    expect(fs.readFileSync(path.join(extractPath, expectedPath), 'utf8')).toBe(
+      '<h1>Complete</h1>'
+    );
+    expect(fs.readFileSync(markerPath, 'utf8')).toBe(zipFileName);
+  });
+
   it('removes a corrupt cached zip so the next startup recovers cleanly', async () => {
     const zipPath = path.join(extractPath, zipFileName);
     fs.writeFileSync(zipPath, Buffer.from('not a valid zip'));

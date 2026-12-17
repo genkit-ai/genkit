@@ -91,6 +91,7 @@ export async function downloadAndExtractUiAssets({
     }
 
     // Extract the entire content of the zip file
+    rmSync(markerPath, { force: true });
     try {
       const zip = new AdmZip(downloadedFilePath);
       zip.extractAllTo(extractPath, true /* overwrite any existing files */);
