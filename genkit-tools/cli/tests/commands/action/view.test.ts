@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { actionView } from '../../../src/commands/action/view.js';
 import { makeAction, makeLargeSchema } from '../../fixtures/actions.js';
@@ -41,11 +40,10 @@ describe('action view command', () => {
 
     await cli.run(['/tool/getWeather']);
 
-    const rendered = cli.stdout[0] ?? '';
-    expect(rendered).toContain('/tool/getWeather');
-    expect(rendered).toContain('Gets weather by city');
-    expect(rendered).toContain('Input Schema:');
-    expect(rendered).toContain('Output Schema:');
+    expect(cli.stdoutText).toContain('/tool/getWeather');
+    expect(cli.stdoutText).toContain('Gets weather by city');
+    expect(cli.stdoutText).toContain('Input Schema:');
+    expect(cli.stdoutText).toContain('Output Schema:');
   });
 
   it('normalizes keys missing a leading slash and supports --json --fields', async () => {
@@ -61,13 +59,10 @@ describe('action view command', () => {
 
     await cli.run(['flow/myFlow', '--json', '--fields', 'key,inputSchema']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        { key: '/flow/myFlow', inputSchema: { type: 'string' } },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      key: '/flow/myFlow',
+      inputSchema: { type: 'string' },
+    });
   });
 
   it('logs an error and sets exitCode=1 when the action is not found', async () => {
@@ -76,10 +71,8 @@ describe('action view command', () => {
 
     await cli.run(['/flow/missing']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      "Action '/flow/missing' not found."
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual(["Action '/flow/missing' not found."]);
+    expect(cli.exitCode).toBe(1);
     expect(cli.stdout).toHaveLength(0);
   });
 
@@ -110,10 +103,10 @@ describe('action view command', () => {
     const cli = setupCliCommand(actionView);
     await cli.run(['missingType']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining("Invalid action key 'missingType'")
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      expect.stringContaining("Invalid action key 'missingType'"),
+    ]);
+    expect(cli.exitCode).toBe(1);
     expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 
@@ -128,32 +121,20 @@ describe('action view command', () => {
       }),
     });
 
-    await cli.run(['/model/demo', '--json']);
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          key: '/model/demo',
-          type: 'model',
-          name: 'demo',
-          omittedFields: ['inputSchema'],
-        },
-        undefined,
-        2
-      ),
-    ]);
+    const compact = await cli.run(['/model/demo', '--json']);
+    const full = await cli.run(['/model/demo', '--json', '--full']);
 
-    await cli.run(['/model/demo', '--json', '--full']);
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          key: '/model/demo',
-          type: 'model',
-          name: 'demo',
-          inputSchema: largeSchema,
-        },
-        undefined,
-        2
-      ),
-    ]);
+    expect(compact.json()).toEqual({
+      key: '/model/demo',
+      type: 'model',
+      name: 'demo',
+      omittedFields: ['inputSchema'],
+    });
+    expect(full.json()).toEqual({
+      key: '/model/demo',
+      type: 'model',
+      name: 'demo',
+      inputSchema: largeSchema,
+    });
   });
 });

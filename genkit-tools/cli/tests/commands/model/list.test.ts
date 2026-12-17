@@ -76,18 +76,12 @@ describe('model list command', () => {
 
     await cli.run(['--json', '--fields', 'name,label,supports']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [
-          {
-            name: 'googleai/gemini-4-hydrogen',
-            label: 'Gemini 4 Hydrogen',
-            supports: { multiturn: true },
-          },
-        ],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      {
+        name: 'googleai/gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        supports: { multiturn: true },
+      },
     ]);
     expect(cli.stderr).toHaveLength(0);
   });
@@ -113,27 +107,21 @@ describe('model list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [
-          {
-            key: '/model/googleai/gemini-4-hydrogen',
-            type: 'model',
-            name: 'googleai/gemini-4-hydrogen',
-            label: 'Gemini 4 Hydrogen',
-            stage: 'stable',
-            supports: { multiturn: true },
-            versions: ['gemini-4-hydrogen-001'],
-          },
-          {
-            key: '/background-model/googleai/veo-2.0',
-            type: 'background-model',
-            name: 'googleai/veo-2.0',
-          },
-        ],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      {
+        key: '/model/googleai/gemini-4-hydrogen',
+        type: 'model',
+        name: 'googleai/gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        stage: 'stable',
+        supports: { multiturn: true },
+        versions: ['gemini-4-hydrogen-001'],
+      },
+      {
+        key: '/background-model/googleai/veo-2.0',
+        type: 'background-model',
+        name: 'googleai/veo-2.0',
+      },
     ]);
     expect(cli.stderr).toHaveLength(0);
   });
@@ -154,7 +142,7 @@ describe('model list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual(['[]']);
+    expect(cli.json()).toEqual([]);
     expect(cli.stderr).toHaveLength(0);
   });
 

@@ -37,12 +37,11 @@ describe('agent list command', () => {
 
     await cli.run();
 
-    const tableOutput = cli.stdout[0] ?? '';
-    expect(tableOutput).toMatch(
+    expect(cli.stdoutText).toMatch(
       /supportAgent\s+server\s+yes\s+Handles support requests/
     );
-    expect(tableOutput).toMatch(/minimalAgent\s+-\s+-/);
-    expect(tableOutput).not.toContain('myFlow');
+    expect(cli.stdoutText).toMatch(/minimalAgent\s+-\s+-/);
+    expect(cli.stdoutText).not.toContain('myFlow');
     expect(cli.stderr).toEqual([
       expect.stringContaining('genkit agent view <name>'),
     ]);
@@ -60,18 +59,12 @@ describe('agent list command', () => {
 
     await cli.run(['--json', '--fields', 'name,stateManagement,abortable']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [
-          {
-            name: 'supportAgent',
-            stateManagement: 'client',
-            abortable: false,
-          },
-        ],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      {
+        name: 'supportAgent',
+        stateManagement: 'client',
+        abortable: false,
+      },
     ]);
     expect(cli.stderr).toHaveLength(0);
   });
@@ -89,21 +82,15 @@ describe('agent list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [
-          { key: '/agent/basicAgent', name: 'basicAgent' },
-          {
-            key: '/agent/supportAgent',
-            name: 'supportAgent',
-            description: 'Handles support requests',
-            stateManagement: 'server',
-            abortable: true,
-          },
-        ],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      { key: '/agent/basicAgent', name: 'basicAgent' },
+      {
+        key: '/agent/supportAgent',
+        name: 'supportAgent',
+        description: 'Handles support requests',
+        stateManagement: 'server',
+        abortable: true,
+      },
     ]);
     expect(cli.stderr).toHaveLength(0);
   });
@@ -124,7 +111,7 @@ describe('agent list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual(['[]']);
+    expect(cli.json()).toEqual([]);
     expect(cli.stderr).toHaveLength(0);
   });
 

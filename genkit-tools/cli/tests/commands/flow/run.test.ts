@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { flowRun } from '../../../src/commands/flow/run.js';
 import {
@@ -29,7 +28,7 @@ describe('flow run command', () => {
 
     await cli.run(['myFlow', '--', 'npm', 'start']);
 
-    expect(logger.error).not.toHaveBeenCalled();
+    expect(cli.errors).toHaveLength(0);
     expect(cli.runWithManager).toHaveBeenCalledWith(
       MOCK_PROJECT_ROOT,
       expect.any(Function),
@@ -45,7 +44,7 @@ describe('flow run command', () => {
     cli.manager.runAction.mockRejectedValue(new Error('Flow failed'));
 
     await expect(cli.run(['myFlow'])).rejects.toThrow('Flow failed');
-    expect(logger.error).not.toHaveBeenCalled();
+    expect(cli.errors).toHaveLength(0);
   });
 
   it('writes streamed chunks and result payload via writeStdout and chrome via writeStderr', async () => {
@@ -83,16 +82,10 @@ describe('flow run command', () => {
 
     await cli.run(['--json', 'myFlow', '{"name":"Ada"}']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          result: { greeting: 'hi' },
-          traceId: 'trace-full',
-        },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      result: { greeting: 'hi' },
+      traceId: 'trace-full',
+    });
     expect(cli.stderr).toHaveLength(0);
   });
 
@@ -105,9 +98,7 @@ describe('flow run command', () => {
 
     await cli.run(['--json', 'myFlow', '{"name":"Ada"}', '--fields', 'result']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify({ result: { greeting: 'hi' } }, undefined, 2),
-    ]);
+    expect(cli.json()).toEqual({ result: { greeting: 'hi' } });
     expect(cli.stderr).toHaveLength(0);
   });
 });

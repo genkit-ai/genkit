@@ -39,10 +39,9 @@ describe('action list command', () => {
 
     await cli.run();
 
-    const tableOutput = cli.stdout[0] ?? '';
-    expect(tableOutput).toContain('/flow/myFlow');
-    expect(tableOutput).toContain('/tool/getWeather');
-    expect(tableOutput).toContain('Fetches weather');
+    expect(cli.stdoutText).toContain('/flow/myFlow');
+    expect(cli.stdoutText).toContain('/tool/getWeather');
+    expect(cli.stdoutText).toContain('Fetches weather');
     expect(cli.stderr).toEqual([
       expect.stringContaining('genkit action view <key>'),
     ]);
@@ -63,12 +62,8 @@ describe('action list command', () => {
 
     await cli.run(['--type', 'tool', '--json']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        [{ key: '/tool/getWeather', type: 'tool', name: 'getWeather' }],
-        undefined,
-        2
-      ),
+    expect(cli.json()).toEqual([
+      { key: '/tool/getWeather', type: 'tool', name: 'getWeather' },
     ]);
     expect(cli.stderr).toHaveLength(0);
   });
@@ -85,9 +80,7 @@ describe('action list command', () => {
 
     await cli.run(['--json', '--fields', 'key,name']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify([{ key: '/flow/myFlow', name: 'myFlow' }], undefined, 2),
-    ]);
+    expect(cli.json()).toEqual([{ key: '/flow/myFlow', name: 'myFlow' }]);
   });
 
   it('writes empty JSON array when --json is set and no actions match', async () => {
@@ -96,7 +89,7 @@ describe('action list command', () => {
 
     await cli.run(['--json']);
 
-    expect(cli.stdout).toEqual(['[]']);
+    expect(cli.json()).toEqual([]);
     expect(cli.stderr).toHaveLength(0);
   });
 

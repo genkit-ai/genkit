@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { agentView } from '../../../src/commands/agent/view.js';
 import { makeAgentAction, makeLargeSchema } from '../../fixtures/actions.js';
@@ -43,15 +42,14 @@ describe('agent view command', () => {
 
     await cli.run(['supportAgent']);
 
-    const rendered = cli.stdout[0] ?? '';
-    expect(rendered).toContain('/agent/supportAgent');
-    expect(rendered).toContain('Handles support requests');
-    expect(rendered).toContain('server');
-    expect(rendered).toContain('Abortable:');
-    expect(rendered).toContain('yes');
-    expect(rendered).toContain('State Schema:');
-    expect(rendered).toContain('ticketId');
-    expect(rendered).not.toContain('Metadata:');
+    expect(cli.stdoutText).toContain('/agent/supportAgent');
+    expect(cli.stdoutText).toContain('Handles support requests');
+    expect(cli.stdoutText).toContain('server');
+    expect(cli.stdoutText).toContain('Abortable:');
+    expect(cli.stdoutText).toContain('yes');
+    expect(cli.stdoutText).toContain('State Schema:');
+    expect(cli.stdoutText).toContain('ticketId');
+    expect(cli.stdoutText).not.toContain('Metadata:');
   });
 
   it('preserves non-agent metadata keys under Metadata while omitting duplicated agent block', async () => {
@@ -66,10 +64,9 @@ describe('agent view command', () => {
 
     await cli.run(['supportAgent']);
 
-    const rendered = cli.stdout[0] ?? '';
-    expect(rendered).toContain('Metadata:');
-    expect(rendered).toContain('"custom": "value"');
-    expect(rendered).not.toContain('"agent":');
+    expect(cli.stdoutText).toContain('Metadata:');
+    expect(cli.stdoutText).toContain('"custom": "value"');
+    expect(cli.stdoutText).not.toContain('"agent":');
   });
 
   it('supports --json with --fields projection', async () => {
@@ -89,17 +86,11 @@ describe('agent view command', () => {
       'name,stateManagement,stateSchema',
     ]);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          name: 'supportAgent',
-          stateManagement: 'server',
-          stateSchema: { type: 'object' },
-        },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      name: 'supportAgent',
+      stateManagement: 'server',
+      stateSchema: { type: 'object' },
+    });
   });
 
   it('logs an error and sets exitCode=1 when agent is not found', async () => {
@@ -108,10 +99,8 @@ describe('agent view command', () => {
 
     await cli.run(['missingAgent']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      "Agent 'missingAgent' not found."
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual(["Agent 'missingAgent' not found."]);
+    expect(cli.exitCode).toBe(1);
     expect(cli.stdout).toHaveLength(0);
   });
 
@@ -154,22 +143,16 @@ describe('agent view command', () => {
 
     await cli.run(['supportAgent', '--json']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          key: '/agent/supportAgent',
-          type: 'agent',
-          name: 'supportAgent',
-          metadata: { custom: 'value' },
-          stateManagement: 'server',
-          abortable: true,
-          stateSchema: { type: 'object' },
-          omittedFields: ['inputSchema'],
-        },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      key: '/agent/supportAgent',
+      type: 'agent',
+      name: 'supportAgent',
+      metadata: { custom: 'value' },
+      stateManagement: 'server',
+      abortable: true,
+      stateSchema: { type: 'object' },
+      omittedFields: ['inputSchema'],
+    });
   });
 
   it('summarizes oversized stateSchema by default and prints it in full with --full', async () => {
@@ -180,14 +163,14 @@ describe('agent view command', () => {
       }),
     });
 
-    await cli.run(['supportAgent']);
-    expect(cli.stdout[0]).toMatch(
+    const compact = await cli.run(['supportAgent']);
+    const full = await cli.run(['supportAgent', '--full']);
+
+    expect(compact.stdoutText).toMatch(
       /<omitted: .+ — properties: history; use --full or --json --fields stateSchema>/
     );
-    expect(cli.stdout[0]).not.toContain('x'.repeat(50));
-
-    await cli.run(['supportAgent', '--full']);
-    expect(cli.stdout[0]).toContain('x'.repeat(50));
-    expect(cli.stdout[0]).not.toContain('<omitted:');
+    expect(compact.stdoutText).not.toContain('x'.repeat(50));
+    expect(full.stdoutText).toContain('x'.repeat(50));
+    expect(full.stdoutText).not.toContain('<omitted:');
   });
 });

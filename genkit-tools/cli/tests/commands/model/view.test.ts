@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { modelView } from '../../../src/commands/model/view.js';
 import { formatActionDetail } from '../../../src/utils/action-cli.js';
@@ -115,10 +114,9 @@ describe('model view command', () => {
 
     await cli.run(['googleai/gemini-4-hydrogen']);
 
-    const rendered = cli.stdout[0] ?? '';
-    expect(rendered).toContain('Metadata:');
-    expect(rendered).toContain('"custom": "value"');
-    expect(rendered).not.toContain('"model":');
+    expect(cli.stdoutText).toContain('Metadata:');
+    expect(cli.stdoutText).toContain('"custom": "value"');
+    expect(cli.stdoutText).not.toContain('"model":');
   });
 
   it('supports --json with --fields projection', async () => {
@@ -140,17 +138,11 @@ describe('model view command', () => {
       'name,supports,configSchema',
     ]);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          name: 'googleai/gemini-4-hydrogen',
-          supports: { multiturn: true },
-          configSchema: { type: 'object' },
-        },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      name: 'googleai/gemini-4-hydrogen',
+      supports: { multiturn: true },
+      configSchema: { type: 'object' },
+    });
   });
 
   it('logs an error and sets exitCode=1 when model is not found', async () => {
@@ -159,10 +151,8 @@ describe('model view command', () => {
 
     await cli.run(['googleai/missing']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      "Model 'googleai/missing' not found."
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual(["Model 'googleai/missing' not found."]);
+    expect(cli.exitCode).toBe(1);
     expect(cli.stdout).toHaveLength(0);
   });
 
@@ -181,17 +171,11 @@ describe('model view command', () => {
 
     await cli.run(['googleai/veo-2.0', '--json', '--fields', 'key,type,name']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          key: '/background-model/googleai/veo-2.0',
-          type: 'background-model',
-          name: 'googleai/veo-2.0',
-        },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      key: '/background-model/googleai/veo-2.0',
+      type: 'background-model',
+      name: 'googleai/veo-2.0',
+    });
   });
 
   it('resolves background models by explicit /background-model/ key', async () => {
@@ -209,10 +193,9 @@ describe('model view command', () => {
 
     await cli.run(['/background-model/googleai/veo-2.0']);
 
-    const rendered = cli.stdout[0] ?? '';
-    expect(rendered).toContain('/background-model/googleai/veo-2.0');
-    expect(rendered).toContain('background-model');
-    expect(rendered).toContain('Veo 2.0');
+    expect(cli.stdoutText).toContain('/background-model/googleai/veo-2.0');
+    expect(cli.stdoutText).toContain('background-model');
+    expect(cli.stdoutText).toContain('Veo 2.0');
   });
 
   it('forwards -- <command...> with waitForAnyActionKey to runWithManager', async () => {
@@ -259,22 +242,16 @@ describe('model view command', () => {
 
     await cli.run(['googleai/gemini-4-hydrogen', '--json']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          key: '/model/googleai/gemini-4-hydrogen',
-          type: 'model',
-          name: 'googleai/gemini-4-hydrogen',
-          metadata: { custom: 'value' },
-          label: 'Gemini 4 Hydrogen',
-          supports: { multiturn: true },
-          configSchema: { type: 'object' },
-          omittedFields: ['inputSchema'],
-        },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      key: '/model/googleai/gemini-4-hydrogen',
+      type: 'model',
+      name: 'googleai/gemini-4-hydrogen',
+      metadata: { custom: 'value' },
+      label: 'Gemini 4 Hydrogen',
+      supports: { multiturn: true },
+      configSchema: { type: 'object' },
+      omittedFields: ['inputSchema'],
+    });
   });
 
   it('summarizes oversized configSchema by default and prints it in full with --full', async () => {
@@ -288,14 +265,14 @@ describe('model view command', () => {
       ),
     });
 
-    await cli.run(['googleai/gemini-4-hydrogen']);
-    expect(cli.stdout[0]).toMatch(
+    const compact = await cli.run(['googleai/gemini-4-hydrogen']);
+    const full = await cli.run(['googleai/gemini-4-hydrogen', '--full']);
+
+    expect(compact.stdoutText).toMatch(
       /<omitted: .+ — properties: temperature; use --full or --json --fields configSchema>/
     );
-    expect(cli.stdout[0]).not.toContain('x'.repeat(50));
-
-    await cli.run(['googleai/gemini-4-hydrogen', '--full']);
-    expect(cli.stdout[0]).toContain('x'.repeat(50));
-    expect(cli.stdout[0]).not.toContain('<omitted:');
+    expect(compact.stdoutText).not.toContain('x'.repeat(50));
+    expect(full.stdoutText).toContain('x'.repeat(50));
+    expect(full.stdoutText).not.toContain('<omitted:');
   });
 });

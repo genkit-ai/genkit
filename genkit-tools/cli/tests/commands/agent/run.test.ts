@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { agentRun } from '../../../src/commands/agent/run.js';
 import {
@@ -65,21 +64,15 @@ describe('agent run command', () => {
         waitForActionKeys: ['/agent/supportAgent'],
       })
     );
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        {
-          result: {
-            sessionId: 'sess_1',
-            result: {
-              message: { role: 'model', content: [{ text: 'Done' }] },
-            },
-          },
-          traceId: 'trace-agent-1',
+    expect(cli.json()).toEqual({
+      result: {
+        sessionId: 'sess_1',
+        result: {
+          message: { role: 'model', content: [{ text: 'Done' }] },
         },
-        undefined,
-        2
-      ),
-    ]);
+      },
+      traceId: 'trace-agent-1',
+    });
   });
 
   it('accepts raw JSON AgentInput payloads without --prompt', async () => {
@@ -115,10 +108,10 @@ describe('agent run command', () => {
       'Hello',
     ]);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      'Cannot specify both [data] and --prompt <text>.'
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      'Cannot specify both [data] and --prompt <text>.',
+    ]);
+    expect(cli.exitCode).toBe(1);
     expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 
@@ -160,10 +153,10 @@ describe('agent run command', () => {
       'start',
     ]);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      'Cannot specify both [data] and --prompt <text>.'
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      'Cannot specify both [data] and --prompt <text>.',
+    ]);
+    expect(cli.exitCode).toBe(1);
     expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 

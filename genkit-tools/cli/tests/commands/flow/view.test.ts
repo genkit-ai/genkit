@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { flowView } from '../../../src/commands/flow/view.js';
 import { formatActionDetail } from '../../../src/utils/action-cli.js';
@@ -63,13 +62,10 @@ describe('flow view command', () => {
 
     await cli.run(['/flow/myFlow', '--json', '--fields', 'name,inputSchema']);
 
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        { name: 'myFlow', inputSchema: { type: 'string' } },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      name: 'myFlow',
+      inputSchema: { type: 'string' },
+    });
   });
 
   it('logs an error and sets exitCode=1 when flow is not found', async () => {
@@ -78,8 +74,8 @@ describe('flow view command', () => {
 
     await cli.run(['missingFlow']);
 
-    expect(logger.error).toHaveBeenCalledWith("Flow 'missingFlow' not found.");
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual(["Flow 'missingFlow' not found."]);
+    expect(cli.exitCode).toBe(1);
     expect(cli.stdout).toHaveLength(0);
   });
 

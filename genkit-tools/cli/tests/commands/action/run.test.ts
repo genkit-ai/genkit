@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
 import { describe, expect, it } from 'vitest';
 import { actionRun } from '../../../src/commands/action/run.js';
 import {
@@ -54,23 +53,20 @@ describe('action run command', () => {
         waitForActionKeys: ['/tool/getWeather'],
       })
     );
-    expect(cli.stdout).toEqual([
-      JSON.stringify(
-        { result: { tempF: 68 }, traceId: 'trace-tool-1' },
-        undefined,
-        2
-      ),
-    ]);
+    expect(cli.json()).toEqual({
+      result: { tempF: 68 },
+      traceId: 'trace-tool-1',
+    });
   });
 
   it('rejects malformed action keys before starting manager', async () => {
     const cli = setupCliCommand(actionRun);
     await cli.run(['missingType']);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining("Invalid action key 'missingType'")
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      expect.stringContaining("Invalid action key 'missingType'"),
+    ]);
+    expect(cli.exitCode).toBe(1);
     expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 
@@ -79,7 +75,7 @@ describe('action run command', () => {
     await expect(cli.run(['--', 'npm', 'start'])).rejects.toThrow(
       /missing required argument 'key'/
     );
-    expect(logger.error).not.toHaveBeenCalled();
+    expect(cli.errors).toHaveLength(0);
     expect(cli.runWithManager).not.toHaveBeenCalled();
   });
 });
