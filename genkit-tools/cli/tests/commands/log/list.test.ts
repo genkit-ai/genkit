@@ -160,17 +160,24 @@ describe('log list command', () => {
     ]);
   });
 
-  it('writes empty-state output when no logs are found', async () => {
+  it('writes an empty-state message to stderr when no logs are found', async () => {
     const cli = setupCliCommand(logList);
     cli.manager.listLogs.mockResolvedValue({ logs: [] });
 
-    const text = await cli.run();
-    const json = await cli.run(['--json']);
+    await cli.run();
 
-    expect(text.stderr).toEqual(['No logs found.']);
-    expect(text.stdout).toHaveLength(0);
-    expect(json.json()).toEqual([]);
-    expect(json.stderr).toHaveLength(0);
+    expect(cli.stderr).toEqual(['No logs found.']);
+    expect(cli.stdout).toHaveLength(0);
+  });
+
+  it('writes an empty JSON array when --json is set and no logs are found', async () => {
+    const cli = setupCliCommand(logList);
+    cli.manager.listLogs.mockResolvedValue({ logs: [] });
+
+    await cli.run(['--json']);
+
+    expect(cli.json()).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('handles and logs errors', async () => {

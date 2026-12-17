@@ -75,7 +75,7 @@ describe('trace list command', () => {
     );
   });
 
-  it('prints session ID when present on a trace and omits it when absent', async () => {
+  it('prints session ID when present on a trace', async () => {
     const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
@@ -93,13 +93,18 @@ describe('trace list command', () => {
     });
 
     await cli.run();
-    expect(cli.stdout).toContain('Session:  sess-abc');
 
+    expect(cli.stdout).toContain('Session:  sess-abc');
+  });
+
+  it('omits session ID when absent on a trace', async () => {
+    const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [makeTrace({ traceId: 'trace-no-sess', displayName: 'myFlow' })],
     });
 
     await cli.run();
+
     expect(cli.stdout.some((line) => line.startsWith('Session:'))).toBe(false);
   });
 
@@ -189,17 +194,24 @@ describe('trace list command', () => {
     );
   });
 
-  it('writes empty-state output when no traces are found', async () => {
+  it('writes an empty-state message to stderr when no traces are found', async () => {
     const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({ traces: [] });
 
-    const text = await cli.run();
-    const json = await cli.run(['--json']);
+    await cli.run();
 
-    expect(text.stderr).toEqual(['No traces found.']);
-    expect(text.stdout).toHaveLength(0);
-    expect(json.json()).toEqual([]);
-    expect(json.stderr).toHaveLength(0);
+    expect(cli.stderr).toEqual(['No traces found.']);
+    expect(cli.stdout).toHaveLength(0);
+  });
+
+  it('writes an empty JSON array when --json is set and no traces are found', async () => {
+    const cli = setupCliCommand(traceList);
+    cli.manager.listTraces.mockResolvedValue({ traces: [] });
+
+    await cli.run(['--json']);
+
+    expect(cli.json()).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('handles and logs errors', async () => {
