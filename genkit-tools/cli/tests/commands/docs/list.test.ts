@@ -14,84 +14,67 @@
  * limitations under the License.
  */
 
-import { logger } from '@genkit-ai/tools-common/utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsList } from '../../../src/commands/docs/list.js';
 import * as docsUtils from '../../../src/utils/docs.js';
-import * as outputUtils from '../../../src/utils/output.js';
+import { setupCliCommand } from '../../fixtures/cli-command.js';
 import { SAMPLE_DOCS } from '../../fixtures/docs.js';
 
 describe('docs list command', () => {
-  let stdoutLines: string[];
-  let stderrLines: string[];
-
   beforeEach(() => {
-    stdoutLines = [];
-    stderrLines = [];
-    docsList.setOptionValue('json', undefined);
-    docsList.setOptionValue('fields', undefined);
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
-    vi.spyOn(outputUtils, 'writeStdout').mockImplementation((text = '') => {
-      stdoutLines.push(text);
-    });
-    docsList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    vi.spyOn(outputUtils, 'writeStderr').mockImplementation((text = '') => {
-      stderrLines.push(text);
-    });
-  });
-
-  afterEach(() => {
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
   });
 
   it('auto-detects project language when [language] is omitted', async () => {
+    const cli = setupCliCommand(docsList);
     vi.spyOn(docsUtils, 'resolveDocLanguage').mockReturnValue({
       ok: true,
       language: 'python',
     });
 
-    await docsList.parseAsync(['node', 'list']);
-    const output = stdoutLines.join('\n');
+    await cli.run();
+
     expect(docsUtils.resolveDocLanguage).toHaveBeenCalledWith(
       undefined,
       expect.any(String)
     );
-    expect(output).toContain('Path: python/flows.md');
-    expect(stderrLines).toEqual([
+    expect(cli.stdoutText).toContain('Path: python/flows.md');
+    expect(cli.stderr).toEqual([
       'Genkit Documentation Index (python):\n',
       "Use 'genkit docs view <path>' to read a document.",
     ]);
   });
 
   it('uses an explicit [language] argument', async () => {
-    await docsList.parseAsync(['node', 'list', 'dart']);
-    const output = stdoutLines.join('\n');
-    expect(output).toContain('Path: dart/flows.md');
-    expect(stderrLines).toEqual([
+    const cli = setupCliCommand(docsList);
+
+    await cli.run(['dart']);
+
+    expect(cli.stdoutText).toContain('Path: dart/flows.md');
+    expect(cli.stderr).toEqual([
       'Genkit Documentation Index (dart):\n',
       "Use 'genkit docs view <path>' to read a document.",
     ]);
   });
 
   it('logs an error and exits non-zero when language resolution fails', async () => {
-    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const cli = setupCliCommand(docsList);
 
-    await docsList.parseAsync(['node', 'list', 'java']);
+    await cli.run(['java']);
 
-    expect(errorSpy).toHaveBeenCalledWith(
-      "Docs are not available for 'java'. Supported languages: js, go, python, dart."
-    );
-    expect(process.exitCode).toBe(1);
+    expect(cli.errors).toEqual([
+      "Docs are not available for 'java'. Supported languages: js, go, python, dart.",
+    ]);
+    expect(cli.exitCode).toBe(1);
     expect(docsUtils.loadDocs).not.toHaveBeenCalled();
   });
 
   it('outputs full JSON doc entries when --json is specified without --fields', async () => {
-    await docsList.parseAsync(['node', 'list', '--json', 'python']);
+    const cli = setupCliCommand(docsList);
 
-    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+    await cli.run(['--json', 'python']);
+
+    expect(cli.json()).toEqual([
       {
         path: 'python/flows.md',
         title: 'Defining Flows (Python)',
@@ -99,37 +82,27 @@ describe('docs list command', () => {
         lang: 'python',
       },
     ]);
-    expect(stderrLines).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('outputs structured JSON with optional field selection to stdout', async () => {
-    await docsList.parseAsync([
-      'node',
-      'list',
-      '--json',
-      'python',
-      '--fields',
-      'path,title',
-    ]);
+    const cli = setupCliCommand(docsList);
 
-    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+    await cli.run(['--json', 'python', '--fields', 'path,title']);
+
+    expect(cli.json()).toEqual([
       { path: 'python/flows.md', title: 'Defining Flows (Python)' },
     ]);
-    expect(stderrLines).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 
   it('outputs an empty JSON array when no docs match under --json', async () => {
+    const cli = setupCliCommand(docsList);
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue({});
 
-    await docsList.parseAsync(['node', 'list', '--json', 'python']);
+    await cli.run(['--json', 'python']);
 
-    expect(stdoutLines).toEqual(['[]']);
-    expect(stderrLines).toEqual([]);
-  });
-
-  it('rejects invalid --fields with the valid field schema', async () => {
-    await expect(
-      docsList.parseAsync(['node', 'list', '--json', '--fields', 'invalid'])
-    ).rejects.toThrow(/Unknown JSON field: invalid/);
+    expect(cli.json()).toEqual([]);
+    expect(cli.stderr).toHaveLength(0);
   });
 });

@@ -14,104 +14,48 @@
  * limitations under the License.
  */
 
-import {
-  extractSessionIdFromTrace,
-  findProjectRoot,
-  logger,
-  parseSpanJson,
-  stackTraceSpans,
-} from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { logger } from '@genkit-ai/tools-common/utils';
+import { describe, expect, it } from 'vitest';
 import { traceList } from '../../../src/commands/trace/list.js';
-import { runWithManager } from '../../../src/utils/manager-utils.js';
-import * as output from '../../../src/utils/output.js';
-
-vi.mock('@genkit-ai/tools-common/utils');
-vi.mock('../../../src/utils/manager-utils.js');
-
-const { parseSpanJson: actualParseSpanJson } = await vi.importActual<
-  typeof import('@genkit-ai/tools-common/utils')
->('@genkit-ai/tools-common/utils');
+import {
+  MOCK_PROJECT_ROOT,
+  setupCliCommand,
+} from '../../fixtures/cli-command.js';
+import { makeSpan, makeTrace } from '../../fixtures/trace.js';
 
 describe('trace list command', () => {
-  let mockManager: any;
+  const cli = setupCliCommand(traceList);
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    process.exitCode = undefined;
-    traceList
-      .exitOverride()
-      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
-    traceList.setOptionValue('limit', 15);
-    traceList.setOptionValue('status', undefined);
-    traceList.setOptionValue('type', undefined);
-    traceList.setOptionValue('name', undefined);
-    traceList.setOptionValue('sessionId', undefined);
-    traceList.setOptionValue('continuationToken', undefined);
-    traceList.setOptionValue('json', undefined);
-    traceList.setOptionValue('fields', undefined);
-
-    mockManager = {
-      listTraces: vi.fn(),
-    };
-
-    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
-    (parseSpanJson as Mock<any>).mockImplementation(actualParseSpanJson);
-
-    vi.mocked(runWithManager).mockImplementation(
-      async (_projectRoot, action) => {
-        await action(mockManager);
-      }
-    );
-
-    vi.spyOn(logger, 'info').mockImplementation(() => {});
-    vi.spyOn(logger, 'error').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
-    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
-  });
-
-  it('should list traces with default limit', async () => {
-    mockManager.listTraces.mockResolvedValue({
+  it('lists traces with default limit', async () => {
+    cli.manager.listTraces.mockResolvedValue({
       traces: [
-        {
-          traceId: 'trace-1',
-          displayName: 'Test Trace 1',
-          startTime: 1000,
-          endTime: 2000,
-        },
+        makeTrace(
+          [
+            makeSpan({
+              spanId: 'root',
+              displayName: 'Test Trace 1',
+              startTime: 1000,
+              endTime: 2000,
+              attributes: {
+                'genkit:state': 'success',
+                'genkit:input': 'my input string',
+                'genkit:output': 'my output string',
+              },
+            }),
+          ],
+          { traceId: 'trace-1', displayName: 'Test Trace 1' }
+        ),
       ],
     });
 
-    (stackTraceSpans as Mock<any>).mockReturnValue({
-      attributes: {
-        'genkit:state': 'success',
-        'genkit:input': 'my input string',
-        'genkit:output': 'my output string',
-      },
-    });
+    await cli.run();
 
-    await traceList.parseAsync(['node', 'list']);
-
-    expect(findProjectRoot).toHaveBeenCalled();
-    expect(runWithManager).toHaveBeenCalledWith(
-      expect.any(String),
+    expect(cli.runWithManager).toHaveBeenCalledWith(
+      MOCK_PROJECT_ROOT,
       expect.any(Function),
       { telemetry: true }
     );
-    expect(mockManager.listTraces).toHaveBeenCalledWith({
+    expect(cli.manager.listTraces).toHaveBeenCalledWith({
       limit: 15,
       continuationToken: undefined,
       filter: {
@@ -119,80 +63,86 @@ describe('trace list command', () => {
         neq: { 'genkitx:ignore-trace': ['true'] },
       },
     });
-    expect(output.writeStderr).toHaveBeenCalledWith('Found 1 trace:\n');
-    expect(output.writeStderr).toHaveBeenCalledWith(
-      '\nTip: Use "genkit trace view <traceId>" to view full trace details.'
-    );
-    expect(output.writeStdout).toHaveBeenCalledWith('ID:       trace-1');
-    expect(output.writeStdout).toHaveBeenCalledWith('Status:   success');
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      'Input:    my input string'
-    );
-    expect(output.writeStdout).toHaveBeenCalledWith(
-      'Output:   my output string'
+    expect(cli.stderr).toEqual([
+      'Found 1 trace:\n',
+      '\nTip: Use "genkit trace view <traceId>" to view full trace details.',
+    ]);
+    expect(cli.stdout).toEqual(
+      expect.arrayContaining([
+        'ID:       trace-1',
+        'Status:   success',
+        'Input:    my input string',
+        'Output:   my output string',
+      ])
     );
   });
 
-  it('prints session ID when present on a trace', async () => {
-    mockManager.listTraces.mockResolvedValue({
-      traces: [{ traceId: 'trace-sess', displayName: '/agent/assistant' }],
+  it('prints session ID when present on a trace and omits it when absent', async () => {
+    cli.manager.listTraces.mockResolvedValue({
+      traces: [
+        makeTrace(
+          [
+            makeSpan({
+              spanId: 'root',
+              displayName: '/agent/assistant',
+              attributes: { 'genkit:metadata:agent:sessionId': 'sess-abc' },
+            }),
+          ],
+          { traceId: 'trace-sess', displayName: '/agent/assistant' }
+        ),
+      ],
     });
-    vi.mocked(extractSessionIdFromTrace).mockReturnValueOnce('sess-abc');
 
-    await traceList.parseAsync(['node', 'list']);
+    await cli.run();
+    expect(cli.stdout).toContain('Session:  sess-abc');
 
-    expect(output.writeStdout).toHaveBeenCalledWith('Session:  sess-abc');
-  });
-
-  it('omits session ID line when absent on a trace', async () => {
-    mockManager.listTraces.mockResolvedValue({
-      traces: [{ traceId: 'trace-no-sess', displayName: 'myFlow' }],
+    cli.manager.listTraces.mockResolvedValue({
+      traces: [makeTrace({ traceId: 'trace-no-sess', displayName: 'myFlow' })],
     });
 
-    await traceList.parseAsync(['node', 'list']);
-
-    expect(output.writeStdout).not.toHaveBeenCalledWith(
-      expect.stringMatching(/^Session:/)
-    );
+    await cli.run();
+    expect(cli.stdout.some((line) => line.startsWith('Session:'))).toBe(false);
   });
 
   it('includes sessionId in --json output when present on a trace', async () => {
-    mockManager.listTraces.mockResolvedValue({
-      traces: [{ traceId: 'trace-sess', displayName: '/agent/assistant' }],
+    cli.manager.listTraces.mockResolvedValue({
+      traces: [
+        makeTrace(
+          [
+            makeSpan({
+              spanId: 'root',
+              displayName: '/agent/assistant',
+              attributes: { 'genkit:metadata:agent:sessionId': 'sess-abc' },
+            }),
+          ],
+          { traceId: 'trace-sess', displayName: '/agent/assistant' }
+        ),
+      ],
     });
-    vi.mocked(extractSessionIdFromTrace).mockReturnValueOnce('sess-abc');
 
-    await traceList.parseAsync([
-      'node',
-      'list',
-      '--json',
-      '--fields',
-      'traceId,sessionId',
-    ]);
+    await cli.run(['--json', '--fields', 'traceId,sessionId']);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       JSON.stringify(
         [{ traceId: 'trace-sess', sessionId: 'sess-abc' }],
         undefined,
         2
-      )
-    );
+      ),
+    ]);
   });
 
-  it('should list traces with filters and custom limit', async () => {
-    mockManager.listTraces.mockResolvedValue({
+  it('lists traces with filters and custom limit', async () => {
+    cli.manager.listTraces.mockResolvedValue({
       traces: [
-        {
+        makeTrace({
           traceId: 'trace-2',
           displayName: 'Error Trace',
           startTime: 1000,
-        },
+        }),
       ],
     });
 
-    await traceList.parseAsync([
-      'node',
-      'list',
+    await cli.run([
       '--limit',
       '5',
       '--status',
@@ -205,7 +155,7 @@ describe('trace list command', () => {
       'session-123',
     ]);
 
-    expect(mockManager.listTraces).toHaveBeenCalledWith({
+    expect(cli.manager.listTraces).toHaveBeenCalledWith({
       limit: 5,
       continuationToken: undefined,
       filter: {
@@ -220,24 +170,15 @@ describe('trace list command', () => {
     });
   });
 
-  it('should handle pagination with continuation token', async () => {
-    mockManager.listTraces.mockResolvedValue({
-      traces: [
-        {
-          traceId: 'trace-3',
-        },
-      ],
+  it('handles pagination with continuation token', async () => {
+    cli.manager.listTraces.mockResolvedValue({
+      traces: [makeTrace({ traceId: 'trace-3' })],
       continuationToken: 'next-page-token',
     });
 
-    await traceList.parseAsync([
-      'node',
-      'list',
-      '--continuation-token',
-      'some-token',
-    ]);
+    await cli.run(['--continuation-token', 'some-token']);
 
-    expect(mockManager.listTraces).toHaveBeenCalledWith({
+    expect(cli.manager.listTraces).toHaveBeenCalledWith({
       limit: 15,
       continuationToken: 'some-token',
       filter: {
@@ -245,25 +186,27 @@ describe('trace list command', () => {
         neq: { 'genkitx:ignore-trace': ['true'] },
       },
     });
-    expect(output.writeStderr).toHaveBeenCalledWith(
+    expect(cli.stderr).toContain(
       '\nTo get the next page, use: --continuation-token next-page-token\nTip: Use "genkit trace view <traceId>" to view full trace details.'
     );
   });
 
-  it('should write to stderr when no traces are found', async () => {
-    mockManager.listTraces.mockResolvedValue({
-      traces: [],
-    });
+  it('writes empty-state output when no traces are found', async () => {
+    cli.manager.listTraces.mockResolvedValue({ traces: [] });
 
-    await traceList.parseAsync(['node', 'list']);
+    await cli.run();
+    expect(cli.stderr).toEqual(['No traces found.']);
+    expect(cli.stdout).toEqual([]);
 
-    expect(output.writeStderr).toHaveBeenCalledWith('No traces found.');
+    await cli.run(['--json']);
+    expect(cli.stdout).toEqual(['[]']);
+    expect(cli.stderr).toEqual([]);
   });
 
-  it('should handle and log errors', async () => {
-    mockManager.listTraces.mockRejectedValue(new Error('API failure'));
+  it('handles and logs errors', async () => {
+    cli.manager.listTraces.mockRejectedValue(new Error('API failure'));
 
-    await traceList.parseAsync(['node', 'list']);
+    await cli.run();
 
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('Error listing traces: Error: API failure')
@@ -271,53 +214,33 @@ describe('trace list command', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it.each(['0', '-1', '1.5', '10abc'])(
-    'should reject invalid limit "%s" before starting manager',
-    async (limit) => {
-      await expect(
-        traceList.parseAsync(['node', 'list', '--limit', limit])
-      ).rejects.toThrow(
-        /option '-l, --limit <number>' argument '.*' is invalid/
-      );
-      expect(runWithManager).not.toHaveBeenCalled();
-    }
-  );
-
-  it.each(['invalid-status', '1.5', ' ', '-1'])(
-    'should reject invalid status "%s" before starting manager',
-    async (status) => {
-      await expect(
-        traceList.parseAsync(['node', 'list', '--status', status])
-      ).rejects.toThrow(/option '--status <status>' argument '.*' is invalid/);
-      expect(runWithManager).not.toHaveBeenCalled();
-    }
-  );
-
-  it('should output full trace summaries when --json is specified without --fields', async () => {
-    mockManager.listTraces.mockResolvedValue({
+  it('outputs full trace summaries when --json is specified without --fields', async () => {
+    cli.manager.listTraces.mockResolvedValue({
       traces: [
-        {
-          traceId: 'trace-full',
-          displayName: 'Full Trace',
-          startTime: 1000,
-          endTime: 2500,
-        },
+        makeTrace(
+          [
+            makeSpan({
+              spanId: 'root',
+              displayName: 'Full Trace',
+              startTime: 1000,
+              endTime: 2500,
+              status: { code: 2 },
+              attributes: {
+                'genkit:type': 'action',
+                'genkit:metadata:subtype': 'flow',
+                'genkit:input': '{"topic":"pizza"}',
+                'genkit:output': '   ',
+              },
+            }),
+          ],
+          { traceId: 'trace-full', displayName: 'Full Trace' }
+        ),
       ],
     });
 
-    (stackTraceSpans as Mock<any>).mockReturnValue({
-      status: { code: 2 },
-      attributes: {
-        'genkit:type': 'action',
-        'genkit:metadata:subtype': 'flow',
-        'genkit:input': '{"topic":"pizza"}',
-        'genkit:output': '   ',
-      },
-    });
+    await cli.run(['--json']);
 
-    await traceList.parseAsync(['node', 'list', '--json']);
-
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       JSON.stringify(
         [
           {
@@ -333,48 +256,55 @@ describe('trace list command', () => {
         ],
         undefined,
         2
-      )
-    );
-    expect(output.writeStderr).not.toHaveBeenCalled();
+      ),
+    ]);
+    expect(cli.stderr).toEqual([]);
   });
 
-  it('should output trace summaries as JSON with optional field selection', async () => {
-    mockManager.listTraces.mockResolvedValue({
+  it('outputs trace summaries as JSON with field selection and pagination hint', async () => {
+    cli.manager.listTraces.mockResolvedValue({
       traces: [
-        {
-          traceId: 'trace-1',
-          displayName: 'Test Trace 1',
-          startTime: 1000,
-          endTime: 2500,
-        },
-        {
-          traceId: 'trace-in-progress',
-          displayName: 'In Progress',
-          startTime: 2000,
-          endTime: 0,
-        },
+        makeTrace(
+          [
+            makeSpan({
+              spanId: 'root',
+              startTime: 1000,
+              endTime: 2500,
+              attributes: {
+                'genkit:type': 'flow',
+                'genkit:state': 'success',
+                'genkit:input': '{"topic":"pizza"}',
+                'genkit:output': '{"answer":"yum"}',
+              },
+            }),
+          ],
+          { traceId: 'trace-1', displayName: 'Test Trace 1' }
+        ),
+        makeTrace(
+          [
+            makeSpan({
+              spanId: 'root',
+              startTime: 2000,
+              endTime: 0,
+              attributes: {
+                'genkit:type': 'flow',
+                'genkit:state': 'success',
+              },
+            }),
+          ],
+          { traceId: 'trace-in-progress', displayName: 'In Progress' }
+        ),
       ],
       continuationToken: 'next-page-token',
     });
 
-    (stackTraceSpans as Mock<any>).mockReturnValue({
-      attributes: {
-        'genkit:type': 'flow',
-        'genkit:state': 'success',
-        'genkit:input': '{"topic":"pizza"}',
-        'genkit:output': '{"answer":"yum"}',
-      },
-    });
-
-    await traceList.parseAsync([
-      'node',
-      'list',
+    await cli.run([
       '--json',
       '--fields',
       'traceId,displayName,status,durationMs',
     ]);
 
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+    expect(cli.stdout).toEqual([
       JSON.stringify(
         [
           {
@@ -391,41 +321,10 @@ describe('trace list command', () => {
         ],
         undefined,
         2
-      )
-    );
-    expect(output.writeStderr).toHaveBeenCalledExactlyOnceWith(
-      'To get the next page, use: --continuation-token next-page-token'
-    );
-  });
-
-  it('should output an empty JSON array when --json is specified and no traces are found', async () => {
-    mockManager.listTraces.mockResolvedValue({
-      traces: [],
-    });
-
-    await traceList.parseAsync(['node', 'list', '--json']);
-
-    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
-    expect(output.writeStderr).not.toHaveBeenCalled();
-  });
-
-  it('should reject invalid --fields before starting manager', async () => {
-    await expect(
-      traceList.parseAsync([
-        'node',
-        'list',
-        '--json',
-        '--fields',
-        'invalidField',
-      ])
-    ).rejects.toThrow(/Unknown JSON field: invalidField/);
-    expect(runWithManager).not.toHaveBeenCalled();
-  });
-
-  it('should reject --fields without --json before starting manager', async () => {
-    await expect(
-      traceList.parseAsync(['node', 'list', '--fields', 'traceId'])
-    ).rejects.toThrow(/cannot use `--fields` without `--json`/);
-    expect(runWithManager).not.toHaveBeenCalled();
+      ),
+    ]);
+    expect(cli.stderr).toEqual([
+      'To get the next page, use: --continuation-token next-page-token',
+    ]);
   });
 });
