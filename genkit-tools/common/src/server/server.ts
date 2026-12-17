@@ -405,6 +405,7 @@ export function startServer(
     fileUrl: UI_ASSETS_ZIP_GCS_PATH,
     extractPath: UI_ASSETS_ROOT,
     zipFileName: UI_ASSETS_ZIP_FILE_NAME,
+    expectedPath: path.join(UI_ASSETS_SERVE_PATH, 'index.html'),
   });
 
   const server: Server = createToolsApp(manager, {
