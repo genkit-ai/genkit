@@ -24,9 +24,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('action view command', () => {
-  const cli = setupCliCommand(actionView);
-
   it('displays formatted metadata and schemas for a matching action', async () => {
+    const cli = setupCliCommand(actionView);
     cli.manager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
@@ -50,6 +49,7 @@ describe('action view command', () => {
   });
 
   it('normalizes keys missing a leading slash and supports --json --fields', async () => {
+    const cli = setupCliCommand(actionView);
     cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({
         key: '/flow/myFlow',
@@ -71,6 +71,7 @@ describe('action view command', () => {
   });
 
   it('logs an error and sets exitCode=1 when the action is not found', async () => {
+    const cli = setupCliCommand(actionView);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['/flow/missing']);
@@ -83,6 +84,7 @@ describe('action view command', () => {
   });
 
   it('forwards -- <command...> and waitForActionKeys to runWithManager', async () => {
+    const cli = setupCliCommand(actionView);
     cli.manager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
@@ -105,6 +107,7 @@ describe('action view command', () => {
   });
 
   it('rejects malformed action keys before starting manager', async () => {
+    const cli = setupCliCommand(actionView);
     await cli.run(['missingType']);
 
     expect(logger.error).toHaveBeenCalledWith(
@@ -115,6 +118,7 @@ describe('action view command', () => {
   });
 
   it('omits oversized schemas by default in --json output and includes them with --full', async () => {
+    const cli = setupCliCommand(actionView);
     const largeSchema = makeLargeSchema();
     cli.manager.listActions.mockResolvedValue({
       '/model/demo': makeAction({

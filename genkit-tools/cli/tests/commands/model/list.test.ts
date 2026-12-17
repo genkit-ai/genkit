@@ -24,9 +24,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('model list command', () => {
-  const cli = setupCliCommand(modelList);
-
   it('lists registered models and background models with their capabilities in a table', async () => {
+    const cli = setupCliCommand(modelList);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
@@ -64,6 +63,7 @@ describe('model list command', () => {
   });
 
   it('supports --json with --fields projection', async () => {
+    const cli = setupCliCommand(modelList);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
@@ -93,6 +93,7 @@ describe('model list command', () => {
   });
 
   it('outputs full model summaries and omits absent optional fields when --json is set', async () => {
+    const cli = setupCliCommand(modelList);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
@@ -138,6 +139,7 @@ describe('model list command', () => {
   });
 
   it('writes an empty-state message to stderr when no models exist', async () => {
+    const cli = setupCliCommand(modelList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run();
@@ -147,6 +149,7 @@ describe('model list command', () => {
   });
 
   it('writes an empty JSON array when --json is set and no models exist', async () => {
+    const cli = setupCliCommand(modelList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['--json']);
@@ -156,6 +159,7 @@ describe('model list command', () => {
   });
 
   it('forwards -- <command...> to runWithManager', async () => {
+    const cli = setupCliCommand(modelList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['--json', '--', 'npm', 'start']);

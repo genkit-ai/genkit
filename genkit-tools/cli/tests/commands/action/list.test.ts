@@ -23,9 +23,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('action list command', () => {
-  const cli = setupCliCommand(actionList);
-
   it('lists all actions in a formatted table with a view hint on stderr', async () => {
+    const cli = setupCliCommand(actionList);
     cli.manager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
@@ -50,6 +49,7 @@ describe('action list command', () => {
   });
 
   it('filters actions by --type', async () => {
+    const cli = setupCliCommand(actionList);
     cli.manager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
@@ -74,6 +74,7 @@ describe('action list command', () => {
   });
 
   it('supports --json with --fields projection', async () => {
+    const cli = setupCliCommand(actionList);
     cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({
         key: '/flow/myFlow',
@@ -90,6 +91,7 @@ describe('action list command', () => {
   });
 
   it('writes empty JSON array when --json is set and no actions match', async () => {
+    const cli = setupCliCommand(actionList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['--json']);
@@ -99,6 +101,7 @@ describe('action list command', () => {
   });
 
   it('writes empty-state message to stderr when no actions match', async () => {
+    const cli = setupCliCommand(actionList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['--type', 'retriever']);
@@ -108,6 +111,7 @@ describe('action list command', () => {
   });
 
   it('forwards -- <command...> and --experimental-auth to runWithManager', async () => {
+    const cli = setupCliCommand(actionList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['--experimental-auth', '--', 'npm', 'start']);

@@ -23,9 +23,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('agent run command', () => {
-  const cli = setupCliCommand(agentRun);
-
   it('builds an AgentInput user message from --prompt and passes session init', async () => {
+    const cli = setupCliCommand(agentRun);
     cli.manager.runAction.mockResolvedValue({
       result: {
         sessionId: 'sess_1',
@@ -84,6 +83,7 @@ describe('agent run command', () => {
   });
 
   it('accepts raw JSON AgentInput payloads without --prompt', async () => {
+    const cli = setupCliCommand(agentRun);
     cli.manager.runAction.mockResolvedValue({
       result: { finishReason: 'stop' },
       telemetry: { traceId: 'trace-agent-2' },
@@ -107,6 +107,7 @@ describe('agent run command', () => {
   });
 
   it('rejects specifying both [data] and --prompt before starting manager', async () => {
+    const cli = setupCliCommand(agentRun);
     await cli.run([
       'supportAgent',
       '{"message":{"role":"user","content":[{"text":"Hi"}]}}',
@@ -122,6 +123,7 @@ describe('agent run command', () => {
   });
 
   it('allows --prompt with -- <command...> without treating runtime command as [data]', async () => {
+    const cli = setupCliCommand(agentRun);
     cli.manager.runAction.mockResolvedValue({ result: { ok: true } });
 
     await cli.run(['supportAgent', '--prompt', 'Hello', '--', 'npm', 'start']);
@@ -147,6 +149,7 @@ describe('agent run command', () => {
   });
 
   it('rejects specifying both [data] and --prompt before -- <command...>', async () => {
+    const cli = setupCliCommand(agentRun);
     await cli.run([
       'supportAgent',
       '{"a":1}',
@@ -165,6 +168,7 @@ describe('agent run command', () => {
   });
 
   it('forwards parsed --state JSON in init for client-managed agents', async () => {
+    const cli = setupCliCommand(agentRun);
     cli.manager.runAction.mockResolvedValue({
       result: { finishReason: 'stop' },
     });
@@ -201,6 +205,7 @@ describe('agent run command', () => {
   });
 
   it('defaults input to an empty object when neither --prompt nor [data] is given', async () => {
+    const cli = setupCliCommand(agentRun);
     cli.manager.runAction.mockResolvedValue({
       result: { finishReason: 'stop' },
     });

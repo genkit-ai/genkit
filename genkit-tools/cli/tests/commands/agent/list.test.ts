@@ -23,9 +23,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('agent list command', () => {
-  const cli = setupCliCommand(agentList);
-
   it('lists only agent actions in a formatted table', async () => {
+    const cli = setupCliCommand(agentList);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction(
         'supportAgent',
@@ -50,6 +49,7 @@ describe('agent list command', () => {
   });
 
   it('supports --json with --fields projection', async () => {
+    const cli = setupCliCommand(agentList);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction(
         'supportAgent',
@@ -77,6 +77,7 @@ describe('agent list command', () => {
   });
 
   it('outputs full agent summaries and omits absent optional fields when --json is set', async () => {
+    const cli = setupCliCommand(agentList);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction(
         'supportAgent',
@@ -108,6 +109,7 @@ describe('agent list command', () => {
   });
 
   it('writes an empty-state message to stderr when no agents exist', async () => {
+    const cli = setupCliCommand(agentList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run();
@@ -117,6 +119,7 @@ describe('agent list command', () => {
   });
 
   it('writes an empty JSON array when --json is set and no agents exist', async () => {
+    const cli = setupCliCommand(agentList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['--json']);
@@ -126,6 +129,7 @@ describe('agent list command', () => {
   });
 
   it('forwards -- <command...> to runWithManager', async () => {
+    const cli = setupCliCommand(agentList);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['--', 'npm', 'start']);

@@ -24,9 +24,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('agent view command', () => {
-  const cli = setupCliCommand(agentView);
-
   it('displays agent metadata and state schema without duplicating metadata.agent', async () => {
+    const cli = setupCliCommand(agentView);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction(
         'supportAgent',
@@ -56,6 +55,7 @@ describe('agent view command', () => {
   });
 
   it('preserves non-agent metadata keys under Metadata while omitting duplicated agent block', async () => {
+    const cli = setupCliCommand(agentView);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction(
         'supportAgent',
@@ -73,6 +73,7 @@ describe('agent view command', () => {
   });
 
   it('supports --json with --fields projection', async () => {
+    const cli = setupCliCommand(agentView);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction('supportAgent', {
         stateManagement: 'server',
@@ -102,6 +103,7 @@ describe('agent view command', () => {
   });
 
   it('logs an error and sets exitCode=1 when agent is not found', async () => {
+    const cli = setupCliCommand(agentView);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['missingAgent']);
@@ -114,6 +116,7 @@ describe('agent view command', () => {
   });
 
   it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
+    const cli = setupCliCommand(agentView);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction('supportAgent'),
     });
@@ -133,6 +136,7 @@ describe('agent view command', () => {
   });
 
   it('deduplicates metadata.agent and omits oversized schemas in default --json output', async () => {
+    const cli = setupCliCommand(agentView);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': {
         ...makeAgentAction(
@@ -169,6 +173,7 @@ describe('agent view command', () => {
   });
 
   it('summarizes oversized stateSchema by default and prints it in full with --full', async () => {
+    const cli = setupCliCommand(agentView);
     cli.manager.listActions.mockResolvedValue({
       '/agent/supportAgent': makeAgentAction('supportAgent', {
         stateSchema: makeLargeSchema(5000, 'history'),

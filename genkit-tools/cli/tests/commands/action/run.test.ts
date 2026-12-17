@@ -23,9 +23,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('action run command', () => {
-  const cli = setupCliCommand(actionRun);
-
   it('executes any action key with JSON input and --json --fields output', async () => {
+    const cli = setupCliCommand(actionRun);
     cli.manager.runAction.mockResolvedValue({
       result: { tempF: 68 },
       telemetry: { traceId: 'trace-tool-1' },
@@ -65,6 +64,7 @@ describe('action run command', () => {
   });
 
   it('rejects malformed action keys before starting manager', async () => {
+    const cli = setupCliCommand(actionRun);
     await cli.run(['missingType']);
 
     expect(logger.error).toHaveBeenCalledWith(
@@ -75,6 +75,7 @@ describe('action run command', () => {
   });
 
   it('rejects missing <key> before -- <command...> before key validation', async () => {
+    const cli = setupCliCommand(actionRun);
     await expect(cli.run(['--', 'npm', 'start'])).rejects.toThrow(
       /missing required argument 'key'/
     );

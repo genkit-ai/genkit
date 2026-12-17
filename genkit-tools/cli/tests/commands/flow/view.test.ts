@@ -25,9 +25,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('flow view command', () => {
-  const cli = setupCliCommand(flowView);
-
   it('displays flow metadata and schemas by short name', async () => {
+    const cli = setupCliCommand(flowView);
     cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({
         key: '/flow/myFlow',
@@ -53,6 +52,7 @@ describe('flow view command', () => {
   });
 
   it('supports --json --fields and full /flow/ key input', async () => {
+    const cli = setupCliCommand(flowView);
     cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({
         key: '/flow/myFlow',
@@ -73,6 +73,7 @@ describe('flow view command', () => {
   });
 
   it('logs an error and sets exitCode=1 when flow is not found', async () => {
+    const cli = setupCliCommand(flowView);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['missingFlow']);
@@ -83,6 +84,7 @@ describe('flow view command', () => {
   });
 
   it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
+    const cli = setupCliCommand(flowView);
     cli.manager.listActions.mockResolvedValue({
       '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
     });

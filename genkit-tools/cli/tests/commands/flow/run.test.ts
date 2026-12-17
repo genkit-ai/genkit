@@ -23,9 +23,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('flow run command', () => {
-  const cli = setupCliCommand(flowRun);
-
   it('runs a flow by name and forwards -- <command...> to runWithManager', async () => {
+    const cli = setupCliCommand(flowRun);
     cli.manager.runAction.mockResolvedValue({ result: 'ok' });
 
     await cli.run(['myFlow', '--', 'npm', 'start']);
@@ -42,6 +41,7 @@ describe('flow run command', () => {
   });
 
   it('propagates flow execution errors so runWithManager formats GenkitToolsError', async () => {
+    const cli = setupCliCommand(flowRun);
     cli.manager.runAction.mockRejectedValue(new Error('Flow failed'));
 
     await expect(cli.run(['myFlow'])).rejects.toThrow('Flow failed');
@@ -49,6 +49,7 @@ describe('flow run command', () => {
   });
 
   it('writes streamed chunks and result payload via writeStdout and chrome via writeStderr', async () => {
+    const cli = setupCliCommand(flowRun);
     cli.manager.runAction.mockImplementation(
       (
         _req: unknown,
@@ -74,6 +75,7 @@ describe('flow run command', () => {
   });
 
   it('outputs full flow run payload when --json is specified', async () => {
+    const cli = setupCliCommand(flowRun);
     cli.manager.runAction.mockResolvedValue({
       result: { greeting: 'hi' },
       telemetry: { traceId: 'trace-full' },
@@ -95,6 +97,7 @@ describe('flow run command', () => {
   });
 
   it('projects requested fields when --json --fields is specified', async () => {
+    const cli = setupCliCommand(flowRun);
     cli.manager.runAction.mockResolvedValue({
       result: { greeting: 'hi' },
       telemetry: { traceId: 'trace-fallback' },

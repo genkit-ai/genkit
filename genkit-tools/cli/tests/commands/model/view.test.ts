@@ -25,9 +25,8 @@ import {
 } from '../../fixtures/cli-command.js';
 
 describe('model view command', () => {
-  const cli = setupCliCommand(modelView);
-
   it('displays model metadata, capabilities, versions, and config schema', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
@@ -76,6 +75,7 @@ describe('model view command', () => {
   });
 
   it('omits Label when identical to Description and omits generic input/output schemas in text mode', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': {
         ...makeModelAction('googleai/gemini-4-hydrogen', {
@@ -104,6 +104,7 @@ describe('model view command', () => {
   });
 
   it('preserves non-model metadata keys under Metadata while omitting duplicated model block', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
@@ -121,6 +122,7 @@ describe('model view command', () => {
   });
 
   it('supports --json with --fields projection', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
@@ -152,6 +154,7 @@ describe('model view command', () => {
   });
 
   it('logs an error and sets exitCode=1 when model is not found', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({});
 
     await cli.run(['googleai/missing']);
@@ -164,6 +167,7 @@ describe('model view command', () => {
   });
 
   it('resolves background models by short name', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/background-model/googleai/veo-2.0': makeModelAction(
         'googleai/veo-2.0',
@@ -191,6 +195,7 @@ describe('model view command', () => {
   });
 
   it('resolves background models by explicit /background-model/ key', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/background-model/googleai/veo-2.0': makeModelAction(
         'googleai/veo-2.0',
@@ -211,6 +216,7 @@ describe('model view command', () => {
   });
 
   it('forwards -- <command...> with waitForAnyActionKey to runWithManager', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen'
@@ -235,6 +241,7 @@ describe('model view command', () => {
   });
 
   it('deduplicates metadata.model and omits oversized schemas in default --json output', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': {
         ...makeModelAction(
@@ -271,6 +278,7 @@ describe('model view command', () => {
   });
 
   it('summarizes oversized configSchema by default and prints it in full with --full', async () => {
+    const cli = setupCliCommand(modelView);
     cli.manager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeModelAction(
         'googleai/gemini-4-hydrogen',
