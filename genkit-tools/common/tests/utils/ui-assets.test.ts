@@ -19,7 +19,7 @@ import axios from 'axios';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { logger } from '../../src/utils/logger.js';
 import { downloadAndExtractUiAssets } from '../../src/utils/ui-assets.js';
 
@@ -27,6 +27,8 @@ vi.mock('axios', () => ({ default: vi.fn() }));
 const mockedAxios = vi.mocked(axios);
 
 const INDEX_REL_PATH = 'ui/browser/index.html';
+const FILE_URL = 'https://example.invalid/1.0.0.zip';
+const ZIP_FILE_NAME = '1.0.0.zip';
 
 function createZipBuffer(html: string): Buffer {
   const zip = new AdmZip();
@@ -34,46 +36,56 @@ function createZipBuffer(html: string): Buffer {
   return zip.toBuffer();
 }
 
-describe('downloadAndExtractUiAssets', () => {
-  const fileUrl = 'https://example.invalid/1.0.0.zip';
-  const zipFileName = '1.0.0.zip';
-  let extractPath: string;
+function setupTest() {
+  const extractPath = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'genkit-ui-assets-')
+  );
+  mockedAxios.mockReset();
 
-  const indexPath = () => path.join(extractPath, INDEX_REL_PATH);
-  const markerPath = () => path.join(extractPath, '.extracted');
-  const zipPath = () => path.join(extractPath, zipFileName);
-  const readIndex = () => fs.readFileSync(indexPath(), 'utf8');
-  const writeIndex = (html: string) => {
-    fs.mkdirSync(path.dirname(indexPath()), { recursive: true });
-    fs.writeFileSync(indexPath(), html);
-  };
-  const mockZipResponse = (html: string) =>
-    mockedAxios.mockResolvedValue({ data: createZipBuffer(html) });
-  const run = (opts: { zipFileName?: string; expectedPath?: string } = {}) =>
-    downloadAndExtractUiAssets({ fileUrl, extractPath, zipFileName, ...opts });
-
-  beforeEach(() => {
-    extractPath = fs.mkdtempSync(path.join(os.tmpdir(), 'genkit-ui-assets-'));
-    mockedAxios.mockReset();
-  });
-
-  afterEach(() => {
+  onTestFinished(() => {
     vi.restoreAllMocks();
     fs.rmSync(extractPath, { recursive: true, force: true });
   });
 
+  const indexPath = path.join(extractPath, INDEX_REL_PATH);
+  const markerPath = path.join(extractPath, '.extracted');
+  const zipPath = path.join(extractPath, ZIP_FILE_NAME);
+
+  return {
+    extractPath,
+    markerPath,
+    zipPath,
+    readIndex: () => fs.readFileSync(indexPath, 'utf8'),
+    writeIndex: (html: string) => {
+      fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+      fs.writeFileSync(indexPath, html);
+    },
+    mockZipResponse: (html: string) =>
+      mockedAxios.mockResolvedValue({ data: createZipBuffer(html) }),
+    run: (opts: { zipFileName?: string; expectedPath?: string } = {}) =>
+      downloadAndExtractUiAssets({
+        fileUrl: FILE_URL,
+        extractPath,
+        zipFileName: ZIP_FILE_NAME,
+        ...opts,
+      }),
+  };
+}
+
+describe('downloadAndExtractUiAssets', () => {
   it('downloads and extracts assets on first run', async () => {
+    const { markerPath, readIndex, mockZipResponse, run } = setupTest();
     mockZipResponse('<h1>Dev UI</h1>');
 
     await run();
 
     expect(mockedAxios).toHaveBeenCalledWith({
-      url: fileUrl,
+      url: FILE_URL,
       method: 'GET',
       responseType: 'arraybuffer',
     });
     expect(readIndex()).toBe('<h1>Dev UI</h1>');
-    expect(fs.readFileSync(markerPath(), 'utf8')).toBe(zipFileName);
+    expect(fs.readFileSync(markerPath, 'utf8')).toBe(ZIP_FILE_NAME);
   });
 
   it.each([
@@ -82,7 +94,8 @@ describe('downloadAndExtractUiAssets', () => {
   ])(
     'skips downloading and re-extracting when cached ($name)',
     async ({ expectedPath }) => {
-      fs.writeFileSync(markerPath(), zipFileName);
+      const { markerPath, readIndex, writeIndex, run } = setupTest();
+      fs.writeFileSync(markerPath, ZIP_FILE_NAME);
       writeIndex('<h1>Existing</h1>');
 
       await run({ expectedPath });
@@ -93,8 +106,9 @@ describe('downloadAndExtractUiAssets', () => {
   );
 
   it('re-extracts when a marker exists without extracted content', async () => {
-    fs.writeFileSync(markerPath(), zipFileName);
-    fs.writeFileSync(zipPath(), createZipBuffer('<h1>Restored</h1>'));
+    const { markerPath, zipPath, readIndex, run } = setupTest();
+    fs.writeFileSync(markerPath, ZIP_FILE_NAME);
+    fs.writeFileSync(zipPath, createZipBuffer('<h1>Restored</h1>'));
 
     await run();
 
@@ -103,7 +117,9 @@ describe('downloadAndExtractUiAssets', () => {
   });
 
   it('re-downloads and extracts when expectedPath is missing despite a marker', async () => {
-    fs.writeFileSync(markerPath(), zipFileName);
+    const { extractPath, markerPath, readIndex, mockZipResponse, run } =
+      setupTest();
+    fs.writeFileSync(markerPath, ZIP_FILE_NAME);
     fs.writeFileSync(path.join(extractPath, '.DS_Store'), '');
     mockZipResponse('<h1>Restored</h1>');
 
@@ -114,7 +130,9 @@ describe('downloadAndExtractUiAssets', () => {
   });
 
   it('re-downloads and extracts when extractPath is reused with a different zipFileName', async () => {
-    fs.writeFileSync(markerPath(), zipFileName);
+    const { markerPath, readIndex, writeIndex, mockZipResponse, run } =
+      setupTest();
+    fs.writeFileSync(markerPath, ZIP_FILE_NAME);
     writeIndex('<h1>v1</h1>');
     mockZipResponse('<h1>v2</h1>');
 
@@ -122,38 +140,41 @@ describe('downloadAndExtractUiAssets', () => {
 
     expect(mockedAxios).toHaveBeenCalledTimes(1);
     expect(readIndex()).toBe('<h1>v2</h1>');
-    expect(fs.readFileSync(markerPath(), 'utf8')).toBe('2.0.0.zip');
+    expect(fs.readFileSync(markerPath, 'utf8')).toBe('2.0.0.zip');
   });
 
   it('extracts a pre-existing zip without re-downloading when no marker exists', async () => {
-    fs.writeFileSync(zipPath(), createZipBuffer('<h1>Cached</h1>'));
+    const { markerPath, zipPath, readIndex, run } = setupTest();
+    fs.writeFileSync(zipPath, createZipBuffer('<h1>Cached</h1>'));
 
     await run();
 
     expect(mockedAxios).not.toHaveBeenCalled();
     expect(readIndex()).toBe('<h1>Cached</h1>');
-    expect(fs.readFileSync(markerPath(), 'utf8')).toBe(zipFileName);
+    expect(fs.readFileSync(markerPath, 'utf8')).toBe(ZIP_FILE_NAME);
   });
 
   it('removes a corrupt cached zip and clears any stale marker on extraction failure', async () => {
-    fs.writeFileSync(markerPath(), zipFileName);
-    fs.writeFileSync(zipPath(), Buffer.from('not a valid zip'));
+    const { markerPath, zipPath, run } = setupTest();
+    fs.writeFileSync(markerPath, ZIP_FILE_NAME);
+    fs.writeFileSync(zipPath, Buffer.from('not a valid zip'));
     const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
     await run();
 
     expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(fs.existsSync(zipPath())).toBe(false);
-    expect(fs.existsSync(markerPath())).toBe(false);
+    expect(fs.existsSync(zipPath)).toBe(false);
+    expect(fs.existsSync(markerPath)).toBe(false);
   });
 
   it('logs an error and leaves no cached zip when downloading fails', async () => {
+    const { zipPath, run } = setupTest();
     mockedAxios.mockRejectedValue(new Error('network error'));
     const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
     await run();
 
     expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(fs.existsSync(zipPath())).toBe(false);
+    expect(fs.existsSync(zipPath)).toBe(false);
   });
 });
