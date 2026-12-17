@@ -183,6 +183,14 @@ response carries the first candidate only. A curated config type simply omits
 them. The rest of the SDK schema carries descriptions from OpenAI's API
 reference, so the Dev UI's config sidebar documents each field.
 
+`genkit.WithToolChoice()` is sent as `tool_choice` only when the request has
+tools. `required` forces a tool call until a tool response follows the last
+model message, then goes out as `auto`, so the model can answer
+with the result instead of calling a tool on every turn until the turn limit.
+A user message after the tool response, such as the file contents the
+filesystem middleware adds, does not change this. There is no way to keep
+forcing a tool call on every turn.
+
 `Constrained` is the one capability worth checking against the provider's docs
 rather than copying. Genkit sends `response_format` as `json_schema` whenever
 a json request carries a schema, and it leaves the json format instructions
