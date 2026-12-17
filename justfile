@@ -18,21 +18,15 @@
 # Install just: https://github.com/casey/just#installation
 #   brew install just        # macOS
 #   cargo install just       # Rust
-#
-# Language-specific commands live under submodules:
-#   just py <command>        # Python SDK commands
 
 set dotenv-load := true
 set shell := ["bash", "-euo", "pipefail", "-c"]
-
-# Python SDK subcommands (just py <command>).
-mod py
 
 # Default: show available commands.
 default:
     @just --list --unsorted
 
-# Format all code (Python, Go).
+# Format all code (Go).
 fmt:
     ./bin/fmt
 

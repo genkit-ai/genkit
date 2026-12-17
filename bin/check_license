@@ -22,8 +22,6 @@ set -euo pipefail
 
 TOP_DIR=$(git rev-parse --show-toplevel)
 
-PY_DIR="${TOP_DIR}/py"
-
 if ! command -v addlicense &>/dev/null; then
   if ! command -v go &>/dev/null; then
     echo "Please install go"
@@ -44,21 +42,12 @@ export PATH="${GOPATH}:${PATH}"
   -s \
   -l apache \
   -ignore '**/.dist/**/*' \
-  -ignore '**/.eggs/**/*' \
   -ignore '**/.idea/**/*' \
-  -ignore '**/.nox/**/*' \
-  -ignore '**/.tox/**/*' \
-  -ignore '**/.mypy_cache/**/*' \
   -ignore '**/.next/**/*' \
   -ignore '**/.output/**/*' \
-  -ignore '**/.pytest_cache/**/*' \
-  -ignore '**/.ruff_cache/**/*' \
-  -ignore '**/.venv/**/*' \
   -ignore '**/.wxt/**/*' \
-  -ignore '**/__pycache__/**/*' \
   -ignore '**/bazel-*/**/*' \
   -ignore '**/coverage/**/*' \
-  -ignore '**/develop-eggs/**/*' \
   -ignore '**/dist/**/*' \
   -ignore '**/lib/**/*' \
   -ignore '**/next-env.d.ts' \
@@ -70,8 +59,4 @@ export PATH="${GOPATH}:${PATH}"
   -ignore '**/*.nix' \
   -ignore '**/*.yaml' \
   -ignore '**/site/**/*' \
-  -ignore '**/generated/*_pb2.py' \
-  -ignore '**/generated/*_pb2_grpc.py' \
   "$TOP_DIR"
-
-uv run --active --directory "${PY_DIR}" liccheck

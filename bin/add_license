@@ -39,21 +39,12 @@ fi
   -s \
   -l apache \
   -ignore '**/.dist/**/*' \
-  -ignore '**/.eggs/**/*' \
   -ignore '**/.idea/**/*' \
-  -ignore '**/.mypy_cache/**/*' \
-  -ignore '**/.nox/**/*' \
-  -ignore '**/.tox/**/*' \
   -ignore '**/.next/**/*' \
   -ignore '**/.output/**/*' \
-  -ignore '**/.pytest_cache/**/*' \
-  -ignore '**/.ruff_cache/**/*' \
-  -ignore '**/.venv/**/*' \
   -ignore '**/.wxt/**/*' \
-  -ignore '**/__pycache__/**/*' \
   -ignore '**/bazel-*/**/*' \
   -ignore '**/coverage/**/*' \
-  -ignore '**/develop-eggs/**/*' \
   -ignore '**/dist/**/*' \
   -ignore '**/lib/**/*' \
   -ignore '**/next-env.d.ts' \
@@ -65,6 +56,4 @@ fi
   -ignore '**/*.nix' \
   -ignore '**/*.yaml' \
   -ignore '**/site/**/*' \
-  -ignore '**/generated/*_pb2.py' \
-  -ignore '**/generated/*_pb2_grpc.py' \
   "$TOP_DIR"

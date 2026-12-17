@@ -21,19 +21,10 @@ TOP_DIR=$(git rev-parse --show-toplevel)
 
 # shellcheck disable=SC2034
 GO_DIR="${TOP_DIR}/go"  # Reserved for future Go linting
-PY_DIR="${TOP_DIR}/py"
 # shellcheck disable=SC2034
 JS_DIR="${TOP_DIR}/js"  # Reserved for future JS linting
 
-# ── Phase 1: Sequential (modifies files) ──────────────────────────────
-# ruff fix/format must complete before any read-only checks see the source.
-uv run --directory "${PY_DIR}" ruff check --fix --preview --unsafe-fixes .
-uv run --directory "${PY_DIR}" ruff format --preview .
-
-echo "--- 🔒 Checking lockfile is up to date ---"
-uv lock --check --directory "${PY_DIR}"
-
-# ── Phase 2: Parallel read-only checks ────────────────────────────────
+# ── Parallel read-only checks ─────────────────────────────────────────
 # All checks below are read-only and independent. Run them concurrently
 # and collect results at the end.
 
@@ -56,20 +47,8 @@ run_check() {
   NAMES+=("${name}")
 }
 
-# Type checkers
-run_check "🔍 Ty Type Check"      uv run --directory "${PY_DIR}" ty check .
-run_check "🔍 Pyrefly Type Check"  uv run --directory "${PY_DIR}" pyrefly check .
-run_check "🔍 Pyright Type Check"  bash -c "cd \"${PY_DIR}\" && uv run pyright packages/"
-
-# Security
-run_check "🔒 Security Checks"     "${PY_DIR}/bin/run_python_security_checks"
-
 # License
 run_check "📜 License Check"       "${TOP_DIR}/bin/check_license"
-run_check "📜 Dep License Check"   uv run --directory "${PY_DIR}" liccheck -s pyproject.toml
-
-# Consistency
-run_check "🔍 Consistency Checks"  python3 "${PY_DIR}/scripts/check_consistency.py"
 
 # Actionlint (GitHub Actions workflow validation)
 _run_actionlint() {
@@ -163,20 +142,11 @@ _run_shellcheck() {
   local shell_errors=0
   local shell_scripts=()
 
-  for script in "${TOP_DIR}"/bin/* "${PY_DIR}"/bin/*; do
+  for script in "${TOP_DIR}"/bin/*; do
     if [ -f "$script" ] && file "$script" | grep -qE "shell|bash|sh script" 2>/dev/null; then
-      local script_name
-      script_name=$(basename "$script")
-      if [[ "$script_name" == *.py ]] || [[ "$script" == */.venv/* ]]; then
-        continue
-      fi
       shell_scripts+=("$script")
     fi
   done
-
-  while IFS= read -r -d '' script; do
-    shell_scripts+=("$script")
-  done < <(find "${PY_DIR}/samples" -not -path '*/.venv/*' -name '*.sh' -type f -print0 2>/dev/null)
 
   for script in "${shell_scripts[@]}"; do
     if ! shellcheck -x -e SC1091 "$script" 2>&1; then
