@@ -143,8 +143,16 @@ This happens only on OpenAI's own host: `api.openai.com` or a regional
 not serve `/v1/responses`, so behind a custom base URL these models are served
 over Chat Completions, which a gateway may serve them on.
 
-Tools and streamed output are not available on these models yet; a streaming
-request gets the whole reply as one chunk.
+Genkit tools work as on Chat Completions, sent as function tools with
+`strict: false`. Media a tool returns follows its output in a user message.
+`genkit.WithToolChoice()` is sent only with tools, and `required` becomes `auto`
+once a tool response follows the last model message. A tool call cut off by
+the token cap comes back as a custom part and never runs.
+
+Text, reasoning summaries and tool requests stream as they arrive. A tool
+request streams as a partial request when the call starts and again once its
+arguments are complete. `o1-pro` and `o3-pro` reject streaming, so a streaming
+request to them gets the whole reply as one chunk.
 
 ## Config
 

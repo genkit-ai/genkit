@@ -15,8 +15,10 @@
 package compat_oai
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -35,17 +37,19 @@ import (
 
 func init() {
 	hooks.OnOpenAIHost = func(o any) bool { return o.(*OpenAICompatible).onOpenAIHost() }
-	hooks.NewResponsesModel = func(o any, id string, opts genkit.ModelOptions) *genkit.Model {
-		return newResponsesModel(o.(*OpenAICompatible), id, opts)
+	hooks.NewResponsesModel = func(o any, id string, opts genkit.ModelOptions, ro hooks.ResponsesOptions) *genkit.Model {
+		return newResponsesModel(o.(*OpenAICompatible), id, opts, ro)
 	}
 	hooks.ResponsesSupports = responsesSupports
 }
 
 // responsesSupports returns what a model served over the Responses API
-// supports. Tools are not offered yet. Each call returns a fresh value.
+// supports. Each call returns a fresh value.
 func responsesSupports() genkit.ModelSupports {
 	return genkit.ModelSupports{
 		Multiturn:   true,
+		Tools:       true,
+		ToolChoice:  true,
 		SystemRole:  true,
 		Media:       true,
 		Output:      []string{"text", "json"},
@@ -61,9 +65,11 @@ func responsesSupports() genkit.ModelSupports {
 // text format) are rejected, naming the option to use instead.
 //
 // Leading system messages become the request's instructions, after which a
-// config's own instructions follow. A streaming request gets the whole reply
-// as one chunk.
-func newResponsesModel(o *OpenAICompatible, id string, opts genkit.ModelOptions) *genkit.Model {
+// config's own instructions follow. Genkit tools are sent as function tools.
+// Text, reasoning summaries and tool requests stream as they arrive, unless
+// ro.NoStreaming is set, for a model that rejects streaming: a streaming
+// request to it gets the whole reply as one chunk.
+func newResponsesModel(o *OpenAICompatible, id string, opts genkit.ModelOptions, ro hooks.ResponsesOptions) *genkit.Model {
 	o.checkInitted()
 	if opts.ConfigSchema == nil {
 		opts.ConfigSchema = responsesConfigSchema()
@@ -81,9 +87,17 @@ func newResponsesModel(o *OpenAICompatible, id string, opts genkit.ModelOptions)
 		config responses.ResponseNewParams,
 		cb genkit.ModelStreamCallback,
 	) (*genkit.ModelResponse, error) {
-		params, wrapped, err := toResponsesRequest(id, input, config, o.objectSchemaRoot, responsesMediaTypes)
+		params, wrapped, err := toResponsesRequest(id, input, config, o.objectSchemaRoot, responsesMediaTypes, opts.Supports.Media)
 		if err != nil {
 			return nil, err
+		}
+		if cb != nil && !ro.NoStreaming {
+			out, err := streamResponse(ctx, o, *params, wrapped, cb)
+			if err != nil {
+				return nil, err
+			}
+			out.Request = input
+			return out, nil
 		}
 		resp, err := o.client.Responses.New(ctx, *params)
 		if err != nil {
@@ -180,12 +194,20 @@ func rejectManagedResponsesConfig(c *responses.ResponseNewParams) error {
 // toResponsesRequest builds the Responses API request for input, starting
 // from config. It reports whether the output schema went out wrapped in an
 // object, which the reply has to be unwrapped from.
-func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.ResponseNewParams, objectSchemaRoot bool, mediaTypes []string) (*responses.ResponseNewParams, bool, error) {
+func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.ResponseNewParams, objectSchemaRoot bool, mediaTypes []string, media bool) (*responses.ResponseNewParams, bool, error) {
 	if err := rejectManagedResponsesConfig(&config); err != nil {
 		return nil, false, err
 	}
-	if len(input.Tools) > 0 {
-		return nil, false, status.Errorf(status.ErrUnimplemented, "tool calling is not supported yet on the OpenAI Responses API (model %s)", id)
+	// An unknown tool choice is an error with or without tools.
+	choice, err := responsesToolChoice(input.ToolChoice, input.Messages)
+	if err != nil {
+		return nil, false, err
+	}
+	if tools := toResponsesTools(input.Tools); len(tools) > 0 {
+		config.Tools = tools
+		if choice != "" {
+			config.ToolChoice = responses.ResponseNewParamsToolChoiceUnion{OfToolChoiceMode: openai.Opt(choice)}
+		}
 	}
 	if config.Model == "" {
 		config.Model = id
@@ -197,7 +219,7 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 		config.Include = append(slices.Clip(config.Include), responses.ResponseIncludableMessageOutputTextLogprobs)
 	}
 
-	items, instructions, err := toResponsesInput(input.Messages, mediaTypes)
+	items, instructions, err := toResponsesInput(input.Messages, mediaTypes, media)
 	if err != nil {
 		return nil, false, err
 	}
@@ -255,12 +277,26 @@ func toResponsesRequest(id string, input *genkit.ModelRequest, config responses.
 // System messages before any other message become instructions; later ones
 // stay in place as developer messages, since moving them to the front would
 // change what they apply to.
-func toResponsesInput(messages []*genkit.Message, mediaTypes []string) (responses.ResponseInputParam, []string, error) {
+//
+// Media tools return follows the run of tool messages it came in, in one user
+// message, so parallel function_call_output items stay together. media is
+// whether the model reads media; when not, tool media becomes a note.
+func toResponsesInput(messages []*genkit.Message, mediaTypes []string, media bool) (responses.ResponseInputParam, []string, error) {
 	items := responses.ResponseInputParam{}
 	var instructions []string
+	var toolMedia responses.ResponseInputMessageContentListParam
+	flushToolMedia := func() {
+		if len(toolMedia) > 0 {
+			items = append(items, responses.ResponseInputItemParamOfMessage(toolMedia, responses.EasyInputMessageRoleUser))
+			toolMedia = nil
+		}
+	}
 	for _, msg := range messages {
 		if msg == nil {
 			continue
+		}
+		if msg.Role != genkit.RoleTool {
+			flushToolMedia()
 		}
 		switch msg.Role {
 		case genkit.RoleSystem:
@@ -291,17 +327,23 @@ func toResponsesInput(messages []*genkit.Message, mediaTypes []string) (response
 				items = append(items, responses.ResponseInputItemParamOfMessage(content, responses.EasyInputMessageRoleUser))
 			}
 		case genkit.RoleModel:
-			item, err := toResponsesModelItem(msg.Content)
+			modelItems, err := toResponsesModelItems(msg.Content)
 			if err != nil {
 				return nil, nil, err
 			}
-			if item != nil {
-				items = append(items, *item)
+			items = append(items, modelItems...)
+		case genkit.RoleTool:
+			toolItems, m, err := toResponsesToolItems(msg.Content, mediaTypes, media)
+			if err != nil {
+				return nil, nil, err
 			}
+			items = append(items, toolItems...)
+			toolMedia = append(toolMedia, m...)
 		default:
-			return nil, nil, status.Errorf(status.ErrUnimplemented, "%s messages are not supported yet on the OpenAI Responses API", msg.Role)
+			return nil, nil, status.Errorf(status.ErrInvalidArgument, "unknown message role %q", msg.Role)
 		}
 	}
+	flushToolMedia()
 	return items, instructions, nil
 }
 
@@ -385,30 +427,172 @@ func toResponsesMedia(p *genkit.Part, mediaTypes []string) (responses.ResponseIn
 	}}, nil
 }
 
-// toResponsesModelItem rebuilds a prior model message as one assistant
-// message of its text. Reasoning and custom parts carry nothing the API can
-// use, and media is left out: assistant input holds text only.
-func toResponsesModelItem(parts []*genkit.Part) (*responses.ResponseInputItemUnionParam, error) {
-	var content []responses.ResponseOutputMessageContentUnionParam
+// toResponsesModelItems rebuilds a prior model message as input items, in
+// order: neighbouring text parts become the output_text entries of one
+// assistant message, and a tool request becomes a function_call item.
+// Reasoning and custom parts carry nothing the API can use, and media is left
+// out: assistant input holds text only.
+func toResponsesModelItems(parts []*genkit.Part) ([]responses.ResponseInputItemUnionParam, error) {
+	var items []responses.ResponseInputItemUnionParam
+	var message *responses.ResponseOutputMessageParam
 	for _, p := range parts {
 		switch {
 		case p == nil:
 		case p.IsText():
-			content = append(content, responses.ResponseOutputMessageContentUnionParam{
-				// The API requires annotations on output_text, even empty.
+			if message == nil {
+				message = &responses.ResponseOutputMessageParam{Status: responses.ResponseOutputMessageStatusCompleted}
+				items = append(items, responses.ResponseInputItemUnionParam{OfOutputMessage: message})
+			}
+			// The API requires annotations on output_text, even empty.
+			message.Content = append(message.Content, responses.ResponseOutputMessageContentUnionParam{
 				OfOutputText: &responses.ResponseOutputTextParam{Text: p.Text, Annotations: []responses.ResponseOutputTextAnnotationUnionParam{}},
 			})
-		case p.IsToolRequest():
-			return nil, status.Errorf(status.ErrUnimplemented, "tool calling is not supported yet on the OpenAI Responses API")
+		case p.IsToolRequest() && p.ToolRequest != nil:
+			message = nil
+			args, err := json.Marshal(cmp.Or[any](p.ToolRequest.Input, map[string]any{}))
+			if err != nil {
+				return nil, status.Errorf(status.ErrInvalidArgument, "tool request %s input: %v", p.ToolRequest.Name, err)
+			}
+			// A request with no ref falls back to the tool name, as on Chat
+			// Completions; its response does the same.
+			items = append(items, responses.ResponseInputItemParamOfFunctionCall(string(args), cmp.Or(p.ToolRequest.Ref, p.ToolRequest.Name), p.ToolRequest.Name))
 		}
 	}
-	if len(content) == 0 {
-		return nil, nil
+	return items, nil
+}
+
+// toResponsesToolItems converts the tool responses of a tool message into
+// function_call_output items, and returns the media the tools returned. An
+// output carries text only, so that media follows in a user message after
+// the outputs, as on Chat Completions.
+func toResponsesToolItems(parts []*genkit.Part, mediaTypes []string, readsMedia bool) ([]responses.ResponseInputItemUnionParam, responses.ResponseInputMessageContentListParam, error) {
+	var items []responses.ResponseInputItemUnionParam
+	var media responses.ResponseInputMessageContentListParam
+	for _, p := range parts {
+		if p == nil || !p.IsToolResponse() || p.ToolResponse == nil {
+			continue
+		}
+		resp := p.ToolResponse
+		var text []string
+		var toolMedia responses.ResponseInputMessageContentListParam
+		for _, c := range resp.Content {
+			if c == nil {
+				continue
+			}
+			s, m := responsesToolContent(c, mediaTypes, readsMedia)
+			if m != nil {
+				toolMedia = append(toolMedia, *m)
+			} else {
+				text = append(text, s)
+			}
+		}
+		if len(toolMedia) > 0 {
+			media = append(media, responses.ResponseInputContentParamOfInputText(fmt.Sprintf("Media returned by tool %q:", resp.Name)))
+			media = append(media, toolMedia...)
+			text = append(text, fmt.Sprintf("[%d media part(s) follow in the next message]", len(toolMedia)))
+		}
+		if resp.Output != nil || len(text) == 0 {
+			output, err := toolOutputText(resp.Output)
+			if err != nil {
+				return nil, nil, err
+			}
+			text = slices.Insert(text, 0, output)
+		}
+		items = append(items, responses.ResponseInputItemParamOfFunctionCallOutput(cmp.Or(resp.Ref, resp.Name), strings.Join(text, "\n\n")))
 	}
-	return &responses.ResponseInputItemUnionParam{OfOutputMessage: &responses.ResponseOutputMessageParam{
-		Content: content,
-		Status:  responses.ResponseOutputMessageStatusCompleted,
-	}}, nil
+	return items, media, nil
+}
+
+// responsesToolContent converts a content part of a tool response: text,
+// resources and data fold into the output text, and images and inline PDFs
+// become input content. Anything else becomes a note, as on Chat
+// Completions; the Responses API takes no audio. A model that reads no media
+// gets a note for every media part.
+func responsesToolContent(p *genkit.Part, mediaTypes []string, readsMedia bool) (string, *responses.ResponseInputContentUnionParam) {
+	switch {
+	case p.IsText():
+		return p.Text, nil
+	case p.IsResource() && p.Resource != nil:
+		return "Resource: " + p.Resource.URI, nil
+	case p.IsData():
+		return p.DataString(), nil
+	case !p.IsMedia():
+		b, err := json.Marshal(p)
+		if err != nil {
+			return "", nil
+		}
+		return string(b), nil
+	}
+	contentType := mediaContentType(p)
+	inline := strings.HasPrefix(p.Text, "data:")
+	note := fmt.Sprintf("[%s content omitted: not supported by the model]", cmp.Or(contentType, "media"))
+	if strings.HasPrefix(contentType, "text/") && inline {
+		if _, data, err := p.InlineData(); err == nil {
+			return string(data), nil
+		}
+		return note, nil
+	}
+	if !readsMedia || !(contentType == "" || strings.HasPrefix(contentType, "image/") || (inline && contentType == "application/pdf")) {
+		return note, nil
+	}
+	c, err := toResponsesMedia(p, mediaTypes)
+	if err != nil {
+		return note, nil
+	}
+	return "", &c
+}
+
+// toResponsesTools converts Genkit tools to function tools. Strict mode is
+// opt-in through the tool's "strict" metadata, as on Chat Completions, so a
+// tool behaves the same on either API: Genkit schemas are not written for
+// it. A tool without an input schema takes no arguments.
+func toResponsesTools(tools []*genkit.ToolDefinition) []responses.ToolUnionParam {
+	var out []responses.ToolUnionParam
+	for _, t := range tools {
+		if t == nil || t.Name == "" {
+			continue
+		}
+		params := t.InputSchema
+		if params == nil {
+			params = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
+		strict, _ := t.Metadata["strict"].(bool)
+		if strict {
+			params = schema.Strict(params)
+		}
+		fn := &responses.FunctionToolParam{
+			Name:       t.Name,
+			Parameters: params,
+			Strict:     openai.Bool(strict),
+		}
+		if strings.TrimSpace(t.Description) != "" {
+			fn.Description = openai.String(t.Description)
+		}
+		out = append(out, responses.ToolUnionParam{OfFunction: fn})
+	}
+	return out
+}
+
+// responsesToolChoice is the tool_choice to send with tools, or "" for none:
+// the caller's choice, with "required" relaxed to "auto" once a tool response
+// follows the last model message, as on Chat Completions.
+//
+// An unknown choice is an InvalidArgument error, as on Chat Completions.
+func responsesToolChoice(choice genkit.ToolChoice, messages []*genkit.Message) (responses.ToolChoiceOptions, error) {
+	switch choice {
+	case "":
+		return "", nil
+	case genkit.ToolChoiceRequired:
+		if answeredToolCall(messages) {
+			return responses.ToolChoiceOptionsAuto, nil
+		}
+		return responses.ToolChoiceOptionsRequired, nil
+	case genkit.ToolChoiceAuto:
+		return responses.ToolChoiceOptionsAuto, nil
+	case genkit.ToolChoiceNone:
+		return responses.ToolChoiceOptionsNone, nil
+	}
+	return "", status.Errorf(status.ErrInvalidArgument, "unsupported tool choice: %q", choice)
 }
 
 // fromResponse converts a Response. A failed response is an error with a
@@ -434,6 +618,8 @@ func fromResponse(resp *responses.Response, wrapped bool) (*genkit.ModelResponse
 					msg.Content = append(msg.Content, genkit.NewReasoningPart(s.Text, nil))
 				}
 			}
+		case responses.ResponseFunctionToolCall:
+			msg.Content = append(msg.Content, functionCallPart(v, resp.Status))
 		case responses.ResponseOutputMessage:
 			for _, c := range v.Content {
 				switch c := c.AsAny().(type) {
@@ -451,7 +637,8 @@ func fromResponse(resp *responses.Response, wrapped bool) (*genkit.ModelResponse
 		out.FinishReason = genkit.FinishReasonBlocked
 		out.FinishMessage = strings.Join(refusals, "\n")
 	}
-	if wrapped {
+	// Text beside a tool request is a preamble, not the structured output.
+	if wrapped && !slices.ContainsFunc(msg.Content, (*genkit.Part).IsToolRequest) {
 		cutOff := out.FinishReason == genkit.FinishReasonLength
 		for _, p := range msg.Content {
 			if p.IsText() {
@@ -461,6 +648,31 @@ func fromResponse(resp *responses.Response, wrapped bool) (*genkit.ModelResponse
 	}
 	out.Message = msg
 	return out, nil
+}
+
+// functionCallPart converts a function_call item to a tool request. A call
+// that did not complete, from a response that did not, or whose arguments are
+// not JSON becomes a custom part instead, keeping the item: Genkit runs every
+// tool request, so a call cut off by the token cap must not become one.
+func functionCallPart(call responses.ResponseFunctionToolCall, status responses.ResponseStatus) *genkit.Part {
+	var input any
+	complete := (status == "" || status == responses.ResponseStatusCompleted) &&
+		(call.Status == "" || call.Status == responses.ResponseFunctionToolCallStatusCompleted)
+	if complete {
+		if call.Arguments == "" {
+			input = map[string]any{}
+		} else if err := json.Unmarshal([]byte(call.Arguments), &input); err != nil {
+			input = nil
+		} else if input == nil {
+			input = map[string]any{} // arguments of null
+		}
+	}
+	if input == nil {
+		part := genkit.NewCustomPart(map[string]any{"openai": map[string]any{"type": "function_call"}})
+		part.Metadata = map[string]any{"openai": map[string]any{"item": json.RawMessage(call.RawJSON())}}
+		return part
+	}
+	return genkit.NewToolRequestPart(&genkit.ToolRequest{Name: call.Name, Ref: call.CallID, Input: input})
 }
 
 // finishOf maps the terminal state of a Response to a finish reason.

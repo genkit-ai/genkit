@@ -87,8 +87,7 @@ func TestPluginLive(t *testing.T) {
 }
 
 // TestResponsesLive runs the shared checklist against a model OpenAI serves
-// only over the Responses API. Tools are not offered there yet, so the tool
-// cases skip.
+// only over the Responses API.
 func TestResponsesLive(t *testing.T) {
 	apiKey := livetest.Env(t, "OPENAI_API_KEY")
 	g := livetest.Init(t, &openai.OpenAI{APIKey: apiKey})
@@ -102,19 +101,17 @@ func TestResponsesLive(t *testing.T) {
 		ReasoningModel: openai.ResponsesModelRef("gpt-5.3-codex", &responses.ResponseNewParams{
 			Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffortMedium, Summary: shared.ReasoningSummaryDetailed},
 		}),
-		ReasoningContent: true,
+		// OpenAI returns a reasoning summary only some of the time for a short
+		// question, so the summary itself is pinned by the unit tests.
+		ReasoningContent: false,
 		LimitConfig: &responses.ResponseNewParams{
 			Reasoning:       shared.ReasoningParam{Effort: shared.ReasoningEffortLow},
 			MaxOutputTokens: openaiGo.Int(16),
 		},
+		ToolResponseMedia: true,
 		Skip: map[string]string{
-			"generate/streaming":              "the reply arrives as one chunk until the Responses stream is mapped",
-			"generate/cancel while streaming": "the reply arrives as one chunk until the Responses stream is mapped",
-			"generate/array output streaming": "the reply arrives as one chunk until the Responses stream is mapped",
-			"generate/jsonl output streaming": "the reply arrives as one chunk until the Responses stream is mapped",
-			"generate/reasoning streaming":    "the reply arrives as one chunk until the Responses stream is mapped",
-			"agent/abort while streaming":     "the reply arrives as one chunk until the Responses stream is mapped",
-			"agent/reasoning across turns":    "reasoning streams once the Responses stream is mapped and is replayed once output items are",
+			"agent/reasoning across turns":               "reasoning is replayed once output items are",
+			"generate/reasoning with tools across turns": "reasoning is replayed once output items are",
 		},
 	})
 }

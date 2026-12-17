@@ -59,6 +59,25 @@ var servedResponsesOnlyModels = []string{
 // announced shutdown, marked deprecated. gpt-5.3-codex shuts down 2027-04-01.
 var deprecatedResponsesOnlyModels = []string{"gpt-5.3-codex"}
 
+// nonStreamingResponsesModels are the [responsesOnlyModels] that reject
+// stream: true. A suffixed ID matches like its base.
+var nonStreamingResponsesModels = []string{"o1-pro", "o3-pro"}
+
+// isNonStreamingResponsesModel reports whether id names a model that rejects
+// streaming on the Responses API.
+func isNonStreamingResponsesModel(id string) bool {
+	id = strings.TrimPrefix(id, provider+"/")
+	if base, ok := fineTuneBase(id); ok {
+		id = base
+	}
+	for _, base := range nonStreamingResponsesModels {
+		if id == base || strings.HasPrefix(id, base+"-") {
+			return true
+		}
+	}
+	return false
+}
+
 // isResponsesOnlyModel reports whether id names a model OpenAI serves only
 // over the Responses API: one of [responsesOnlyModels] or a suffixed form of
 // one. A fine-tuned model is judged by its base model.
@@ -86,7 +105,7 @@ func (o *OpenAI) servesResponses(id string) bool {
 // newResponsesModel creates an OpenAI model served over the Responses API
 // without registering it.
 func (o *OpenAI) newResponsesModel(id string) *genkit.Model {
-	return hooks.NewResponsesModel(&o.openAICompatible, id, o.responsesModelOptions(id))
+	return hooks.NewResponsesModel(&o.openAICompatible, id, o.responsesModelOptions(id), hooks.ResponsesOptions{NoStreaming: isNonStreamingResponsesModel(id)})
 }
 
 // responsesModelOptions is [OpenAI.modelOptions] for a model served over the
