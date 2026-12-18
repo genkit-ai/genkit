@@ -318,18 +318,75 @@ describe('output-format', () => {
   });
 
   describe('formatTable', () => {
-    it('aligns columns without trailing whitespace and collapses embedded newlines', () => {
+    it('aligns columns with a header in TTY mode and collapses embedded newlines and tabs', () => {
       const table = formatTable(
         ['KEY', 'TYPE', 'DESCRIPTION'],
         [
-          ['/flow/a', 'flow', 'First\nsecond line'],
+          ['/flow/a', 'flow', 'First\nsecond\tline'],
           ['/model/googleai/gemini', 'model', ''],
-        ]
+        ],
+        { tty: true }
       );
       const lines = table.split('\n');
       expect(lines).toHaveLength(3);
       expect(lines[1]).toBe('/flow/a                 flow   First second line');
       expect(lines[2]).toBe('/model/googleai/gemini  model');
+    });
+
+    it('truncates the trailing column in TTY mode to fit maxWidth', () => {
+      const table = formatTable(
+        ['PATH', 'TITLE', 'DESCRIPTION'],
+        [
+          [
+            'js/flows.md',
+            'Flows',
+            'A very long description that should be truncated to fit the terminal width',
+          ],
+        ],
+        { tty: true, maxWidth: 40 }
+      );
+      const lines = table.split('\n');
+      expect(lines[1]).toBe('js/flows.md  Flows  A very long descr...');
+      expect(lines[1].length).toBeLessThanOrEqual(40);
+    });
+
+    it('shrinks intermediate columns while preserving column 0 on very narrow TTYs', () => {
+      const table = formatTable(
+        ['PATH', 'TITLE', 'DESCRIPTION'],
+        [
+          [
+            'js/flows.md',
+            'Very Long Documentation Title Here',
+            'Long description text here',
+          ],
+        ],
+        { tty: true, maxWidth: 36 }
+      );
+      const lines = table.split('\n');
+      expect(lines[1]).toBe('js/flows.md  Very Lo...  Long des...');
+      expect(lines[1].length).toBeLessThanOrEqual(36);
+    });
+
+    it('outputs headerless, untruncated tab-separated rows when piped', () => {
+      const longDesc = 'A'.repeat(200);
+      const table = formatTable(
+        ['KEY', 'TYPE', 'DESCRIPTION'],
+        [
+          ['/flow/a', 'flow', `First\nsecond\t${longDesc}`],
+          ['/model/googleai/gemini', 'model', ''],
+        ],
+        { tty: false, maxWidth: 40 }
+      );
+      expect(table).toBe(
+        [
+          `/flow/a\tflow\tFirst second ${longDesc}`,
+          '/model/googleai/gemini\tmodel\t',
+        ].join('\n')
+      );
+    });
+
+    it('returns an empty string for empty rows when piped', () => {
+      expect(formatTable(['KEY', 'TYPE'], [], { tty: false })).toBe('');
     });
   });
 });

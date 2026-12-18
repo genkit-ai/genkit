@@ -17,7 +17,7 @@
 import * as clc from 'colorette';
 import { InvalidArgumentError, Option, type Command } from 'commander';
 import { formatHelpSection } from './help.js';
-import { writeStdout } from './output.js';
+import { getStdoutColumns, isStdoutTTY, writeStdout } from './output.js';
 
 /**
  * Mixin interface for command option objects using {@link addJsonOutputOption}.
@@ -182,18 +182,106 @@ export function writeJsonOutput(
 }
 
 /**
- * Formats rows into an aligned plain-text table with a bold header row.
+ * Options for {@link formatTable}.
+ */
+export interface FormatTableOptions {
+  /** Override TTY detection (defaults to {@link isStdoutTTY}). */
+  tty?: boolean;
+  /** Override terminal width in columns for TTY truncation (defaults to {@link getStdoutColumns}). */
+  maxWidth?: number;
+}
+
+const TABLE_COL_GAP = 2;
+const MIN_TRUNCATED_COL_WIDTH = 4;
+const PREFERRED_MIN_LAST_COL_WIDTH = 10;
+
+function truncateCell(text: string, maxLen: number): string {
+  if (text.length <= maxLen) {
+    return text;
+  }
+  if (maxLen <= 3) {
+    return text.slice(0, Math.max(0, maxLen));
+  }
+  return `${text.slice(0, maxLen - 3)}...`;
+}
+
+function fitColumnWidths(
+  widths: number[],
+  headers: readonly string[],
+  maxWidth: number
+): number[] {
+  const result = [...widths];
+  const gapTotal = TABLE_COL_GAP * Math.max(0, result.length - 1);
+  const totalWidth = () => result.reduce((sum, w) => sum + w, 0) + gapTotal;
+
+  if (result.length === 0 || totalWidth() <= maxWidth) {
+    return result;
+  }
+
+  const lastIdx = result.length - 1;
+  const preferredLastMin = Math.min(
+    result[lastIdx],
+    Math.max(headers[lastIdx].length, PREFERRED_MIN_LAST_COL_WIDTH)
+  );
+  const excessAfterLast = totalWidth() - maxWidth;
+  const shrinkLast = Math.min(
+    excessAfterLast,
+    Math.max(0, result[lastIdx] - preferredLastMin)
+  );
+  result[lastIdx] -= shrinkLast;
+
+  // If still too wide, shrink intermediate columns (preserving column 0 primary ID)
+  // down to their header length (at least MIN_TRUNCATED_COL_WIDTH).
+  for (let i = lastIdx - 1; i >= 1 && totalWidth() > maxWidth; i--) {
+    const minWidth = Math.min(
+      result[i],
+      Math.max(headers[i].length, MIN_TRUNCATED_COL_WIDTH)
+    );
+    const shrink = Math.min(
+      totalWidth() - maxWidth,
+      Math.max(0, result[i] - minWidth)
+    );
+    result[i] -= shrink;
+  }
+
+  // Final pass: allow the last column to shrink down to MIN_TRUNCATED_COL_WIDTH.
+  if (totalWidth() > maxWidth) {
+    const minLast = Math.min(result[lastIdx], MIN_TRUNCATED_COL_WIDTH);
+    const shrink = Math.min(
+      totalWidth() - maxWidth,
+      Math.max(0, result[lastIdx] - minLast)
+    );
+    result[lastIdx] -= shrink;
+  }
+
+  return result;
+}
+
+/**
+ * Formats rows into a TTY-aware table:
+ * - **TTY (`isStdoutTTY()`)**: space-padded aligned columns with a bold header
+ *   row and width-aware column truncation to prevent line wrapping.
+ * - **Piped (`!isStdoutTTY()`)**: headerless, untruncated tab-separated values
+ *   (`\t`) for clean Unix pipeline composition (`grep`, `cut`, `awk`, `wc -l`).
  */
 export function formatTable(
   headers: readonly string[],
-  rows: readonly (readonly string[])[]
+  rows: readonly (readonly string[])[],
+  options?: FormatTableOptions
 ): string {
   const sanitize = (cell: string): string =>
-    cell.replace(/[\r\n]+/g, ' ').trim();
+    cell.replace(/[\r\n\t]+/g, ' ').trim();
   const sanitizedHeaders = headers.map(sanitize);
-  const sanitizedRows = rows.map((row) => row.map((cell) => sanitize(cell)));
+  const sanitizedRows = rows.map((row) =>
+    sanitizedHeaders.map((_, i) => sanitize(row[i] ?? ''))
+  );
 
-  const widths = sanitizedHeaders.map((header, i) => {
+  const tty = options?.tty ?? isStdoutTTY();
+  if (!tty) {
+    return sanitizedRows.map((row) => row.join('\t')).join('\n');
+  }
+
+  const naturalWidths = sanitizedHeaders.map((header, i) => {
     let max = header.length;
     for (const row of sanitizedRows) {
       const cell = row[i] ?? '';
@@ -204,12 +292,19 @@ export function formatTable(
     return max;
   });
 
+  const maxWidth = options?.maxWidth ?? getStdoutColumns();
+  const widths =
+    maxWidth !== undefined && maxWidth > 0
+      ? fitColumnWidths(naturalWidths, sanitizedHeaders, maxWidth)
+      : naturalWidths;
+
   const formatRow = (cells: readonly string[], bold = false): string => {
     const formatted = cells.map((cell, i) => {
-      const text = i < cells.length - 1 ? cell.padEnd(widths[i]) : cell;
+      const clipped = truncateCell(cell, widths[i]);
+      const text = i < cells.length - 1 ? clipped.padEnd(widths[i]) : clipped;
       return bold ? clc.bold(text) : text;
     });
-    return formatted.join('  ').trimEnd();
+    return formatted.join(' '.repeat(TABLE_COL_GAP)).trimEnd();
   };
 
   return [

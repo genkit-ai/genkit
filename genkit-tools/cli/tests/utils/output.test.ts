@@ -21,8 +21,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   flushStream,
+  getStdoutColumns,
   isInteractive,
   isStderrTTY,
+  isStdoutTTY,
   writeStderr,
   writeStdout,
 } from '../../src/utils/output.js';
@@ -81,12 +83,24 @@ describe('writeStderr', () => {
 
 describe('TTY and interactivity helpers', () => {
   const origStdinTTY = process.stdin.isTTY;
+  const origStdoutTTY = process.stdout.isTTY;
+  const origStdoutColumns = process.stdout.columns;
   const origStderrTTY = process.stderr.isTTY;
   const origArgv = process.argv;
 
   afterEach(() => {
     Object.defineProperty(process.stdin, 'isTTY', {
       value: origStdinTTY,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(process.stdout, 'isTTY', {
+      value: origStdoutTTY,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(process.stdout, 'columns', {
+      value: origStdoutColumns,
       configurable: true,
       writable: true,
     });
@@ -97,6 +111,38 @@ describe('TTY and interactivity helpers', () => {
     });
     process.argv = origArgv;
   });
+
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('isStdoutTTY maps process.stdout.isTTY=%s to %s', (tty, expected) => {
+    Object.defineProperty(process.stdout, 'isTTY', {
+      value: tty,
+      configurable: true,
+      writable: true,
+    });
+
+    expect(isStdoutTTY()).toBe(expected);
+  });
+
+  it.each([
+    [120, 120],
+    [0, undefined],
+    [-1, undefined],
+    [undefined, undefined],
+  ])(
+    'getStdoutColumns maps process.stdout.columns=%s to %s',
+    (columns, expected) => {
+      Object.defineProperty(process.stdout, 'columns', {
+        value: columns,
+        configurable: true,
+        writable: true,
+      });
+
+      expect(getStdoutColumns()).toBe(expected);
+    }
+  );
 
   it.each([
     [true, true],

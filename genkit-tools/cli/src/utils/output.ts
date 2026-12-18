@@ -37,6 +37,24 @@ export function writeStderr(text = ''): void {
 }
 
 /**
+ * Returns `true` when `stdout` is attached to an interactive terminal (TTY).
+ */
+export function isStdoutTTY(): boolean {
+  return Boolean(process.stdout.isTTY);
+}
+
+/**
+ * Returns the column width of `stdout` when attached to a TTY with a positive
+ * column count, or `undefined` otherwise.
+ */
+export function getStdoutColumns(): number | undefined {
+  return typeof process.stdout.columns === 'number' &&
+    process.stdout.columns > 0
+    ? process.stdout.columns
+    : undefined;
+}
+
+/**
  * Returns `true` when `stderr` is attached to an interactive terminal (TTY).
  */
 export function isStderrTTY(): boolean {
