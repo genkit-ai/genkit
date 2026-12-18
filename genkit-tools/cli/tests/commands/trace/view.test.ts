@@ -36,9 +36,7 @@ describe('trace view command', () => {
       expect.any(Function),
       { telemetry: true }
     );
-    expect(cli.stderr).toEqual([
-      expect.stringContaining('Hint: pass `--json` flag'),
-    ]);
+    expect(cli.stderr).toEqual([]);
     expect(cli.stdoutText).toContain('Trace ID: test-id');
   });
 
