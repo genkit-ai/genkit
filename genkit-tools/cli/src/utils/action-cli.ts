@@ -249,7 +249,7 @@ export function addActionRunOptions(
   return addRuntimeCommandOptions(
     addJsonOutputOption(
       cmd
-        .option('-s, --stream', 'Stream output')
+        .option('-s, --stream', 'Stream output chunks as JSON')
         .option(
           '-c, --context <JSON>',
           'JSON object passed to context',
