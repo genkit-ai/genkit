@@ -48,6 +48,10 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
   list and inspect recorded traces
 
+- `trajectory view [flags] [traceId]`
+
+  inspect agent trajectories (supports `--session [sessionId]`)
+
 - `log list [flags]`
 
   inspect runtime logs in reverse chronological order
