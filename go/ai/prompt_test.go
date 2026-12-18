@@ -4102,3 +4102,49 @@ hello
 		t.Errorf("Middleware[1] config mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// TestLoadPromptToolChoice verifies that toolChoice set in .prompt frontmatter
+// reaches the model request.
+// Regression test for https://github.com/genkit-ai/genkit/issues/7590.
+func TestLoadPromptToolChoice(t *testing.T) {
+	tests := []struct {
+		name       string
+		toolChoice string
+		want       ToolChoice
+	}{
+		{name: "auto", toolChoice: "auto", want: ToolChoiceAuto},
+		{name: "required", toolChoice: "required", want: ToolChoiceRequired},
+		{name: "none", toolChoice: "none", want: ToolChoiceNone},
+		{name: "unset", want: ""},
+		{name: "unknown value passes through", toolChoice: "always", want: ToolChoice("always")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newTestRegistry(t)
+			var captured *ModelRequest
+			defineFakeModel(t, r, fakeModelConfig{
+				name:    "test/toolChoiceModel",
+				handler: capturingModelHandler(&captured),
+			})
+			defineFakeTool(t, r, "testTool", "a test tool")
+
+			source := "---\nmodel: test/toolChoiceModel\ntools: [testTool]\n"
+			if tt.toolChoice != "" {
+				source += "toolChoice: " + tt.toolChoice + "\n"
+			}
+			source += "---\nUse the tool.\n"
+
+			p, err := LoadPromptFromSource(r, source, "toolChoicePrompt", "")
+			if err != nil {
+				t.Fatalf("LoadPromptFromSource failed: %v", err)
+			}
+			if _, err := p.Execute(context.Background()); err != nil {
+				t.Fatalf("Execute failed: %v", err)
+			}
+			if captured.ToolChoice != tt.want {
+				t.Errorf("ToolChoice = %q, want %q", captured.ToolChoice, tt.want)
+			}
+		})
+	}
+}

@@ -1008,8 +1008,13 @@ func LoadPromptFromSource(r api.Registry, source, name, namespace string) (Promp
 		Description: metadata.Description,
 	}
 
-	if toolChoice, ok := metadata.Raw["toolChoice"].(ToolChoice); ok {
-		opts.ToolChoice = toolChoice
+	switch v := metadata.Raw["toolChoice"].(type) {
+	case ToolChoice:
+		opts.ToolChoice = v
+	case string:
+		if v != "" {
+			opts.ToolChoice = ToolChoice(v)
+		}
 	}
 
 	if maxTurns, ok := metadata.Raw["maxTurns"].(uint64); ok {
