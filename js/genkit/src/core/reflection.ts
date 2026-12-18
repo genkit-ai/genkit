@@ -35,6 +35,10 @@ import {
   type ReflectionPort,
   type ReflectionServerConfig,
 } from './reflection-config.js';
+import {
+  rejectCrossSiteBrowserRequests,
+  requireLoopbackHost,
+} from './reflection-security.js';
 import type { Registry } from './registry.js';
 import { toJsonSchema } from './schema.js';
 import { flushTracing, setTelemetryServerUrl } from './tracing.js';
@@ -264,6 +268,17 @@ export class ReflectionServer {
 
     const server = express();
 
+    // First, before a body is parsed: on a loopback bind, a request that
+    // names any other host got here through a rebound DNS name.
+    server.use(requireLoopbackHost(config.host));
+    // The routes that change something: a page on another site (or another
+    // port) can post to them without being able to read the answer.
+    const rejectCrossSite = rejectCrossSiteBrowserRequests();
+    server.post(
+      ['/api/runAction', '/api/cancelAction', '/api/notify'],
+      rejectCrossSite
+    );
+
     server.use(express.json({ limit: this.options.bodyLimit }));
     server.use((req, res, next) => {
       res.header('x-genkit-version', GENKIT_VERSION);
@@ -288,14 +303,19 @@ export class ReflectionServer {
       response.status(200).send('OK');
     });
 
-    // Dev only: it kills the server and answers GET, so any page that can
-    // cause a request to it could take the process down.
+    // Dev only, and POST only: it kills the server, so a page the developer
+    // visits must not be able to take the process down with a bare GET (an
+    // image tag is enough) or with a form posted from another site.
     if (isDevEnv()) {
-      server.get('/api/__quitquitquit', async (_, response) => {
-        logger.debug('Received quitquitquit');
-        response.status(200).send('OK');
-        await this.stop();
-      });
+      server.post(
+        '/api/__quitquitquit',
+        rejectCrossSite,
+        async (_, response) => {
+          logger.debug('Received quitquitquit');
+          response.status(200).send('OK');
+          await this.stop();
+        }
+      );
     }
 
     server.get('/api/values', async (req, response, next) => {
