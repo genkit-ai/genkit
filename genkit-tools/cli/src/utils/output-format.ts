@@ -182,6 +182,21 @@ export function writeJsonOutput(
 }
 
 /**
+ * Formats a Unix epoch timestamp (ms) as an ISO-8601 UTC string, or `'-'`
+ * when missing, non-finite, or out of valid `Date` range.
+ */
+export function formatIsoTimestamp(timestamp: number | undefined): string {
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) {
+    return '-';
+  }
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return '-';
+  }
+  return date.toISOString();
+}
+
+/**
  * Formats rows into an aligned plain-text table with a bold header row.
  */
 export function formatTable(

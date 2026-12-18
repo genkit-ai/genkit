@@ -15,7 +15,6 @@
  */
 
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import * as clc from 'colorette';
 import { Command } from 'commander';
 import {
   SUPPORTED_DOC_LANGUAGES,
@@ -25,6 +24,7 @@ import {
 import { formatHelpSection } from '../../utils/help.js';
 import {
   addJsonOutputOption,
+  formatTable,
   writeJsonOutput,
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
@@ -96,17 +96,15 @@ export const docsList = addJsonOutputOption(
         return;
       }
 
-      writeStderr(`Genkit Documentation Index (${lang}):\n`);
-      fileList.forEach((file) => {
-        const doc = documents[file];
-        writeStdout(`${clc.bold(doc.title)}`);
-        writeStdout(`  Path: ${file}`);
-        if (doc.description) {
-          writeStdout(`  ${clc.italic(doc.description)}`);
-        }
-        writeStdout('');
-      });
-      writeStderr(`Use 'genkit docs view <path>' to read a document.`);
+      const table = formatTable(
+        ['PATH', 'TITLE', 'DESCRIPTION'],
+        fileList.map((file) => {
+          const doc = documents[file];
+          return [file, doc.title, doc.description ?? ''];
+        })
+      );
+      writeStdout(table);
+      writeStderr(`\nTip: Use "genkit docs view <path>" to read a document.`);
     } catch (e: unknown) {
       logger.error(
         `Failed to load documentation: ${e instanceof Error ? e.message : String(e)}`

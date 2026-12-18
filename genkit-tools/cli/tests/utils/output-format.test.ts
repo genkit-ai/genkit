@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addJsonOutputOption,
   formatFieldSchema,
+  formatIsoTimestamp,
   formatJsonOutput,
   formatTable,
   parseJsonFields,
@@ -314,6 +315,22 @@ describe('output-format', () => {
         '--json': 'FLAGS',
         '--fields': 'FLAGS',
       });
+    });
+  });
+
+  describe('formatIsoTimestamp', () => {
+    it.each([
+      {
+        name: 'valid epoch ms',
+        input: 1718302195000,
+        expected: '2024-06-13T18:09:55.000Z',
+      },
+      { name: 'undefined', input: undefined, expected: '-' },
+      { name: 'NaN', input: Number.NaN, expected: '-' },
+      { name: 'Infinity', input: Number.POSITIVE_INFINITY, expected: '-' },
+      { name: 'out of Date range', input: 1e20, expected: '-' },
+    ])('formats $name as $expected', ({ input, expected }) => {
+      expect(formatIsoTimestamp(input)).toBe(expected);
     });
   });
 

@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsSearch } from '../../../src/commands/docs/search.js';
 import * as docsUtils from '../../../src/utils/docs.js';
+import { formatTable } from '../../../src/utils/output-format.js';
 import {
   MOCK_PROJECT_ROOT,
   setupCliCommand,
@@ -45,9 +46,21 @@ describe('docs search command', () => {
       undefined,
       MOCK_PROJECT_ROOT
     );
-    expect(cli.stdoutText).toContain('Path: go/flows.md');
+    expect(cli.stdout).toEqual([
+      formatTable(
+        ['PATH', 'TITLE', 'SCORE', 'DESCRIPTION'],
+        [
+          [
+            'go/flows.md',
+            'Defining Flows (Go)',
+            '20',
+            'Define flows in Go with genkit.DefineFlow.',
+          ],
+        ]
+      ),
+    ]);
     expect(cli.stderr).toEqual([
-      expect.stringContaining('matching documents for "Flows":'),
+      '\nTip: Use "genkit docs view <path>" to read a document.',
     ]);
   });
 
@@ -56,7 +69,19 @@ describe('docs search command', () => {
 
     await cli.run(['Flows', 'python']);
 
-    expect(cli.stdoutText).toContain('Path: python/flows.md');
+    expect(cli.stdout).toEqual([
+      formatTable(
+        ['PATH', 'TITLE', 'SCORE', 'DESCRIPTION'],
+        [
+          [
+            'python/flows.md',
+            'Defining Flows (Python)',
+            '20',
+            'Define flows in Python with @ai.flow.',
+          ],
+        ]
+      ),
+    ]);
   });
 
   it('logs an error and exits non-zero when language resolution fails', async () => {

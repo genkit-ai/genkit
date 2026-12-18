@@ -26,6 +26,8 @@ import {
 } from '../../utils/option-parsers.js';
 import {
   addJsonOutputOption,
+  formatIsoTimestamp,
+  formatTable,
   writeJsonOutput,
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
@@ -45,12 +47,27 @@ export const TRACE_LIST_JSON_FIELDS = [
   'output',
 ] as const;
 
-function formatTruncated(val: unknown, maxLen = 100): string {
+const MAX_INPUT_PREVIEW_LENGTH = 60;
+
+function formatInputPreview(
+  val: unknown,
+  maxLen = MAX_INPUT_PREVIEW_LENGTH
+): string {
   if (val === undefined) return '';
-  const parsed = typeof val === 'string' ? val : JSON.stringify(val);
-  return parsed.length > maxLen
-    ? parsed.substring(0, maxLen - 3) + '...'
-    : parsed;
+  let str: string;
+  if (typeof val === 'string') {
+    str = val;
+  } else {
+    try {
+      str = JSON.stringify(val) ?? '';
+    } catch {
+      str = '[Object]';
+    }
+  }
+  const singleLine = str.replace(/[\r\n]+/g, ' ').trim();
+  return singleLine.length > maxLen
+    ? `${singleLine.slice(0, maxLen - 3)}...`
+    : singleLine;
 }
 
 export interface TraceListOptions extends JsonOutputOptions {
@@ -146,33 +163,33 @@ export const traceList = addJsonOutputOption(
           return;
         }
 
-        writeStderr(
-          `Found ${summaries.length} trace${summaries.length === 1 ? '' : 's'}:\n`
+        const table = formatTable(
+          [
+            'TIME',
+            'ID',
+            'TYPE',
+            'NAME',
+            'STATUS',
+            'DURATION',
+            'SESSION',
+            'INPUT',
+          ],
+          summaries.map((summary) => [
+            formatIsoTimestamp(
+              summary.startTime && summary.startTime > 0
+                ? summary.startTime
+                : undefined
+            ),
+            summary.traceId,
+            summary.type || '-',
+            summary.displayName || '-',
+            summary.status || '-',
+            summary.durationMs !== undefined ? `${summary.durationMs}ms` : '-',
+            summary.sessionId ?? '-',
+            formatInputPreview(summary.input),
+          ])
         );
-
-        summaries.forEach((summary) => {
-          const time = summary.startTime
-            ? new Date(summary.startTime).toLocaleString()
-            : 'unknown';
-          const duration =
-            summary.durationMs !== undefined
-              ? `${summary.durationMs}ms`
-              : 'unknown';
-          const inputStr = formatTruncated(summary.input);
-          const outputStr = formatTruncated(summary.output);
-
-          writeStdout(`ID:       ${summary.traceId}`);
-          if (summary.sessionId) writeStdout(`Session:  ${summary.sessionId}`);
-          writeStdout(`Type:     ${summary.type || 'unknown'}`);
-          writeStdout(`Name:     ${summary.displayName || 'unknown'}`);
-          writeStdout(`Status:   ${summary.status || 'unknown'}`);
-          writeStdout(`Time:     ${time}`);
-          writeStdout(`Duration: ${duration}`);
-          if (inputStr) writeStdout(`Input:    ${inputStr}`);
-          if (outputStr) writeStdout(`Output:   ${outputStr}`);
-
-          writeStdout('---');
-        });
+        writeStdout(table);
 
         const footerLines: string[] = [];
         if (response.continuationToken) {

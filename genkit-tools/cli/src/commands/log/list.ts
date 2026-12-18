@@ -23,6 +23,8 @@ import { runWithManager } from '../../utils/manager-utils.js';
 import { parsePositiveInt } from '../../utils/option-parsers.js';
 import {
   addJsonOutputOption,
+  formatIsoTimestamp,
+  formatTable,
   writeJsonOutput,
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
@@ -130,41 +132,16 @@ export const logList = addJsonOutputOption(
         if (options.json) {
           writeJsonOutput(logs, options);
         } else {
-          writeStderr(
-            `Found ${logs.length} log${logs.length === 1 ? '' : 's'}:\n`
+          const table = formatTable(
+            ['TIME', 'SEVERITY', 'TRACE ID', 'MESSAGE'],
+            logs.map((log) => [
+              formatIsoTimestamp(log.timestamp),
+              log.severityText || '-',
+              log.traceId || '-',
+              formatLogMessage(log.body, log.attributes),
+            ])
           );
-          logs.forEach((log) => {
-            let time = 'unknown';
-            if (
-              typeof log.timestamp === 'number' &&
-              Number.isFinite(log.timestamp)
-            ) {
-              try {
-                time = new Date(log.timestamp).toLocaleString();
-              } catch {
-                // Fallback to 'unknown' if timestamp is out of range
-              }
-            }
-
-            const id = log.logId || 'unknown';
-            const severity = log.severityText || 'unknown';
-            const message = formatBody(log.body);
-            const attributes = formatAttributes(log.attributes);
-
-            writeStdout(`ID:       ${id}`);
-            if (!options.traceId && log.traceId) {
-              writeStdout(`Trace ID: ${log.traceId}`);
-            }
-            if (!options.spanId && log.spanId) {
-              writeStdout(`Span ID:  ${log.spanId}`);
-            }
-            writeStdout(`Severity: ${severity}`);
-            writeStdout(`Time:     ${time}`);
-            if (message) writeStdout(`Message:  ${message}`);
-            if (attributes) writeStdout(`Attrs:    ${attributes}`);
-
-            writeStdout('---');
-          });
+          writeStdout(table);
         }
 
         if (response.continuationToken) {
@@ -181,6 +158,22 @@ export const logList = addJsonOutputOption(
 
     await runWithManager(projectRoot, runAction, { telemetry: true });
   });
+
+function formatLogMessage(
+  body: unknown,
+  attributes: Record<string, unknown> | undefined
+): string {
+  const message = formatBody(body);
+  const attrs = formatAttributes(attributes);
+  if (message && attrs) {
+    return `${message}  ${attrs}`;
+  }
+  return message || attrs;
+}
+
+function sanitizeInline(value: string): string {
+  return value.replace(/[\r\n\t]+/g, ' ').trim();
+}
 
 function formatBody(value: unknown): string {
   if (value === undefined || value === null) return '';
@@ -200,32 +193,26 @@ function formatBody(value: unknown): string {
     }
   }
 
-  // If it's a long string and doesn't match patterns, limit it
-  return strValue.length > 100 ? strValue.substring(0, 100) + '...' : strValue;
+  return sanitizeInline(strValue);
 }
 
 function formatAttributes(
   attributes: Record<string, unknown> | undefined
 ): string {
   if (!attributes || Object.keys(attributes).length === 0) return '';
-  const pairs = Object.entries(attributes).map(([key, value]) => {
-    let strValue: string;
-    if (typeof value === 'object' && value !== null) {
-      try {
-        strValue = JSON.stringify(value);
-      } catch {
-        strValue = '[Object]';
+  return Object.entries(attributes)
+    .map(([key, value]) => {
+      let strValue: string;
+      if (typeof value === 'object' && value !== null) {
+        try {
+          strValue = JSON.stringify(value);
+        } catch {
+          strValue = '[Object]';
+        }
+      } else {
+        strValue = String(value);
       }
-    } else {
-      strValue = String(value);
-    }
-    const truncated =
-      strValue.length > 50 ? strValue.substring(0, 50) + '...' : strValue;
-    return `${key}=${truncated}`;
-  });
-
-  const fullString = pairs.join(', ');
-  return fullString.length > 100
-    ? fullString.substring(0, 100) + '...'
-    : fullString;
+      return `${key}=${sanitizeInline(strValue)}`;
+    })
+    .join(' ');
 }

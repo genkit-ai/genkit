@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { logList } from '../../../src/commands/log/list.js';
+import { formatTable } from '../../../src/utils/output-format.js';
 import {
   MOCK_PROJECT_ROOT,
   setupCliCommand,
@@ -47,14 +48,20 @@ describe('log list command', () => {
       continuationToken: undefined,
       filter: undefined,
     });
-    expect(cli.stderr).toEqual(['Found 1 log:\n']);
-    expect(cli.stdout).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('INFO'),
-        expect.stringContaining('Hello World'),
-        expect.stringContaining('Attrs:    genkit:name=test-log'),
-      ])
-    );
+    expect(cli.stderr).toHaveLength(0);
+    expect(cli.stdout).toEqual([
+      formatTable(
+        ['TIME', 'SEVERITY', 'TRACE ID', 'MESSAGE'],
+        [
+          [
+            '2024-06-13T18:09:55.000Z',
+            'INFO',
+            '-',
+            'Hello World  genkit:name=test-log',
+          ],
+        ]
+      ),
+    ]);
   });
 
   it('handles pagination with continuation token', async () => {
@@ -110,8 +117,9 @@ describe('log list command', () => {
     });
   });
 
-  it('formats log fields and truncates long messages in text mode', async () => {
+  it('formats single-line log rows with ISO-8601 time, trace ID, flattened message, and key=value attributes', async () => {
     const cli = setupCliCommand(logList);
+    const longBody = `Line 1\nLine 2 ${'A'.repeat(110)}`;
     cli.manager.listLogs.mockResolvedValue({
       logs: [
         {
@@ -120,25 +128,33 @@ describe('log list command', () => {
           spanId: 'span-123',
           timestamp: 1718302195000,
           severityText: 'WARN',
-          body: 'A'.repeat(110),
-          attributes: { key: 'value' },
+          body: longBody,
+          attributes: { key: 'value', model: 'gemini-4-hydrogen' },
+        },
+        {
+          timestamp: undefined,
+          body: undefined,
+          attributes: { only: 'attr' },
         },
       ],
     });
 
     await cli.run();
 
-    expect(cli.stdout).toEqual(
-      expect.arrayContaining([
-        'ID:       log-123',
-        'Trace ID: trace-123',
-        'Span ID:  span-123',
-        'Severity: WARN',
-        `Time:     ${new Date(1718302195000).toLocaleString()}`,
-        `Message:  ${'A'.repeat(100)}...`,
-        'Attrs:    key=value',
-      ])
-    );
+    expect(cli.stdout).toEqual([
+      formatTable(
+        ['TIME', 'SEVERITY', 'TRACE ID', 'MESSAGE'],
+        [
+          [
+            '2024-06-13T18:09:55.000Z',
+            'WARN',
+            'trace-123',
+            `Line 1 Line 2 ${'A'.repeat(110)}  key=value model=gemini-4-hydrogen`,
+          ],
+          ['-', '-', '-', 'only=attr'],
+        ]
+      ),
+    ]);
   });
 
   it('outputs logs as a JSON array with pagination hint when --json is specified', async () => {
