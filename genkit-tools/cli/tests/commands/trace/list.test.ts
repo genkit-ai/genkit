@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { traceList } from '../../../src/commands/trace/list.js';
+import { formatTable } from '../../../src/utils/output-format.js';
 import {
   MOCK_PROJECT_ROOT,
   setupCliCommand,
@@ -58,33 +59,129 @@ describe('trace list command', () => {
       },
     });
     expect(cli.stderr).toEqual([
-      'Found 1 trace:\n',
       '\nTip: Use "genkit trace view <traceId>" to view full trace details.',
     ]);
-    expect(cli.stdout).toEqual(
-      expect.arrayContaining([
-        'ID:       trace-1',
-        'Status:   success',
-        'Input:    my input string',
-        'Output:   my output string',
-      ])
-    );
+    expect(cli.stdout).toEqual([
+      formatTable(
+        [
+          'TIME',
+          'ID',
+          'TYPE',
+          'NAME',
+          'STATUS',
+          'DURATION',
+          'SESSION',
+          'INPUT',
+        ],
+        [
+          [
+            new Date(100).toISOString(),
+            'trace-1',
+            '-',
+            'Test Trace 1',
+            'success',
+            '100ms',
+            '-',
+            'my input string',
+          ],
+        ]
+      ),
+    ]);
   });
 
-  it('prints session ID when present on a trace', async () => {
+  it('truncates long trace input previews in the INPUT column', async () => {
     const cli = setupCliCommand(traceList);
+    const longInput = 'x'.repeat(80);
     cli.manager.listTraces.mockResolvedValue({
       traces: [
-        makeAgentTrace({ traceId: 'trace-sess', sessionId: 'sess-abc' }),
+        makeTrace(
+          [
+            makeSpan({
+              attributes: {
+                'genkit:state': 'success',
+                'genkit:input': longInput,
+              },
+            }),
+          ],
+          { traceId: 'trace-long', displayName: 'myFlow' }
+        ),
       ],
     });
 
     await cli.run();
 
-    expect(cli.stdout).toContain('Session:  sess-abc');
+    expect(cli.stdout).toEqual([
+      formatTable(
+        [
+          'TIME',
+          'ID',
+          'TYPE',
+          'NAME',
+          'STATUS',
+          'DURATION',
+          'SESSION',
+          'INPUT',
+        ],
+        [
+          [
+            new Date(100).toISOString(),
+            'trace-long',
+            '-',
+            'myFlow',
+            'success',
+            '100ms',
+            '-',
+            `${'x'.repeat(57)}...`,
+          ],
+        ]
+      ),
+    ]);
   });
 
-  it('omits session ID when absent on a trace', async () => {
+  it('prints session ID in the SESSION column when present on a trace', async () => {
+    const cli = setupCliCommand(traceList);
+    cli.manager.listTraces.mockResolvedValue({
+      traces: [
+        makeAgentTrace({
+          traceId: 'trace-sess',
+          sessionId: 'sess-abc',
+          startTime: 1000,
+          endTime: 1500,
+        }),
+      ],
+    });
+
+    await cli.run();
+
+    expect(cli.stdout).toEqual([
+      formatTable(
+        [
+          'TIME',
+          'ID',
+          'TYPE',
+          'NAME',
+          'STATUS',
+          'DURATION',
+          'SESSION',
+          'INPUT',
+        ],
+        [
+          [
+            new Date(1000).toISOString(),
+            'trace-sess',
+            'agent',
+            '/agent/assistant',
+            '-',
+            '500ms',
+            'sess-abc',
+            '',
+          ],
+        ]
+      ),
+    ]);
+  });
+
+  it('uses "-" in the SESSION column when absent on a trace', async () => {
     const cli = setupCliCommand(traceList);
     cli.manager.listTraces.mockResolvedValue({
       traces: [makeTrace({ traceId: 'trace-no-sess', displayName: 'myFlow' })],
@@ -92,7 +189,21 @@ describe('trace list command', () => {
 
     await cli.run();
 
-    expect(cli.stdout.some((line) => line.startsWith('Session:'))).toBe(false);
+    expect(cli.stdout).toEqual([
+      formatTable(
+        [
+          'TIME',
+          'ID',
+          'TYPE',
+          'NAME',
+          'STATUS',
+          'DURATION',
+          'SESSION',
+          'INPUT',
+        ],
+        [['-', 'trace-no-sess', '-', 'myFlow', '-', '-', '-', '']]
+      ),
+    ]);
   });
 
   it('includes sessionId in --json output when present on a trace', async () => {

@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsList } from '../../../src/commands/docs/list.js';
 import * as docsUtils from '../../../src/utils/docs.js';
+import { formatTable } from '../../../src/utils/output-format.js';
 import {
   MOCK_PROJECT_ROOT,
   setupCliCommand,
@@ -45,10 +46,20 @@ describe('docs list command', () => {
       undefined,
       MOCK_PROJECT_ROOT
     );
-    expect(cli.stdoutText).toContain('Path: python/flows.md');
+    expect(cli.stdout).toEqual([
+      formatTable(
+        ['PATH', 'TITLE', 'DESCRIPTION'],
+        [
+          [
+            'python/flows.md',
+            'Defining Flows (Python)',
+            'Define flows in Python with @ai.flow.',
+          ],
+        ]
+      ),
+    ]);
     expect(cli.stderr).toEqual([
-      'Genkit Documentation Index (python):\n',
-      "Use 'genkit docs view <path>' to read a document.",
+      '\nTip: Use "genkit docs view <path>" to read a document.',
     ]);
   });
 
@@ -57,10 +68,20 @@ describe('docs list command', () => {
 
     await cli.run(['dart']);
 
-    expect(cli.stdoutText).toContain('Path: dart/flows.md');
+    expect(cli.stdout).toEqual([
+      formatTable(
+        ['PATH', 'TITLE', 'DESCRIPTION'],
+        [
+          [
+            'dart/flows.md',
+            'Defining Flows (Dart)',
+            'Define flows in Dart with ai.defineFlow.',
+          ],
+        ]
+      ),
+    ]);
     expect(cli.stderr).toEqual([
-      'Genkit Documentation Index (dart):\n',
-      "Use 'genkit docs view <path>' to read a document.",
+      '\nTip: Use "genkit docs view <path>" to read a document.',
     ]);
   });
 
