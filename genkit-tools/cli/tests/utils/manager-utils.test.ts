@@ -681,37 +681,31 @@ describe('runWithManager', () => {
     );
   });
 
-  it.each([
-    {
-      name: 'lowers info level to warn during ephemeral startup and restores it afterward',
-      initialLevel: 'info' as const,
-      expectedDuringStartup: 'warn' as const,
-    },
-    {
-      name: 'preserves debug level during ephemeral startup',
-      initialLevel: 'debug' as const,
-      expectedDuringStartup: 'debug' as const,
-    },
-  ])('$name', async ({ initialLevel, expectedDuringStartup }) => {
-    const origLevel = logger.level;
-    logger.level = initialLevel;
-    let levelDuringStartup: string | undefined;
-    mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
-    vi.spyOn(ProcessManager.prototype, 'start').mockImplementation(async () => {
-      levelDuringStartup = logger.level;
-    });
+  it.each(['info' as const, 'debug' as const, 'warn' as const])(
+    'preserves %s logger.level during ephemeral startup',
+    async (initialLevel) => {
+      const origLevel = logger.level;
+      logger.level = initialLevel;
+      let levelDuringStartup: string | undefined;
+      mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
+      vi.spyOn(ProcessManager.prototype, 'start').mockImplementation(
+        async () => {
+          levelDuringStartup = logger.level;
+        }
+      );
 
-    try {
-      await runWithManager('/mock/root', async () => {}, {
-        runtimeCommand: ['node', 'app.js'],
-      });
+      try {
+        await runWithManager('/mock/root', async () => {}, {
+          runtimeCommand: ['node', 'app.js'],
+        });
 
-      expect(levelDuringStartup).toBe(expectedDuringStartup);
-      expect(logger.level).toBe(initialLevel);
-    } finally {
-      logger.level = origLevel;
+        expect(levelDuringStartup).toBe(initialLevel);
+        expect(logger.level).toBe(initialLevel);
+      } finally {
+        logger.level = origLevel;
+      }
     }
-  });
+  );
 
   it('skips telemetry server by default in attached mode', async () => {
     delete process.env.GENKIT_TELEMETRY_SERVER;

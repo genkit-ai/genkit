@@ -39,9 +39,12 @@ export function parseLogLevel(value?: string): LogLevel | undefined {
 }
 
 export function resolveInitialLogLevel(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  defaultLevel: LogLevel = 'info'
 ): LogLevel {
-  return parseLogLevel(env.GENKIT_LOG_LEVEL) ?? (env.DEBUG ? 'debug' : 'info');
+  return (
+    parseLogLevel(env.GENKIT_LOG_LEVEL) ?? (env.DEBUG ? 'debug' : defaultLevel)
+  );
 }
 
 let debugFilePath: string | undefined;

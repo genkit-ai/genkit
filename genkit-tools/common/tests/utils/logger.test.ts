@@ -189,9 +189,34 @@ describe('logger', () => {
     {
       name: 'defaults to info when neither env var is set',
       env: {},
+      defaultLevel: undefined,
       expected: 'info',
     },
-  ])('resolveInitialLogLevel $name', ({ env, expected }) => {
-    expect(resolveInitialLogLevel(env)).toBe(expected);
+    {
+      name: 'uses custom defaultLevel when neither env var is set',
+      env: {},
+      defaultLevel: 'warn' as const,
+      expected: 'warn',
+    },
+    {
+      name: 'uses custom defaultLevel when GENKIT_LOG_LEVEL is invalid and DEBUG is unset',
+      env: { GENKIT_LOG_LEVEL: 'invalid' },
+      defaultLevel: 'warn' as const,
+      expected: 'warn',
+    },
+    {
+      name: 'prefers GENKIT_LOG_LEVEL over custom defaultLevel',
+      env: { GENKIT_LOG_LEVEL: 'info' },
+      defaultLevel: 'warn' as const,
+      expected: 'info',
+    },
+    {
+      name: 'prefers DEBUG over custom defaultLevel',
+      env: { DEBUG: '1' },
+      defaultLevel: 'warn' as const,
+      expected: 'debug',
+    },
+  ])('resolveInitialLogLevel $name', ({ env, defaultLevel, expected }) => {
+    expect(resolveInitialLogLevel(env, defaultLevel)).toBe(expected);
   });
 });
