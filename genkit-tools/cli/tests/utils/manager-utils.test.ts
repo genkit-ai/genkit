@@ -803,6 +803,33 @@ describe('runWithManager', () => {
       exit.restore();
     }
   });
+
+  it('surfaces child stderr when an ephemeral runtime crashes on startup', async () => {
+    const origLevel = logger.level;
+    logger.level = 'info';
+    mockManager.listRuntimes = vi.fn().mockReturnValue([]);
+    mockManager.onRuntimeEvent = vi.fn().mockReturnValue(() => {});
+    const fn = vi.fn();
+
+    try {
+      await runWithManager('/mock/root', fn, {
+        runtimeCommand: [
+          'node',
+          '-e',
+          'console.error("SyntaxError: broken import"); process.exitCode = 1;',
+        ],
+      });
+
+      expect(fn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      expect(logger.level).toBe('info');
+      expect(logger.error).toHaveBeenCalledWith(
+        '\tMessage: app process exited with code 1\n\nSyntaxError: broken import\n'
+      );
+    } finally {
+      logger.level = origLevel;
+    }
+  });
 });
 
 describe('resolveReflectionSecret', () => {
