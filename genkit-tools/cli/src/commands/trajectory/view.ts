@@ -15,7 +15,11 @@
  */
 
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
+import {
+  findProjectRoot,
+  logger,
+  sanitizeBase64DataUrls,
+} from '@genkit-ai/tools-common/utils';
 import { yellow } from 'colorette';
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
@@ -25,7 +29,7 @@ import {
   writeJsonOutput,
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
-import { isStderrTTY, writeStderr, writeStdout } from '../../utils/output.js';
+import { writeStderr, writeStdout } from '../../utils/output.js';
 import {
   formatTrajectoryDetail,
   loadTrajectoryBundle,
@@ -33,7 +37,6 @@ import {
 import {
   addTrajectoryTargetOptions,
   getTrajectoryTarget,
-  sanitizeTrajectoryBundle,
   type TrajectoryTargetOptions,
 } from './shared.js';
 
@@ -46,27 +49,30 @@ export const TRAJECTORY_VIEW_JSON_FIELDS = [
 /** Options for the `trajectory view` CLI command. */
 export interface TrajectoryViewOptions
   extends JsonOutputOptions, TrajectoryTargetOptions {
+  /** If true, disables text and tool payload truncation in human-readable output. */
+  full?: boolean;
   /** If true, preserves raw base64 data URLs in output. */
   keepBase64?: boolean;
 }
 
-/** Command to view an agent trajectory extracted from a trace or session. */
+/** Command to view a trajectory extracted from a recorded trace or session. */
 export const trajectoryView = addJsonOutputOption(
   addTrajectoryTargetOptions(
     new Command('view').description(
-      'View an agent trajectory by trace ID or session ID'
+      'View a trajectory extracted from a recorded trace or session'
     )
   ),
   TRAJECTORY_VIEW_JSON_FIELDS
 )
+  .option('--full', 'Show complete text and tool payloads without truncation')
   .option('--keep-base64', 'Do not strip base64 data URLs in output')
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit trajectory view <traceId>',
+      '$ genkit trajectory view <traceId> --full',
       '$ genkit trajectory view <traceId> --session',
       '$ genkit trajectory view --session <sessionId>',
-      '$ genkit trajectory view <traceId> --json',
       '$ genkit trajectory view <traceId> --json --fields rootTrajectoryId,sessionId',
     ])
   )
@@ -88,21 +94,55 @@ export const trajectoryView = addJsonOutputOption(
             return;
           }
 
-          const outputBundle = options.keepBase64
-            ? loaded.bundle
-            : sanitizeTrajectoryBundle(loaded.bundle);
-
           if (options.json) {
-            writeJsonOutput(outputBundle, options);
+            const outputPayload = options.keepBase64
+              ? loaded.bundle
+              : sanitizeBase64DataUrls(loaded.bundle, false);
+            writeJsonOutput(outputPayload, options);
           } else {
-            if (isStderrTTY()) {
+            let omittedContent = false;
+            let omittedBase64 = false;
+            const formatted = formatTrajectoryDetail(loaded.bundle, {
+              full: options.full,
+              keepBase64: options.keepBase64,
+              onOmitted: () => {
+                omittedContent = true;
+              },
+              onOmittedBase64: () => {
+                omittedBase64 = true;
+              },
+            });
+            writeStdout(formatted);
+            if (omittedContent && omittedBase64) {
               writeStderr(
                 yellow(
-                  'Hint: pass `--json` flag to get trajectory data in JSON format'
+                  'Hint: some content was omitted — pass --full for complete text, --keep-base64 for raw media'
+                )
+              );
+            } else if (omittedContent) {
+              writeStderr(
+                yellow(
+                  'Hint: some content was omitted — pass --full for complete text'
+                )
+              );
+            } else if (omittedBase64) {
+              writeStderr(
+                yellow(
+                  'Hint: base64 media was omitted — pass --keep-base64 for raw data URLs'
                 )
               );
             }
-            writeStdout(formatTrajectoryDetail(outputBundle));
+            if (
+              target.kind === 'trace' &&
+              !target.expandSession &&
+              loaded.bundle.sessionId
+            ) {
+              writeStderr(
+                yellow(
+                  'Hint: trace belongs to a session — pass --session for all turns'
+                )
+              );
+            }
           }
         } catch (e) {
           logger.error(`Error retrieving trajectory: ${String(e)}`);

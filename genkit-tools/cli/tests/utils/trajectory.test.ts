@@ -473,11 +473,14 @@ describe('formatTrajectoryDetail', () => {
         'Steps:         2 (1 subagent)',
         '',
         'Steps:',
-        '  1. [user]',
-        '    Check weather',
-        '  2. [agent] (googleai/gemini-flash-latest, 480ms)',
-        '    It is sunny.',
-        '    -> getWeather({"city":"NYC"}) => {"temp":72}',
+        '',
+        '1. [user]',
+        '   Check weather',
+        '',
+        '2. [agent] (googleai/gemini-flash-latest, 480ms)',
+        '   It is sunny.',
+        '   [Tool Call] getWeather({"city":"NYC"})',
+        '   [Tool Result] {"temp":72}',
       ].join('\n')
     );
   });
@@ -518,9 +521,13 @@ describe('formatTrajectoryDetail', () => {
     );
   });
 
-  it('formats non-text parts, multipart tool content, action error precedence, step error, and truncation', () => {
-    const longText = 'a'.repeat(210);
-    const longResourceUri = `data:text/plain;base64,${'x'.repeat(210)}\nignored`;
+  it('formats non-text parts, multipart tool content, action error precedence, step error, and omitted markers', () => {
+    const longText = 'word '.repeat(45).trim();
+    const longResourceUri = `file:///tmp/${'dir/'.repeat(55)}notes.md\nignored`;
+    const longSvgDataUrl = `data:image/svg+xml,${'<rect/>'.repeat(35)}`;
+    const longToolInput = { svg: '<rect/> '.repeat(250).trim() };
+    let omittedCount = 0;
+    let omittedBase64Count = 0;
     const bundle = makeTrajectoryBundle({
       trajectoryId: 't-parts',
       status: 'error',
@@ -533,11 +540,20 @@ describe('formatTrajectoryDetail', () => {
           startTime: 1000,
           endTime: 1100,
           content: [
-            { reasoning: 'Thinking through steps' },
+            {
+              reasoning: 'Thinking through steps',
+              metadata: { thoughtSignature: 'A'.repeat(120) },
+            },
             {
               media: {
                 url: 'https://example.com/a.png',
                 contentType: 'image/png',
+              },
+            },
+            {
+              media: {
+                url: longSvgDataUrl,
+                contentType: 'image/svg+xml',
               },
             },
             { resource: { uri: 'file:///tmp/notes.md' } },
@@ -550,6 +566,7 @@ describe('formatTrajectoryDetail', () => {
               name: 'failingTool',
               type: 'tool',
               status: 'error',
+              input: longToolInput,
               output: { partial: true },
               error: { message: 'Tool timed out' },
             },
@@ -581,7 +598,21 @@ describe('formatTrajectoryDetail', () => {
       ],
     });
 
-    expect(formatTrajectoryDetail(bundle)).toBe(
+    const formatted = formatTrajectoryDetail(bundle, {
+      onOmitted: () => {
+        omittedCount += 1;
+      },
+      onOmittedBase64: () => {
+        omittedBase64Count += 1;
+      },
+    });
+
+    const singleLineResource = longResourceUri.replace(/\s+/g, ' ').trim();
+    const rawToolInput = JSON.stringify(longToolInput);
+
+    expect(omittedCount).toBe(4);
+    expect(omittedBase64Count).toBe(0);
+    expect(formatted).toBe(
       [
         'Trajectory ID: t-parts',
         'Status:        error',
@@ -589,16 +620,84 @@ describe('formatTrajectoryDetail', () => {
         'Steps:         1',
         '',
         'Steps:',
-        '  1. [agent] (100ms)',
-        '    [Reasoning] Thinking through steps',
-        '    [Media: image/png https://example.com/a.png]',
-        '    [Resource: file:///tmp/notes.md]',
-        `    [Resource: data:text/plain;base64,${'x'.repeat(174)}...]`,
-        `    ${'a'.repeat(197)}...`,
-        '    -> failingTool() => Error: Tool timed out',
-        '    -> mcpTool() => Captured [Media: image/png https://example.com/b.png]',
-        '    -> delegate() [interrupted] [subagent: sub-1]',
-        '    Error: Step failed',
+        '',
+        '1. [agent] (100ms)',
+        '   [Reasoning] Thinking through steps',
+        '   [Media: image/png https://example.com/a.png]',
+        `   [Media: image/svg+xml ${longSvgDataUrl.slice(0, 197)}... <omitted: 67 B>]`,
+        '   [Resource: file:///tmp/notes.md]',
+        `   [Resource: ${singleLineResource.slice(0, 197)}... <omitted: 51 B>]`,
+        `   ${longText.slice(0, 197)}... <omitted: 27 B>`,
+        `   [Tool Call] failingTool(${rawToolInput.slice(0, 197)}...) <omitted: 1.8 KB>`,
+        '   [Tool Error] Tool timed out',
+        '   [Tool Call] mcpTool()',
+        '   [Tool Result] Captured [Media: image/png https://example.com/b.png]',
+        '   [Tool Call] delegate() [interrupted] [subagent: sub-1]',
+        '   [Error] Step failed',
+      ].join('\n')
+    );
+  });
+
+  it('disables text and tool truncation and aligns multiline content and root errors when full is true', () => {
+    const longText = `Line one\n${'word '.repeat(50).trim()}`;
+    const longInput = { payload: 'chunk '.repeat(45).trim() };
+    let omittedCount = 0;
+    const bundle = makeTrajectoryBundle({
+      trajectoryId: 't-full',
+      status: 'error',
+      error: { message: 'Init failed\n  at step 1' },
+      systemInstructions: 'Rule 1.\nRule 2.',
+      startTime: 1000,
+      endTime: 1100,
+      steps: [
+        makeTrajectoryStep({
+          stepNumber: 10,
+          source: 'agent',
+          startTime: 1000,
+          endTime: 1100,
+          content: [{ text: longText }],
+          actions: [
+            {
+              actionId: 'a1',
+              name: 'writeArtifact',
+              type: 'tool',
+              status: 'success',
+              input: longInput,
+              output: 'ok',
+            },
+          ],
+        }),
+      ],
+    });
+
+    const formatted = formatTrajectoryDetail(bundle, {
+      full: true,
+      onOmitted: () => {
+        omittedCount += 1;
+      },
+    });
+
+    expect(omittedCount).toBe(0);
+    expect(formatted).toBe(
+      [
+        'Trajectory ID: t-full',
+        'Status:        error',
+        'Error:         Init failed',
+        '                 at step 1',
+        'Duration:      100ms',
+        'Steps:         1',
+        '',
+        'System Instructions:',
+        '  Rule 1.',
+        '  Rule 2.',
+        '',
+        'Steps:',
+        '',
+        '10. [agent] (100ms)',
+        '    Line one',
+        `    ${'word '.repeat(50).trim()}`,
+        `    [Tool Call] writeArtifact(${JSON.stringify(longInput)})`,
+        '    [Tool Result] ok',
       ].join('\n')
     );
   });
@@ -647,10 +746,12 @@ describe('formatTrajectoryDetail', () => {
         'Steps:         1',
         '',
         'Steps:',
-        '  1. [agent] (100ms)',
-        '    Final answer.',
-        '    -> mcpTool() => Result',
-        '    -> stalledTool() [interrupted]',
+        '',
+        '1. [agent] (100ms)',
+        '   Final answer.',
+        '   [Tool Call] mcpTool()',
+        '   [Tool Result] Result',
+        '   [Tool Call] stalledTool() [interrupted]',
       ].join('\n')
     );
   });

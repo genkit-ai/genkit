@@ -14,18 +14,14 @@
  * limitations under the License.
  */
 
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { trajectoryView } from '../../../src/commands/trajectory/view.js';
-import * as output from '../../../src/utils/output.js';
 import { setupCliCommand } from '../../fixtures/cli-command.js';
 import { SAMPLE_PNG_DATA_URL, makeAgentTrace } from '../../fixtures/trace.js';
 
 describe('trajectory view command', () => {
-  it('prints human-readable trajectory detail by default with a --json hint on a TTY', async () => {
+  it('prints human-readable trajectory detail with session hint when trace has a sessionId', async () => {
     const cli = setupCliCommand(trajectoryView);
-    const ttySpy = vi.spyOn(output, 'isStderrTTY').mockReturnValue(true);
-    onTestFinished(() => ttySpy.mockRestore());
-
     const trace = makeAgentTrace({ traceId: 't1', sessionId: 'sess-1' });
     cli.manager.getTrace.mockResolvedValue(trace);
 
@@ -37,7 +33,9 @@ describe('trajectory view command', () => {
       { telemetry: true }
     );
     expect(cli.stderr).toEqual([
-      expect.stringContaining('Hint: pass `--json` flag'),
+      expect.stringContaining(
+        'Hint: trace belongs to a session — pass --session for all turns'
+      ),
     ]);
     expect(cli.stderr[0]).not.toMatch(/\n$/);
     expect(cli.stdoutText).toBe(
@@ -50,26 +48,90 @@ describe('trajectory view command', () => {
         'Steps:         2',
         '',
         'Steps:',
-        '  1. [user]',
-        '    Hi',
-        '  2. [agent] (googleai/gemini-flash-latest, 980ms)',
-        '    Hello!',
+        '',
+        '1. [user]',
+        '   Hi',
+        '',
+        '2. [agent] (googleai/gemini-flash-latest, 980ms)',
+        '   Hello!',
       ].join('\n')
     );
   });
 
-  it('omits the --json hint when stderr is not a TTY', async () => {
+  it('leaves stderr empty when nothing is omitted and trace has no sessionId', async () => {
     const cli = setupCliCommand(trajectoryView);
-    const ttySpy = vi.spyOn(output, 'isStderrTTY').mockReturnValue(false);
-    onTestFinished(() => ttySpy.mockRestore());
-
-    const trace = makeAgentTrace({ traceId: 't1', sessionId: 'sess-1' });
+    const trace = makeAgentTrace({ traceId: 't1' });
     cli.manager.getTrace.mockResolvedValue(trace);
 
     await cli.run(['t1']);
 
     expect(cli.stderr).toEqual([]);
     expect(cli.stdoutText).toContain('Trajectory ID: t1');
+  });
+
+  it('prints a single combined omission hint when both text and base64 media are omitted', async () => {
+    const cli = setupCliCommand(trajectoryView);
+    const trace = makeAgentTrace({
+      traceId: 't-omit',
+      userContent: [
+        { media: { url: SAMPLE_PNG_DATA_URL, contentType: 'image/png' } },
+      ],
+      modelText: 'Detailed agent response. '.repeat(12).trim(),
+    });
+    cli.manager.getTrace.mockResolvedValue(trace);
+
+    await cli.run(['t-omit']);
+
+    expect(cli.stderr).toEqual([
+      expect.stringContaining(
+        'Hint: some content was omitted — pass --full for complete text, --keep-base64 for raw media'
+      ),
+    ]);
+    expect(cli.stdoutText).toContain(
+      '[Media: image/png data:image/png;base64,<omitted: 72 B>]'
+    );
+  });
+
+  it('prints only the text omission hint when text is truncated without base64 media', async () => {
+    const cli = setupCliCommand(trajectoryView);
+    const trace = makeAgentTrace({
+      traceId: 't-text-omit',
+      modelText: 'Detailed agent response. '.repeat(12).trim(),
+    });
+    cli.manager.getTrace.mockResolvedValue(trace);
+
+    await cli.run(['t-text-omit']);
+
+    expect(cli.stderr).toEqual([
+      expect.stringContaining(
+        'Hint: some content was omitted — pass --full for complete text'
+      ),
+    ]);
+  });
+
+  it('shows complete text when --full is passed and hints only for omitted base64 media', async () => {
+    const cli = setupCliCommand(trajectoryView);
+    const longReply = 'Detailed agent response. '.repeat(12).trim();
+    const trace = makeAgentTrace({
+      traceId: 't-full',
+      userContent: [
+        { media: { url: SAMPLE_PNG_DATA_URL, contentType: 'image/png' } },
+      ],
+      modelText: longReply,
+    });
+    cli.manager.getTrace.mockResolvedValue(trace);
+
+    await cli.run(['t-full', '--full']);
+
+    expect(cli.stdoutText).toContain(longReply);
+    expect(cli.stdoutText).toContain(
+      '[Media: image/png data:image/png;base64,<omitted: 72 B>]'
+    );
+    expect(cli.stderr).toEqual([
+      expect.stringContaining(
+        'Hint: base64 media was omitted — pass --keep-base64 for raw data URLs'
+      ),
+    ]);
   });
 
   it('outputs a TrajectoryBundle JSON when --json is specified', async () => {
@@ -97,7 +159,13 @@ describe('trajectory view command', () => {
 
   it('projects requested fields when --json --fields is specified', async () => {
     const cli = setupCliCommand(trajectoryView);
-    const trace = makeAgentTrace({ traceId: 't1', sessionId: 'sess-1' });
+    const trace = makeAgentTrace({
+      traceId: 't1',
+      sessionId: 'sess-1',
+      userContent: [
+        { media: { url: SAMPLE_PNG_DATA_URL, contentType: 'image/png' } },
+      ],
+    });
     cli.manager.getTrace.mockResolvedValue(trace);
 
     await cli.run(['t1', '--json', '--fields', 'rootTrajectoryId,sessionId']);
@@ -106,9 +174,10 @@ describe('trajectory view command', () => {
       rootTrajectoryId: 't1',
       sessionId: 'sess-1',
     });
+    expect(cli.stderr).toEqual([]);
   });
 
-  it('strips inline base64 data URLs by default', async () => {
+  it('strips inline base64 data URLs by default in --json mode without stderr hints', async () => {
     const cli = setupCliCommand(trajectoryView);
     const trace = makeAgentTrace({
       traceId: 't-img',
@@ -121,8 +190,9 @@ describe('trajectory view command', () => {
     await cli.run(['t-img', '--json']);
 
     expect(cli.json().trajectories['t-img'].steps[0].content[0].media.url).toBe(
-      'data:image/png;base64,<... 72 B base64 data ...>'
+      'data:image/png;base64,<omitted: 72 B>'
     );
+    expect(cli.stderr).toEqual([]);
   });
 
   it('preserves inline base64 data URLs when --keep-base64 is passed', async () => {
