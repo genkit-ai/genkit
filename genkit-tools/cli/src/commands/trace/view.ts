@@ -20,7 +20,6 @@ import {
   findProjectRoot,
   logger,
 } from '@genkit-ai/tools-common/utils';
-import { yellow } from 'colorette';
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -29,7 +28,7 @@ import {
   writeJsonOutput,
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
-import { writeStderr, writeStdout } from '../../utils/output.js';
+import { writeStdout } from '../../utils/output.js';
 import {
   cleanTraceJson,
   formatTraceTree,
@@ -90,11 +89,6 @@ export const traceView = addJsonOutputOption(
             options
           );
         } else {
-          writeStderr(
-            yellow(
-              'Hint: pass `--json` flag to get trace data in JSON format\n'
-            )
-          );
           writeStdout(formatTraceTree(processedTrace, sessionId));
         }
       } catch (e) {
