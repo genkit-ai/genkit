@@ -278,48 +278,76 @@ export async function removeToolsInfoFile(
   }
 }
 
+/** Formats a byte count into a compact human-readable size (e.g. `72 B`, `13.4 KB`, `2.5 MB`). */
+export function formatByteSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${bytes} B`;
+}
+
+const IDENTIFIER_KEY_PATTERN = /^(?:id|.*(?:Id|_id))$/;
+
+function isIdentifierKey(key: string): boolean {
+  return IDENTIFIER_KEY_PATTERN.test(key);
+}
+
+/** Options for {@link sanitizeBase64DataUrls}. */
+export interface SanitizeBase64Options {
+  /** Called whenever a base64 data URL or base64-like string is replaced with an `<omitted: ...>` marker. */
+  onOmitted?: () => void;
+  /**
+   * Optional predicate for object keys whose string values should be preserved
+   * verbatim. Defaults to skipping `id`, `*Id`, and `*_id` keys so long
+   * base64-shaped identifiers are not rewritten into placeholders.
+   */
+  skipKey?: (key: string) => boolean;
+}
+
 /**
  * Sanitizes base64 data URLs (e.g. `data:image/png;base64,...`) in strings or nested objects
- * by replacing inline data with summary placeholders, unless `keepBase64` is true.
+ * by replacing inline data with compact `<omitted: ...>` markers, unless `keepBase64` is true.
  */
 export function sanitizeBase64DataUrls(
   val: unknown,
-  keepBase64: boolean = false
+  keepBase64: boolean = false,
+  options?: SanitizeBase64Options
 ): unknown {
   if (typeof val === 'string') {
     if (!keepBase64) {
       const result = val.replace(
         /data:([a-zA-Z0-9-]+\/[a-zA-Z0-9-+.]+);base64,([A-Za-z0-9+/=]+)/g,
-        (match, mime, b64) => {
+        (_match, mime, b64) => {
           const approxBytes = Math.round((b64.length * 3) / 4);
-          const sizeStr =
-            approxBytes > 1024
-              ? `${(approxBytes / 1024).toFixed(1)} KB`
-              : `${approxBytes} B`;
-          return `data:${mime};base64,<... ${sizeStr} base64 data ...>`;
+          options?.onOmitted?.();
+          return `data:${mime};base64,<omitted: ${formatByteSize(approxBytes)}>`;
         }
       );
 
       // Heuristic for generic base64 data.
       if (result.length > 80 && /^[A-Za-z0-9+/=]+$/.test(result)) {
         const approxBytes = Math.round((result.length * 3) / 4);
-        const sizeStr =
-          approxBytes > 1024
-            ? `${(approxBytes / 1024).toFixed(1)} KB`
-            : `${approxBytes} B`;
-        return `${result.substring(0, 15)}<... ${sizeStr} base64 data ...>`;
+        options?.onOmitted?.();
+        return `${result.substring(0, 15)}... <omitted: ${formatByteSize(approxBytes)}>`;
       }
       return result;
     }
     return val;
   }
   if (Array.isArray(val)) {
-    return val.map((item) => sanitizeBase64DataUrls(item, keepBase64));
+    return val.map((item) => sanitizeBase64DataUrls(item, keepBase64, options));
   }
   if (val && typeof val === 'object') {
+    const shouldSkipKey = options?.skipKey ?? isIdentifierKey;
     const res: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(val)) {
-      res[k] = sanitizeBase64DataUrls(v, keepBase64);
+      res[k] =
+        typeof v === 'string' && shouldSkipKey(k)
+          ? v
+          : sanitizeBase64DataUrls(v, keepBase64, options);
     }
     return res;
   }
@@ -331,7 +359,8 @@ export function sanitizeBase64DataUrls(
  */
 export function parseAndSanitizeJson(
   val: unknown,
-  keepBase64: boolean = false
+  keepBase64: boolean = false,
+  options?: SanitizeBase64Options
 ): unknown {
   if (typeof val === 'string') {
     const trimmed = val.trim();
@@ -341,13 +370,13 @@ export function parseAndSanitizeJson(
     ) {
       try {
         const parsed = JSON.parse(trimmed);
-        return sanitizeBase64DataUrls(parsed, keepBase64);
+        return sanitizeBase64DataUrls(parsed, keepBase64, options);
       } catch {
         // Not valid JSON
       }
     }
   }
-  return sanitizeBase64DataUrls(val, keepBase64);
+  return sanitizeBase64DataUrls(val, keepBase64, options);
 }
 
 /** Formats a start and end timestamp into a human-readable duration string (e.g. "12ms" or "0.50ms"). */

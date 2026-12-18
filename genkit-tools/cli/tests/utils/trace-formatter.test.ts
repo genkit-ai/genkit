@@ -47,7 +47,7 @@ describe('trace-formatter', () => {
 
       expect(sanitized.traceId).toBe('test-id');
       expect(sanitized).not.toBe(originalTrace);
-      const placeholder = 'data:image/png;base64,<... 72 B base64 data ...>';
+      const placeholder = 'data:image/png;base64,<omitted: 72 B>';
       expect(sanitized.spans.s1.attributes).toEqual({
         'genkit:input': { img: placeholder },
         imgRaw: placeholder,

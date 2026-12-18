@@ -14,18 +14,15 @@
  * limitations under the License.
  */
 
-import type { TrajectoryBundle } from '@genkit-ai/tools-common';
 import { Command } from 'commander';
 import { describe, expect, it } from 'vitest';
 import {
   addTrajectoryTargetOptions,
   getTrajectoryTarget,
   resolveTrajectoryTarget,
-  sanitizeTrajectoryBundle,
   type TrajectoryTargetOptions,
 } from '../../../src/commands/trajectory/shared.js';
 import type { TrajectoryTarget } from '../../../src/utils/trajectory.js';
-import { SAMPLE_PNG_DATA_URL } from '../../fixtures/trace.js';
 
 describe('resolveTrajectoryTarget', () => {
   it.each([
@@ -162,106 +159,4 @@ describe('addTrajectoryTargetOptions', () => {
       expect(errLines.join('')).toMatch(errorPattern);
     }
   );
-});
-
-describe('sanitizeTrajectoryBundle', () => {
-  it('preserves long base64-shaped identifier fields while sanitizing media payloads', () => {
-    const longRootId = 'A'.repeat(100);
-    const longSubId = 'B'.repeat(100);
-    const longSessionId = 'C'.repeat(100);
-    const longStepId = 'D'.repeat(100);
-    const longTraceId = 'E'.repeat(100);
-    const longSpanId = 'F'.repeat(100);
-    const longActionId = 'G'.repeat(100);
-    const longActionSpanId = 'H'.repeat(100);
-
-    const bundle: TrajectoryBundle = {
-      rootTrajectoryId: longRootId,
-      sessionId: longSessionId,
-      trajectories: {
-        [longRootId]: {
-          trajectoryId: longRootId,
-          status: 'success',
-          startTime: 1000,
-          endTime: 1500,
-          tools: [],
-          steps: [
-            {
-              stepId: longStepId,
-              stepNumber: 1,
-              traceId: longTraceId,
-              spanId: longSpanId,
-              source: 'agent',
-              startTime: 1000,
-              endTime: 1500,
-              content: [
-                {
-                  media: {
-                    url: SAMPLE_PNG_DATA_URL,
-                    contentType: 'image/png',
-                  },
-                },
-              ],
-              actions: [
-                {
-                  actionId: longActionId,
-                  spanId: longActionSpanId,
-                  name: 'delegate',
-                  type: 'subagent',
-                  status: 'success',
-                  subtrajectoryId: longSubId,
-                },
-              ],
-            },
-          ],
-        },
-        [longSubId]: {
-          trajectoryId: longSubId,
-          parentTrajectoryId: longRootId,
-          status: 'success',
-          startTime: 1100,
-          endTime: 1200,
-          tools: [],
-          steps: [],
-        },
-      },
-    };
-
-    const sanitized = sanitizeTrajectoryBundle(bundle);
-
-    expect(sanitized).toMatchObject({
-      rootTrajectoryId: longRootId,
-      sessionId: longSessionId,
-      trajectories: {
-        [longRootId]: {
-          trajectoryId: longRootId,
-          steps: [
-            {
-              stepId: longStepId,
-              traceId: longTraceId,
-              spanId: longSpanId,
-              content: [
-                {
-                  media: {
-                    url: 'data:image/png;base64,<... 72 B base64 data ...>',
-                  },
-                },
-              ],
-              actions: [
-                {
-                  actionId: longActionId,
-                  spanId: longActionSpanId,
-                  subtrajectoryId: longSubId,
-                },
-              ],
-            },
-          ],
-        },
-        [longSubId]: {
-          trajectoryId: longSubId,
-          parentTrajectoryId: longRootId,
-        },
-      },
-    });
-  });
 });

@@ -25,6 +25,7 @@ import {
   projectNameFromGenkitFilePath,
 } from '../../src/utils/index.js';
 import {
+  formatByteSize,
   formatDuration,
   isRecord,
   parseAndSanitizeJson,
@@ -190,25 +191,81 @@ describe('utils', () => {
     });
   });
 
+  describe('formatByteSize', () => {
+    it.each([
+      [0, '0 B'],
+      [1023, '1023 B'],
+      [1024, '1.0 KB'],
+      [1536, '1.5 KB'],
+      [1024 * 1024, '1.0 MB'],
+      [2.5 * 1024 * 1024, '2.5 MB'],
+    ])('formats %i bytes as %s', (bytes, expected) => {
+      expect(formatByteSize(bytes)).toBe(expected);
+    });
+  });
+
   describe('sanitizeBase64DataUrls', () => {
-    it('sanitizes base64 data URLs', () => {
+    it('sanitizes base64 data URLs with compact omitted markers', () => {
       const b64 =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-      const sanitized = sanitizeBase64DataUrls(b64);
-      expect(sanitized).toMatch(
-        /data:image\/png;base64,<... \d+ B base64 data ...>/
+      let omitted = 0;
+      const sanitized = sanitizeBase64DataUrls(b64, false, {
+        onOmitted: () => {
+          omitted += 1;
+        },
+      });
+      expect(sanitized).toMatch(/data:image\/png;base64,<omitted: \d+ B>/);
+      expect(omitted).toBe(1);
+    });
+
+    it('keeps media and does not invoke onOmitted if keepBase64 is true', () => {
+      const b64 =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+      let omitted = 0;
+      expect(
+        sanitizeBase64DataUrls(b64, true, {
+          onOmitted: () => {
+            omitted += 1;
+          },
+        })
+      ).toBe(b64);
+      expect(omitted).toBe(0);
+    });
+
+    it('invokes onOmitted for generic long base64-like strings', () => {
+      const genericB64 = 'A'.repeat(100);
+      let omitted = 0;
+      const sanitized = sanitizeBase64DataUrls(genericB64, false, {
+        onOmitted: () => {
+          omitted += 1;
+        },
+      });
+      expect(sanitized).toBe(`${'A'.repeat(15)}... <omitted: 75 B>`);
+      expect(omitted).toBe(1);
+    });
+
+    it('supports custom skipKey predicate overriding default identifier skipping', () => {
+      const longValue = 'A'.repeat(100);
+      const sanitized = sanitizeBase64DataUrls(
+        { sessionId: longValue, keepMe: longValue },
+        false,
+        { skipKey: (key) => key === 'keepMe' }
       );
+      expect(sanitized).toEqual({
+        sessionId: `${'A'.repeat(15)}... <omitted: 75 B>`,
+        keepMe: longValue,
+      });
     });
 
-    it('keeps media if keepBase64 is true', () => {
-      const b64 =
-        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-      expect(sanitizeBase64DataUrls(b64, true)).toBe(b64);
-    });
-
-    it('sanitizes deeply nested objects', () => {
+    it('sanitizes deeply nested objects while preserving identifier keys verbatim', () => {
+      const longId = 'A'.repeat(100);
       const obj = {
+        id: longId,
+        sessionId: longId,
+        rootTrajectoryId: longId,
+        trajectory_id: longId,
         a: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        rawPayload: longId,
         b: [
           {
             c: 'data:text/plain;base64,SGVsbG8gV29ybGQ=',
@@ -216,24 +273,43 @@ describe('utils', () => {
         ],
       };
       const sanitized = sanitizeBase64DataUrls(obj) as typeof obj;
-      expect(sanitized.a).toMatch(
-        /data:image\/png;base64,<... \d+ B base64 data ...>/
-      );
-      expect(sanitized.b[0].c).toMatch(
-        /data:text\/plain;base64,<... \d+ B base64 data ...>/
-      );
+      expect(sanitized).toEqual({
+        id: longId,
+        sessionId: longId,
+        rootTrajectoryId: longId,
+        trajectory_id: longId,
+        a: expect.stringMatching(/^data:image\/png;base64,<omitted: \d+ B>$/),
+        rawPayload: `${'A'.repeat(15)}... <omitted: 75 B>`,
+        b: [
+          {
+            c: expect.stringMatching(
+              /^data:text\/plain;base64,<omitted: \d+ B>$/
+            ),
+          },
+        ],
+      });
     });
   });
 
   describe('parseAndSanitizeJson', () => {
-    it('parses and sanitizes JSON strings', () => {
+    it('parses and sanitizes JSON strings while forwarding sanitize options', () => {
+      const longValue = 'A'.repeat(100);
       const json = JSON.stringify({
         a: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        customKeep: longValue,
       });
-      const parsed = parseAndSanitizeJson(json) as { a: string };
-      expect(parsed.a).toMatch(
-        /data:image\/png;base64,<... \d+ B base64 data ...>/
-      );
+      let omitted = 0;
+      const parsed = parseAndSanitizeJson(json, false, {
+        skipKey: (key) => key === 'customKeep',
+        onOmitted: () => {
+          omitted += 1;
+        },
+      });
+      expect(parsed).toEqual({
+        a: expect.stringMatching(/^data:image\/png;base64,<omitted: \d+ B>$/),
+        customKeep: longValue,
+      });
+      expect(omitted).toBe(1);
     });
 
     it('returns original string if not valid JSON', () => {

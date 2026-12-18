@@ -63,7 +63,7 @@ describe('trace view command', () => {
     expect(parsed.spans.s1.attributes['genkit:input']).toEqual({
       query: 'hello',
     });
-    expect(parsed.spans.s1.attributes.img).toContain('base64 data');
+    expect(parsed.spans.s1.attributes.img).toContain('<omitted:');
   });
 
   it('preserves base64 data when --keep-base64 is specified', async () => {

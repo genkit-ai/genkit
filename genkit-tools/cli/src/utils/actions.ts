@@ -15,7 +15,7 @@
  */
 
 import type { Action } from '@genkit-ai/tools-common';
-import { isRecord } from '@genkit-ai/tools-common/utils';
+import { formatByteSize, isRecord } from '@genkit-ai/tools-common/utils';
 
 export const ACTION_LIST_JSON_FIELDS = [
   'key',
@@ -249,16 +249,6 @@ export function toActionDetail(action: Action): ActionDetail {
 export const MAX_INLINE_SCHEMA_BYTES = 4096;
 
 const MAX_SUMMARY_KEYS = 6;
-
-function formatByteSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  if (bytes >= 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${bytes} B`;
-}
 
 /**
  * Returns a copy of `metadata` without `keysToStrip`, or `undefined` when no

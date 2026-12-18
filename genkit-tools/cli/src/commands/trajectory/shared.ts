@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-import type { Trajectory, TrajectoryBundle } from '@genkit-ai/tools-common';
-import { sanitizeBase64DataUrls } from '@genkit-ai/tools-common/utils';
 import type { Command } from 'commander';
 import type { TrajectoryTarget } from '../../utils/trajectory.js';
 
@@ -109,52 +107,4 @@ export function addTrajectoryTargetOptions(cmd: Command): Command {
         thisCommand.error(`error: ${resolved.error}`);
       }
     });
-}
-
-/**
- * Sanitizes inline base64 payloads inside a {@link TrajectoryBundle} while
- * preserving identifier fields (`rootTrajectoryId`, `sessionId`,
- * `trajectoryId`, `parentTrajectoryId`, `stepId`, `traceId`, `spanId`,
- * `actionId`, `subtrajectoryId`) verbatim so long base64-shaped IDs are not
- * rewritten into placeholders or broken against `trajectories` keys.
- */
-export function sanitizeTrajectoryBundle(
-  bundle: TrajectoryBundle
-): TrajectoryBundle {
-  const trajectories: TrajectoryBundle['trajectories'] = {};
-  for (const [id, trajectory] of Object.entries(bundle.trajectories)) {
-    const sanitized = sanitizeBase64DataUrls(trajectory, false) as Trajectory;
-    trajectories[id] = {
-      ...sanitized,
-      trajectoryId: trajectory.trajectoryId,
-      ...(trajectory.parentTrajectoryId !== undefined
-        ? { parentTrajectoryId: trajectory.parentTrajectoryId }
-        : {}),
-      steps: trajectory.steps.map((step, stepIndex) => {
-        const sanitizedStep = sanitized.steps[stepIndex];
-        return {
-          ...sanitizedStep,
-          stepId: step.stepId,
-          ...(step.traceId !== undefined ? { traceId: step.traceId } : {}),
-          ...(step.spanId !== undefined ? { spanId: step.spanId } : {}),
-          actions: step.actions.map((action, actionIndex) => {
-            const sanitizedAction = sanitizedStep.actions[actionIndex];
-            return {
-              ...sanitizedAction,
-              actionId: action.actionId,
-              ...(action.spanId !== undefined ? { spanId: action.spanId } : {}),
-              ...(action.subtrajectoryId !== undefined
-                ? { subtrajectoryId: action.subtrajectoryId }
-                : {}),
-            };
-          }),
-        };
-      }),
-    };
-  }
-  return {
-    rootTrajectoryId: bundle.rootTrajectoryId,
-    ...(bundle.sessionId !== undefined ? { sessionId: bundle.sessionId } : {}),
-    trajectories,
-  };
 }
