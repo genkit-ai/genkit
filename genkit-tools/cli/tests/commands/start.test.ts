@@ -32,11 +32,13 @@ import {
 import { start } from '../../src/commands/start.js';
 import * as managerUtils from '../../src/utils/manager-utils.js';
 import * as output from '../../src/utils/output.js';
+import { mockProcessExit, trackSignalListeners } from '../fixtures/shutdown.js';
 
 vi.mock('@genkit-ai/tools-common/server');
 vi.mock('@genkit-ai/tools-common/utils', () => ({
   findProjectRoot: vi.fn(() => Promise.resolve('/mock/root')),
   logger: {
+    debug: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
     info: vi.fn(),
@@ -53,9 +55,19 @@ describe('start command', () => {
   let startDevProcessManagerSpy: any;
   let startManagerSpy: any;
   let startServerSpy: any;
+  let mockManagerStop: Mock;
+  let mockServerClose: Mock;
+  let flushStdioSpy: any;
+  let listeners: ReturnType<typeof trackSignalListeners>;
 
   beforeEach(() => {
+    listeners = trackSignalListeners();
+
+    mockManagerStop = vi.fn().mockResolvedValue(undefined);
+    mockServerClose = vi.fn().mockResolvedValue(undefined);
+
     vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
+    flushStdioSpy = vi.spyOn(output, 'flushStdio').mockResolvedValue(undefined);
     vi.spyOn(managerUtils, 'getDevEnvVars').mockResolvedValue({
       envVars: {},
       telemetryServerUrl: 'http://localhost:4033',
@@ -64,13 +76,17 @@ describe('start command', () => {
     startDevProcessManagerSpy = vi
       .spyOn(managerUtils, 'startDevProcessManager')
       .mockResolvedValue({
-        manager: {} as any,
+        manager: { stop: mockManagerStop } as any,
         processPromise: Promise.resolve(),
       });
     startManagerSpy = vi
       .spyOn(managerUtils, 'startManager')
-      .mockResolvedValue({} as any);
-    startServerSpy = startServer;
+      .mockResolvedValue({ stop: mockManagerStop } as any);
+    startServerSpy = vi.mocked(startServer);
+    startServerSpy.mockReturnValue({
+      close: mockServerClose,
+      closed: Promise.resolve(),
+    });
 
     // Reset args and options; commander keeps them across parseAsync calls.
     start.args = [];
@@ -83,6 +99,7 @@ describe('start command', () => {
   });
 
   afterEach(() => {
+    listeners.restore();
     vi.clearAllMocks();
   });
 
@@ -106,6 +123,7 @@ describe('start command', () => {
 
     startServerSpy.mockImplementation(() => {
       resolveServerStarted();
+      return { close: mockServerClose, closed: Promise.resolve() };
     });
 
     void start.parseAsync(['node', 'genkit']);
@@ -134,7 +152,7 @@ describe('start command', () => {
 
     startManagerSpy.mockImplementation(() => {
       resolveManagerStarted();
-      return Promise.resolve({} as any);
+      return Promise.resolve({ stop: mockManagerStop } as any);
     });
 
     void start.parseAsync(['node', 'genkit', '--noui']);
@@ -185,7 +203,9 @@ describe('start command', () => {
       const envFile = path.join(dir, '.env');
       try {
         startManagerSpy.mockImplementation(() =>
-          Promise.resolve({} as BaseRuntimeManager)
+          Promise.resolve({
+            stop: mockManagerStop,
+          } as unknown as BaseRuntimeManager)
         );
         void start.parseAsync([
           'node',
@@ -363,6 +383,69 @@ describe('start command', () => {
         })
       );
       expect(logger.warn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('shutdown and signal handling', () => {
+    it('closes UI server, stops manager, flushes stdio, and exits on SIGTERM', async () => {
+      const exit = mockProcessExit();
+      try {
+        startDevProcessManagerSpy.mockResolvedValue({
+          manager: { stop: mockManagerStop } as any,
+          processPromise: new Promise<void>(() => {}),
+        });
+
+        void start.parseAsync(['node', 'genkit', 'run', 'app']);
+        await waitForCall(startServerSpy);
+
+        listeners.emit('SIGTERM');
+
+        expect(await exit.exitPromise).toBe(0);
+        expect(mockServerClose).toHaveBeenCalledTimes(1);
+        expect(mockManagerStop).toHaveBeenCalledTimes(1);
+        expect(flushStdioSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        exit.restore();
+      }
+    });
+
+    it('closes UI server and stops manager when child process exits normally', async () => {
+      await start.parseAsync(['node', 'genkit', 'run', 'app']);
+
+      expect(mockServerClose).toHaveBeenCalledTimes(1);
+      expect(mockManagerStop).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes UI server and stops manager when child process rejects', async () => {
+      startDevProcessManagerSpy.mockResolvedValue({
+        manager: { stop: mockManagerStop } as any,
+        processPromise: Promise.reject(
+          new Error('app process exited with code 1')
+        ),
+      });
+
+      await expect(
+        start.parseAsync(['node', 'genkit', 'run', 'app'])
+      ).rejects.toThrow('app process exited with code 1');
+
+      expect(mockServerClose).toHaveBeenCalledTimes(1);
+      expect(mockManagerStop).toHaveBeenCalledTimes(1);
+    });
+
+    it('still stops manager and preserves original error when uiServer.close() rejects', async () => {
+      mockServerClose.mockRejectedValue(new Error('close failed'));
+      startDevProcessManagerSpy.mockResolvedValue({
+        manager: { stop: mockManagerStop } as any,
+        processPromise: Promise.reject(
+          new Error('app process exited with code 1')
+        ),
+      });
+
+      await expect(
+        start.parseAsync(['node', 'genkit', 'run', 'app'])
+      ).rejects.toThrow('app process exited with code 1');
+
+      expect(mockManagerStop).toHaveBeenCalledTimes(1);
     });
   });
 });

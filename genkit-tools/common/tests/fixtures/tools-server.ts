@@ -18,10 +18,7 @@ import http from 'http';
 import type { AddressInfo } from 'net';
 import { onTestFinished, vi, type Mock } from 'vitest';
 import type { BaseRuntimeManager } from '../../src/manager/manager.js';
-import {
-  createToolsApp,
-  type CreateToolsAppOptions,
-} from '../../src/server/server.js';
+import { createToolsApp } from '../../src/server/server.js';
 
 export interface TestHttpResponse {
   status: number;
@@ -48,7 +45,7 @@ export interface MockRuntimeManager {
   cancelAction: Mock;
 }
 
-export interface SetupToolsServerOptions extends Partial<CreateToolsAppOptions> {
+export interface SetupToolsServerOptions {
   manager?: Partial<MockRuntimeManager>;
 }
 
@@ -57,7 +54,6 @@ export interface ToolsServerHarness {
   port: number;
   url: string;
   manager: MockRuntimeManager;
-  onQuit: Mock;
   get: (
     path: string,
     options?: TestRequestOptions
@@ -142,16 +138,10 @@ function httpRequest(
   });
 }
 
-/**
- * Starts an ephemeral `createToolsApp` server on `127.0.0.1:0` with a mocked
- * `BaseRuntimeManager`, injectable `onQuit` spy, lightweight native-`http`
- * helpers (`get` / `post`), and automatic `closeAllConnections()` teardown via
- * `onTestFinished`.
- */
-export async function setupToolsServer(
-  overrides?: SetupToolsServerOptions
-): Promise<ToolsServerHarness> {
-  const manager: MockRuntimeManager = {
+export function createMockRuntimeManager(
+  overrides?: Partial<MockRuntimeManager>
+): MockRuntimeManager {
+  return {
     projectRoot: './',
     disableRealtimeTelemetry: false,
     runAction: vi.fn(),
@@ -163,13 +153,21 @@ export async function setupToolsServer(
     listRuntimes: vi.fn(),
     onRuntimeEvent: vi.fn(),
     cancelAction: vi.fn(),
-    ...overrides?.manager,
+    ...overrides,
   };
+}
 
-  const onQuit = vi.fn(overrides?.onQuit ?? (() => {}));
-  const app = createToolsApp(manager as unknown as BaseRuntimeManager, {
-    onQuit,
-  });
+/**
+ * Starts an ephemeral `createToolsApp` server on `127.0.0.1:0` with a mocked
+ * `BaseRuntimeManager`, lightweight native-`http` helpers (`get` / `post`),
+ * and automatic `closeAllConnections()` teardown via `onTestFinished`.
+ */
+export async function setupToolsServer(
+  overrides?: SetupToolsServerOptions
+): Promise<ToolsServerHarness> {
+  const manager = createMockRuntimeManager(overrides?.manager);
+
+  const app = createToolsApp(manager as unknown as BaseRuntimeManager);
 
   const server = http.createServer(app);
   await new Promise<void>((resolve, reject) => {
@@ -190,7 +188,6 @@ export async function setupToolsServer(
     port,
     url,
     manager,
-    onQuit,
     get: (reqPath, options) =>
       httpRequest(port, 'GET', reqPath, undefined, options),
     post: (reqPath, body, options) =>

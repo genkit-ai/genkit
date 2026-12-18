@@ -18,7 +18,10 @@ import {
   REFLECTION_SECRET_ENV,
   type BaseRuntimeManager,
 } from '@genkit-ai/tools-common/manager';
-import { startServer } from '@genkit-ai/tools-common/server';
+import {
+  startServer,
+  type ToolsServerHandle,
+} from '@genkit-ai/tools-common/server';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import fs from 'fs';
@@ -34,6 +37,7 @@ import {
 } from '../utils/manager-utils.js';
 import { parsePort } from '../utils/option-parsers.js';
 import { writeStderr } from '../utils/output.js';
+import { registerShutdownHandlers } from '../utils/shutdown.js';
 
 interface RunOptions {
   /** --flutter. */
@@ -192,6 +196,10 @@ export const start = new Command('start')
       writeStderr(`Wrote environment variables to ${options.writeEnvFile}`);
     }
 
+    const uiPort = !options.noui
+      ? (options.port ?? (await getPort({ port: portNumbers(4000, 4099) })))
+      : undefined;
+
     // Always start the manager.
     let manager: BaseRuntimeManager;
     let processPromise: Promise<void> | undefined;
@@ -246,23 +254,40 @@ export const start = new Command('start')
       });
       processPromise = new Promise(() => {});
     }
-    if (!options.noui) {
-      const port =
-        options.port ?? (await getPort({ port: portNumbers(4000, 4099) }));
-      void startServer(manager, port, options.host);
-      if (options.open) {
-        const openHost =
-          options.host && options.host !== '0.0.0.0' && options.host !== '::'
-            ? options.host
-            : 'localhost';
-        const formattedHost =
-          openHost.includes(':') && !openHost.startsWith('[')
-            ? `[${openHost}]`
-            : openHost;
-        void Promise.resolve(open(`http://${formattedHost}:${port}`)).catch(
-          () => {}
-        );
+    let uiServer: ToolsServerHandle | undefined;
+    const shutdown = registerShutdownHandlers(async () => {
+      try {
+        if (uiServer) {
+          await uiServer.close();
+        }
+      } finally {
+        await manager.stop();
       }
+    });
+
+    try {
+      if (uiPort !== undefined) {
+        uiServer = startServer(manager, uiPort, options.host);
+        if (options.open) {
+          const openHost =
+            options.host && options.host !== '0.0.0.0' && options.host !== '::'
+              ? options.host
+              : 'localhost';
+          const formattedHost =
+            openHost.includes(':') && !openHost.startsWith('[')
+              ? `[${openHost}]`
+              : openHost;
+          void Promise.resolve(open(`http://${formattedHost}:${uiPort}`)).catch(
+            () => {}
+          );
+        }
+      }
+      await processPromise;
+    } catch (err) {
+      if (!shutdown.isShuttingDown()) {
+        throw err;
+      }
+    } finally {
+      await shutdown.finish();
     }
-    await processPromise;
   });

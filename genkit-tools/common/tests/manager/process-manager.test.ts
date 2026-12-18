@@ -17,9 +17,13 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ProcessManager } from '../../src/manager/process-manager.js';
 import { logger } from '../../src/utils/index.js';
+import {
+  isProcessRunning,
+  startTestChild,
+} from '../fixtures/process-manager.js';
 
 describe('ProcessManager', () => {
   it('should start and stop a process successfully', async () => {
@@ -117,6 +121,116 @@ describe('ProcessManager', () => {
     const manager = new ProcessManager('node', ['-e', '']);
     await manager.kill();
     await manager.kill();
+    expect(manager.status()).toEqual({ status: 'stopped' });
+  });
+
+  it('terminates child and grandchild processes on kill', async () => {
+    const { manager, startPromise, waitForReady } = startTestChild([
+      '--spawn-grandchild',
+    ]);
+    const pids = await waitForReady();
+    onTestFinished(() => {
+      for (const pid of [pids.grandchildPid, pids.childPid]) {
+        if (!pid) continue;
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // Already terminated.
+        }
+      }
+    });
+
+    expect(isProcessRunning(pids.childPid)).toBe(true);
+    expect(isProcessRunning(pids.grandchildPid!)).toBe(true);
+
+    await manager.kill();
+    await startPromise;
+
+    for (let i = 0; i < 40 && isProcessRunning(pids.grandchildPid!); i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    expect({
+      status: manager.status().status,
+      childAlive: isProcessRunning(pids.childPid),
+      grandchildAlive: isProcessRunning(pids.grandchildPid!),
+    }).toEqual({
+      status: 'stopped',
+      childAlive: false,
+      grandchildAlive: false,
+    });
+  });
+
+  it('deduplicates concurrent kill() calls', async () => {
+    const { manager, startPromise, waitForReady } = startTestChild();
+    await waitForReady();
+
+    const first = manager.kill();
+    const second = manager.kill();
+    expect(second).toBe(first);
+
+    await Promise.all([first, second, startPromise]);
+    expect(manager.status()).toEqual({ status: 'stopped' });
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'escalates to SIGKILL when a child ignores SIGTERM',
+    async () => {
+      const killSpy = vi.spyOn(process, 'kill');
+      onTestFinished(() => killSpy.mockRestore());
+
+      const { manager, startPromise, waitForReady } = startTestChild([
+        '--ignore-sigterm',
+      ]);
+      await waitForReady();
+
+      await manager.kill({ forceKillTimeoutMs: 100 });
+      await startPromise;
+      expect(manager.status()).toEqual({ status: 'stopped' });
+      expect(
+        killSpy.mock.calls.some(([pid, sig]) => pid < 0 && sig === 'SIGKILL')
+      ).toBe(true);
+    }
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'falls back to terminate when process group kill fails with a non-ESRCH error',
+    async () => {
+      const { manager, startPromise, waitForReady } = startTestChild();
+      await waitForReady();
+
+      const origKill = process.kill.bind(process);
+      const killSpy = vi
+        .spyOn(process, 'kill')
+        .mockImplementation((pid: number, signal?: string | number) => {
+          if (pid < 0) {
+            const err = new Error(
+              'operation not permitted'
+            ) as NodeJS.ErrnoException;
+            err.code = 'EPERM';
+            throw err;
+          }
+          return origKill(pid, signal);
+        });
+      onTestFinished(() => killSpy.mockRestore());
+
+      await manager.kill();
+      await startPromise;
+      expect(
+        killSpy.mock.calls.some(([pid, sig]) => pid < 0 && sig === 'SIGTERM')
+      ).toBe(true);
+      expect(manager.status()).toEqual({ status: 'stopped' });
+    }
+  );
+
+  it('resolves start() when kill() stops a child that exits non-zero on SIGTERM', async () => {
+    const { manager, startPromise, waitForReady } = startTestChild([
+      '--exit-on-sigterm=143',
+    ]);
+    await waitForReady();
+
+    await manager.kill();
+    await expect(startPromise).resolves.toBeUndefined();
     expect(manager.status()).toEqual({ status: 'stopped' });
   });
 });

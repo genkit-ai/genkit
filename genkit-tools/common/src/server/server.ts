@@ -57,6 +57,16 @@ const UI_ASSETS_ROOT = path.resolve(
 const UI_ASSETS_SERVE_PATH = path.resolve(UI_ASSETS_ROOT, 'ui', 'browser');
 const API_BASE_PATH = '/api';
 
+/**
+ * Handle returned by {@link startServer} for managing the Tools server lifecycle.
+ */
+export interface ToolsServerHandle {
+  /** Resolves once the HTTP server has closed. */
+  closed: Promise<void>;
+  /** Stops the HTTP server and closes active connections. Idempotent. */
+  close: () => Promise<void>;
+}
+
 class PushableAsyncIterable<T> implements AsyncIterable<T> {
   private queue: T[] = [];
   private resolvers: ((value: IteratorResult<T>) => void)[] = [];
@@ -136,21 +146,10 @@ const loggedExpressRoute = (routeName: string, projectRuntime?: string) => {
   };
 };
 
-export interface CreateToolsAppOptions {
-  /**
-   * Callback invoked when `POST /api/__quitquitquit` is received.
-   */
-  onQuit: () => void;
-}
-
-/**
- * Creates the Express app for the Genkit Tools API and static Dev UI assets
- * without binding a socket or triggering side effects like UI asset downloads.
- */
-export function createToolsApp(
-  manager: BaseRuntimeManager,
-  options: CreateToolsAppOptions
-): express.Express {
+function buildToolsApp(manager: BaseRuntimeManager): {
+  app: express.Express;
+  closeStreams: () => void;
+} {
   const projectRuntime = detectRuntimeSync(manager.projectRoot) || 'unknown';
   const activeInputStreams = new Map<string, PushableAsyncIterable<unknown>>();
   const app = express();
@@ -355,12 +354,6 @@ export function createToolsApp(
     res.status(200).send('');
   });
 
-  app.post('/api/__quitquitquit', (_, res) => {
-    logger.debug('Shutting down tools API');
-    res.status(200).send('Server is shutting down');
-    options.onQuit();
-  });
-
   // Endpoints for CLI control
   app.use(
     API_BASE_PATH,
@@ -389,7 +382,23 @@ export function createToolsApp(
   };
   app.use(errorHandler);
 
-  return app;
+  return {
+    app,
+    closeStreams: () => {
+      for (const stream of activeInputStreams.values()) {
+        stream.close();
+      }
+      activeInputStreams.clear();
+    },
+  };
+}
+
+/**
+ * Creates the Express app for the Genkit Tools API and static Dev UI assets
+ * without binding a socket or triggering side effects like UI asset downloads.
+ */
+export function createToolsApp(manager: BaseRuntimeManager): express.Express {
+  return buildToolsApp(manager).app;
 }
 
 /**
@@ -399,7 +408,7 @@ export function startServer(
   manager: BaseRuntimeManager,
   port: number,
   host: string = DEFAULT_HOST
-) {
+): ToolsServerHandle {
   // Download UI assets from public GCS bucket and serve locally
   void downloadAndExtractUiAssets({
     fileUrl: UI_ASSETS_ZIP_GCS_PATH,
@@ -408,13 +417,10 @@ export function startServer(
     expectedPath: path.join(UI_ASSETS_SERVE_PATH, 'index.html'),
   });
 
-  const server: Server = createToolsApp(manager, {
-    onQuit: () => {
-      server.close(() => {
-        process.exit(0);
-      });
-    },
-  }).listen(port, host, () => {
+  const { app, closeStreams } = buildToolsApp(manager);
+  let closing = false;
+  const server: Server = app.listen(port, host, () => {
+    if (closing) return;
     const uiUrl = 'http://localhost:' + port;
     const projectRoot = manager.projectRoot;
     logger.info(`${clc.green(clc.bold('Project root:'))} ${projectRoot}`);
@@ -422,7 +428,45 @@ export function startServer(
     void writeToolsInfoFile(uiUrl, projectRoot);
   });
 
-  return new Promise<void>((resolve) => {
-    server.once('close', resolve);
+  let isClosed = false;
+  let resolveClosed!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    resolveClosed = resolve;
   });
+  const markClosed = () => {
+    if (isClosed) return;
+    isClosed = true;
+    resolveClosed();
+  };
+  server.once('close', markClosed);
+  server.on('error', (err) => {
+    logger.error(`Tools server error: ${err.message}`);
+    if (!server.listening) {
+      markClosed();
+    }
+  });
+
+  const close = (): Promise<void> => {
+    if (isClosed) {
+      return Promise.resolve();
+    }
+    if (!closing) {
+      closing = true;
+      closeStreams();
+      const stopListening = () => {
+        if (isClosed) return;
+        server.close(() => markClosed());
+        server.closeAllConnections?.();
+      };
+      if (server.listening) {
+        stopListening();
+      } else {
+        server.once('listening', stopListening);
+        void closed.then(() => server.off('listening', stopListening));
+      }
+    }
+    return closed;
+  };
+
+  return { closed, close };
 }
