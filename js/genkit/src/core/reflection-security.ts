@@ -22,8 +22,7 @@ import { isLoopbackHost } from './reflection-config.js';
 // for: through a name the attacker's DNS points at 127.0.0.1 (DNS rebinding),
 // and through a request a page on another site makes on the visitor's behalf.
 // The helpers follow the ones of the same names that guard the tools servers
-// in genkit-tools/common/src/server/security.ts, and are stricter about
-// header values that no browser sends.
+// in genkit-tools/common/src/server/security.ts.
 
 /**
  * Extracts the hostname from an HTTP `Host` header value, with or without a
