@@ -20,6 +20,7 @@ import {
   REFLECTION_SECRET_ENV,
 } from '../../src/manager/reflection-auth.js';
 import { RuntimeEvent, type RuntimeInfo } from '../../src/manager/types.js';
+import { REFLECTION_ERROR_CODES } from '../../src/types/reflection.js';
 import { rawDataToString, setupRuntimeV2 } from '../fixtures/runtime-v2.js';
 
 describe('RuntimeManagerV2', () => {
@@ -543,7 +544,7 @@ describe('RuntimeManagerV2 duplicate runtime registration', () => {
     });
 
     expect({ errorCode: message?.error?.code, closeCode }).toEqual({
-      errorCode: -32002,
+      errorCode: REFLECTION_ERROR_CODES.DUPLICATE_RUNTIME_ID,
       closeCode: 1008,
     });
     expect(manager.listRuntimes()).toMatchObject([
