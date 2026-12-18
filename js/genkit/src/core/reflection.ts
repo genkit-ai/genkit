@@ -14,10 +14,14 @@
  * limitations under the License.
  */
 
-import express from 'express';
 import fs from 'fs/promises';
 import getPort, { portNumbers } from 'get-port';
-import type { Server } from 'http';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'http';
 import path from 'path';
 import * as z from 'zod';
 import { StatusCodes, statusNameToCode, type Status } from './action.js';
@@ -35,6 +39,13 @@ import {
   type ReflectionPort,
   type ReflectionServerConfig,
 } from './reflection-config.js';
+import {
+  HttpError,
+  parseByteLimit,
+  readJsonBody,
+  sendJson,
+  sendText,
+} from './reflection-http.js';
 import type { Registry } from './registry.js';
 import { toJsonSchema } from './schema.js';
 import { flushTracing, setTelemetryServerUrl } from './tracing.js';
@@ -43,20 +54,64 @@ import { isDevEnv } from './utils.js';
 /** Bind attempts for a probed (unchosen) port before giving up. */
 const PROBE_BIND_ATTEMPTS = 5;
 
-function listenOnce(
-  app: express.Express,
-  port: number,
-  host: string
-): Promise<Server> {
-  return new Promise<Server>((resolve, reject) => {
-    const s = app.listen(port, host, (err?: Error) => {
-      if (err) {
-        reject(err);
-      } else {
-        resolve(s);
-      }
-    });
+/** Binds `server`, rejecting if the port cannot be taken. */
+function listenOnce(server: Server, port: number, host: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => {
+      server.off('listening', onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off('error', onError);
+      resolve();
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, host);
   });
+}
+
+/** What a route handler gets of the request. */
+interface ReflectionRequest {
+  query: URLSearchParams;
+  /** The parsed JSON body. Empty for a request without one. */
+  body: Record<string, unknown>;
+}
+
+type RouteHandler = (
+  req: ReflectionRequest,
+  res: ServerResponse
+) => Promise<void>;
+
+/** The one route that needs no secret. See {@link ReflectionServer.isAuthorized}. */
+const HEALTH_PATH = '/api/__health';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Whether a registry value describes itself through `toJson()`. Functions
+ * count: generate middleware is a callable with `toJson` attached.
+ */
+function hasToJson(value: unknown): value is { toJson(): unknown } {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    'toJson' in value &&
+    typeof value.toJson === 'function'
+  );
+}
+
+/** `value` if it is an object of strings, as telemetry labels must be. */
+function asStringRecord(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry !== 'string') return undefined;
+    out[key] = entry;
+  }
+  return out;
 }
 
 function isAddressInUse(e: unknown): boolean {
@@ -81,8 +136,11 @@ export interface ReflectionServerOptions {
    * unset, probes upward from 3100. `GENKIT_REFLECTION_PORT` overrides this.
    */
   port?: number;
-  /** Body size limit for the server. Defaults to `30mb`. */
-  bodyLimit?: string;
+  /**
+   * Body size limit for the server, as a number of bytes or a size such as
+   * `'512kb'`. Defaults to `30mb`.
+   */
+  bodyLimit?: string | number;
   /** Configured environments. Defaults to `dev`. */
   configuredEnvs?: string[];
   /** Display name that will be shown in developer tooling. */
@@ -118,7 +176,7 @@ export class ReflectionServer {
   private options: ReflectionServerOptions;
   /** Port the server is actually running on. This may differ from `options.port` if the original was occupied. Null if server is not running. */
   private port: number | null = null;
-  /** Express server instance. Null if server is not running. */
+  /** HTTP server instance. Null if server is not running. */
   private server: Server | null = null;
   /** Path to the runtime file. Null if server is not running. */
   private runtimeFilePath: string | null = null;
@@ -131,6 +189,8 @@ export class ReflectionServer {
     }
   >();
   private v2Server: any | null = null;
+  /** `options.bodyLimit` in bytes. */
+  private bodyLimitBytes: number;
 
   constructor(registry: Registry, options?: ReflectionServerOptions) {
     this.registry = registry;
@@ -139,6 +199,7 @@ export class ReflectionServer {
       configuredEnvs: ['dev'],
       ...options,
     };
+    this.bodyLimitBytes = parseByteLimit(this.options.bodyLimit ?? '30mb');
   }
 
   get runtimeId() {
@@ -165,7 +226,7 @@ export class ReflectionServer {
   }
 
   /**
-   * Binds `app` and sets `this.port`.
+   * Binds `server` and sets `this.port`.
    *
    * A chosen port (env or code) is bound exactly or fails: shifting to the
    * next free one would leave whoever chose it talking to a dead port.
@@ -175,18 +236,18 @@ export class ReflectionServer {
    * same time (e.g. two runtimes in a monorepo) can take it in between.
    */
   private async listen(
-    app: express.Express,
+    server: Server,
     host: string,
     port: ReflectionPort
-  ): Promise<Server> {
+  ): Promise<void> {
     if (port.kind === 'pinned') {
       this.port = port.port;
-      return listenOnce(app, port.port, host);
+      return listenOnce(server, port.port, host);
     }
     for (let attempt = 1; ; attempt++) {
       this.port = await this.findPort();
       try {
-        return await listenOnce(app, this.port, host);
+        return await listenOnce(server, this.port, host);
       } catch (e) {
         if (!isAddressInUse(e) || attempt >= PROBE_BIND_ATTEMPTS) {
           throw e;
@@ -199,25 +260,98 @@ export class ReflectionServer {
   }
 
   /**
-   * Rejects a request that does not carry the configured secret.
+   * Whether a request carries the configured secret.
    *
    * `/api/__health` is exempt: it carries no registry content and is what
    * orchestrators and the CLI probe before they have any reason to know a
-   * secret. The 401 body is empty on purpose.
+   * secret.
    */
-  private authMiddleware(secret: string): express.RequestHandler {
-    return (req, res, next) => {
-      if (req.path === '/api/__health') {
-        next();
+  private isAuthorized(
+    req: IncomingMessage,
+    pathname: string,
+    secret: string
+  ): boolean {
+    if (pathname === HEALTH_PATH) return true;
+    const provided = req.headers[REFLECTION_SECRET_HEADER];
+    // A repeated header arrives as an array, which is not a secret.
+    return typeof provided === 'string' && secretsEqual(provided, secret);
+  }
+
+  /**
+   * Handles one request: checks, routing, body parsing, and error mapping.
+   *
+   * No CORS headers are ever sent, on purpose. Nothing in a browser has a
+   * reason to call this API (the Dev UI goes through the CLI's own server),
+   * and without them a page on another origin cannot read a response or send
+   * anything but a "simple" request, which the checks below then refuse.
+   */
+  private async handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+    routes: Map<string, RouteHandler>,
+    secret: string | undefined
+  ): Promise<void> {
+    res.setHeader('x-genkit-version', GENKIT_VERSION);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    try {
+      // A browser labels requests a page on another site caused. This API
+      // runs actions and has GET routes with side effects, so those are
+      // refused outright. Clients that are not browsers send no such header.
+      if (req.headers['sec-fetch-site'] === 'cross-site') {
+        throw new HttpError(403, 'Cross-site requests are not allowed.', true);
+      }
+      let url: URL;
+      try {
+        url = new URL(req.url ?? '/', 'http://localhost');
+      } catch {
+        throw new HttpError(400, 'Invalid request URL.', true);
+      }
+      const pathname =
+        url.pathname.length > 1 && url.pathname.endsWith('/')
+          ? url.pathname.slice(0, -1)
+          : url.pathname;
+      // Before routing and before the body is read: a caller without the
+      // secret learns nothing about the routes and cannot make the server
+      // buffer a body. The 401 body is empty on purpose.
+      if (secret && !this.isAuthorized(req, pathname, secret)) {
+        res.statusCode = 401;
+        res.setHeader('Connection', 'close');
+        res.end();
         return;
       }
-      const provided = req.header(REFLECTION_SECRET_HEADER);
-      if (!provided || !secretsEqual(provided, secret)) {
-        res.status(401).end();
+      const method = req.method === 'HEAD' ? 'GET' : req.method;
+      const handler = routes.get(`${method} ${pathname}`);
+      if (!handler) {
+        throw new HttpError(404, 'Not found.', true);
+      }
+      const body =
+        method === 'POST' ? await readJsonBody(req, this.bodyLimitBytes) : {};
+      await handler({ query: url.searchParams, body }, res);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        if (res.headersSent) {
+          res.end();
+        } else {
+          sendText(res, err.status, err.message, err.closeConnection);
+        }
         return;
       }
-      next();
-    };
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(error.stack);
+      const errorResponse: Status = {
+        code: StatusCodes.INTERNAL,
+        message: error.message,
+        details: { stack: error.stack },
+      };
+      // The tooling reads failures from the body, so this is a 200. Headers
+      // may already be out (a trace started), in which case only the body
+      // can still carry the error.
+      if (res.headersSent) {
+        res.end(JSON.stringify({ error: errorResponse }));
+      } else {
+        sendJson(res, 200, { error: errorResponse });
+      }
+    }
   }
 
   /**
@@ -262,16 +396,7 @@ export class ReflectionServer {
       return;
     }
 
-    const server = express();
-
-    server.use(express.json({ limit: this.options.bodyLimit }));
-    server.use((req, res, next) => {
-      res.header('x-genkit-version', GENKIT_VERSION);
-      next();
-    });
-    if (config.secret) {
-      server.use(this.authMiddleware(config.secret));
-    } else if (!isLoopbackHost(config.host)) {
+    if (!config.secret && !isLoopbackHost(config.host)) {
       logger.warn(
         `Reflection API is listening on ${config.host} without authentication. ` +
           'Anyone who can reach this port can run any registered action. Set ' +
@@ -279,311 +404,23 @@ export class ReflectionServer {
       );
     }
 
-    server.get('/api/__health', async (req, response) => {
-      if (req.query['id'] && req.query['id'] !== this.runtimeId) {
-        response.status(503).send('Invalid runtime ID');
-        return;
-      }
-      await this.registry.listActions();
-      response.status(200).send('OK');
-    });
-
-    // Dev only: it kills the server and answers GET, so any page that can
-    // cause a request to it could take the process down.
-    if (isDevEnv()) {
-      server.get('/api/__quitquitquit', async (_, response) => {
-        logger.debug('Received quitquitquit');
-        response.status(200).send('OK');
-        await this.stop();
+    const routes = this.routes();
+    const server = createServer((req, res) => {
+      // handleRequest reports failures to the client itself. This is for
+      // whatever it could not, e.g. a socket that died mid-response.
+      this.handleRequest(req, res, routes, config.secret).catch((err) => {
+        logger.error(`Reflection server request failed: ${err}`);
+        res.destroy();
       });
-    }
-
-    server.get('/api/values', async (req, response, next) => {
-      logger.debug('Fetching values.');
-      try {
-        const type = req.query.type;
-        if (!type) {
-          response.status(400).send('Query parameter "type" is required.');
-          return;
-        }
-        if (type !== 'defaultModel' && type !== 'middleware') {
-          response
-            .status(400)
-            .send(
-              `'type' ${type} is not supported. Only 'defaultModel' and 'middleware' are supported`
-            );
-          return;
-        }
-        const values = await this.registry.listValues(type as string);
-        const mappedValues: Record<string, any> = {};
-        for (const [key, value] of Object.entries(values)) {
-          mappedValues[key] =
-            value &&
-            (value as any).toJson &&
-            typeof (value as any).toJson === 'function'
-              ? (value as any).toJson()
-              : value;
-        }
-        response.send(mappedValues);
-      } catch (err) {
-        const { message, stack } = err as Error;
-        next({ message, stack });
-      }
     });
 
-    server.get('/api/actions', async (_, response, next) => {
-      logger.debug('Fetching actions.');
-      try {
-        const actions = await this.registry.listResolvableActions();
-        const convertedActions: Record<string, any> = {};
-        Object.keys(actions).forEach((key) => {
-          const action = actions[key];
-          convertedActions[key] = {
-            key,
-            name: action.name,
-            description: action.description,
-            metadata: action.metadata,
-          };
-          if (action.inputSchema || action.inputJsonSchema) {
-            convertedActions[key].inputSchema = toJsonSchema({
-              schema: action.inputSchema,
-              jsonSchema: action.inputJsonSchema,
-            });
-          }
-          if (action.outputSchema || action.outputJsonSchema) {
-            convertedActions[key].outputSchema = toJsonSchema({
-              schema: action.outputSchema,
-              jsonSchema: action.outputJsonSchema,
-            });
-          }
-        });
-        response.send(convertedActions);
-      } catch (err) {
-        const { message, stack } = err as Error;
-        next({ message, stack });
-      }
-    });
-
-    server.post('/api/runAction', async (request, response, next) => {
-      const { key, input, init, context, telemetryLabels } = request.body ?? {};
-      const { stream } = request.query;
-      logger.debug(`Running action \`${key}\` with stream=${stream}...`);
-      const abortController = new AbortController();
-      let traceId: string | undefined;
-      try {
-        const action = await this.registry.lookupAction(key);
-        if (!action) {
-          response.status(404).send(`action ${key} not found`);
-          return;
-        }
-        // Set up onTraceStart callback to send trace ID in headers early.
-        // This fires once for the root action span, before any streaming chunks
-        // or final result are returned.
-        const onTraceStartCallback = ({
-          traceId: tid,
-          spanId,
-        }: {
-          traceId: string;
-          spanId: string;
-        }) => {
-          traceId = tid; // Update traceId for cleanup later
-          this.activeActions.set(tid, {
-            abortController,
-            startTime: new Date(),
-          });
-          response.setHeader('X-Genkit-Trace-Id', tid);
-          response.setHeader('X-Genkit-Span-Id', spanId);
-          response.setHeader('X-Genkit-Version', GENKIT_VERSION);
-          if (stream === 'true') {
-            response.setHeader('Content-Type', 'text/plain');
-            response.setHeader('Transfer-Encoding', 'chunked');
-          } else {
-            response.setHeader('Content-Type', 'application/json');
-            // Force chunked encoding so we can flush headers early
-            response.setHeader('Transfer-Encoding', 'chunked');
-          }
-          response.statusCode = 200;
-          response.flushHeaders();
-        };
-        if (stream === 'true') {
-          try {
-            const callback = (chunk: unknown) => {
-              response.write(JSON.stringify(chunk) + '\n');
-            };
-            const result = await action.run(input, {
-              context: context || {},
-              init,
-              onChunk: callback,
-              telemetryLabels,
-              onTraceStart: onTraceStartCallback,
-              abortSignal: abortController.signal,
-            });
-            await flushTracing();
-            response.write(
-              JSON.stringify({
-                result: result.result,
-                telemetry: {
-                  traceId: result.telemetry.traceId,
-                },
-              } as RunActionResponse)
-            );
-            response.end();
-          } catch (err) {
-            const { message, stack } = err as Error;
-            const isAbort = isAbortError(err);
-            const code: StatusCodes = isAbort
-              ? StatusCodes.CANCELLED
-              : (statusNameToCode((err as any)?.status) ??
-                StatusCodes.INTERNAL);
-            // since we're streaming, we must do special error handling here -- the headers are already sent.
-            const errorResponse: Status = {
-              code,
-              message: isAbort ? 'Action was cancelled' : message,
-              details: {
-                stack,
-              },
-            };
-            if ((err as any).traceId) {
-              errorResponse.details.traceId = (err as any).traceId;
-            }
-            response.write(
-              JSON.stringify({
-                error: errorResponse,
-              } as RunActionResponse)
-            );
-            response.end();
-          }
-        } else {
-          // Non-streaming: send JSON response
-          const result = await action.run(input, {
-            context: context || {},
-            init,
-            telemetryLabels,
-            onTraceStart: onTraceStartCallback,
-            abortSignal: abortController.signal,
-          });
-          await flushTracing();
-          response.end(
-            JSON.stringify({
-              result: result.result,
-              telemetry: {
-                traceId: result.telemetry.traceId,
-              },
-            } as RunActionResponse)
-          );
-        }
-      } catch (err) {
-        const { message, stack } = err as Error;
-        const isAbort = isAbortError(err);
-        const code: StatusCodes = isAbort
-          ? StatusCodes.CANCELLED
-          : (statusNameToCode((err as any)?.status) ?? StatusCodes.INTERNAL);
-        const errorResponse: Status = {
-          code,
-          message: isAbort ? 'Action was cancelled' : message,
-          details: { stack, traceId: (err as any).traceId || traceId },
-        };
-        if (response.headersSent) {
-          // Headers already sent via onTraceStart, must send error in response body
-          response.end(
-            JSON.stringify({ error: errorResponse } as RunActionResponse)
-          );
-        } else {
-          // Headers not sent yet, use standard error handling
-          next({ message, stack });
-        }
-      } finally {
-        if (traceId) {
-          this.activeActions.delete(traceId);
-        }
-      }
-    });
-
-    server.post('/api/cancelAction', async (request, response) => {
-      const { traceId } = request.body ?? {};
-
-      if (!traceId || typeof traceId !== 'string') {
-        response.status(400).json({ error: 'traceId is required' });
-        return;
-      }
-
-      const activeAction = this.activeActions.get(traceId);
-
-      if (activeAction) {
-        activeAction.abortController.abort();
-        this.activeActions.delete(traceId);
-        response.status(200).json({ message: 'Action cancelled' });
-      } else {
-        response.status(404).json({
-          message: 'Action not found or already completed',
-        });
-      }
-    });
-
-    server.get('/api/envs', async (_, response) => {
-      response.json(this.options.configuredEnvs);
-    });
-
-    server.post('/api/notify', async (request, response) => {
-      const { telemetryServerUrl, reflectionApiSpecVersion } =
-        request.body ?? {};
-      if (!process.env.GENKIT_TELEMETRY_SERVER) {
-        if (typeof telemetryServerUrl === 'string') {
-          setTelemetryServerUrl(telemetryServerUrl);
-          logger.debug(
-            `Connected to telemetry server on ${telemetryServerUrl}`
-          );
-        }
-      }
-      if (reflectionApiSpecVersion !== GENKIT_REFLECTION_API_SPEC_VERSION) {
-        if (
-          !reflectionApiSpecVersion ||
-          reflectionApiSpecVersion < GENKIT_REFLECTION_API_SPEC_VERSION
-        ) {
-          logger.warn(
-            'WARNING: Genkit CLI version may be outdated. Please update `genkit-cli` to the latest version.'
-          );
-        } else {
-          logger.warn(
-            'Genkit CLI is newer than runtime library. Some feature may not be supported. ' +
-              'Consider upgrading your runtime library version (debug info: expected ' +
-              `${GENKIT_REFLECTION_API_SPEC_VERSION}, got ${reflectionApiSpecVersion}).`
-          );
-        }
-      }
-      response.status(200).send('OK');
-    });
-
-    server.use(
-      (
-        err: any,
-        req: express.Request,
-        res: express.Response,
-        next: express.NextFunction
-      ) => {
-        logger.error(err.stack);
-        const error = err as Error;
-        const { message, stack } = error;
-        const errorResponse: Status = {
-          code: StatusCodes.INTERNAL,
-          message,
-          details: {
-            stack,
-          },
-        };
-
-        // Headers may have been sent already (via onTraceStart), so check before setting status
-        res.status(200).end(JSON.stringify({ error: errorResponse }));
-      }
-    );
-
-    const listening = await this.listen(server, config.host, config.port);
+    await this.listen(server, config.host, config.port);
     // Assigned only once listening, so stop() after a failed bind is a no-op
     // instead of closing a server that never started.
-    this.server = listening;
+    this.server = server;
     // With port 0 the OS picked the port; record the real one so the runtime
     // file and logs point at something reachable.
-    const address = listening.address();
+    const address = server.address();
     if (address && typeof address === 'object') {
       this.port = address.port;
     }
@@ -607,6 +444,285 @@ export class ReflectionServer {
         await this.stop();
       } catch (err) {
         logger.error(`Failed to stop server gracefully: ${err}`);
+      }
+    }
+  }
+
+  /** The API, keyed by `<METHOD> <path>`. */
+  private routes(): Map<string, RouteHandler> {
+    const routes = new Map<string, RouteHandler>();
+
+    routes.set(`GET ${HEALTH_PATH}`, async (req, res) => {
+      const id = req.query.get('id');
+      if (id && id !== this.runtimeId) {
+        sendText(res, 503, 'Invalid runtime ID');
+        return;
+      }
+      await this.registry.listActions();
+      sendText(res, 200, 'OK');
+    });
+
+    // Dev only: it kills the server and answers GET, so anything that can
+    // cause a request to it could take the process down.
+    if (isDevEnv()) {
+      routes.set('GET /api/__quitquitquit', async (_req, res) => {
+        logger.debug('Received quitquitquit');
+        sendText(res, 200, 'OK');
+        await this.stop();
+      });
+    }
+
+    routes.set('GET /api/values', async (req, res) => {
+      logger.debug('Fetching values.');
+      const type = req.query.get('type');
+      if (!type) {
+        sendText(res, 400, 'Query parameter "type" is required.');
+        return;
+      }
+      if (type !== 'defaultModel' && type !== 'middleware') {
+        sendText(
+          res,
+          400,
+          `'type' ${type} is not supported. Only 'defaultModel' and 'middleware' are supported`
+        );
+        return;
+      }
+      const values = await this.registry.listValues(type);
+      const mappedValues: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(values)) {
+        mappedValues[key] = hasToJson(value) ? value.toJson() : value;
+      }
+      sendJson(res, 200, mappedValues);
+    });
+
+    routes.set('GET /api/actions', async (_req, res) => {
+      logger.debug('Fetching actions.');
+      const actions = await this.registry.listResolvableActions();
+      const convertedActions: Record<string, any> = {};
+      Object.keys(actions).forEach((key) => {
+        const action = actions[key];
+        convertedActions[key] = {
+          key,
+          name: action.name,
+          description: action.description,
+          metadata: action.metadata,
+        };
+        if (action.inputSchema || action.inputJsonSchema) {
+          convertedActions[key].inputSchema = toJsonSchema({
+            schema: action.inputSchema,
+            jsonSchema: action.inputJsonSchema,
+          });
+        }
+        if (action.outputSchema || action.outputJsonSchema) {
+          convertedActions[key].outputSchema = toJsonSchema({
+            schema: action.outputSchema,
+            jsonSchema: action.outputJsonSchema,
+          });
+        }
+      });
+      sendJson(res, 200, convertedActions);
+    });
+
+    routes.set('POST /api/runAction', (req, res) => this.runAction(req, res));
+
+    routes.set('POST /api/cancelAction', async (req, res) => {
+      const { traceId } = req.body;
+
+      if (!traceId || typeof traceId !== 'string') {
+        sendJson(res, 400, { error: 'traceId is required' });
+        return;
+      }
+
+      const activeAction = this.activeActions.get(traceId);
+
+      if (activeAction) {
+        activeAction.abortController.abort();
+        this.activeActions.delete(traceId);
+        sendJson(res, 200, { message: 'Action cancelled' });
+      } else {
+        sendJson(res, 404, {
+          message: 'Action not found or already completed',
+        });
+      }
+    });
+
+    routes.set('GET /api/envs', async (_req, res) => {
+      sendJson(res, 200, this.options.configuredEnvs);
+    });
+
+    routes.set('POST /api/notify', async (req, res) => {
+      const { telemetryServerUrl, reflectionApiSpecVersion } = req.body;
+      if (!process.env.GENKIT_TELEMETRY_SERVER) {
+        if (typeof telemetryServerUrl === 'string') {
+          setTelemetryServerUrl(telemetryServerUrl);
+          logger.debug(
+            `Connected to telemetry server on ${telemetryServerUrl}`
+          );
+        }
+      }
+      if (reflectionApiSpecVersion !== GENKIT_REFLECTION_API_SPEC_VERSION) {
+        if (
+          typeof reflectionApiSpecVersion !== 'number' ||
+          reflectionApiSpecVersion < GENKIT_REFLECTION_API_SPEC_VERSION
+        ) {
+          logger.warn(
+            'WARNING: Genkit CLI version may be outdated. Please update `genkit-cli` to the latest version.'
+          );
+        } else {
+          logger.warn(
+            'Genkit CLI is newer than runtime library. Some feature may not be supported. ' +
+              'Consider upgrading your runtime library version (debug info: expected ' +
+              `${GENKIT_REFLECTION_API_SPEC_VERSION}, got ${reflectionApiSpecVersion}).`
+          );
+        }
+      }
+      sendText(res, 200, 'OK');
+    });
+
+    return routes;
+  }
+
+  /** Runs an action, streaming its chunks when `?stream=true`. */
+  private async runAction(
+    request: ReflectionRequest,
+    response: ServerResponse
+  ): Promise<void> {
+    const { key, input, init, context, telemetryLabels } = request.body;
+    const stream = request.query.get('stream');
+    // Checked before it is logged: interpolating an arbitrary JSON value can
+    // throw.
+    if (typeof key !== 'string') {
+      sendText(response, 400, 'Request body must have a string "key".');
+      return;
+    }
+    logger.debug(`Running action \`${key}\` with stream=${stream}...`);
+    const runOptions = {
+      context: isRecord(context) ? context : {},
+      init,
+      telemetryLabels: asStringRecord(telemetryLabels),
+    };
+    const abortController = new AbortController();
+    let traceId: string | undefined;
+    try {
+      const action = await this.registry.lookupAction(key);
+      if (!action) {
+        sendText(response, 404, `action ${key} not found`);
+        return;
+      }
+      // Set up onTraceStart callback to send trace ID in headers early.
+      // This fires once for the root action span, before any streaming chunks
+      // or final result are returned.
+      const onTraceStartCallback = ({
+        traceId: tid,
+        spanId,
+      }: {
+        traceId: string;
+        spanId: string;
+      }) => {
+        traceId = tid; // Update traceId for cleanup later
+        this.activeActions.set(tid, {
+          abortController,
+          startTime: new Date(),
+        });
+        response.setHeader('X-Genkit-Trace-Id', tid);
+        response.setHeader('X-Genkit-Span-Id', spanId);
+        response.setHeader('X-Genkit-Version', GENKIT_VERSION);
+        if (stream === 'true') {
+          response.setHeader('Content-Type', 'text/plain');
+          response.setHeader('Transfer-Encoding', 'chunked');
+        } else {
+          response.setHeader('Content-Type', 'application/json');
+          // Force chunked encoding so we can flush headers early
+          response.setHeader('Transfer-Encoding', 'chunked');
+        }
+        response.statusCode = 200;
+        response.flushHeaders();
+      };
+      if (stream === 'true') {
+        try {
+          const callback = (chunk: unknown) => {
+            response.write(JSON.stringify(chunk) + '\n');
+          };
+          const result = await action.run(input, {
+            ...runOptions,
+            onChunk: callback,
+            onTraceStart: onTraceStartCallback,
+            abortSignal: abortController.signal,
+          });
+          await flushTracing();
+          response.write(
+            JSON.stringify({
+              result: result.result,
+              telemetry: {
+                traceId: result.telemetry.traceId,
+              },
+            } as RunActionResponse)
+          );
+          response.end();
+        } catch (err) {
+          const { message, stack } = err as Error;
+          const isAbort = isAbortError(err);
+          const code: StatusCodes = isAbort
+            ? StatusCodes.CANCELLED
+            : (statusNameToCode((err as any)?.status) ?? StatusCodes.INTERNAL);
+          // since we're streaming, we must do special error handling here -- the headers are already sent.
+          const errorResponse: Status = {
+            code,
+            message: isAbort ? 'Action was cancelled' : message,
+            details: {
+              stack,
+            },
+          };
+          if ((err as any).traceId) {
+            errorResponse.details.traceId = (err as any).traceId;
+          }
+          response.write(
+            JSON.stringify({
+              error: errorResponse,
+            } as RunActionResponse)
+          );
+          response.end();
+        }
+      } else {
+        // Non-streaming: send JSON response
+        const result = await action.run(input, {
+          ...runOptions,
+          onTraceStart: onTraceStartCallback,
+          abortSignal: abortController.signal,
+        });
+        await flushTracing();
+        response.end(
+          JSON.stringify({
+            result: result.result,
+            telemetry: {
+              traceId: result.telemetry.traceId,
+            },
+          } as RunActionResponse)
+        );
+      }
+    } catch (err) {
+      const { message, stack } = err as Error;
+      const isAbort = isAbortError(err);
+      const code: StatusCodes = isAbort
+        ? StatusCodes.CANCELLED
+        : (statusNameToCode((err as any)?.status) ?? StatusCodes.INTERNAL);
+      const errorResponse: Status = {
+        code,
+        message: isAbort ? 'Action was cancelled' : message,
+        details: { stack, traceId: (err as any).traceId || traceId },
+      };
+      if (response.headersSent) {
+        // Headers already sent via onTraceStart, must send error in response body
+        response.end(
+          JSON.stringify({ error: errorResponse } as RunActionResponse)
+        );
+      } else {
+        // Headers not sent yet: reported by handleRequest as an INTERNAL error.
+        throw err;
+      }
+    } finally {
+      if (traceId) {
+        this.activeActions.delete(traceId);
       }
     }
   }
