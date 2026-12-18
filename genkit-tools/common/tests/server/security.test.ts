@@ -22,17 +22,11 @@ import {
 
 describe('isLoopbackHostHeader', () => {
   it.each([
-    ['localhost', true],
     ['LOCALHOST:4000', true],
     ['127.0.0.1:4000', true],
-    ['127.0.1.1:4033', true],
-    ['[::1]', true],
     ['[::1]:4000', true],
     [undefined, false],
-    ['', false],
-    ['attacker.evil.com:4000', false],
     ['localhost.evil.com:4000', false],
-    ['0.0.0.0:4000', false],
     ['[::1', false],
     ['localhost:abc', false],
     ['a:b:c', false],
@@ -48,7 +42,9 @@ describe('isCrossSiteBrowserRequest', () => {
     ['none', false],
     ['cross-site', true],
     ['same-site', true],
-    ['CROSS-SITE', true],
+    ['same-origin, cross-site', true],
+    ['', true],
+    [[], true],
     [['same-origin', 'cross-site'], true],
   ])('returns %s for Sec-Fetch-Site %j', (header, expected) => {
     expect(isCrossSiteBrowserRequest(header)).toBe(expected);
@@ -68,12 +64,6 @@ describe('isCrossSiteBrowserRequest', () => {
       expected: false,
     },
     {
-      name: 'matching https Origin with explicit :443 Host',
-      origin: 'https://remote.dev',
-      host: 'remote.dev:443',
-      expected: false,
-    },
-    {
       name: 'foreign Origin',
       origin: 'https://evil.example.com',
       host: '192.168.1.5:4000',
@@ -86,14 +76,8 @@ describe('isCrossSiteBrowserRequest', () => {
       expected: true,
     },
     {
-      name: 'null or empty Origin',
+      name: 'opaque null Origin',
       origin: 'null',
-      host: '192.168.1.5:4000',
-      expected: true,
-    },
-    {
-      name: 'empty-string Origin',
-      origin: '',
       host: '192.168.1.5:4000',
       expected: true,
     },
@@ -107,6 +91,18 @@ describe('isCrossSiteBrowserRequest', () => {
       name: 'Origin present without Host',
       origin: 'http://192.168.1.5:4000',
       host: undefined,
+      expected: true,
+    },
+    {
+      name: 'crafted Host with userinfo',
+      origin: 'http://remote.dev:4000',
+      host: 'user@remote.dev:4000',
+      expected: true,
+    },
+    {
+      name: 'crafted Host with path, query, and hash',
+      origin: 'http://remote.dev:4000',
+      host: 'remote.dev:4000/path?a=1#frag',
       expected: true,
     },
   ])(

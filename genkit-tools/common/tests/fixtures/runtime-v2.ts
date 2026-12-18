@@ -36,18 +36,30 @@ export interface OpenSocketOptions {
   origin?: string;
 }
 
+export interface RegisterOptions extends OpenSocketOptions {
+  /** Reuse an already-open WebSocket instead of opening a new one. */
+  ws?: WebSocket;
+  /** JSON-RPC request id; pass `null` to send a notification without an `id`. */
+  id?: string | null;
+}
+
 export interface RuntimeV2Harness {
   manager: RuntimeManagerV2;
   /** Opens a tracked WebSocket to the manager and resolves once connected. */
   openSocket: (options?: OpenSocketOptions) => Promise<WebSocket>;
   /**
-   * Opens a tracked WebSocket, sends a JSON-RPC `register` request, and
-   * resolves with the server's reply (and `closeCode` if the server rejected
-   * and closed the socket).
+   * Opens a tracked WebSocket with `close`/`error` listeners attached before
+   * `'open'` so an immediate server close frame cannot race the listener.
+   */
+  openAndWaitForClose: (options?: OpenSocketOptions) => Promise<number>;
+  /**
+   * Sends a JSON-RPC `register` request (opening a tracked WebSocket unless
+   * `options.ws` is supplied) and resolves with the server's reply and/or
+   * `closeCode`.
    */
   register: (
     params?: Record<string, unknown>,
-    options?: OpenSocketOptions
+    options?: RegisterOptions
   ) => Promise<RegisterResult>;
   /** Terminates tracked WebSockets and stops the manager (idempotent). */
   close: () => Promise<void>;
@@ -92,7 +104,7 @@ export async function setupRuntimeV2(
 
   onTestFinished(close);
 
-  const openSocket = (options?: OpenSocketOptions): Promise<WebSocket> => {
+  const createTrackedSocket = (options?: OpenSocketOptions): WebSocket => {
     const ws = new WebSocket(
       `ws://127.0.0.1:${manager.port}`,
       options?.origin !== undefined
@@ -100,6 +112,11 @@ export async function setupRuntimeV2(
         : undefined
     );
     sockets.add(ws);
+    return ws;
+  };
+
+  const openSocket = (options?: OpenSocketOptions): Promise<WebSocket> => {
+    const ws = createTrackedSocket(options);
     return new Promise((resolve, reject) => {
       const onError = (err: Error) => {
         ws.off('open', onOpen);
@@ -114,11 +131,22 @@ export async function setupRuntimeV2(
     });
   };
 
+  const openAndWaitForClose = (
+    options?: OpenSocketOptions
+  ): Promise<number> => {
+    const ws = createTrackedSocket(options);
+    return new Promise((resolve, reject) => {
+      ws.once('error', reject);
+      ws.once('close', (code) => resolve(code));
+    });
+  };
+
   const register = async (
     params: Record<string, unknown> = {},
-    options?: OpenSocketOptions
+    options?: RegisterOptions
   ): Promise<RegisterResult> => {
-    const ws = await openSocket(options);
+    const ws = options?.ws ?? (await openSocket(options));
+    const requestId = options?.id === undefined ? '1' : options.id;
     return new Promise<RegisterResult>((resolve, reject) => {
       let reply: RegisterReply | undefined;
       let settled = false;
@@ -158,16 +186,17 @@ export async function setupRuntimeV2(
       ws.once('close', onClose);
       ws.once('error', onError);
 
-      ws.send(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          method: 'register',
-          params: { id: 'test-runtime', pid: 1234, ...params },
-          id: '1',
-        })
-      );
+      const payload: Record<string, unknown> = {
+        jsonrpc: '2.0',
+        method: 'register',
+        params: { id: 'test-runtime', pid: 1234, ...params },
+      };
+      if (requestId !== null) {
+        payload.id = requestId;
+      }
+      ws.send(JSON.stringify(payload));
     });
   };
 
-  return { manager, openSocket, register, close };
+  return { manager, openSocket, openAndWaitForClose, register, close };
 }

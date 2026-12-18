@@ -20,7 +20,10 @@ import {
   TraceQueryFilterSchema,
   type SpanData,
 } from '@genkit-ai/tools-common';
-import { requireLoopbackHost } from '@genkit-ai/tools-common/server';
+import {
+  DEFAULT_LOCALHOST_CORS_ORIGIN,
+  requireLoopbackHost,
+} from '@genkit-ai/tools-common/server';
 import { isRecord, logger } from '@genkit-ai/tools-common/utils';
 import cors from 'cors';
 import express from 'express';
@@ -164,7 +167,7 @@ export function createTelemetryApp(
   api.use(
     cors({
       // By default, allow connections from localhost on any port.
-      origin: params.corsOrigin || /^http:\/\/localhost:\d+$/,
+      origin: params.corsOrigin || DEFAULT_LOCALHOST_CORS_ORIGIN,
       allowedHeaders: ['Content-Type'],
       exposedHeaders: ['X-Genkit-Trace-Id'],
     })

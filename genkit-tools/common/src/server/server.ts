@@ -37,6 +37,7 @@ import { toolsPackage } from '../utils/package.js';
 import { downloadAndExtractUiAssets } from '../utils/ui-assets.js';
 import { TOOLS_SERVER_ROUTER } from './router.js';
 import {
+  DEFAULT_LOCALHOST_CORS_ORIGIN,
   rejectCrossSiteBrowserRequests,
   requireLoopbackHost,
 } from './security.js';
@@ -168,7 +169,7 @@ export function createToolsApp(
 
   app.use(
     cors({
-      origin: /^http:\/\/localhost:\d+$/,
+      origin: DEFAULT_LOCALHOST_CORS_ORIGIN,
       allowedHeaders: ['Content-Type'],
       exposedHeaders: ['X-Genkit-Trace-Id'],
     })

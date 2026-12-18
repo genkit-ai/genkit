@@ -14,7 +14,10 @@
  * limitations under the License.
  */
 
-import { isLoopbackHost } from '../manager/reflection-auth.js';
+import { isLoopbackHost } from '../utils/network.js';
+
+/** Default CORS origin pattern allowing localhost on any port. */
+export const DEFAULT_LOCALHOST_CORS_ORIGIN = /^http:\/\/localhost:\d+$/;
 
 /**
  * Narrow structural Express-compatible middleware type so `@genkit-ai/tools-common/server`
@@ -27,38 +30,33 @@ export type HttpMiddleware = (
 ) => void;
 
 /**
- * Extracts the normalized hostname from an HTTP `Host` header value
- * (handling optional `:port` and bracketed IPv6 literals such as `[::1]:4000`).
- * Returns `undefined` if the header is empty or syntactically malformed.
+ * Parses an HTTP `Host` header value as a `URL` using `protocol`, rejecting
+ * empty values or any URL components beyond `hostname[:port]` (path, query,
+ * hash, or userinfo).
  */
-export function extractHostnameFromHostHeader(
-  hostHeader: string
-): string | undefined {
-  const trimmed = hostHeader.trim().toLowerCase();
-  if (!trimmed) {
+function parseHostHeader(
+  hostHeader: string,
+  protocol: string = 'http:'
+): URL | undefined {
+  const trimmed = hostHeader.trim();
+  if (!trimmed || trimmed.includes('/')) {
     return undefined;
   }
-
-  if (trimmed.startsWith('[')) {
-    const closeIdx = trimmed.indexOf(']');
-    if (closeIdx === -1) {
+  try {
+    const url = new URL(`${protocol}//${trimmed}`);
+    if (
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      url.username ||
+      url.password
+    ) {
       return undefined;
     }
-    const rest = trimmed.slice(closeIdx + 1);
-    if (rest.length > 0 && !/^:\d+$/.test(rest)) {
-      return undefined;
-    }
-    return trimmed.slice(0, closeIdx + 1);
-  }
-
-  const parts = trimmed.split(':');
-  if (parts.length > 2) {
+    return url;
+  } catch {
     return undefined;
   }
-  if (parts.length === 2 && !/^\d+$/.test(parts[1])) {
-    return undefined;
-  }
-  return parts[0] || undefined;
 }
 
 /**
@@ -69,16 +67,17 @@ export function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
   if (!hostHeader) {
     return false;
   }
-  const hostname = extractHostnameFromHostHeader(hostHeader);
-  return hostname !== undefined && isLoopbackHost(hostname);
+  const parsed = parseHostHeader(hostHeader);
+  return parsed !== undefined && isLoopbackHost(parsed.hostname);
 }
 
 /**
  * Reports whether a request's Fetch Metadata or `Origin` headers indicate a
  * cross-site or sibling-port browser request.
  *
- * - When `Sec-Fetch-Site` is present, rejects `cross-site` and `same-site`
- *   (allowing `same-origin` Dev UI requests and `none`).
+ * - When `Sec-Fetch-Site` is present, allowlists only `same-origin` and `none`
+ *   (failing closed on `cross-site`, `same-site`, comma-joined, empty, or
+ *   unexpected values).
  * - When `Sec-Fetch-Site` is absent (e.g. plain HTTP on a non-loopback
  *   `--host 0.0.0.0` bind or browsers without Fetch Metadata), falls back to
  *   checking `Origin` against `Host`. Non-browser CLI/curl clients omit both
@@ -91,10 +90,13 @@ export function isCrossSiteBrowserRequest(
 ): boolean {
   if (secFetchSite !== undefined) {
     const values = Array.isArray(secFetchSite) ? secFetchSite : [secFetchSite];
-    return values.some((v) => {
-      const normalized = v.trim().toLowerCase();
-      return normalized === 'cross-site' || normalized === 'same-site';
-    });
+    return (
+      values.length === 0 ||
+      values.some((v) => {
+        const normalized = v.trim().toLowerCase();
+        return normalized !== 'same-origin' && normalized !== 'none';
+      })
+    );
   }
   if (origin === undefined) {
     return false;
@@ -103,21 +105,14 @@ export function isCrossSiteBrowserRequest(
   if (origins.length === 0 || !host) {
     return true;
   }
-  const normalizedHost = host.trim().toLowerCase();
   return origins.some((originValue) => {
     if (!originValue) {
       return true;
     }
     try {
       const originUrl = new URL(originValue);
-      const hostUrl = new URL(`${originUrl.protocol}//${normalizedHost}`);
-      if (
-        hostUrl.pathname !== '/' ||
-        hostUrl.search ||
-        hostUrl.hash ||
-        hostUrl.username ||
-        hostUrl.password
-      ) {
+      const hostUrl = parseHostHeader(host, originUrl.protocol);
+      if (!hostUrl) {
         return true;
       }
       return originUrl.host.toLowerCase() !== hostUrl.host.toLowerCase();

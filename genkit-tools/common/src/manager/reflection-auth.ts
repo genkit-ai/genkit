@@ -15,6 +15,10 @@
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { REFLECTION_ERROR_CODES } from '../types/reflection.js';
+import { isLoopbackHost, isLoopbackUrl } from '../utils/network.js';
+
+export { isLoopbackHost, isLoopbackUrl };
 
 /** Header carrying the reflection secret on v1 requests. */
 export const REFLECTION_SECRET_HEADER = 'x-genkit-reflection-secret';
@@ -26,7 +30,7 @@ export const REFLECTION_SECRET_ENV = 'GENKIT_REFLECTION_SECRET_TOKEN';
  * JSON-RPC error code the v2 server returns when `register` fails auth.
  * Runtimes treat it as terminal and stop reconnecting.
  */
-export const REFLECTION_AUTH_ERROR_CODE = -32001;
+export const REFLECTION_AUTH_ERROR_CODE = REFLECTION_ERROR_CODES.AUTH_FAILED;
 
 /**
  * Default interface the v2 WebSocket server binds. Loopback: a registered
@@ -34,16 +38,6 @@ export const REFLECTION_AUTH_ERROR_CODE = -32001;
  * `--reflection-v2-host` says otherwise.
  */
 export const DEFAULT_REFLECTION_V2_HOST = '127.0.0.1';
-
-/** Whether a bind host is loopback, and so unreachable from other machines. */
-export function isLoopbackHost(host: string): boolean {
-  return (
-    host === 'localhost' ||
-    host === '::1' ||
-    host === '[::1]' ||
-    /^127\.\d+\.\d+\.\d+$/.test(host)
-  );
-}
 
 /**
  * URL a spawned runtime dials for a v2 server bound to `host`. A wildcard bind
@@ -64,17 +58,6 @@ export function reflectionV2Url(host: string, port: number): string {
 /** Generates a fresh, per-run reflection secret. */
 export function generateReflectionSecret(): string {
   return randomBytes(32).toString('base64url');
-}
-
-/** Whether a URL points at the local machine (localhost, 127.x, or ::1). */
-export function isLoopbackUrl(url: string): boolean {
-  let hostname: string;
-  try {
-    hostname = new URL(url).hostname;
-  } catch {
-    return false;
-  }
-  return isLoopbackHost(hostname);
 }
 
 /**

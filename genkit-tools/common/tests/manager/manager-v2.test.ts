@@ -505,17 +505,12 @@ describe('RuntimeManagerV2 register reply', () => {
   });
 });
 
-describe('RuntimeManagerV2 origin and duplicate-registration hardening', () => {
+describe('RuntimeManagerV2 Origin validation', () => {
   it.each(['http://evil.test', 'null'])(
     'closes WebSocket connection with 1008 for non-loopback Origin %j',
     async (origin) => {
-      const { manager, openSocket } = await setupRuntimeV2();
-      const ws = await openSocket({ origin });
-
-      const closeCode = await new Promise<number>((resolve, reject) => {
-        ws.once('error', reject);
-        ws.once('close', (code) => resolve(code));
-      });
+      const { manager, openAndWaitForClose } = await setupRuntimeV2();
+      const closeCode = await openAndWaitForClose({ origin });
 
       expect(closeCode).toBe(1008);
       expect(manager.listRuntimes()).toHaveLength(0);
@@ -535,7 +530,9 @@ describe('RuntimeManagerV2 origin and duplicate-registration hardening', () => {
       'loopback-origin-runtime',
     ]);
   });
+});
 
+describe('RuntimeManagerV2 duplicate runtime registration', () => {
   it('rejects duplicate runtime ID registration while an active socket is open', async () => {
     const { manager, register } = await setupRuntimeV2();
     await register({ id: 'shared-id', pid: 1111 });
@@ -590,53 +587,31 @@ describe('RuntimeManagerV2 origin and duplicate-registration hardening', () => {
       name: 'Initial',
     });
 
-    const second = await new Promise<any>((resolve, reject) => {
-      ws.once('error', reject);
-      ws.once('message', (data) => resolve(JSON.parse(rawDataToString(data))));
-      ws.send(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          method: 'register',
-          params: { id: 'same-socket-id', pid: 1111, name: 'Updated' },
-          id: '2',
-        })
-      );
-    });
+    const { message: second } = await register(
+      { id: 'same-socket-id', pid: 1111, name: 'Updated' },
+      { ws, id: '2' }
+    );
 
     expect(first?.error).toBeUndefined();
-    expect(second.error).toBeUndefined();
+    expect(second?.error).toBeUndefined();
     expect(manager.listRuntimes()).toMatchObject([
       { id: 'same-socket-id', pid: 1111, name: 'Updated' },
     ]);
   });
 
   it('closes duplicate register notification without id using 1008 and no error frame', async () => {
-    const { manager, openSocket, register } = await setupRuntimeV2();
+    const { manager, register } = await setupRuntimeV2();
     await register({ id: 'notif-shared-id', pid: 1111 });
 
-    const second = await openSocket();
-    const result = await new Promise<{
-      receivedMessage: boolean;
-      closeCode: number;
-    }>((resolve, reject) => {
-      let receivedMessage = false;
-      second.on('error', reject);
-      second.on('message', () => {
-        receivedMessage = true;
-      });
-      second.once('close', (closeCode) =>
-        resolve({ receivedMessage, closeCode })
-      );
-      second.send(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          method: 'register',
-          params: { id: 'notif-shared-id', pid: 6666 },
-        })
-      );
-    });
+    const { message, closeCode } = await register(
+      { id: 'notif-shared-id', pid: 6666 },
+      { id: null }
+    );
 
-    expect(result).toEqual({ receivedMessage: false, closeCode: 1008 });
+    expect({ message, closeCode }).toEqual({
+      message: undefined,
+      closeCode: 1008,
+    });
     expect(manager.listRuntimes()).toMatchObject([
       { id: 'notif-shared-id', pid: 1111 },
     ]);
