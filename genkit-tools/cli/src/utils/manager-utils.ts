@@ -527,7 +527,6 @@ export async function runWithManager(
   );
   const telemetry = options?.telemetry ?? useEphemeral;
   let manager: BaseRuntimeManager;
-  const oldLevel = logger.level;
 
   try {
     if (useEphemeral) {
@@ -537,10 +536,6 @@ export async function runWithManager(
         telemetry,
       });
       const { envVars, telemetryServerUrl, reflectionV2Port } = devEnv;
-
-      if (oldLevel === 'info') {
-        logger.level = 'warn';
-      }
 
       const result = await startDevProcessManager(
         projectRoot,
@@ -573,10 +568,6 @@ export async function runWithManager(
   } catch (e) {
     logger.error('Failed to start manager', e);
     process.exit(1);
-  } finally {
-    if (useEphemeral) {
-      logger.level = oldLevel;
-    }
   }
 
   try {

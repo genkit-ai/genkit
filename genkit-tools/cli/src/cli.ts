@@ -136,6 +136,12 @@ export async function startCLI(): Promise<void> {
       const commandName = commandPath.join(' ') || 'unknown';
 
       const opts = program.opts<RootCliOptions>();
+      logger.level =
+        opts.logLevel ??
+        resolveInitialLogLevel(
+          process.env,
+          topLevelCommand === 'start' ? 'info' : 'warn'
+        );
       if (
         isStderrTTY() &&
         !opts.nonInteractive &&
@@ -182,10 +188,6 @@ export async function startCLI(): Promise<void> {
         )
       );
     });
-
-  program.parseOptions(process.argv.slice(2));
-  logger.level =
-    program.opts<RootCliOptions>().logLevel ?? resolveInitialLogLevel();
 
   program.commandsGroup('Core Commands');
   for (const command of coreCommands) {

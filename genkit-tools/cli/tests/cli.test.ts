@@ -27,6 +27,8 @@ const {
   mockStartMcpServer,
   mockWarnIfLegacyGenkitContext,
   mockLoadDocs,
+  mockGetDevEnvVars,
+  mockStartDevProcessManager,
 } = vi.hoisted(() => ({
   mockLogger: {
     level: 'info',
@@ -43,6 +45,18 @@ const {
   mockStartMcpServer: vi.fn(() => Promise.resolve()),
   mockWarnIfLegacyGenkitContext: vi.fn(() => Promise.resolve()),
   mockLoadDocs: vi.fn(() => Promise.resolve({})),
+  mockGetDevEnvVars: vi.fn(() =>
+    Promise.resolve({
+      envVars: { GENKIT_ENV: 'dev' },
+      telemetryServerUrl: 'http://127.0.0.1:4033',
+    })
+  ),
+  mockStartDevProcessManager: vi.fn(() =>
+    Promise.resolve({
+      manager: {},
+      processPromise: Promise.resolve(),
+    })
+  ),
 }));
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
@@ -75,6 +89,16 @@ vi.mock('../src/utils/docs.js', async (importOriginal) => {
   return {
     ...actual,
     loadDocs: mockLoadDocs,
+  };
+});
+
+vi.mock('../src/utils/manager-utils.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../src/utils/manager-utils.js')>();
+  return {
+    ...actual,
+    getDevEnvVars: mockGetDevEnvVars,
+    startDevProcessManager: mockStartDevProcessManager,
   };
 });
 
@@ -258,15 +282,33 @@ describe('startCLI', () => {
     expect(mockWarnIfLegacyGenkitContext).not.toHaveBeenCalled();
   });
 
-  it('sets logger.level from --log-level flag', async () => {
+  it('sets logger.level from --log-level flag on non-start commands', async () => {
+    process.argv = [
+      'node',
+      'genkit',
+      '--log-level',
+      'info',
+      'docs',
+      'list',
+      'js',
+    ];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('info');
+  });
+
+  it('sets logger.level from --log-level flag on start command', async () => {
     process.argv = [
       'node',
       'genkit',
       '--log-level',
       'warn',
-      'docs',
-      'list',
-      'js',
+      'start',
+      '--noui',
+      '--',
+      'node',
+      'app.js',
     ];
 
     await startCLI();
@@ -275,12 +317,12 @@ describe('startCLI', () => {
   });
 
   it('sets logger.level from GENKIT_LOG_LEVEL environment variable', async () => {
-    process.env.GENKIT_LOG_LEVEL = 'DEBUG';
+    process.env.GENKIT_LOG_LEVEL = 'INFO';
     process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
-    expect(mockLogger.level).toBe('debug');
+    expect(mockLogger.level).toBe('info');
   });
 
   it('prefers --log-level flag over GENKIT_LOG_LEVEL environment variable', async () => {
@@ -320,9 +362,26 @@ describe('startCLI', () => {
     expect(levelDuringStartup).toBe('error');
   });
 
-  it('defaults logger.level to info when neither --log-level nor env vars are set', async () => {
-    mockLogger.level = 'warn';
+  it('defaults logger.level to warn for non-start commands when neither --log-level nor env vars are set', async () => {
+    mockLogger.level = 'info';
     process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('warn');
+  });
+
+  it('defaults logger.level to info for start command when neither --log-level nor env vars are set', async () => {
+    mockLogger.level = 'warn';
+    process.argv = [
+      'node',
+      'genkit',
+      'start',
+      '--noui',
+      '--',
+      'node',
+      'app.js',
+    ];
 
     await startCLI();
 
@@ -339,13 +398,13 @@ describe('startCLI', () => {
     expect(mockLogger.level).toBe('debug');
   });
 
-  it('falls back to info when GENKIT_LOG_LEVEL is unrecognized', async () => {
+  it('falls back to command default when GENKIT_LOG_LEVEL is unrecognized', async () => {
     process.env.GENKIT_LOG_LEVEL = 'WARN+1';
     process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
-    expect(mockLogger.level).toBe('info');
+    expect(mockLogger.level).toBe('warn');
   });
 
   it.each([
