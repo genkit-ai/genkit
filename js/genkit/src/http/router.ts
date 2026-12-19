@@ -255,8 +255,11 @@ export class Router<
   }
 
   protected assertFree(fullPath: string): void {
-    if (this.table.has(fullPath)) {
-      throw new Error(`Route '${fullPath}' is already registered.`);
+    const existing = this.table.get(routeKey(fullPath));
+    if (existing) {
+      const suffix =
+        existing.info.path === fullPath ? '' : ` (as '${existing.info.path}')`;
+      throw new Error(`Route '${fullPath}' is already registered${suffix}.`);
     }
   }
 
@@ -275,7 +278,7 @@ export class Router<
       action: action.__action.name,
       public: access.public,
     };
-    this.table.set(fullPath, {
+    this.table.set(routeKey(fullPath), {
       info,
       action,
       options: { contextProvider: access.contextProvider, streamManager },
@@ -341,10 +344,32 @@ function normalizeBasePath(basePath: string | undefined): string {
 }
 
 function validatePath(path: string): void {
+  if (path !== path.trim() || /[\t\n\r\\]/.test(path)) {
+    throw new Error(
+      `Route path '${path}' must not contain backslashes, tabs, newlines, or leading/trailing whitespace.`
+    );
+  }
   if (!path.startsWith('/')) {
     throw new Error(`Route path '${path}' must start with '/'.`);
   }
   if (path.endsWith('/')) {
     throw new Error(`Route path '${path}' must not end with '/'.`);
   }
+  if (path.split('/').some((s) => /^(\.|%2e){1,2}$/i.test(s))) {
+    throw new Error(
+      `Route path '${path}' must not contain '.' or '..' segments.`
+    );
+  }
+}
+
+/**
+ * Normalizes a route path to the `URL.pathname` an incoming request arrives
+ * with (percent-encoding spaces, non-ASCII characters, `?`, `#`, `{`, `}`,
+ * etc.). Using the `pathname` setter keeps literal `?` and `#` inside the path
+ * instead of starting a query or fragment.
+ */
+function routeKey(fullPath: string): string {
+  const url = new URL('http://localhost');
+  url.pathname = fullPath;
+  return url.pathname;
 }
