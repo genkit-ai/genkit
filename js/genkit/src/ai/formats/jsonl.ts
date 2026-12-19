@@ -26,6 +26,16 @@ function objectLines(text: string): string[] {
     .filter((line) => line.startsWith('{'));
 }
 
+function parsesAsObject(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('{')) return false;
+  try {
+    return !!JSON5.parse(trimmed);
+  } catch {
+    return false;
+  }
+}
+
 export const jsonlFormatter: Formatter<unknown[], unknown[]> = {
   name: 'jsonl',
   config: {
@@ -59,14 +69,23 @@ ${JSON.stringify(schema.items)}
         const text = chunk.accumulatedText;
 
         let startIndex = 0;
+        let skipFirstLine = false;
         if (chunk.previousChunks?.length) {
-          const lastNewline = chunk.previousText.lastIndexOf('\n');
+          const previousText = chunk.previousText;
+          const lastNewline = previousText.lastIndexOf('\n');
           if (lastNewline !== -1) {
             startIndex = lastNewline + 1;
           }
+          // An object that was already complete at the end of the previous
+          // text was emitted then, before its newline arrived. Don't emit it
+          // again.
+          skipFirstLine = parsesAsObject(previousText.slice(startIndex));
         }
 
         const lines = text.slice(startIndex).split('\n');
+        if (skipFirstLine) {
+          lines.shift();
+        }
 
         for (const line of lines) {
           const trimmed = line.trim();

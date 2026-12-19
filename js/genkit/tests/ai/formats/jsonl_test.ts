@@ -74,6 +74,28 @@ describe('jsonlFormat', () => {
         },
       ],
     },
+    {
+      desc: 'does not emit a completed object again when its newline arrives later',
+      chunks: [
+        { text: '{"id": 1}', want: [{ id: 1 }] },
+        { text: '\n', want: [] },
+      ],
+    },
+    {
+      desc: 'emits only the new object when the newline arrives with the next one',
+      chunks: [
+        { text: '{"id": 1}', want: [{ id: 1 }] },
+        { text: '\n{"id": 2}\n', want: [{ id: 2 }] },
+      ],
+    },
+    {
+      desc: 'emits identical records on consecutive lines',
+      chunks: [
+        { text: '{"id": 1}', want: [{ id: 1 }] },
+        { text: '\n{"id": 1}', want: [{ id: 1 }] },
+        { text: '\n', want: [] },
+      ],
+    },
   ];
 
   for (const st of streamingTests) {
