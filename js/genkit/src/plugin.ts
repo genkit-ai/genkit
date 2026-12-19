@@ -73,6 +73,10 @@ export type {
  * const fast = await myPlugin(opts).model('fast');
  * const response = await fast({ messages: [...] });
  * ```
+ *
+ * Direct use (`plugin.model(name)`) looks the model up through `resolve` only.
+ * A model that only `init` registers is not found that way, so resolve it by
+ * name too, as the example does for `fast`.
  */
 export function genkitPlugin(options: GenkitPlugin): GenkitPluginInstance {
   // Typed callers get a compile error for the removed v1 call shape
