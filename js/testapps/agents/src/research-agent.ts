@@ -167,7 +167,8 @@ Write a clear, cohesive response that integrates all the research findings. Don'
         sendChunk({ modelChunk: chunk });
       }
 
-      const synthesisResponse = (await synthesisStream.response).throwIfError();
+      const synthesisResponse = await synthesisStream.response;
+      synthesisResponse.throwIfError();
       lastMessage = synthesisResponse.message;
 
       // Add the final synthesized response to the session messages

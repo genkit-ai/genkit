@@ -196,8 +196,9 @@ export class OperationHandle<O = unknown> implements Operation<
    * Polls until the operation is done and resolves to its response, checked
    * the way `generate()` checks one: an operation that finished with an error,
    * or a blocked, empty, or schema-invalid response, resolves with a
-   * {@link GenerateResponse} carrying `error` (call
-   * {@link GenerateResponse.throwIfError} to throw). The response's `operation`
+   * {@link GenerateResponse} carrying `error` (throw it with
+   * `if (error) throw error;`, or call {@link GenerateResponse.throwIfError}).
+   * The response's `operation`
    * is the final snapshot.
    *
    * Timeouts, aborts, and non-retryable or exhausted check failures reject:

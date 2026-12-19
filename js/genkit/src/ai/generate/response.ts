@@ -31,7 +31,9 @@ import {
   GenerationAbortedError,
   GenerationBlockedError,
   GenerationResponseError,
+  clearErrorCause,
   errorCauseOf,
+  withoutPayloads,
 } from './errors.js';
 
 /**
@@ -43,10 +45,14 @@ import {
  * stopped (`aborted`), the partial has no `message`, carries the cause on
  * `finishMessage` and classified on `error`, and its {@link messages} end at a
  * turn seam: the conversation the failing turn started from, which can be sent
- * again. Call {@link throwIfError} to turn a response with `error` into a
- * thrown {@link GenerationResponseError}.
+ * again. `error` is a {@link GenerationResponseError} (or
+ * {@link GenerationBlockedError} / {@link GenerationAbortedError}) that you
+ * can throw directly (`if (error) throw error;`) or via {@link throwIfError}.
  */
 export class GenerateResponse<O = unknown> implements ModelResponseData {
+  #errorData?: RuntimeError;
+  #error?: GenerationResponseError;
+
   /** The generated message. */
   message?: Message<O>;
   /** The reason generation stopped for this request. */
@@ -54,22 +60,56 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
   /** Additional information about why the model stopped generating, if any. */
   finishMessage?: string;
   /**
-   * Structured failure information for a response that accompanies an error:
-   * the classified form of `finishMessage`, set whenever `finishReason` is
-   * `failed` or `aborted`, so a response read back as data can branch on
-   * `error.status` rather than matching a string.
+   * The failure carried by this response, as a {@link GenerationResponseError}
+   * (or {@link GenerationBlockedError} / {@link GenerationAbortedError}), or
+   * `undefined` when the generation succeeded. Set whenever `finishReason` is
+   * `failed` or `aborted`, or when post-processing rejects a completed reply
+   * (blocked, missing message, or schema mismatch).
+   *
+   * Throw it directly when you do not want to recover:
+   *
+   * ```ts
+   * const { text, error } = await ai.generate({ model, prompt });
+   * if (error) throw error;
+   * ```
    *
    * A set `error` means the generation failed, whoever set it (the loop or
    * the model itself): `output` is `null` and {@link throwIfError} throws,
    * even if the message parses.
    *
-   * `message` is the cause's raw text (a provider SDK's, a tool's), meant for
-   * in-process handling and logs, not for clients. Returning the response or
-   * its `error` from a flow sends that text as-is; call {@link throwIfError}
-   * instead, whose error sends clients only safe text (a `GenkitError`
-   * cause's public message, otherwise a generic one).
+   * `error.message` includes the `GenkitError` `${status}: ` prefix; the raw
+   * unprefixed text is on `error.originalMessage` (and `finishMessage`). That
+   * text comes from the cause (a provider SDK, a tool), meant for in-process
+   * handling and logs. Throwing `error`, calling {@link throwIfError}, or
+   * serializing `error` itself sends clients only safe text (a `GenkitError`
+   * cause's public message, otherwise a generic one). {@link toJSON} keeps the
+   * plain `RuntimeError` wire shape (`{ status, message, details }`) with the
+   * raw text, so avoid returning an errored response directly to clients.
    */
-  error?: RuntimeError;
+  get error(): GenerationResponseError | undefined {
+    if (!this.#errorData) return undefined;
+    // Built lazily so callers that only inspect `output` or `toJSON()` avoid
+    // allocating a stack trace, and destructuring `error` captures the caller's
+    // frame.
+    return (this.#error ??= buildGenerationError(this, this.#errorData));
+  }
+
+  set error(value: RuntimeError | GenerationResponseError | undefined) {
+    clearErrorCause(this);
+    if (value instanceof GenerationResponseError) {
+      this.#error = value;
+      const details =
+        value.detail != null ? withoutPayloads(value.detail) : undefined;
+      this.#errorData = {
+        status: value.status,
+        message: value.originalMessage,
+        ...(details !== undefined && { details }),
+      };
+    } else {
+      this.#errorData = value;
+      this.#error = undefined;
+    }
+  }
   /** Usage information. */
   usage: GenerationUsage;
   /** The provider's response, as received, for data Genkit doesn't convert. */
@@ -181,17 +221,16 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
   }
 
   /**
-   * Throws a {@link GenerationResponseError} (or {@link GenerationBlockedError}
-   * / {@link GenerationAbortedError}) if this response carries an `error`,
-   * preserving its status and structured details; otherwise returns `this`.
+   * Throws {@link error} if this response carries one; otherwise returns
+   * `this`. Useful for chaining; when destructuring, prefer
+   * `if (error) throw error;`.
    *
    * ```ts
-   * const { text } = (await ai.generate({ model, prompt })).throwIfError();
+   * return (await response).throwIfError().text;
    * ```
    */
   throwIfError(): this {
-    const error = generationErrorOf(this);
-    if (error) throw error;
+    if (this.error) throw this.error;
     return this;
   }
 
@@ -208,7 +247,7 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
    */
   get output(): O | null {
     if (
-      this.error ||
+      this.#errorData ||
       this.finishReason === 'blocked' ||
       this.finishReason === 'failed'
     ) {
@@ -290,7 +329,7 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
       message: this.message?.toJSON(),
       finishReason: this.finishReason,
       finishMessage: this.finishMessage,
-      error: this.error,
+      error: this.#errorData,
       usage: this.usage,
       raw: this.raw,
       metadata: this.metadata,
@@ -308,16 +347,11 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
   }
 }
 
-/**
- * The error {@link GenerateResponse.throwIfError} throws for `response`, or
- * undefined when it carries no `error`. Also used to record the failure on a
- * span without throwing.
- */
-export function generationErrorOf<O>(
-  response: GenerateResponse<O>
-): GenerationResponseError | undefined {
-  if (!response.error) return undefined;
-  const { status, message, details } = response.error;
+function buildGenerationError<O>(
+  response: GenerateResponse<O>,
+  error: RuntimeError
+): GenerationResponseError {
+  const { status, message, details } = error;
   const Ctor =
     response.finishReason === 'blocked'
       ? GenerationBlockedError
