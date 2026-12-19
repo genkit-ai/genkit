@@ -17,11 +17,66 @@
 import type { TraceData } from '@genkit-ai/tools-common';
 import http from 'http';
 import { describe, expect, it, vi } from 'vitest';
+import { BroadcastManager } from '../src/index.js';
 import {
   createStubStores,
   setupTelemetryServer,
 } from './fixtures/telemetry-server.js';
 import { span } from './fixtures/trace.js';
+
+function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function readSseMessages(
+  body: ReadableStream<Uint8Array>,
+  count: number
+): Promise<unknown[]> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const messages: unknown[] = [];
+  let buffer = '';
+
+  try {
+    while (messages.length < count) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        if (frame.startsWith('data: ')) {
+          messages.push(JSON.parse(frame.slice('data: '.length)));
+        }
+      }
+    }
+  } finally {
+    await reader.cancel();
+  }
+
+  return messages;
+}
+
+async function waitForCondition(
+  predicate: () => boolean,
+  timeoutMs = 2000
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) {
+      throw new Error('Timed out waiting for condition');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
 
 describe('createTelemetryApp', () => {
   it('responds 200 OK on /api/__health', async () => {
@@ -234,5 +289,123 @@ describe('createTelemetryApp', () => {
       streamA.close();
       streamB.close();
     }
+  });
+
+  describe('GET /api/traces/:traceId/stream', () => {
+    it('delivers span_end posted while traceStore.load() is in flight after the initial snapshot', async () => {
+      const traceId = 'trace-race';
+      const spanId = 'span-1';
+      const inProgressSpan = {
+        ...span(traceId, spanId, undefined, undefined, 1000),
+        endTime: 0,
+      };
+      const completedSpan = span(
+        traceId,
+        spanId,
+        undefined,
+        undefined,
+        1000,
+        2000
+      );
+      const initialSnapshot: TraceData = {
+        traceId,
+        displayName: 'race-trace',
+        spans: { [spanId]: inProgressSpan },
+      };
+
+      const loadStarted = createDeferred();
+      const releaseLoad = createDeferred();
+      const telemetry = await setupTelemetryServer(
+        createStubStores({
+          traceStore: {
+            load: vi.fn(async () => {
+              loadStarted.resolve();
+              await releaseLoad.promise;
+              return initialSnapshot;
+            }),
+          },
+        })
+      );
+
+      const controller = new AbortController();
+      const streamPromise = fetch(
+        `${telemetry.url}/api/traces/${traceId}/stream`,
+        { signal: controller.signal }
+      );
+
+      await loadStarted.promise;
+
+      const postRes = await telemetry.post('/api/traces', {
+        traceId,
+        displayName: 'race-trace',
+        spans: { [spanId]: completedSpan },
+      } satisfies TraceData);
+      expect(postRes.status).toBe(200);
+
+      releaseLoad.resolve();
+
+      const streamRes = await streamPromise;
+      // Expect initial snapshot, followed by the buffered span_start and span_end.
+      const messages = await readSseMessages(streamRes.body!, 3);
+      controller.abort();
+
+      expect(messages).toEqual([
+        initialSnapshot,
+        { type: 'span_start', traceId, span: completedSpan },
+        { type: 'span_end', traceId, span: completedSpan },
+      ]);
+    });
+
+    it('cleans up subscription without throwing when client disconnects while traceStore.load() is in flight', async () => {
+      const traceId = 'trace-disconnect';
+      const spanId = 'span-1';
+      const initialSnapshot: TraceData = {
+        traceId,
+        displayName: 'disconnect-trace',
+        spans: {
+          [spanId]: {
+            ...span(traceId, spanId, undefined, undefined, 1000),
+            endTime: 0,
+          },
+        },
+      };
+
+      const loadStarted = createDeferred();
+      const releaseLoad = createDeferred();
+      const broadcastManager = new BroadcastManager();
+      const telemetry = await setupTelemetryServer({
+        broadcastManager,
+        ...createStubStores({
+          traceStore: {
+            load: vi.fn(async () => {
+              loadStarted.resolve();
+              await releaseLoad.promise;
+              return initialSnapshot;
+            }),
+          },
+        }),
+      });
+
+      const controller = new AbortController();
+      const streamPromise = fetch(
+        `${telemetry.url}/api/traces/${traceId}/stream`,
+        { signal: controller.signal }
+      ).catch(() => undefined);
+
+      await loadStarted.promise;
+      expect(broadcastManager.getConnectionCount(traceId)).toBe(1);
+
+      controller.abort();
+      await streamPromise;
+      await waitForCondition(
+        () => broadcastManager.getConnectionCount(traceId) === 0
+      );
+
+      releaseLoad.resolve();
+      // Let the resumed route handler complete after load() resolves.
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      expect(broadcastManager.hasConnections(traceId)).toBe(false);
+    });
   });
 });
