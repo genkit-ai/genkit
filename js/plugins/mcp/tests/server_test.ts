@@ -46,6 +46,13 @@ describe('createMcpServer', async () => {
       model: 'echoModel',
       prompt: 'prompt says: {{input}}',
     });
+    ai.definePrompt({
+      name: 'mediaPrompt',
+      model: 'echoModel',
+      input: { schema: z.object({ url: z.string() }) },
+      messages:
+        '{{role "user"}}{{media url=url}} Describe this image{{media url="data:audio/wav;base64,UklGRg=="}}',
+    });
 
     ai.defineTool(
       {
@@ -276,7 +283,10 @@ describe('createMcpServer', async () => {
   describe('prompts', () => {
     it('should list prompts', async () => {
       const r = await client.listPrompts();
-      assert.deepStrictEqual(r.prompts, [{ name: 'testPrompt' }]);
+      assert.deepStrictEqual(r.prompts, [
+        { name: 'testPrompt' },
+        { name: 'mediaPrompt', arguments: [{ name: 'url', required: true }] },
+      ]);
     });
 
     it('should render prompt', async () => {
@@ -296,6 +306,76 @@ describe('createMcpServer', async () => {
           role: 'user',
         },
       ]);
+    });
+
+    it('should keep text and every media part of a message', async () => {
+      const prompt = await client.getPrompt({
+        name: 'mediaPrompt',
+        arguments: { url: 'data:image/png;base64,iVBORw0KGgo=' },
+      });
+
+      assert.deepStrictEqual(prompt.messages, [
+        {
+          role: 'user',
+          content: {
+            type: 'image',
+            mimeType: 'image/png',
+            data: 'iVBORw0KGgo=',
+          },
+        },
+        {
+          role: 'user',
+          content: { type: 'text', text: ' Describe this image' },
+        },
+        {
+          role: 'user',
+          content: { type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' },
+        },
+      ]);
+    });
+
+    it('should convert non-base64 and remote media', async () => {
+      const svg = await client.getPrompt({
+        name: 'mediaPrompt',
+        arguments: { url: 'data:image/svg+xml,%3Csvg%2F%3E' },
+      });
+      assert.deepStrictEqual(svg.messages[0], {
+        role: 'user',
+        content: {
+          type: 'image',
+          mimeType: 'image/svg+xml',
+          data: btoa('<svg/>'),
+        },
+      });
+
+      const pdf = await client.getPrompt({
+        name: 'mediaPrompt',
+        arguments: { url: 'data:application/pdf;base64,JVBERi0=' },
+      });
+      assert.deepStrictEqual(pdf.messages[0], {
+        role: 'user',
+        content: {
+          type: 'resource',
+          resource: {
+            uri: 'genkit://prompt/mediaPrompt/messages/0/content/0',
+            mimeType: 'application/pdf',
+            blob: 'JVBERi0=',
+          },
+        },
+      });
+
+      const remote = await client.getPrompt({
+        name: 'mediaPrompt',
+        arguments: { url: 'https://example.com/a.png' },
+      });
+      assert.deepStrictEqual(remote.messages[0], {
+        role: 'user',
+        content: {
+          type: 'resource_link',
+          uri: 'https://example.com/a.png',
+          name: 'https://example.com/a.png',
+        },
+      });
     });
   });
 

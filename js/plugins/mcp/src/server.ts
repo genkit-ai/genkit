@@ -326,7 +326,9 @@ export class GenkitMcpServer {
     const result = await prompt(req.params.arguments);
     return {
       description: prompt.__action.description,
-      messages: result.messages.map(toMcpPromptMessage),
+      messages: result.messages.flatMap((m, i) =>
+        toMcpPromptMessages(req.params.name, m, i)
+      ),
     };
   }
 
@@ -397,36 +399,56 @@ function toMcpPromptArguments(
 const ROLE_MAP = { model: 'assistant', user: 'user' } as const;
 
 /**
- * Converts a Genkit MessageData object to an MCP PromptMessage.
- * Handles mapping of roles and content types (text, image).
- * MCP only supports 'user' and 'assistant' (model) roles and base64 data images.
+ * Converts a Genkit MessageData object to MCP PromptMessages.
+ * MCP only supports 'user' and 'assistant' (model) roles, and an MCP prompt
+ * message holds a single content block, so a message with media becomes one
+ * prompt message per part (adjacent text parts are joined).
+ * @param promptName The name of the prompt, used for embedded resource URIs.
  * @param messageData The Genkit MessageData object.
- * @returns An MCP PromptMessage.
- * @throws GenkitError if the role is unsupported or if media is not a data URL.
+ * @param messageIndex The index of the message in the rendered prompt.
+ * @returns MCP PromptMessages.
+ * @throws GenkitError if the role is unsupported.
  */
-function toMcpPromptMessage(messageData: MessageData): PromptMessage {
+function toMcpPromptMessages(
+  promptName: string,
+  messageData: MessageData,
+  messageIndex: number
+): PromptMessage[] {
   if (messageData.role !== 'model' && messageData.role !== 'user') {
     throw new GenkitError({
       status: 'UNIMPLEMENTED',
       message: `[MCP Server] MCP prompt messages do not support role '${messageData.role}'. Only 'user' and 'model' messages are supported.`,
     });
   }
+  const role = ROLE_MAP[messageData.role];
   const message = new Message(messageData);
-  const common = { role: ROLE_MAP[messageData.role] };
-  if (message.media) {
-    const { url, contentType } = message.media;
-    if (!url.startsWith('data:'))
-      throw new GenkitError({
-        status: 'UNIMPLEMENTED',
-        message: `[MCP Server] MCP prompt messages only support base64 data images.`,
-      });
-    const mimeType =
-      contentType || url.substring(url.indexOf(':')! + 1, url.indexOf(';'));
-    const data = url.substring(url.indexOf(',') + 1);
-    return { ...common, content: { type: 'image', mimeType, data } };
-  } else {
-    return { ...common, content: { type: 'text', text: message.text } };
+  if (!message.media) {
+    return [{ role, content: { type: 'text', text: message.text } }];
   }
+  const messages: PromptMessage[] = [];
+  let text: string | undefined;
+  const flushText = () => {
+    if (text !== undefined) {
+      messages.push({ role, content: { type: 'text', text } });
+      text = undefined;
+    }
+  };
+  messageData.content.forEach((part, i) => {
+    if (part.text !== undefined) {
+      text = (text ?? '') + part.text;
+    } else if (part.media) {
+      flushText();
+      messages.push({
+        role,
+        content: toMcpContentBlock(
+          part,
+          `genkit://prompt/${promptName}/messages/${messageIndex}/content/${i}`
+        ),
+      });
+    }
+  });
+  flushText();
+  return messages;
 }
 
 /**
@@ -446,7 +468,9 @@ function toCallToolResult(
       text: typeof output === 'string' ? output : JSON.stringify(output),
     });
   }
-  content?.forEach((p, i) => blocks.push(toMcpContentBlock(toolName, p, i)));
+  content?.forEach((p, i) =>
+    blocks.push(toMcpContentBlock(p, `genkit://tool/${toolName}/content/${i}`))
+  );
   const structured =
     typeof output === 'object' && output !== null && !Array.isArray(output);
   return {
@@ -457,11 +481,14 @@ function toCallToolResult(
   };
 }
 
-/** Converts a tool response content part to an MCP content block. */
+/**
+ * Converts a content part (of a tool response or a prompt message) to an MCP
+ * content block. `resourceUri` names inline media that has no dedicated MCP
+ * block type.
+ */
 function toMcpContentBlock(
-  toolName: string,
   part: Part,
-  index: number
+  resourceUri: string
 ): CallToolResult['content'][number] {
   if (part.text !== undefined) {
     return { type: 'text', text: part.text };
@@ -490,7 +517,7 @@ function toMcpContentBlock(
     return {
       type: 'resource',
       resource: {
-        uri: `genkit://tool/${toolName}/content/${index}`,
+        uri: resourceUri,
         mimeType,
         blob: data,
       },
