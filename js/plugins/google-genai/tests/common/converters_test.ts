@@ -1752,6 +1752,155 @@ describe('toGeminiTool', () => {
     });
   });
 
+  it('should resolve $ref array items against $defs (MCP tool schemas)', () => {
+    // Shape of Gmail MCP `create_draft` input schema (issue #6161).
+    const got = toGeminiTool({
+      name: 'create_draft',
+      description: 'create an email draft',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          attachments: {
+            description: 'The attachments.',
+            type: 'array',
+            items: { $ref: '#/$defs/Attachment' },
+          },
+          subject: { type: 'string' },
+        },
+        $defs: {
+          Attachment: {
+            description: 'An attachment.',
+            type: 'object',
+            properties: {
+              content: { type: 'string', format: 'byte' },
+              filename: { type: 'string' },
+            },
+            required: ['content'],
+          },
+        },
+      },
+    });
+
+    assert.deepStrictEqual(got.parameters?.properties, {
+      attachments: {
+        description: 'The attachments.',
+        type: SchemaType.ARRAY,
+        items: {
+          description: 'An attachment.',
+          type: SchemaType.OBJECT,
+          properties: {
+            content: { type: SchemaType.STRING },
+            filename: { type: SchemaType.STRING },
+          },
+          required: ['content'],
+        },
+      },
+      subject: { type: SchemaType.STRING },
+    });
+  });
+
+  it('should resolve $ref against legacy definitions and keep sibling keywords', () => {
+    const got = toGeminiTool({
+      name: 'foo',
+      description: 'tool foo',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          owner: { $ref: '#/definitions/Person', description: 'the owner' },
+        },
+        definitions: {
+          Person: {
+            type: 'object',
+            description: 'a person',
+            properties: { name: { type: 'string' } },
+          },
+        },
+      },
+    });
+
+    assert.deepStrictEqual(got.parameters?.properties, {
+      owner: {
+        description: 'the owner',
+        type: SchemaType.OBJECT,
+        properties: { name: { type: SchemaType.STRING } },
+        required: undefined,
+      },
+    });
+  });
+
+  it('should resolve a $ref used as the whole input schema', () => {
+    const got = toGeminiTool({
+      name: 'foo',
+      description: 'tool foo',
+      inputSchema: {
+        $ref: '#/$defs/Input',
+        $defs: {
+          Input: { type: 'object', properties: { q: { type: 'string' } } },
+        },
+      },
+    });
+
+    assert.deepStrictEqual(got.parameters, {
+      type: SchemaType.OBJECT,
+      properties: { q: { type: SchemaType.STRING } },
+      required: undefined,
+    });
+  });
+
+  it('should not loop forever on recursive $ref schemas', () => {
+    const got = toGeminiTool({
+      name: 'tree',
+      description: 'tool with a recursive schema',
+      inputSchema: {
+        type: 'object',
+        properties: { root: { $ref: '#/$defs/Node' } },
+        $defs: {
+          Node: {
+            type: 'object',
+            properties: {
+              value: { type: 'string' },
+              children: { type: 'array', items: { $ref: '#/$defs/Node' } },
+            },
+          },
+        },
+      },
+    });
+
+    // The first level is expanded; the recursive reference stops at its type.
+    assert.deepStrictEqual(got.parameters?.properties, {
+      root: {
+        type: SchemaType.OBJECT,
+        properties: {
+          value: { type: SchemaType.STRING },
+          children: {
+            type: SchemaType.ARRAY,
+            items: {
+              type: SchemaType.OBJECT,
+              properties: {},
+              required: undefined,
+            },
+          },
+        },
+        required: undefined,
+      },
+    });
+  });
+
+  it('should throw a clear error for an unresolvable $ref', () => {
+    assert.throws(
+      () =>
+        toGeminiTool({
+          name: 'foo',
+          description: 'tool foo',
+          inputSchema: {
+            type: 'object',
+            properties: { x: { $ref: '#/$defs/Missing' } },
+          },
+        }),
+      /Unable to resolve schema \$ref '#\/\$defs\/Missing'/
+    );
+  });
+
   it('should replace slashes in tool names', async () => {
     const got = toGeminiTool({
       name: 'my/tool/name',
