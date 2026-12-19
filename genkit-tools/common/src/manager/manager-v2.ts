@@ -18,11 +18,12 @@ import EventEmitter from 'events';
 import getPort, { portNumbers } from 'get-port';
 import path from 'path';
 import type { RawData, WebSocket } from 'ws';
-import { WebSocketServer } from 'ws';
+import { WebSocket as WebSocketClient, WebSocketServer } from 'ws';
 import type { Action, RunActionResponse } from '../types/action.js';
 import { RunActionResponseSchema } from '../types/action.js';
 import type * as apis from '../types/apis.js';
 import {
+  REFLECTION_ERROR_CODES,
   ReflectionCancelActionParamsSchema,
   ReflectionCancelActionResponseSchema,
   ReflectionConfigureParamsSchema,
@@ -38,15 +39,14 @@ import {
   type ReflectionRegisterParams,
 } from '../types/reflection.js';
 import { logger } from '../utils/logger.js';
+import { isLoopbackHost, isLoopbackUrl } from '../utils/network.js';
 import { isRecord, type DevToolsInfo } from '../utils/utils.js';
 import type { RuntimeManagerOptions } from './manager.js';
 import { BaseRuntimeManager } from './manager.js';
 import type { ProcessManager } from './process-manager.js';
 import {
   DEFAULT_REFLECTION_V2_HOST,
-  REFLECTION_AUTH_ERROR_CODE,
   REFLECTION_SECRET_ENV,
-  isLoopbackHost,
   reflectionV2Url,
   secretsEqual,
 } from './reflection-auth.js';
@@ -260,8 +260,17 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     this._port = port;
     logger.info(`Starting reflection server: ${reflectionV2Url(host, port)}`);
 
-    this.wss.on('connection', (ws) => {
+    this.wss.on('connection', (ws, req) => {
       ws.on('error', (err) => logger.error(`WebSocket error: ${err}`));
+
+      const origin = req.headers.origin;
+      if (origin !== undefined && !isLoopbackUrl(origin)) {
+        logger.warn(
+          `Rejected reflection WebSocket connection from non-loopback origin: ${origin}`
+        );
+        ws.close(WS_POLICY_VIOLATION, 'non-loopback origin');
+        return;
+      }
 
       this.unregistered.set(
         ws,
@@ -336,40 +345,52 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     return secretsEqual(secret, this.reflectionSecret) ? undefined : 'invalid';
   }
 
-  private rejectRegister(
+  private rejectAndClose(
     ws: WebSocket,
-    request: JsonRpcRequest,
-    params: ReflectionRegisterParams,
-    failure: 'missing' | 'invalid'
+    requestId: string | undefined,
+    code: number,
+    message: string,
+    closeReason: string
   ) {
     // Stop handling this socket now, not when the close lands: otherwise a
     // pipelined second `register` would be checked again (or, once removed
     // from `unregistered`, treated as registered).
     this.clearUnregistered(ws);
     this.rejected.add(ws);
+    if (requestId) {
+      ws.send(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          error: { code, message },
+          id: requestId,
+        }),
+        // Close only after the error is flushed so the runtime sees why.
+        () => this.closeUnregistered(ws, closeReason)
+      );
+      return;
+    }
+    this.closeUnregistered(ws, closeReason);
+  }
+
+  private rejectRegister(
+    ws: WebSocket,
+    request: JsonRpcRequest,
+    params: ReflectionRegisterParams,
+    failure: 'missing' | 'invalid'
+  ) {
     if (!this.rejectedPids.has(params.pid)) {
       this.rejectedPids.add(params.pid);
       logger.error(registerRejectedMessage(params, failure));
     }
-    if (request.id) {
-      ws.send(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          error: {
-            code: REFLECTION_AUTH_ERROR_CODE,
-            message:
-              failure === 'missing'
-                ? `Reflection secret required. Upgrade Genkit, or restart the CLI without --experimental-auth and with ${REFLECTION_SECRET_ENV} unset.`
-                : 'Invalid reflection secret.',
-          },
-          id: request.id,
-        }),
-        // Close only after the error is flushed so the runtime sees why.
-        () => this.closeUnregistered(ws, 'unauthorized')
-      );
-      return;
-    }
-    this.closeUnregistered(ws, 'unauthorized');
+    this.rejectAndClose(
+      ws,
+      request.id,
+      REFLECTION_ERROR_CODES.AUTH_FAILED,
+      failure === 'missing'
+        ? `Reflection secret required. Upgrade Genkit, or restart the CLI without --experimental-auth and with ${REFLECTION_SECRET_ENV} unset.`
+        : 'Invalid reflection secret.',
+      'unauthorized'
+    );
   }
 
   private handleRequest(ws: WebSocket, request: JsonRpcRequest) {
@@ -401,6 +422,26 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
       this.rejectRegister(ws, request, params, failure);
       return;
     }
+
+    const existing = this.runtimes.get(params.id);
+    if (
+      existing &&
+      existing.ws !== ws &&
+      existing.ws.readyState === WebSocketClient.OPEN
+    ) {
+      logger.warn(
+        `Rejected duplicate runtime registration for id "${params.id}" (pid ${params.pid}) while an active connection exists.`
+      );
+      this.rejectAndClose(
+        ws,
+        request.id,
+        REFLECTION_ERROR_CODES.DUPLICATE_RUNTIME_ID,
+        `Runtime ID "${params.id}" is already registered.`,
+        'duplicate runtime id'
+      );
+      return;
+    }
+
     this.clearUnregistered(ws);
 
     const runtimeInfo: RuntimeInfo = {
