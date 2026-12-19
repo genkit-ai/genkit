@@ -371,8 +371,14 @@ describe('Vertex AI Deep Research', () => {
   describe('listActions', () => {
     it('lists Deep Research models with background-model actionType', () => {
       const actions = listActions([
-        { name: 'deep-research-preview-04-2026', launchStage: 'PREVIEW' },
-        { name: 'gemini-4-carbon', launchStage: 'GA' },
+        {
+          name: 'publishers/google/models/deep-research-preview-04-2026',
+          launchStage: 'PREVIEW',
+        },
+        {
+          name: 'publishers/google/models/gemini-4-carbon',
+          launchStage: 'GA',
+        },
       ]);
       assert.deepStrictEqual(
         actions.map((a) => ({ name: a.name, actionType: a.actionType })),

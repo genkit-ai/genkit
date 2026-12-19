@@ -48,6 +48,7 @@ import {
   checkModelName,
   DEFAULT_NAMESPACE,
   extractVersion,
+  modelName,
   shouldUseLegacyEndpoint,
   type PluginNamespace,
   type RequestClientOptions,
@@ -211,7 +212,7 @@ export function listActions(
   namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ActionMetadata[] {
   return models
-    .filter((m: Model) => isLyriaModelName(m.name))
+    .filter((m: Model) => isLyriaModelName(modelName(m.name)))
     .map((m: Model) => {
       const ref = model(m.name, {}, namespace);
       return modelActionMetadata({

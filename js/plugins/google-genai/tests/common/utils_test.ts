@@ -165,6 +165,18 @@ describe('Common Utils', () => {
         modelName('googlegenai/gemini-3.8-flash'),
         'gemini-3.8-flash'
       );
+      assert.strictEqual(
+        modelName('publishers/google/models/gemini-4-carbon'),
+        'gemini-4-carbon'
+      );
+    });
+
+    it('preserves tuned model endpoint paths', () => {
+      assert.strictEqual(modelName('endpoints/12345'), 'endpoints/12345');
+      assert.strictEqual(
+        modelName('projects/my-project/locations/us-central1/endpoints/12345'),
+        'projects/my-project/locations/us-central1/endpoints/12345'
+      );
     });
 
     it('returns the name if no known prefix is present', () => {

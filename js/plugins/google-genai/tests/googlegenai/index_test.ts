@@ -37,12 +37,13 @@ import type { GlobalClientOptions } from '../../src/vertexai/types.js';
 import { TEST_ONLY as VERTEX_UTILS_TEST_ONLY } from '../../src/vertexai/utils.js';
 import { VeoConfigSchema } from '../../src/vertexai/veo.js';
 
-// The platform's client options are mocked, so this auth is never used.
 const globalOptions: GlobalClientOptions = {
   kind: 'global',
   location: 'global',
   projectId: 'test-project',
-  authClient: new GoogleAuth(),
+  authClient: {
+    getAccessToken: async () => 'fake-test-token',
+  } as unknown as GoogleAuth,
 };
 
 const VEO_PATH = '/background-model/googlegenai/veo-3.1-generate-001';
@@ -103,6 +104,48 @@ describe('googleGenAI plugin', () => {
       process.env.GOOGLE_GENAI_USE_VERTEXAI = 'true';
       const ai = genkit({ plugins: [googleGenAI()] });
       assert.ok(await ai.registry.lookupAction(GEMMA_PATH));
+    });
+
+    it('lists publisher models under googlegenai/ with enterprise: true', async () => {
+      const fetchStub = sinon.stub(global, 'fetch').resolves({
+        ok: true,
+        json: async () => ({
+          publisherModels: [
+            { name: 'publishers/google/models/gemini-4-carbon' },
+            { name: 'publishers/google/models/imagen-3.0-generate-001' },
+            { name: 'publishers/google/models/lyria-002' },
+            { name: 'publishers/google/models/veo-3.1-generate-001' },
+            { name: 'publishers/google/models/deep-research-preview-04-2026' },
+            { name: 'publishers/google/models/gemini-embedding-001' },
+          ],
+        }),
+      } as unknown as Response);
+      try {
+        const actions = await googleGenAI({ enterprise: true }).list!();
+        assert.deepStrictEqual(
+          actions
+            .map((a) => ({ name: a.name, actionType: a.actionType }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          [
+            {
+              name: 'googlegenai/deep-research-preview-04-2026',
+              actionType: 'background-model',
+            },
+            { name: 'googlegenai/gemini-4-carbon', actionType: 'model' },
+            {
+              name: 'googlegenai/imagen-3.0-generate-001',
+              actionType: 'model',
+            },
+            { name: 'googlegenai/lyria-002', actionType: 'model' },
+            {
+              name: 'googlegenai/veo-3.1-generate-001',
+              actionType: 'background-model',
+            },
+          ]
+        );
+      } finally {
+        fetchStub.restore();
+      }
     });
   });
 
