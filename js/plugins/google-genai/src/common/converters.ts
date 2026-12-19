@@ -52,11 +52,48 @@ export function toGeminiTool(tool: ToolDefinition): FunctionDeclaration {
   const declaration: FunctionDeclaration = {
     name: tool.name.replace(/\//g, '__'), // Gemini throws on '/' in tool name
     description: tool.description,
-    parameters: toGeminiSchemaProperty(
-      tool.inputSchema
-    ) as FunctionDeclarationSchema,
+    parameters: toGeminiSchemaProperty(tool.inputSchema, {
+      root: tool.inputSchema ?? undefined,
+      refStack: [],
+    }) as FunctionDeclarationSchema,
   };
   return declaration;
+}
+
+type JsonSchema = NonNullable<ToolDefinition['inputSchema']>;
+
+/** State carried while converting one tool's input schema. */
+interface SchemaConversionContext {
+  /** The tool's whole input schema, against which local `$ref`s resolve. */
+  root?: JsonSchema;
+  /** `$ref`s currently being expanded, used to stop on recursive schemas. */
+  refStack: string[];
+}
+
+/**
+ * Looks up a local JSON pointer `$ref` (such as `#/$defs/Attachment` or
+ * `#/definitions/Attachment`) in the root schema.
+ */
+function resolveLocalRef(ref: string, root?: JsonSchema): JsonSchema {
+  let target: unknown = undefined;
+  if (root && (ref === '#' || ref.startsWith('#/'))) {
+    target = root;
+    for (const rawSegment of ref.slice(2).split('/').filter(Boolean)) {
+      const segment = decodeURIComponent(rawSegment)
+        .replace(/~1/g, '/')
+        .replace(/~0/g, '~');
+      target = isObject(target)
+        ? (target as Record<string, unknown>)[segment]
+        : undefined;
+    }
+  }
+  if (!isObject(target)) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `Unable to resolve schema $ref '${ref}'. Only local references into the tool's input schema (for example '#/$defs/Name') are supported.`,
+    });
+  }
+  return target as JsonSchema;
 }
 
 /**
@@ -81,14 +118,38 @@ function unwrapNullableUnion<S extends Record<string, any>>(
 }
 
 function toGeminiSchemaProperty(
-  property?: ToolDefinition['inputSchema']
+  property: ToolDefinition['inputSchema'],
+  ctx: SchemaConversionContext
 ): Schema | undefined {
   if (!property) {
     return undefined;
   }
+  // Gemini function declarations cannot express `$ref`, so inline the
+  // referenced schema. Keywords next to `$ref` (e.g. `description`) win.
+  if (typeof property.$ref === 'string') {
+    const ref = property.$ref;
+    const { $ref: _ref, ...siblings } = property;
+    const target = resolveLocalRef(ref, ctx.root);
+    if (ctx.refStack.includes(ref)) {
+      // Recursive schema: Gemini has no way to express the cycle, so stop
+      // here and keep only the type of the referenced schema.
+      return toGeminiSchemaProperty(
+        {
+          type: target.type,
+          ...(target.nullable ? { nullable: target.nullable } : {}),
+          ...siblings,
+        },
+        ctx
+      );
+    }
+    return toGeminiSchemaProperty(
+      { ...target, ...siblings },
+      { ...ctx, refStack: [...ctx.refStack, ref] }
+    );
+  }
   const unwrapped = unwrapNullableUnion(property);
   if (unwrapped) {
-    return toGeminiSchemaProperty(unwrapped);
+    return toGeminiSchemaProperty(unwrapped, ctx);
   }
   if (!property.type) {
     return undefined;
@@ -119,7 +180,7 @@ function toGeminiSchemaProperty(
     const nestedProperties: Record<string, Schema> = {};
     if (property.properties) {
       Object.keys(property.properties).forEach((key) => {
-        const prop = toGeminiSchemaProperty(property.properties![key]);
+        const prop = toGeminiSchemaProperty(property.properties![key], ctx);
         if (prop) {
           nestedProperties[key] = prop;
         }
@@ -135,7 +196,7 @@ function toGeminiSchemaProperty(
     return {
       ...baseSchema,
       type: SchemaType.ARRAY,
-      items: toGeminiSchemaProperty(property.items),
+      items: toGeminiSchemaProperty(property.items, ctx),
     };
   } else {
     const upperType = propertyType.toUpperCase();
