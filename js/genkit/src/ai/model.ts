@@ -512,6 +512,14 @@ export interface ResolveModelOptions {
   warnDeprecated?: boolean;
 }
 
+/**
+ * Model actions already reported as deprecated. A model is resolved on every
+ * generate call and every turn, and one warning per action is enough. Keyed
+ * by action rather than name, so a model registered again (another Genkit
+ * instance, a test) is reported again.
+ */
+const warnedDeprecated = new WeakSet<object>();
+
 export async function resolveModel<C extends GenkitSchema = GenkitSchema>(
   registry: Registry,
   model: ModelArgument<C> | undefined,
@@ -568,8 +576,10 @@ export async function resolveModel<C extends GenkitSchema = GenkitSchema>(
 
   if (
     options?.warnDeprecated &&
-    out.modelAction.__action.metadata?.model?.stage === 'deprecated'
+    out.modelAction.__action.metadata?.model?.stage === 'deprecated' &&
+    !warnedDeprecated.has(out.modelAction)
   ) {
+    warnedDeprecated.add(out.modelAction);
     logger.warn(
       `Model '${out.modelAction.__action.name}' is deprecated and may be removed in a future release.`
     );
