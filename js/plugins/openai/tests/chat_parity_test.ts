@@ -20,7 +20,12 @@ import type { Fetch } from 'openai/core';
 import 'openai/shims/web';
 import { describe, expect, it } from 'vitest';
 import { deepSeek } from '../src/deepseek/index.js';
-import { openAICompatible } from '../src/index.js';
+import {
+  compatOaiModelRef,
+  defineCompatOpenAIModel,
+  openAICompatible,
+  type PluginOptions,
+} from '../src/index.js';
 import { mistral } from '../src/mistral/index.js';
 import { openAI } from '../src/openai/index.js';
 import { xAI } from '../src/xai/index.js';
@@ -220,6 +225,58 @@ describe('openAICompatible tokenCapField', () => {
       expect(bodies[0]).not.toHaveProperty(other);
     }
   );
+});
+
+describe('openAICompatible tokenCapField with an initializer', () => {
+  /** Registers `azure/o4-mini` the way the README's custom-model example does. */
+  function setup(pluginOptions?: PluginOptions) {
+    const { bodies, fetch } = recordingFetch([TEXT]);
+    const ai = genkit({
+      plugins: [
+        openAICompatible({
+          name: 'azure',
+          apiKey: 'k',
+          baseURL: 'http://localhost:1/v1',
+          tokenCapField: 'max_completion_tokens',
+          fetch,
+          async initializer(client) {
+            return [
+              defineCompatOpenAIModel({
+                name: 'o4-mini',
+                client,
+                modelRef: compatOaiModelRef({ name: 'azure/o4-mini' }),
+                pluginOptions,
+              }),
+            ];
+          },
+        }),
+      ],
+    });
+    const generate = () =>
+      ai.generate({
+        model: 'azure/o4-mini',
+        prompt: 'hi',
+        config: { maxOutputTokens: 64 },
+      });
+    return { bodies, generate };
+  }
+
+  it('applies the plugin tokenCapField to models the initializer defines', async () => {
+    const { bodies, generate } = setup();
+    await generate();
+    expect(bodies[0].max_completion_tokens).toBe(64);
+    expect(bodies[0]).not.toHaveProperty('max_tokens');
+  });
+
+  it('lets explicit pluginOptions win', async () => {
+    const { bodies, generate } = setup({
+      name: 'azure',
+      tokenCapField: 'max_tokens',
+    });
+    await generate();
+    expect(bodies[0].max_tokens).toBe(64);
+    expect(bodies[0]).not.toHaveProperty('max_completion_tokens');
+  });
 });
 
 describe.each([
