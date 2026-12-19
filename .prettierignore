@@ -1,5 +1,4 @@
 .github/
-.mypy_cache/*
 .prettierrc.yaml
 docs/*
 genkit-tools/genkit-schema.json
@@ -8,5 +7,4 @@ js/genkit/.dependency-cruiser-known-violations.json
 go/
 pnpm-lock.yaml
 public/
-py/*
 README.md

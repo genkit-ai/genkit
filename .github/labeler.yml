@@ -27,7 +27,6 @@ docs:
           - "**/*.rst"
           - "LICENSE"
           - "docs/**"
-          - "py/engdocs/**"
 
 go:
   - changed-files:
@@ -36,13 +35,6 @@ go:
           - "**/go.mod"
           - "**/go.sum"
           - "go/**"
-
-python:
-  - changed-files:
-      - any-glob-to-any-file:
-          - "**/*.py"
-          - "**/pyproject.toml"
-          - "py/**"
 
 js:
   - changed-files:
