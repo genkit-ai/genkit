@@ -49,17 +49,17 @@ catalogMode: prefer
 cleanupUnusedCatalogs: true
 
 catalog:
-  '@ai-sdk/react': ^4.0.181
-  '@anthropic-ai/sdk': ^0.97.1
+  '@ai-sdk/react': ^4.0.189
+  '@anthropic-ai/sdk': ^0.137.0
   '@google/genai': ^1.52.0
   '@types/express': ^5.0.6
-  '@types/node': ^22.20.5
+  '@types/node': ^22.20.7
   '@types/pdf-parse': ^1.1.5
-  '@types/react': ^19.3.0
+  '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   '@types/wav': ^1.0.4
   '@valibot/to-json-schema': ^1.8.0
-  ai: ^7.0.177
+  ai: ^7.0.184
   arktype: ^2.2.10
   cross-env: ^10.1.0
   dotenv: ^18.0.10
@@ -80,6 +80,6 @@ catalog:
   typescript: ^7.0.2
   valibot: ^1.5.0
   vectra: ^0.15.0
-  vite: ^8.3.8
-  vitest: ^5.1.1
+  vite: ^8.4.0
+  vitest: ^4.1.12
   wav: ^1.0.2

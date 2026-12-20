@@ -33,7 +33,7 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "rimraf": "catalog:",
-    "vitest": "^4.1.0"
+    "vitest": "^4.1.12"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
