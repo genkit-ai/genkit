@@ -493,7 +493,7 @@ describe('startCLI', () => {
     );
   });
 
-  it('renders grouped help with CORE COMMANDS, ADDITIONAL COMMANDS, EXAMPLES, JSON OUTPUT, and LEARN MORE on --help', async () => {
+  it('renders grouped help with CORE COMMANDS, OBSERVABILITY COMMANDS, ADDITIONAL COMMANDS, EXAMPLES, JSON OUTPUT, and LEARN MORE on --help', async () => {
     let stdout = '';
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
       stdout += String(chunk);
@@ -507,21 +507,23 @@ describe('startCLI', () => {
     await expect(startCLI()).rejects.toThrow('process.exit');
 
     const lines = stripVTControlCharacters(stdout).split('\n');
-    const examplesIdx = lines.indexOf('EXAMPLES');
-    const examplesEndIdx =
-      examplesIdx === -1 ? -1 : lines.indexOf('', examplesIdx + 1);
-    const examples =
-      examplesIdx === -1
-        ? []
-        : lines
-            .slice(
-              examplesIdx + 1,
-              examplesEndIdx === -1 ? undefined : examplesEndIdx
-            )
-            .map((line) => line.trim());
+    const extractSectionLines = (heading: string): string[] => {
+      const startIdx = lines.indexOf(heading);
+      if (startIdx === -1) return [];
+      const endIdx = lines.indexOf('', startIdx + 1);
+      return lines.slice(startIdx + 1, endIdx === -1 ? undefined : endIdx);
+    };
+    const extractCommands = (heading: string): string[] =>
+      extractSectionLines(heading)
+        .map((line) => /^ {2}(\S+)/.exec(line)?.[1])
+        .filter((name): name is string => name !== undefined);
+    const examples = extractSectionLines('EXAMPLES').map((line) => line.trim());
     expect({
       tagline: lines[0],
       headings: lines.filter((line) => /^[A-Z][A-Z ]+$/.test(line)),
+      coreCommands: extractCommands('CORE COMMANDS'),
+      observabilityCommands: extractCommands('OBSERVABILITY COMMANDS'),
+      additionalCommands: extractCommands('ADDITIONAL COMMANDS'),
       examples,
       hasDocsLink: stdout.includes('https://genkit.dev/docs/devtools/'),
       showsHidden: stdout.includes('dev:test-model'),
@@ -532,12 +534,16 @@ describe('startCLI', () => {
       headings: [
         'USAGE',
         'CORE COMMANDS',
+        'OBSERVABILITY COMMANDS',
         'ADDITIONAL COMMANDS',
         'FLAGS',
         'EXAMPLES',
         'JSON OUTPUT',
         'LEARN MORE',
       ],
+      coreCommands: ['action', 'agent', 'flow', 'model', 'start'],
+      observabilityCommands: ['log', 'trace', 'trajectory'],
+      additionalCommands: ['config', 'docs', 'mcp'],
       examples: [
         '$ genkit start -- npm run dev',
         `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm run dev`,
