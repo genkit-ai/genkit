@@ -51,7 +51,7 @@ information on using pull requests.
 
 ## Setup
 
-Genkit supports JavaScript, Go, and Python. Before contributing in any of these languages, complete these prerequisites:
+This repository hosts the Genkit JavaScript/TypeScript and Go SDKs along with the CLI and developer tools. For the Python SDK, see [genkit-ai/genkit-python](https://github.com/genkit-ai/genkit-python). Before contributing, complete these prerequisites:
 
 1. Install Node.js 22.22 or later using [nvm](https://nodejs.org/en/download), then run `nvm use` from the repository root to activate the version specified in `.nvmrc`:
 

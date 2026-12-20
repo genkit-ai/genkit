@@ -265,8 +265,9 @@ npx tsx --test tests/ai/agents_spec_test.ts
 
 ### Python ✅
 
+The Python harness lives in [genkit-ai/genkit-python](https://github.com/genkit-ai/genkit-python). Run it from that repository's root:
+
 ```bash
-cd py
 uv run pytest packages/genkit/tests/genkit/ai/agent_conformance_test.py
 ```
 
