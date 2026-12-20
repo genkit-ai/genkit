@@ -30,7 +30,7 @@ cleanupUnusedCatalogs: true
 catalog:
   '@types/cors': ^2.8.19
   '@types/express': ^5.0.6
-  '@types/node': ^22.20.6
+  '@types/node': ^22.20.7
   axios: ^1.21.1
   colorette: ^2.0.20
   cors: ^2.8.6
@@ -40,7 +40,7 @@ catalog:
   json-schema: ^0.4.0
   rimraf: ^6.1.4
   typescript: ~6.0.3
-  vitest: ^5.1.1
+  vitest: ^5.1.2
   yaml: ^2.9.1
   zod: 3.25.76
   zod-to-json-schema: ~3.25.2
