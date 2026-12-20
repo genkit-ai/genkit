@@ -50,16 +50,12 @@ import { version } from './utils/version.js';
 /**
  * Core user-facing commands displayed under CORE COMMANDS in root help.
  */
-const coreCommands: Command[] = [
-  start,
-  action,
-  agent,
-  flow,
-  model,
-  trace,
-  trajectory,
-  log,
-];
+const coreCommands: Command[] = [start, action, agent, flow, model];
+
+/**
+ * Observability user-facing commands displayed under OBSERVABILITY COMMANDS in root help.
+ */
+const observabilityCommands: Command[] = [trace, trajectory, log];
 
 /**
  * Additional user-facing commands displayed under ADDITIONAL COMMANDS in root help.
@@ -191,6 +187,11 @@ export async function startCLI(): Promise<void> {
 
   program.commandsGroup('Core Commands');
   for (const command of coreCommands) {
+    program.addCommand(command);
+  }
+
+  program.commandsGroup('Observability Commands');
+  for (const command of observabilityCommands) {
     program.addCommand(command);
   }
 

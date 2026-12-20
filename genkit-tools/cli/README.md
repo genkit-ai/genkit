@@ -44,6 +44,12 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
   list and inspect registered Genkit models
 
+### Observability Commands
+
+- `log list [flags]`
+
+  inspect runtime logs in reverse chronological order
+
 - `trace list [flags]`, `trace view [flags] <traceId>`
 
   list and inspect recorded traces
@@ -51,10 +57,6 @@ Available commands (run `genkit <command> --help` for the options of each comman
 - `trajectory view [flags] [traceId]`, `trajectory export [flags] [traceId]`
 
   inspect and export agent trajectories (supports `--session [sessionId]` and ATIF v1.8 export)
-
-- `log list [flags]`
-
-  inspect runtime logs in reverse chronological order
 
 ### Additional Commands
 
