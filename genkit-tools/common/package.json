@@ -35,6 +35,8 @@
     "@types/express": "catalog:",
     "@types/node": "catalog:",
     "@types/ws": "^8.18.2",
+    "ajv": "^8.20.0",
+    "dotprompt": "1.1.2",
     "genversion": "catalog:",
     "rimraf": "catalog:",
     "typescript": "catalog:",
