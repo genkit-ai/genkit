@@ -172,6 +172,33 @@ describe('action', () => {
     ]);
   });
 
+  it('streams falsy chunks', async () => {
+    const action = defineAction(
+      registry,
+      {
+        name: 'falsy',
+        actionType: 'custom',
+        streamSchema: z.union([z.number(), z.boolean(), z.string(), z.null()]),
+      },
+      async (_, { sendChunk }) => {
+        for (const value of [1, 0, true, false, 'text', '', null]) {
+          sendChunk(value);
+        }
+        return 'done';
+      }
+    );
+
+    const response = action.stream();
+
+    const gotChunks: any[] = [];
+    for await (const chunk of response.stream) {
+      gotChunks.push(chunk);
+    }
+
+    assert.equal(await response.output, 'done');
+    assert.deepStrictEqual(gotChunks, [1, 0, true, false, 'text', '', null]);
+  });
+
   it('cancels the underlying stream when the consumer stops reading early', async () => {
     // The producer keeps sending chunks until it is told to stop. Before the
     // fix, abandoning the stream early left the reader holding the lock and

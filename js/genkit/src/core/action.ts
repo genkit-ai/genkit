@@ -636,12 +636,11 @@ export function action<
         try {
           while (true) {
             const chunk = await reader.read();
-            if (chunk.value) {
-              yield chunk.value;
-            }
             if (chunk.done) {
               break;
             }
+            // Falsy values (0, false, '', null) are valid chunks too.
+            yield chunk.value;
           }
           return await invocationPromise;
         } finally {
