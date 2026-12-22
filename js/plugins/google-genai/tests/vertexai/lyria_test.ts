@@ -29,6 +29,7 @@ import {
   LyriaConfigSchema,
   TEST_ONLY,
   defineModel,
+  listActions,
   model,
 } from '../../src/vertexai/lyria.js';
 import {
@@ -391,6 +392,29 @@ describe('Vertex AI Lyria', () => {
 
       controller.abort();
       sinon.assert.calledOnce(abortSpy);
+    });
+  });
+
+  describe('listActions', () => {
+    it('lists Lyria models with publisher model names', () => {
+      const actions = listActions([
+        { name: 'publishers/google/models/lyria-002', launchStage: 'GA' },
+        {
+          name: 'publishers/google/models/lyria-3-pro-preview',
+          launchStage: 'PREVIEW',
+        },
+        {
+          name: 'publishers/google/models/gemini-4-carbon',
+          launchStage: 'GA',
+        },
+      ]);
+      assert.deepStrictEqual(
+        actions.map((a) => ({ name: a.name, actionType: a.actionType })),
+        [
+          { name: 'vertexai/lyria-002', actionType: 'model' },
+          { name: 'vertexai/lyria-3-pro-preview', actionType: 'model' },
+        ]
+      );
     });
   });
 });

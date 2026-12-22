@@ -153,7 +153,7 @@ const PLUGIN_NAMESPACES = ['googleai', 'vertexai', 'googlegenai'] as const;
 export type PluginNamespace = (typeof PLUGIN_NAMESPACES)[number];
 
 const PREFIXES_TO_REMOVE = new RegExp(
-  `(background-model|models?|embedders|${PLUGIN_NAMESPACES.join('|')})/`,
+  `(background-model|models?|embedders|publishers/google|${PLUGIN_NAMESPACES.join('|')})/`,
   'g'
 );
 
