@@ -1191,7 +1191,12 @@ describe('generate failures', () => {
       });
       assert.strictEqual(res.finishReason, 'failed');
       assert.strictEqual(res.finishMessage, 'model melted');
-      assert.deepStrictEqual(res.error, {
+      assert.ok(res.error instanceof GenerationResponseError);
+      assert.strictEqual(res.error.status, 'UNAVAILABLE');
+      assert.strictEqual(res.error.originalMessage, 'model melted');
+      assert.strictEqual(res.error.detail.provider, 'x');
+      assert.strictEqual(res.error.detail.response, res);
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'UNAVAILABLE',
         message: 'model melted',
         details: { provider: 'x' },
@@ -1228,7 +1233,7 @@ describe('generate failures', () => {
         failOnToolError: true,
       });
       assert.strictEqual(res.finishReason, 'failed');
-      assert.deepStrictEqual(res.error, {
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'INTERNAL',
         message: 'tool "badTool" failed: db password rejected',
       });
@@ -1262,7 +1267,8 @@ describe('generate failures', () => {
         tools: ['flaky'],
         failOnToolError: true,
       });
-      assert.deepStrictEqual(res.error, {
+      assert.strictEqual(res.error?.detail.attempt, 3);
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'INTERNAL',
         message: 'tool "flaky" failed: flaky tool failed',
         details: { attempt: 3 },
@@ -1300,7 +1306,10 @@ describe('generate failures', () => {
         tools: ['fast', 'slow'],
         failOnToolError: true,
       });
-      assert.strictEqual(res.error?.message, 'tool "fast" failed: fast failed');
+      assert.strictEqual(
+        res.error?.originalMessage,
+        'tool "fast" failed: fast failed'
+      );
       assert.strictEqual(siblingDone, false);
       await new Promise((r) => setTimeout(r, 50));
       assert.strictEqual(siblingDone, true);
@@ -1339,7 +1348,7 @@ describe('generate failures', () => {
         maxTurns: 1,
       });
       assert.strictEqual(res.finishReason, 'aborted');
-      assert.deepStrictEqual(res.error, {
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'ABORTED',
         message: 'Exceeded maximum tool call iterations (1)',
       });
@@ -1424,7 +1433,7 @@ describe('generate failures', () => {
         abortSignal: controller.signal,
       });
       assert.strictEqual(res.finishReason, 'aborted');
-      assert.deepStrictEqual(res.error, {
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'CANCELLED',
         message: 'tool "stopper" stopped: gave up',
       });
@@ -1602,7 +1611,7 @@ describe('generate failures', () => {
       // The hook's error is the failure reported, the way it is the error
       // thrown, over the conversation the loop had completed.
       assert.strictEqual(res.finishReason, 'failed');
-      assert.deepStrictEqual(res.error, {
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'INTERNAL',
         message: 'hook replaced',
       });
@@ -1641,7 +1650,7 @@ describe('generate failures', () => {
         use: [retrying()],
       });
       // Synthesized from the turn's request, not the stale first failure.
-      assert.strictEqual(res.error?.message, 'hook gave up');
+      assert.strictEqual(res.error?.originalMessage, 'hook gave up');
       assert.strictEqual(res.finishReason, 'failed');
       assert.deepStrictEqual(roles(res), ['user']);
       assert.strictEqual(modelCalls, 2);
@@ -1718,7 +1727,7 @@ describe('generate failures', () => {
       });
       // The conversation entering the refused turn is the seam.
       assert.strictEqual(res.finishReason, 'failed');
-      assert.deepStrictEqual(res.error, {
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'INTERNAL',
         message: 'budget exceeded',
       });
@@ -1784,7 +1793,7 @@ describe('generate failures', () => {
         failOnToolError: true,
       });
       assert.strictEqual(res.error?.status, 'INTERNAL');
-      assert.ok(res.error?.message.startsWith('tool "badTool" failed'));
+      assert.ok(res.error?.originalMessage.startsWith('tool "badTool" failed'));
       assert.deepStrictEqual(roles(res), ['user']);
       assert.deepStrictEqual(res.interrupts, []);
     });
@@ -1822,7 +1831,7 @@ describe('generate failures', () => {
       });
       // The inner generate threw its model's own error, which the outer tool
       // failure reports; no conversation but the outer one is on the data.
-      assert.deepStrictEqual(res.error, {
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'INTERNAL',
         message: 'tool "nested" failed: inner melted',
       });
@@ -1923,7 +1932,7 @@ describe('generate failures', () => {
       });
       assert.strictEqual(res.finishReason, 'blocked');
       assert.strictEqual(res.finishMessage, 'safety');
-      assert.deepStrictEqual(res.error, {
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'INTERNAL',
         message: 'hook replaced',
       });
@@ -1968,7 +1977,7 @@ describe('generate failures', () => {
         'every hook frame catches the tool error itself'
       );
       assert.strictEqual(res.finishReason, 'failed');
-      assert.deepStrictEqual(res.error, {
+      assert.deepStrictEqual(res.toJSON().error, {
         status: 'INTERNAL',
         message: 'tool "badTool" failed: db password rejected',
       });
@@ -1995,6 +2004,7 @@ describe('generate failures', () => {
         failOnToolError: true,
       });
       const toolErr = catchError(() => toolFailed.throwIfError());
+      assert.strictEqual(toolFailed.error, toolErr);
       // In-process, the full text and the tool's own error on the cause chain.
       assert.strictEqual(
         toolErr.originalMessage,
@@ -2021,6 +2031,7 @@ describe('generate failures', () => {
         prompt: 'go',
       });
       const modelErr = catchError(() => modelFailed.throwIfError());
+      assert.strictEqual(modelFailed.error, modelErr);
       assert.strictEqual(modelErr.cause, sdkError);
       assert.strictEqual(
         JSON.stringify(getCallableJSON(modelErr)).includes('sk-123'),
@@ -2040,6 +2051,7 @@ describe('generate failures', () => {
         prompt: 'go',
       });
       const genkitErr = catchError(() => genkitFailed.throwIfError());
+      assert.strictEqual(genkitFailed.error, genkitErr);
       assert.strictEqual(getCallableJSON(genkitErr).message, 'try later');
       assert.strictEqual(getCallableJSON(genkitErr).status, 'UNAVAILABLE');
     });
@@ -2700,7 +2712,8 @@ describe('generate failures', () => {
         failOnToolError: true,
       });
       assert.strictEqual(strictRes.finishReason, 'failed');
-      assert.deepStrictEqual(strictRes.error, {
+      assert.ok(strictRes.error instanceof GenerationResponseError);
+      assert.deepStrictEqual(strictRes.toJSON().error, {
         status: 'INTERNAL',
         message: 'tool "badTool" failed: restart boom',
       });

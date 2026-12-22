@@ -50,7 +50,6 @@ import {
   type ToolChoice,
 } from './generate.js';
 import type { GenerateMiddlewareArgument } from './generate/middleware.js';
-import { generationErrorOf } from './generate/response.js';
 import { Message } from './message.js';
 import {
   GenerateActionOptionsSchema,
@@ -538,10 +537,9 @@ function wrapInExecutablePrompt<
         const output = await generate(wrapOpts.registry, {
           ...(await wrapOpts.renderOptionsFn(await parseInput(input), opts)),
         });
-        // A failed generation comes back as data; mark the prompt span failed
-        // with the error `throwIfError()` would throw.
-        const error = generationErrorOf(output);
-        if (error) span.recordError(error);
+        // A failed generation resolves instead of throwing; mark the prompt
+        // span failed when `output.error` is present.
+        if (output.error) span.recordError(output.error);
         metadata.output = output;
         return output;
       }

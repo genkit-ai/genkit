@@ -361,7 +361,10 @@ describe('Anthropic Integration', () => {
       prompt: 'Hello',
     });
     assert.strictEqual(res.finishReason, 'failed');
-    assert.strictEqual(res.error?.message, 'API Error: 401 Unauthorized');
+    assert.strictEqual(
+      res.error?.originalMessage,
+      'API Error: 401 Unauthorized'
+    );
   });
 
   it('should respect abort signals for cancellation', async () => {

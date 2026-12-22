@@ -513,10 +513,12 @@ export function assertNoDocsOption(options: object, where: string): void {
  * See `GenerateOptions` for detailed information about available options.
  *
  * Once the request has resolved, a failed generation resolves with a
- * {@link GenerateResponse} that reports it instead of throwing (call
- * {@link GenerateResponse.throwIfError} to throw on `res.error`). The
- * response's `error` is the failure classified (a status, a message, and the
- * error's own structured details) and its `finishMessage` the same text. It
+ * {@link GenerateResponse} carrying a {@link GenerationResponseError} (or
+ * {@link GenerationBlockedError} / {@link GenerationAbortedError}) on `error`
+ * instead of throwing (throw it with `if (error) throw error;`, or call
+ * {@link GenerateResponse.throwIfError} when chaining). The error's
+ * `originalMessage` (and `finishMessage`) carries the raw failure text, while
+ * `error.message` includes the `${status}: ` prefix. It
  * reports `finishReason` `failed` when something broke (a model call, a tool,
  * a hook) and `aborted` when the caller stopped the loop: the `abortSignal`
  * fired, the model call was cancelled or timed out, or `maxTurns` was reached.
