@@ -19,7 +19,7 @@ import { ToolAction, z } from 'genkit';
 import { tool } from 'genkit/beta';
 
 export function defineSearchAndReplaceTool(
-  resolvePath: (requestedPath: string) => string,
+  resolvePath: (requestedPath: string) => Promise<string>,
   prefix?: string
 ): ToolAction {
   return tool(
@@ -41,7 +41,7 @@ export function defineSearchAndReplaceTool(
       outputSchema: z.string(),
     },
     async (input) => {
-      const targetFile = resolvePath(input.filePath);
+      const targetFile = await resolvePath(input.filePath);
       let content = await fs.readFile(targetFile, 'utf8');
 
       for (const editBlock of input.edits) {
