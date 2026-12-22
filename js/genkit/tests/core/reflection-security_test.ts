@@ -44,6 +44,7 @@ const MANAGED_ENV = [
 interface Reply {
   status: number;
   body: string;
+  headers: http.IncomingHttpHeaders;
 }
 
 /**
@@ -81,7 +82,11 @@ function request(
         let data = '';
         res.on('data', (chunk) => (data += chunk));
         res.on('end', () =>
-          resolve({ status: res.statusCode ?? 0, body: data })
+          resolve({
+            status: res.statusCode ?? 0,
+            body: data,
+            headers: res.headers,
+          })
         );
       }
     );
@@ -496,6 +501,83 @@ describe('ReflectionServer request checks', () => {
       );
       assert.strictEqual(res.status, 403);
       assert.strictEqual(res.body, CROSS_SITE_REFUSED);
+    });
+  });
+
+  describe('text replies', () => {
+    const MARKUP = '<b>markup</b>';
+
+    function assertPlainText(res: Reply, label: string) {
+      assert.match(
+        String(res.headers['content-type']),
+        /^text\/plain\b/,
+        label
+      );
+      assert.strictEqual(
+        res.headers['x-content-type-options'],
+        'nosniff',
+        label
+      );
+    }
+
+    it('repeat request input as text, not as a page', async () => {
+      const port = await start();
+      const values = await request(
+        'GET',
+        port,
+        `/api/values?type=${encodeURIComponent(MARKUP)}`
+      );
+      assert.strictEqual(values.status, 400);
+      assert.ok(values.body.includes(MARKUP), values.body);
+      assertPlainText(values, 'values');
+
+      const run = await request(
+        'POST',
+        port,
+        '/api/runAction',
+        {},
+        { key: MARKUP }
+      );
+      assert.strictEqual(run.status, 404);
+      assert.ok(run.body.includes(MARKUP), run.body);
+      assertPlainText(run, 'runAction');
+    });
+
+    it('are text/plain wherever the server answers with text', async () => {
+      const port = await start();
+      const replies: Array<[string, Reply]> = [
+        ['health', await request('GET', port, '/api/__health')],
+        ['wrong id', await request('GET', port, '/api/__health?id=other')],
+        ['values without type', await request('GET', port, '/api/values')],
+        ['notify', await request('POST', port, '/api/notify', {}, {})],
+        [
+          'foreign host',
+          await request('GET', port, '/api/actions', {
+            host: 'attacker.example',
+          }),
+        ],
+        [
+          'cross-site',
+          await request(
+            'POST',
+            port,
+            '/api/notify',
+            { 'sec-fetch-site': 'cross-site' },
+            {}
+          ),
+        ],
+      ];
+      for (const [label, res] of replies) {
+        assertPlainText(res, label);
+      }
+    });
+
+    it('carry nosniff on JSON replies as well', async () => {
+      const port = await start();
+      const res = await request('GET', port, '/api/actions');
+      assert.strictEqual(res.status, 200);
+      assert.match(String(res.headers['content-type']), /^application\/json\b/);
+      assert.strictEqual(res.headers['x-content-type-options'], 'nosniff');
     });
   });
 
