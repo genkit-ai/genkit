@@ -631,6 +631,301 @@ describe('filesystem middleware', () => {
       );
     });
   });
+
+  describe('symbolic links', () => {
+    // Creating a link needs extra rights on Windows.
+    const posixOnly = { skip: os.platform() === 'win32' };
+    const SEARCH_MARKER = '<<<<<<< SEARCH';
+    const SEP_MARKER = '=======';
+    const REPLACE_MARKER = '>>>>>>> REPLACE';
+    let outside: string;
+
+    beforeEach(async () => {
+      outside = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'genkit-filesystem-outside-')
+      );
+      await fs.writeFile(path.join(outside, 'secret.txt'), 'top secret');
+    });
+
+    afterEach(async () => {
+      await fs.rm(outside, { recursive: true, force: true });
+    });
+
+    // Runs one tool call and returns everything the model was shown.
+    async function callTool(
+      toolName: string,
+      input: unknown,
+      rootDirectory: string = tempDir
+    ): Promise<string> {
+      const ai = genkit({});
+      const pm = createToolModel(ai, toolName, input);
+      const result = (await ai.generate({
+        model: pm,
+        prompt: 'test',
+        use: [filesystem({ rootDirectory, allowWriteAccess: true })],
+      })) as any;
+      return JSON.stringify(result.messages);
+    }
+
+    function exists(p: string): Promise<boolean> {
+      return fs.lstat(p).then(
+        () => true,
+        () => false
+      );
+    }
+
+    it(
+      'refuses to read through a directory link that leaves the root',
+      posixOnly,
+      async () => {
+        await fs.symlink(outside, path.join(tempDir, 'link'));
+
+        const shown = await callTool('read_file', {
+          filePath: 'link/secret.txt',
+        });
+        assert.match(shown, /Access denied/);
+        assert.ok(!shown.includes('top secret'));
+        // The refusal does not say where the link leads.
+        assert.ok(!shown.includes(path.basename(outside)));
+      }
+    );
+
+    it(
+      'refuses to read a file link that leaves the root',
+      posixOnly,
+      async () => {
+        await fs.symlink(
+          path.join(outside, 'secret.txt'),
+          path.join(tempDir, 'notes.txt')
+        );
+
+        const shown = await callTool('read_file', { filePath: 'notes.txt' });
+        assert.match(shown, /Access denied/);
+        assert.ok(!shown.includes('top secret'));
+      }
+    );
+
+    it(
+      'refuses to list a directory link that leaves the root',
+      posixOnly,
+      async () => {
+        await fs.symlink(outside, path.join(tempDir, 'link'));
+
+        const shown = await callTool('list_files', { dirPath: 'link' });
+        assert.match(shown, /Access denied/);
+        assert.ok(!shown.includes('secret.txt'));
+      }
+    );
+
+    it(
+      'refuses to write through a directory link that leaves the root',
+      posixOnly,
+      async () => {
+        await fs.symlink(outside, path.join(tempDir, 'link'));
+
+        const shown = await callTool('write_file', {
+          filePath: 'link/created.txt',
+          content: 'x',
+        });
+        assert.match(shown, /Access denied/);
+        assert.strictEqual(
+          await exists(path.join(outside, 'created.txt')),
+          false
+        );
+      }
+    );
+
+    it(
+      'refuses to write to a dangling link that leaves the root',
+      posixOnly,
+      async () => {
+        await fs.symlink(
+          path.join(outside, 'not-yet.txt'),
+          path.join(tempDir, 'draft.txt')
+        );
+
+        const shown = await callTool('write_file', {
+          filePath: 'draft.txt',
+          content: 'x',
+        });
+        assert.match(shown, /Access denied/);
+        assert.strictEqual(
+          await exists(path.join(outside, 'not-yet.txt')),
+          false
+        );
+      }
+    );
+
+    it(
+      'refuses to write through a chain of dangling links that leaves the root',
+      posixOnly,
+      async () => {
+        await fs.symlink(
+          path.join(outside, 'not-yet.txt'),
+          path.join(tempDir, 'second.txt')
+        );
+        await fs.symlink('second.txt', path.join(tempDir, 'first.txt'));
+
+        const shown = await callTool('write_file', {
+          filePath: 'first.txt',
+          content: 'x',
+        });
+        assert.match(shown, /Access denied/);
+        assert.strictEqual(
+          await exists(path.join(outside, 'not-yet.txt')),
+          false
+        );
+      }
+    );
+
+    it(
+      'refuses to edit through a link that leaves the root',
+      posixOnly,
+      async () => {
+        await fs.symlink(outside, path.join(tempDir, 'link'));
+
+        const shown = await callTool('search_and_replace', {
+          filePath: 'link/secret.txt',
+          edits: [
+            `${SEARCH_MARKER}\ntop secret\n${SEP_MARKER}\nchanged\n${REPLACE_MARKER}`,
+          ],
+        });
+        assert.match(shown, /Access denied/);
+        assert.strictEqual(
+          await fs.readFile(path.join(outside, 'secret.txt'), 'utf8'),
+          'top secret'
+        );
+      }
+    );
+
+    it(
+      'applies a `..` in a link target to where the earlier links lead',
+      posixOnly,
+      async () => {
+        // As written, inner/../secret.txt is <root>/secret.txt. The OS follows
+        // inner first, so it opens <outside>/secret.txt.
+        await fs.mkdir(path.join(outside, 'a'));
+        await fs.symlink(path.join(outside, 'a'), path.join(tempDir, 'inner'));
+        // Written out: path.join would fold the `..` away.
+        await fs.symlink(
+          'inner/../secret.txt',
+          path.join(tempDir, 'notes.txt')
+        );
+
+        const shown = await callTool('read_file', { filePath: 'notes.txt' });
+        assert.match(shown, /Access denied/);
+        assert.ok(!shown.includes('top secret'));
+      }
+    );
+
+    it('refuses a cycle of links', posixOnly, async () => {
+      await fs.symlink('b.txt', path.join(tempDir, 'a.txt'));
+      await fs.symlink('a.txt', path.join(tempDir, 'b.txt'));
+
+      const shown = await callTool('read_file', { filePath: 'a.txt' });
+      assert.match(shown, /Access denied/);
+    });
+
+    it('allows links that stay inside the root', posixOnly, async () => {
+      await fs.symlink(path.join(tempDir, 'sub'), path.join(tempDir, 'alias'));
+      await fs.symlink('file1.txt', path.join(tempDir, 'same.txt'));
+      // deep/../file2.txt is sub/file2.txt once deep is followed.
+      await fs.mkdir(path.join(tempDir, 'sub', 'deep'));
+      await fs.symlink(path.join('sub', 'deep'), path.join(tempDir, 'deep'));
+      await fs.symlink('deep/../file2.txt', path.join(tempDir, 'up.txt'));
+
+      assert.ok(
+        (await callTool('read_file', { filePath: 'alias/file2.txt' })).includes(
+          'sub file'
+        )
+      );
+      assert.ok(
+        (await callTool('read_file', { filePath: 'same.txt' })).includes(
+          'hello world'
+        )
+      );
+      assert.ok(
+        (await callTool('read_file', { filePath: 'up.txt' })).includes(
+          'sub file'
+        )
+      );
+      assert.ok(
+        (await callTool('list_files', { dirPath: 'alias' })).includes(
+          'file2.txt'
+        )
+      );
+      await callTool('write_file', {
+        filePath: 'alias/new.txt',
+        content: 'through the link',
+      });
+      assert.strictEqual(
+        await fs.readFile(path.join(tempDir, 'sub', 'new.txt'), 'utf8'),
+        'through the link'
+      );
+    });
+
+    it(
+      'writes through a dangling link that stays inside the root',
+      posixOnly,
+      async () => {
+        await fs.symlink(
+          path.join(tempDir, 'later.txt'),
+          path.join(tempDir, 'pointer.txt')
+        );
+
+        const shown = await callTool('write_file', {
+          filePath: 'pointer.txt',
+          content: 'made',
+        });
+        assert.match(shown, /written successfully/);
+        assert.strictEqual(
+          await fs.readFile(path.join(tempDir, 'later.txt'), 'utf8'),
+          'made'
+        );
+      }
+    );
+
+    it(
+      'works when the root is itself reached through a link',
+      posixOnly,
+      async () => {
+        const rootLink = path.join(outside, 'workspace');
+        await fs.symlink(tempDir, rootLink);
+        await fs.symlink(outside, path.join(tempDir, 'link'));
+
+        assert.ok(
+          (
+            await callTool('read_file', { filePath: 'file1.txt' }, rootLink)
+          ).includes('hello world')
+        );
+        const shown = await callTool(
+          'read_file',
+          { filePath: 'link/secret.txt' },
+          rootLink
+        );
+        assert.match(shown, /Access denied/);
+        assert.ok(!shown.includes('top secret'));
+      }
+    );
+
+    it('works with a relative root', posixOnly, async () => {
+      const relativeRoot = path.relative(process.cwd(), tempDir);
+      await fs.symlink(outside, path.join(tempDir, 'link'));
+
+      assert.ok(
+        (
+          await callTool('read_file', { filePath: 'file1.txt' }, relativeRoot)
+        ).includes('hello world')
+      );
+      const shown = await callTool(
+        'read_file',
+        { filePath: 'link/secret.txt' },
+        relativeRoot
+      );
+      assert.match(shown, /Access denied/);
+      assert.ok(!shown.includes('top secret'));
+    });
+  });
 });
 
 describe('filesystem middleware image support', () => {
