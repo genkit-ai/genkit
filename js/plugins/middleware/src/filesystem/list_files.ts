@@ -20,7 +20,7 @@ import { tool } from 'genkit/beta';
 import * as path from 'path';
 
 export function defineListFileTool(
-  resolvePath: (requestedPath: string) => string,
+  resolvePath: (requestedPath: string) => Promise<string>,
   prefix?: string
 ): ToolAction {
   return tool(
@@ -43,7 +43,7 @@ export function defineListFileTool(
       ),
     },
     async (input) => {
-      const targetDir = resolvePath(input.dirPath);
+      const targetDir = await resolvePath(input.dirPath);
 
       async function list(dir: string, recursive: boolean, base: string = '') {
         const results: { path: string; isDirectory: boolean }[] = [];
