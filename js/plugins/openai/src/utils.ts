@@ -20,6 +20,31 @@ import OpenAI from 'openai';
 import type { PluginOptions } from './plugin.js';
 
 /**
+ * The options of the `openAICompatible` plugin that created each client.
+ *
+ * An `initializer` or `resolver` only receives the client, and the model it
+ * defines with it needs the plugin's request settings (`tokenCapField`). This
+ * lets the model find them without the caller threading `pluginOptions`
+ * through by hand.
+ */
+const clientPluginOptions = new WeakMap<OpenAI, PluginOptions>();
+
+/** Records the plugin options a client was created from. */
+export function setClientPluginOptions(
+  client: OpenAI,
+  pluginOptions: PluginOptions
+): void {
+  clientPluginOptions.set(client, pluginOptions);
+}
+
+/** The options of the plugin that created `client`, if a plugin did. */
+export function getClientPluginOptions(
+  client: OpenAI
+): PluginOptions | undefined {
+  return clientPluginOptions.get(client);
+}
+
+/**
  * Inspects the request and if apiKey is provided in config, creates a new client.
  * Otherwise falls back on the `defaultClient`.
  */

@@ -45,6 +45,9 @@ const ai = genkit({
       name: 'openrouter',
       baseURL: 'https://openrouter.ai/api/v1',
       apiKey: process.env['OPENROUTER_API_KEY'],
+      // Sends `maxOutputTokens` as `max_tokens`, including for the models the
+      // initializer defines with `client`.
+      tokenCapField: 'max_tokens',
       async initializer(client) {
         return DECLARED_MODELS.map((model) =>
           defineCompatOpenAIModel({
