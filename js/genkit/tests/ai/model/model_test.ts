@@ -267,4 +267,33 @@ describe('model stage', () => {
       );
     });
   }
+
+  it('warns once per deprecated model action', async () => {
+    const registry = new Registry();
+    defineModel(
+      registry,
+      { name: 'a/m', stage: 'deprecated' },
+      async () => GENERATE_RESPONSE
+    );
+    defineModel(
+      registry,
+      { name: 'a/other', stage: 'deprecated' },
+      async () => GENERATE_RESPONSE
+    );
+    const warn = mock.method(logger, 'warn', () => {});
+    try {
+      await resolveModel(registry, 'a/m', { warnDeprecated: true });
+      await resolveModel(registry, 'a/m', { warnDeprecated: true });
+      await resolveModel(registry, 'a/other', { warnDeprecated: true });
+    } finally {
+      warn.mock.restore();
+    }
+    assert.deepStrictEqual(
+      warn.mock.calls.map((c) => c.arguments[0]),
+      [
+        "Model 'a/m' is deprecated and may be removed in a future release.",
+        "Model 'a/other' is deprecated and may be removed in a future release.",
+      ]
+    );
+  });
 });
