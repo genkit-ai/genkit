@@ -22,7 +22,11 @@ import {
   RuntimeManager,
   type BaseRuntimeManager,
 } from '@genkit-ai/tools-common/manager';
-import { logger } from '@genkit-ai/tools-common/utils';
+import {
+  logger,
+  writeTelemetryServerInfoFile,
+} from '@genkit-ai/tools-common/utils';
+import * as toolsCommonUtils from '@genkit-ai/tools-common/utils';
 import getPort, { portNumbers } from 'get-port';
 import { mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
@@ -111,6 +115,33 @@ describe('resolveTelemetryServer', () => {
       );
     } finally {
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    }
+  });
+
+  it('reuses a running telemetry server advertised by a discovery file instead of starting a new one', async () => {
+    // Plant a `telemetry-<pid>.json` for this project so the discovery
+    // helper has something to find. The URL does not need to point at a
+    // live listener: we mock the local discovery helper itself to return it
+    // as-if-healthy, which is what lets the test run without a real
+    // telemetry server on the other end.
+    const reusedUrl = 'http://127.0.0.1:4033';
+    await writeTelemetryServerInfoFile(reusedUrl, projectRoot);
+    // Spy through the same module reference the SUT imports, so the spy is
+    // observed inside `resolveTelemetryServer`. `checkServerHealth` is a
+    // local helper inside utils.ts, so we mock `findRunningTelemetryServer`
+    // — the "local helper that calls it" — instead.
+    const findSpy = vi
+      .spyOn(toolsCommonUtils, 'findRunningTelemetryServer')
+      .mockResolvedValue(reusedUrl);
+
+    try {
+      const url = await resolveTelemetryServer({ projectRoot });
+
+      expect(url).toBe(reusedUrl);
+      expect(startTelemetrySpy).not.toHaveBeenCalled();
+      expect(findSpy).toHaveBeenCalledWith(projectRoot);
+    } finally {
+      findSpy.mockRestore();
     }
   });
 });

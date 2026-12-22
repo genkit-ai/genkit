@@ -20,7 +20,12 @@ import {
   TraceQueryFilterSchema,
   type SpanData,
 } from '@genkit-ai/tools-common';
-import { isRecord, logger } from '@genkit-ai/tools-common/utils';
+import {
+  isRecord,
+  logger,
+  removeTelemetryServerInfoFile,
+  writeTelemetryServerInfoFile,
+} from '@genkit-ai/tools-common/utils';
 import cors from 'cors';
 import express from 'express';
 import type * as http from 'http';
@@ -35,6 +40,13 @@ import {
 export { LocalFileLogStore } from './file-log-store.js';
 export { LocalFileTraceStore } from './file-trace-store.js';
 export { TraceQuerySchema, type TraceQuery, type TraceStore } from './types.js';
+
+// Discovery file bookkeeping for the "reuse a running telemetry server"
+// behavior. Populated by startTelemetryServer and consumed by
+// stopTelemetryApi. Both live at module scope so the SIGTERM handler — which
+// fires outside the start call's stack — can still find the right file.
+let telemetryServerInfoFileName: string | undefined;
+let telemetryServerProjectRoot: string | undefined;
 
 let server: http.Server;
 
@@ -147,6 +159,17 @@ export interface StartTelemetryServerParams extends TelemetryAppParams {
    * to other hosts by default.
    */
   host?: string;
+  /**
+   * Project root whose `.genkit/servers/` directory should be advertised in
+   * (via a `telemetry-<pid>.json` file) while this server is running. When
+   * set, telemetry-consumer commands (e.g. `genkit trace list`, `genkit log
+   * list`) in the same project will discover and reuse this server instead of
+   * starting a second one against the same `.genkit/` directory.
+   *
+   * When unset, no discovery file is written and the server runs in the
+   * original "start fresh on each call" mode.
+   */
+  projectRoot?: string;
 }
 
 /**
@@ -464,8 +487,25 @@ export async function startTelemetryServer(params: StartTelemetryServerParams) {
   const api = createTelemetryApp(params);
 
   const host = params.host ?? '127.0.0.1';
+  // Track projectRoot + the discovery file we plan to write so SIGTERM and
+  // stopTelemetryApi can clean up exactly one file per start, regardless of
+  // which signals fire first.
+  telemetryServerProjectRoot = params.projectRoot;
+  telemetryServerInfoFileName = params.projectRoot
+    ? `telemetry-${process.pid}.json`
+    : undefined;
   server = api.listen(params.port, host, () => {
     logger.info(`Telemetry API running on http://${host}:${params.port}`);
+    // Advertise the running server in `.genkit/servers/` so subsequent
+    // telemetry-consumer commands in this project can discover and reuse it
+    // instead of starting a second server. Only write the file after the
+    // listener is actually up, so we never advertise a dead port.
+    if (telemetryServerProjectRoot) {
+      void writeTelemetryServerInfoFile(
+        `http://${host}:${params.port}`,
+        telemetryServerProjectRoot
+      );
+    }
   });
 
   server.on('error', (error) => {
@@ -481,6 +521,21 @@ export async function startTelemetryServer(params: StartTelemetryServerParams) {
  * Stops Telemetry API and any running dependencies.
  */
 export async function stopTelemetryApi() {
+  // Remove the discovery file before closing the listener so a concurrent
+  // consumer that scans the directory mid-shutdown does not hand out a URL
+  // we are about to tear down. The file path and project root are snapshotted
+  // into module-level vars at start time so the cleanup target is stable
+  // across multiple stop calls (e.g. SIGTERM + a graceful shutdown).
+  if (
+    telemetryServerInfoFileName &&
+    telemetryServerProjectRoot
+  ) {
+    const fileName = telemetryServerInfoFileName;
+    const projectRoot = telemetryServerProjectRoot;
+    telemetryServerInfoFileName = undefined;
+    telemetryServerProjectRoot = undefined;
+    await removeTelemetryServerInfoFile(fileName, projectRoot);
+  }
   await Promise.all([
     new Promise<void>((resolve) => {
       if (server) {

@@ -33,7 +33,10 @@ import {
   generateReflectionSecret,
   reflectionV2Url,
 } from '@genkit-ai/tools-common/manager';
-import { logger } from '@genkit-ai/tools-common/utils';
+import {
+  findRunningTelemetryServer,
+  logger,
+} from '@genkit-ai/tools-common/utils';
 import getPort, { portNumbers } from 'get-port';
 
 /** Shared help text for `--experimental-auth` on every command that spawns or hosts runtimes. */
@@ -48,25 +51,83 @@ export const REFLECTION_V2_HOST_OPTION_HELP =
   'or on a device; pair it with --experimental-auth.';
 
 /**
+ * Per-process cache of in-flight `resolveTelemetryServer` lookups.
+ *
+ * The CLI is single-process, but several telemetry-consumer commands call
+ * `resolveTelemetryServer` more than once per invocation (e.g. once to
+ * populate `GENKIT_TELEMETRY_SERVER` for a child runtime, once again to
+ * query traces). Without this map, two concurrent calls for the same project
+ * would each `getPort` a different port and double-start the server.
+ *
+ * Entries are removed when the underlying promise settles so a crashed or
+ * stopped server can be re-discovered (or a fresh one started) on the next
+ * call.
+ */
+const telemetryServerUrlCache = new Map<string, Promise<string>>();
+
+/**
  * Returns the telemetry server address either based on environment setup or starts one.
  *
- * This function is not idempotent. Typically you want to make sure it's called only once per cli instance.
+ * Resolution order:
+ *   1. `GENKIT_TELEMETRY_SERVER` env var (unchanged from the original behavior,
+ *      preserves the test "returns GENKIT_TELEMETRY_SERVER when set without
+ *      starting a server").
+ *   2. An already-running telemetry server advertised under
+ *      `.genkit/servers/telemetry-*.json` for the same project root (new).
+ *   3. Allocate a free port and start a fresh telemetry server against the
+ *      same project root, advertising it via the discovery file so the next
+ *      consumer can reuse it (existing port-allocation behavior, with the
+ *      new `projectRoot` passed through to the telemetry server).
+ *
+ * This function is not idempotent across distinct project roots. Multiple
+ * concurrent calls for the same project root are serialized via
+ * {@link telemetryServerUrlCache}: the second caller awaits the first one's
+ * promise instead of double-starting the server.
  */
 export async function resolveTelemetryServer(options: {
   projectRoot: string;
   corsOrigin?: string;
 }): Promise<string> {
   let telemetryServerUrl = process.env.GENKIT_TELEMETRY_SERVER;
-  if (!telemetryServerUrl) {
+  if (telemetryServerUrl) {
+    return telemetryServerUrl;
+  }
+
+  // If another caller in this CLI process is already resolving (or starting)
+  // a telemetry server for the same project, wait for their promise to settle
+  // and return its URL. This is what prevents two telemetry-consumer
+  // commands racing on `genkit trace list` from each spinning up their own
+  // server against the same `.genkit/` directory.
+  const cached = telemetryServerUrlCache.get(options.projectRoot);
+  if (cached) {
+    return cached;
+  }
+
+  const resolution = (async () => {
+    // Try to discover an already-running telemetry server (started by
+    // `genkit start`, another CLI command, etc.) before allocating a fresh
+    // port. Healthy discovery files yield their URL; stale or unhealthy ones
+    // are removed by the helper itself.
+    const discoveredUrl = await findRunningTelemetryServer(
+      options.projectRoot
+    );
+    if (discoveredUrl) {
+      logger.debug(
+        `Reusing running telemetry server at ${discoveredUrl} for project ${options.projectRoot}`
+      );
+      return discoveredUrl;
+    }
+
     const host = '127.0.0.1';
     const telemetryPort = await getPort({
       port: portNumbers(4033, 4999),
       host,
     });
-    telemetryServerUrl = `http://${host}:${telemetryPort}`;
+    const url = `http://${host}:${telemetryPort}`;
     await startTelemetryServer({
       port: telemetryPort,
       host,
+      projectRoot: options.projectRoot,
       traceStore: new LocalFileTraceStore({
         storeRoot: options.projectRoot,
         indexRoot: options.projectRoot,
@@ -77,8 +138,20 @@ export async function resolveTelemetryServer(options: {
       }),
       corsOrigin: options.corsOrigin,
     });
-  }
-  return telemetryServerUrl;
+    return url;
+  })();
+
+  telemetryServerUrlCache.set(options.projectRoot, resolution);
+  // Drop the cache entry as soon as the resolution settles (success or
+  // failure). This way a server that crashed or was stopped will be
+  // re-discovered (or freshly started) on the next call, instead of every
+  // caller getting the same stale promise forever.
+  resolution.finally(() => {
+    if (telemetryServerUrlCache.get(options.projectRoot) === resolution) {
+      telemetryServerUrlCache.delete(options.projectRoot);
+    }
+  });
+  return resolution;
 }
 
 /**

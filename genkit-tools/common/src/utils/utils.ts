@@ -278,6 +278,112 @@ export async function removeToolsInfoFile(
   }
 }
 
+/**
+ * Writes the telemetry server info file to the project root.
+ *
+ * Mirrors {@link writeToolsInfoFile} but uses a `telemetry-` filename prefix
+ * so a running telemetry server (started by `genkit start` or any telemetry
+ * producer) can be discovered and reused by telemetry-consumer commands
+ * (e.g. `genkit trace list`, `genkit log list`) instead of starting a second
+ * server against the same `.genkit/` directory.
+ */
+export async function writeTelemetryServerInfoFile(
+  url: string,
+  projectRoot: string
+) {
+  const serversDir = await findServersDir(projectRoot);
+  const telemetryJsonPath = path.join(
+    serversDir,
+    `telemetry-${process.pid}.json`
+  );
+  try {
+    const serverInfo: DevToolsInfo = {
+      url,
+      timestamp: new Date().toISOString(),
+    };
+    await fs.mkdir(serversDir, { recursive: true });
+    await fs.writeFile(telemetryJsonPath, JSON.stringify(serverInfo, null, 2));
+    logger.debug(`Telemetry Info file written: ${telemetryJsonPath}`);
+  } catch (error) {
+    logger.error('Error writing telemetry server config', error);
+  }
+}
+
+/**
+ * Removes a telemetry server info file.
+ *
+ * Mirrors {@link removeToolsInfoFile} but is scoped to `telemetry-*.json`
+ * discovery files.
+ */
+export async function removeTelemetryServerInfoFile(
+  fileName: string,
+  projectRoot: string
+) {
+  try {
+    const serversDir = await findServersDir(projectRoot);
+    const filePath = path.join(serversDir, fileName);
+    await fs.unlink(filePath);
+    logger.debug(
+      `Removed unhealthy telemetry server info file ${fileName} from manager.`
+    );
+  } catch (error) {
+    logger.debug(
+      `Failed to delete telemetry server info file: ${String(error)}`
+    );
+  }
+}
+
+/**
+ * Scans `.genkit/servers/` for any `telemetry-*.json` discovery files for the
+ * given project root, health-checks each via `/api/__health`, removes stale
+ * files, and returns the URL of the first healthy one. Returns `undefined`
+ * when no healthy telemetry server is currently advertised.
+ *
+ * This is the discovery half of the "reuse a running telemetry server"
+ * behavior: producers write a `telemetry-<pid>.json` when they start, and
+ * consumers scan this directory before allocating a fresh port.
+ */
+export async function findRunningTelemetryServer(
+  projectRoot: string
+): Promise<string | undefined> {
+  let serversDir: string;
+  try {
+    serversDir = await findServersDir(projectRoot);
+  } catch {
+    return undefined;
+  }
+  let entries: string[];
+  try {
+    entries = await fs.readdir(serversDir);
+  } catch {
+    // Directory may not exist yet (no telemetry server has ever started in
+    // this project). Treat as "nothing to discover".
+    return undefined;
+  }
+  for (const fileName of entries) {
+    if (!fileName.startsWith('telemetry-') || !fileName.endsWith('.json')) {
+      continue;
+    }
+    const filePath = path.join(serversDir, fileName);
+    try {
+      const raw = await fs.readFile(filePath, 'utf-8');
+      const parsed: unknown = JSON.parse(raw);
+      if (!isValidDevToolsInfo(parsed)) {
+        continue;
+      }
+      if (await checkServerHealth(parsed.url)) {
+        return parsed.url;
+      }
+      logger.debug('Found an unhealthy telemetry server info file', fileName);
+      await removeTelemetryServerInfoFile(fileName, projectRoot);
+    } catch {
+      // Skip unreadable / malformed files; let the next caller retry.
+      continue;
+    }
+  }
+  return undefined;
+}
+
 /** Formats a byte count into a compact human-readable size (e.g. `72 B`, `13.4 KB`, `2.5 MB`). */
 export function formatByteSize(bytes: number): string {
   if (bytes >= 1024 * 1024) {
