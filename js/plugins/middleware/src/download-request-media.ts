@@ -49,6 +49,20 @@ export type DownloadRequestMediaOptions = z.infer<
   typeof DownloadRequestMediaOptionsSchema
 >;
 
+/**
+ * Names a media URL in an error message by scheme, host and path. A signed URL
+ * carries its credential in the query string, and some carry one before the
+ * host; an error message ends up in logs, traces and the response.
+ */
+function redactUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  } catch {
+    return '(invalid URL)';
+  }
+}
+
 async function readBytesWithLimit(
   response: Response,
   url: string,
@@ -60,7 +74,7 @@ async function readBytesWithLimit(
       await response.body?.cancel();
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
-        message: `Media '${url}' exceeds maxBytes limit of ${maxBytes} bytes.`,
+        message: `Media '${redactUrl(url)}' exceeds maxBytes limit of ${maxBytes} bytes.`,
       });
     }
   }
@@ -70,7 +84,7 @@ async function readBytesWithLimit(
     if (maxBytes !== undefined && arrayBuffer.byteLength > maxBytes) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
-        message: `Media '${url}' exceeds maxBytes limit of ${maxBytes} bytes.`,
+        message: `Media '${redactUrl(url)}' exceeds maxBytes limit of ${maxBytes} bytes.`,
       });
     }
     return Buffer.from(arrayBuffer);
@@ -88,7 +102,7 @@ async function readBytesWithLimit(
         await reader.cancel();
         throw new GenkitError({
           status: 'INVALID_ARGUMENT',
-          message: `Media '${url}' exceeds maxBytes limit of ${maxBytes} bytes.`,
+          message: `Media '${redactUrl(url)}' exceeds maxBytes limit of ${maxBytes} bytes.`,
         });
       }
       chunks.push(value);
@@ -172,8 +186,11 @@ export const downloadRequestMedia: GenerateMiddleware<
                   signal: ctx.abortSignal,
                 });
                 if (!response.ok) {
+                  // The reply to a failed request is not the media, and
+                  // maxBytes does not cover it: drop it unread.
+                  await response.body?.cancel().catch(() => {});
                   throw new Error(
-                    `HTTP error downloading media '${part.media.url}': ${await response.text()}`
+                    `HTTP error downloading media '${redactUrl(part.media.url)}': ${response.status} ${response.statusText}`.trimEnd()
                   );
                 }
 
