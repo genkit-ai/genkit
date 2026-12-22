@@ -20,7 +20,7 @@ import { tool } from 'genkit/beta';
 import * as path from 'path';
 
 export function defineWriteFileTool(
-  resolvePath: (requestedPath: string) => string,
+  resolvePath: (requestedPath: string) => Promise<string>,
   prefix?: string
 ): ToolAction {
   return tool(
@@ -35,7 +35,7 @@ export function defineWriteFileTool(
       outputSchema: z.string(),
     },
     async (input) => {
-      const targetFile = resolvePath(input.filePath);
+      const targetFile = await resolvePath(input.filePath);
       await fs.mkdir(path.dirname(targetFile), { recursive: true });
       await fs.writeFile(targetFile, input.content, 'utf8');
       return `File ${input.filePath} written successfully.`;
