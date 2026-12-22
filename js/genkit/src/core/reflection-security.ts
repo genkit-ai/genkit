@@ -141,6 +141,20 @@ export function isCrossSiteBrowserRequest(
 }
 
 /**
+ * Sends a text reply as `text/plain`. Express labels a string body
+ * `text/html`, and some replies repeat request input: a browser led to such
+ * a URL would run markup from it on this server's own origin, where the
+ * checks in this file see a same-origin caller.
+ */
+export function sendText(
+  res: express.Response,
+  status: number,
+  text: string
+): void {
+  res.status(status).type('text/plain').send(text);
+}
+
+/**
  * Middleware that refuses a request whose `Host` header does not name a
  * loopback host, while the server is bound to a loopback interface.
  *
@@ -156,7 +170,7 @@ export function requireLoopbackHost(boundHost: string): express.RequestHandler {
   }
   return (req, res, next) => {
     if (!isLoopbackHostHeader(req.headers.host)) {
-      res.status(403).send('Forbidden: non-loopback Host header');
+      sendText(res, 403, 'Forbidden: non-loopback Host header');
       return;
     }
     next();
@@ -178,7 +192,7 @@ export function rejectCrossSiteBrowserRequests(): express.RequestHandler {
         req.headers.host
       )
     ) {
-      res.status(403).send('Forbidden: cross-site request rejected');
+      sendText(res, 403, 'Forbidden: cross-site request rejected');
       return;
     }
     next();
