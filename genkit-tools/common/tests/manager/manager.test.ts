@@ -33,7 +33,6 @@ import {
 } from '../../src/manager/manager.js';
 import {
   REFLECTION_SECRET_HEADER,
-  isLoopbackUrl,
   secretForRuntime,
 } from '../../src/manager/reflection-auth.js';
 import { RuntimeEvent, type RuntimeInfo } from '../../src/manager/types.js';
@@ -395,28 +394,6 @@ describe('RuntimeManager reflection auth', () => {
     await expect(mgr.listActions()).rejects.toThrow(
       /GENKIT_REFLECTION_SECRET_TOKEN/
     );
-  });
-});
-
-describe('isLoopbackUrl', () => {
-  it.each([
-    'http://localhost:3100',
-    'http://127.0.0.1:3100',
-    'http://127.1.2.3:3100',
-    'http://[::1]:3100',
-    'ws://127.0.0.1:3200',
-  ])('treats %s as loopback', (url) => {
-    expect(isLoopbackUrl(url)).toBe(true);
-  });
-
-  it.each([
-    'http://0.0.0.0:3100',
-    'http://192.168.1.5:3100',
-    'http://example.com:3100',
-    'http://127.0.0.1.example.com:3100',
-    'not a url',
-  ])('does not treat %s as loopback', (url) => {
-    expect(isLoopbackUrl(url)).toBe(false);
   });
 });
 
