@@ -22,7 +22,7 @@ import * as path from 'path';
 
 export function defineReadFileTool(
   messageQueue: MessageData[],
-  resolvePath: (requestedPath: string) => string,
+  resolvePath: (requestedPath: string) => Promise<string>,
   prefix?: string
 ): ToolAction {
   const toolName = `${prefix || ''}read_file`;
@@ -36,7 +36,7 @@ export function defineReadFileTool(
       outputSchema: z.string(),
     },
     async (input) => {
-      const targetFile = resolvePath(input.filePath);
+      const targetFile = await resolvePath(input.filePath);
       const ext = path.extname(targetFile).toLowerCase();
       const mimeType = mime.lookup(ext);
       const isImage = mimeType != false && mimeType?.startsWith('image/');
