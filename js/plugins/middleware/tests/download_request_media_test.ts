@@ -231,4 +231,120 @@ describe('downloadRequestMedia', () => {
       fetchMock.mock.restore();
     }
   });
+
+  // Runs one request whose media download fails and returns the error message.
+  async function failureMessage(
+    response: Response,
+    url: string,
+    maxBytes?: number
+  ): Promise<string> {
+    const fetchMock = mock.method(globalThis, 'fetch', async () => response);
+    try {
+      const ai = genkit({});
+      const pm = ai.defineModel({ name: 'spyModel' }, async () => ({
+        message: { role: 'model', content: [{ text: 'ok' }] },
+      }));
+
+      const res = await ai.generate({
+        model: pm,
+        prompt: [{ media: { url } }],
+        use: [downloadRequestMedia({ maxBytes })],
+      });
+      assert.strictEqual(res.finishReason, 'failed');
+      return res.error?.message ?? '';
+    } finally {
+      fetchMock.mock.restore();
+    }
+  }
+
+  it('reports the status of a non-2xx reply without reading its body', async () => {
+    let cancelled = false;
+    let pulled = false;
+    // highWaterMark 0: pull only runs if the middleware actually reads.
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled = true;
+          controller.enqueue(new TextEncoder().encode('reply-body-marker'));
+          controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 }
+    );
+
+    const message = await failureMessage(
+      new Response(body, { status: 503, statusText: 'Service Unavailable' }),
+      'https://example.com/missing.png',
+      5
+    );
+    assert.match(message, /HTTP error downloading media/);
+    assert.match(message, /503 Service Unavailable/);
+    assert.ok(!message.includes('reply-body-marker'));
+    assert.strictEqual(pulled, false);
+    assert.strictEqual(cancelled, true);
+  });
+
+  describe('URLs in error messages', () => {
+    const signedUrl =
+      'https://user:pass-marker@example.com/bucket/cat.png?X-Signature=sig-marker#frag-marker';
+
+    function assertRedacted(message: string) {
+      assert.ok(message.includes("'https://example.com/bucket/cat.png'"));
+      for (const secret of ['sig-marker', 'pass-marker', 'frag-marker']) {
+        assert.ok(!message.includes(secret), `${secret} in: ${message}`);
+      }
+    }
+
+    it('names host and path only for a non-2xx reply', async () => {
+      assertRedacted(
+        await failureMessage(new Response('gone', { status: 410 }), signedUrl)
+      );
+    });
+
+    it('names host and path only when content-length exceeds maxBytes', async () => {
+      const message = await failureMessage(
+        new Response(Buffer.from('0123456789'), {
+          status: 200,
+          headers: { 'content-type': 'image/png', 'content-length': '10' },
+        }),
+        signedUrl,
+        5
+      );
+      assert.match(message, /exceeds maxBytes limit/);
+      assertRedacted(message);
+    });
+
+    it('names host and path only when a streamed body exceeds maxBytes', async () => {
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(new Uint8Array(10));
+          controller.close();
+        },
+      });
+      const message = await failureMessage(
+        new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        }),
+        signedUrl,
+        5
+      );
+      assert.match(message, /exceeds maxBytes limit/);
+      assertRedacted(message);
+    });
+
+    it('names host and path only when response.body is null', async () => {
+      const res = new Response(Buffer.from('0123456789'), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      });
+      Object.defineProperty(res, 'body', { value: null });
+      const message = await failureMessage(res, signedUrl, 5);
+      assert.match(message, /exceeds maxBytes limit/);
+      assertRedacted(message);
+    });
+  });
 });
