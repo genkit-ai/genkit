@@ -436,8 +436,10 @@ func toAnthropicRequest(provider string, i *ai.ModelRequest, config anthropic.Me
 		// asks for it: the API takes an array or an enum at the schema root
 		// as well as an object. Set only the format so a config-provided
 		// OutputConfig.Effort survives.
+		// Anthropic rejects recursive schemas, so definitions are inlined and
+		// recursion is cut to an open object.
 		req.OutputConfig.Format = anthropic.JSONOutputFormatParam{
-			Schema: pluginjsonschema.EnforceStrict(i.Output.Schema),
+			Schema: pluginjsonschema.EnforceStrict(base.InlineSchemaRefs(i.Output.Schema)),
 			// Type is elided, defaults to "json_schema"
 		}
 	}
@@ -477,7 +479,10 @@ func toAnthropicTools(provider string, tools []*ai.ToolDefinition) ([]anthropic.
 			return nil, status.Errorf(status.ErrInvalidArgument, "tool name %q must match regex: %s", t.Name, ToolNameRegex)
 		}
 
-		inputSchema := t.InputSchema
+		// Anthropic rejects recursive schemas, and ToolInputSchemaParam would
+		// drop $defs, so definitions are inlined and recursion is cut to an
+		// open object.
+		inputSchema := base.InlineSchemaRefs(t.InputSchema)
 		if len(inputSchema) == 0 {
 			inputSchema = map[string]any{"type": "object", "properties": map[string]any{}}
 		}

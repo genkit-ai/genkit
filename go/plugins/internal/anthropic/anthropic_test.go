@@ -1264,3 +1264,75 @@ func TestRedactedThinkingRoundTrip(t *testing.T) {
 		t.Errorf("block = %s, want %s", got, want)
 	}
 }
+
+type recursiveNode struct {
+	Name     string           `json:"name"`
+	Children []*recursiveNode `json:"children"`
+}
+
+// TestRecursiveSchemasAreInlined pins that a recursive type reaches Anthropic
+// without references, which it rejects in strict tools and structured output
+// and which ToolInputSchemaParam would drop: definitions are inlined and the
+// recursion cut to an object.
+func TestRecursiveSchemasAreInlined(t *testing.T) {
+	schema := base.SchemaAsMap(base.InferJSONSchema(recursiveNode{}))
+	cut := map[string]any{"type": "object", "additionalProperties": false}
+	children := func(items any) map[string]any {
+		return map[string]any{"type": "array", "items": items}
+	}
+	node := func(kids map[string]any) map[string]any {
+		return map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties":           map[string]any{"name": map[string]any{"type": "string"}, "children": kids},
+			"required":             []any{"name", "children"},
+		}
+	}
+	want := node(children(node(children(cut))))
+
+	t.Run("tool input", func(t *testing.T) {
+		for _, provider := range []string{"anthropic", "vertexai"} {
+			tools, err := toAnthropicTools(provider, []*ai.ToolDefinition{{Name: "walk", InputSchema: schema}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal([]byte(base.JSONString(tools[0].OfTool.InputSchema)), &got); err != nil {
+				t.Fatal(err)
+			}
+			wantTool := want
+			if provider == "vertexai" {
+				// Not strict, so the cut stays open, and the root's
+				// additionalProperties is dropped by ToolInputSchemaParam as
+				// before.
+				wantTool = map[string]any{
+					"type": "object",
+					"properties": map[string]any{"name": map[string]any{"type": "string"}, "children": children(map[string]any{
+						"type":                 "object",
+						"additionalProperties": false,
+						"properties":           map[string]any{"name": map[string]any{"type": "string"}, "children": children(map[string]any{"type": "object", "additionalProperties": true})},
+						"required":             []any{"name", "children"},
+					})},
+					"required": []any{"name", "children"},
+				}
+			}
+			if diff := cmp.Diff(wantTool, got); diff != "" {
+				t.Errorf("%s: input schema diff (-want +got):\n%s", provider, diff)
+			}
+		}
+	})
+
+	t.Run("structured output", func(t *testing.T) {
+		req := &ai.ModelRequest{
+			Messages: []*ai.Message{ai.NewUserTextMessage("a tree")},
+			Output:   &ai.ModelOutputConfig{Format: "json", Schema: schema, Constrained: true},
+		}
+		got, err := toAnthropicRequest("anthropic", req, anthropic.MessageNewParams{MaxTokens: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(want, got.OutputConfig.Format.Schema); diff != "" {
+			t.Errorf("output schema diff (-want +got):\n%s", diff)
+		}
+	})
+}
