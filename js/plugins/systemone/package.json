@@ -1,0 +1,63 @@
+{
+  "name": "@genkit-ai/systemone",
+  "version": "0.1.0",
+  "description": "Genkit AI framework plugin for System One decision models: TypeSafe's jev, Liquid AI's d1, Cloudflare's Clef, and the gateways serving them.",
+  "keywords": [
+    "genkit",
+    "genkit-plugin",
+    "genkit-model",
+    "systemone",
+    "system-one",
+    "decisions",
+    "classification",
+    "typesafe",
+    "ai",
+    "genai",
+    "generative-ai"
+  ],
+  "homepage": "https://github.com/genkit-ai/genkit/tree/main/js/plugins/systemone#readme",
+  "bugs": {
+    "url": "https://github.com/genkit-ai/genkit/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/genkit-ai/genkit.git",
+    "directory": "js/plugins/systemone"
+  },
+  "license": "Apache-2.0",
+  "author": "genkit",
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "scripts": {
+    "check": "tsc --noEmit",
+    "compile": "tsc",
+    "build:clean": "rimraf ./lib",
+    "build": "rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
+    "test": "tsx --test ./tests/*_test.ts"
+  },
+  "peerDependencies": {
+    "genkit": "workspace:^"
+  },
+  "devDependencies": {
+    "@genkit-ai/middleware": "workspace:*",
+    "@types/node": "catalog:",
+    "genkit": "workspace:*",
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}
