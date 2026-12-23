@@ -2363,6 +2363,35 @@ describe('Agent', () => {
       );
     });
 
+    it('rejects two restarts of the same ref-less request', () => {
+      const history: MessageData[] = [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            { toolRequest: { name: 'transfer', input: { amount: 100 } } },
+            { toolRequest: { name: 'transfer', input: { amount: 5000 } } },
+          ],
+        },
+      ];
+      const restartOf = (amount: number) => ({
+        toolRequest: { name: 'transfer', input: { amount } },
+        metadata: { resumed: true },
+      });
+      validateResumeAgainstHistory(
+        { restart: [restartOf(5000), restartOf(100)] },
+        history
+      );
+      assert.throws(
+        () =>
+          validateResumeAgainstHistory(
+            { restart: [restartOf(5000), restartOf(5000)] },
+            history
+          ),
+        /already restarted by another resume\.restart entry/
+      );
+    });
+
     it('should reject resume.respond referencing a non-existent tool', async () => {
       const registry = new Registry();
       registry.apiStability = 'beta';

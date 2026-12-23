@@ -412,38 +412,89 @@ function inRequestOrder(
 }
 
 /**
- * Takes the first directive in `parts` that matches `part` by name and ref and
- * has not been taken yet, and marks it taken.
+ * Pairs each tool request in `requests` with its reply or restart from
+ * `resume`. Returns one entry per request, `{}` when nothing was paired.
  *
  * A model that sends no tool call ids (Gemini without ids, Ollama, many
  * OpenAI-compatible servers) can ask for the same tool twice in one turn, and
  * then both requests carry the same name and an undefined ref. Each directive
- * is therefore handed out once, in order, so the n-th such request is paired
- * with the n-th such reply or restart, just as `tool.respond()` and
- * `tool.restart()` were called on the n-th interrupt. A restart whose input
- * equals the request's input is preferred, so restarts sent in another order
- * still reach the request they were made from.
+ * is therefore handed out at most once, tracked by its index in its list (so
+ * the same object passed twice still counts as two directives):
+ *
+ * 1. Restarts are paired first with the request whose input equals the
+ *    restart's original input (`metadata.replacedInput` when `replaceInput`
+ *    was used, otherwise its input), so a restart reaches the request it was
+ *    made from whatever its position and whatever replies are mixed in.
+ * 2. The remaining requests then take, in request order, the next unused reply
+ *    with the same name and ref, or else the next unused restart, so the n-th
+ *    such request gets the n-th such directive, just as `tool.respond()` and
+ *    `tool.restart()` were called on the n-th interrupt.
  */
-function takeCorrespondingDirective<
-  T extends ToolRequestPart | ToolResponsePart,
->(
-  parts: Part[],
-  part: ToolRequestPart,
-  taken: Set<Part>,
-  key: 'toolRequest' | 'toolResponse'
-): T | undefined {
-  const { name, ref } = part.toolRequest;
-  const candidates = parts.filter(
-    (p) => !taken.has(p) && p[key]?.name === name && p[key]?.ref === ref
-  );
-  const match =
-    (key === 'toolRequest' &&
-      candidates.find((p) =>
-        deepEqual(p.toolRequest?.input, part.toolRequest.input)
-      )) ||
-    candidates[0];
-  if (match) taken.add(match);
-  return match as T | undefined;
+function pairResumeDirectives(
+  requests: Part[],
+  resume: GenerateActionOptions['resume']
+): Array<{ respond?: ToolResponsePart; restart?: ToolRequestPart }> {
+  const respond = (resume?.respond || []) as ToolResponsePart[];
+  const restart = (resume?.restart || []) as ToolRequestPart[];
+  const usedRespond = new Set<number>();
+  const usedRestart = new Set<number>();
+  const sameCall = (
+    a: { name: string; ref?: string } | undefined,
+    b: { name: string; ref?: string }
+  ) => !!a && a.name === b.name && a.ref === b.ref;
+  const takeIndex = (
+    list: Part[],
+    used: Set<number>,
+    accept: (p: Part) => boolean
+  ) => {
+    const i = list.findIndex((p, j) => !used.has(j) && accept(p));
+    if (i >= 0) used.add(i);
+    return i;
+  };
+
+  const pending = (part: Part): part is ToolRequestPart =>
+    isToolRequest(part) && !(part.metadata && 'pendingOutput' in part.metadata);
+
+  const directives: Array<{
+    respond?: ToolResponsePart;
+    restart?: ToolRequestPart;
+  }> = requests.map(() => ({}));
+
+  // Pass 1: restarts whose original input equals the request's input.
+  requests.forEach((part, i) => {
+    if (!pending(part)) return;
+    const j = takeIndex(
+      restart,
+      usedRestart,
+      (r) =>
+        sameCall(r.toolRequest, part.toolRequest) &&
+        deepEqual(
+          r.metadata && 'replacedInput' in r.metadata
+            ? r.metadata.replacedInput
+            : r.toolRequest?.input,
+          part.toolRequest.input
+        )
+    );
+    if (j >= 0) directives[i] = { restart: restart[j] };
+  });
+
+  // Pass 2: remaining requests, in request order, reply first then restart.
+  requests.forEach((part, i) => {
+    if (!pending(part) || directives[i].restart) return;
+    const j = takeIndex(respond, usedRespond, (r) =>
+      sameCall(r.toolResponse, part.toolRequest)
+    );
+    if (j >= 0) {
+      directives[i] = { respond: respond[j] };
+      return;
+    }
+    const k = takeIndex(restart, usedRestart, (r) =>
+      sameCall(r.toolRequest, part.toolRequest)
+    );
+    if (k >= 0) directives[i] = { restart: restart[k] };
+  });
+
+  return directives;
 }
 
 async function resolveResumedToolRequest(
@@ -576,28 +627,13 @@ export async function resolveResumeOption(
   const responseByIndex = new Map<number, ToolResponsePart>();
   let interrupted = false;
 
-  // Pair each tool request with its reply or restart up front, in request
-  // order, so that two requests with the same name and ref (a model that sends
-  // no ids) each get their own directive instead of both getting the first.
-  const taken = new Set<Part>();
-  const directives = lastMessage.content.map((part) => {
-    if (!isToolRequest(part)) return {};
-    if (part.metadata && 'pendingOutput' in part.metadata) return {};
-    const respond = takeCorrespondingDirective<ToolResponsePart>(
-      rawRequest.resume?.respond || [],
-      part,
-      taken,
-      'toolResponse'
-    );
-    if (respond) return { respond };
-    const restart = takeCorrespondingDirective<ToolRequestPart>(
-      rawRequest.resume?.restart || [],
-      part,
-      taken,
-      'toolRequest'
-    );
-    return restart ? { restart } : {};
-  });
+  // Pair each tool request with its reply or restart up front, so that two
+  // requests with the same name and ref (a model that sends no ids) each get
+  // their own directive instead of both getting the first.
+  const directives = pairResumeDirectives(
+    lastMessage.content,
+    rawRequest.resume
+  );
 
   const newContent = await Promise.all(
     lastMessage.content.map(async (part, i) => {

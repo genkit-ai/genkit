@@ -2768,23 +2768,28 @@ export function validateResumeAgainstHistory(
       const msg = history[i];
       if (msg.role === 'model') {
         const matches = msg.content
-          .map((part) => part.toolRequest)
-          .filter((tr) => !!tr && tr.name === name && tr.ref === ref);
+          .map((part, j) => ({ key: `${i}:${j}`, tr: part.toolRequest }))
+          .filter(
+            (m): m is { key: string; tr: NonNullable<typeof m.tr> } =>
+              !!m.tr && m.tr.name === name && m.tr.ref === ref
+          );
         if (matches.length) return matches;
       }
     }
     return [];
   };
   const findToolRequest = (name: string, ref?: string) =>
-    findToolRequests(name, ref)[0];
+    findToolRequests(name, ref)[0]?.tr;
 
-  // Validate restart entries: name + ref must exist AND input must match exactly
+  // Validate restart entries: name + ref must exist AND input must match
+  // exactly. Each tool request in history can be restarted by at most one
+  // entry, so a restart cannot replay another ref-less call's input by
+  // matching a request that an earlier entry already claimed.
+  const restarted = new Set<string>();
   for (const restart of resume.restart || []) {
     const { name, ref, input } = restart.toolRequest;
     const matches = findToolRequests(name, ref);
-    const match =
-      matches.find((tr) => deepEqual(input, tr!.input)) ?? matches[0];
-    if (!match) {
+    if (!matches.length) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
         message:
@@ -2793,7 +2798,8 @@ export function validateResumeAgainstHistory(
           ` which was not found in session history.`,
       });
     }
-    if (!deepEqual(input, match.input)) {
+    const sameInput = matches.filter((m) => deepEqual(input, m.tr.input));
+    if (!sameInput.length) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
         message:
@@ -2804,6 +2810,18 @@ export function validateResumeAgainstHistory(
           `interrupted tool request.`,
       });
     }
+    const match = sameInput.find((m) => !restarted.has(m.key));
+    if (!match) {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message:
+          `resume.restart for tool '${name}'` +
+          (ref ? ` (ref: ${ref})` : '') +
+          ` matches a tool request in session history that is already ` +
+          `restarted by another resume.restart entry.`,
+      });
+    }
+    restarted.add(match.key);
   }
 
   // Validate respond entries: name + ref must match a tool request in history
