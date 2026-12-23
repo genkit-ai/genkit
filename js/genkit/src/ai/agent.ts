@@ -2758,27 +2758,32 @@ export function validateResumeAgainstHistory(
   },
   history: MessageData[]
 ): void {
-  // Searches history newest-first so a resume matches the most recent tool
-  // request for a given name + ref.
-  const findToolRequest = (name: string, ref?: string) => {
+  // Searches history newest-first so a resume matches the most recent model
+  // message that has a tool request for a given name + ref. All of that
+  // message's matches are returned: a model that sends no tool call ids can ask
+  // for the same tool twice in one turn, and then several requests share the
+  // same name and an undefined ref.
+  const findToolRequests = (name: string, ref?: string) => {
     for (let i = history.length - 1; i >= 0; i--) {
       const msg = history[i];
       if (msg.role === 'model') {
-        for (const part of msg.content) {
-          const tr = part.toolRequest;
-          if (tr && tr.name === name && tr.ref === ref) {
-            return tr;
-          }
-        }
+        const matches = msg.content
+          .map((part) => part.toolRequest)
+          .filter((tr) => !!tr && tr.name === name && tr.ref === ref);
+        if (matches.length) return matches;
       }
     }
-    return undefined;
+    return [];
   };
+  const findToolRequest = (name: string, ref?: string) =>
+    findToolRequests(name, ref)[0];
 
   // Validate restart entries: name + ref must exist AND input must match exactly
   for (const restart of resume.restart || []) {
     const { name, ref, input } = restart.toolRequest;
-    const match = findToolRequest(name, ref);
+    const matches = findToolRequests(name, ref);
+    const match =
+      matches.find((tr) => deepEqual(input, tr!.input)) ?? matches[0];
     if (!match) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',

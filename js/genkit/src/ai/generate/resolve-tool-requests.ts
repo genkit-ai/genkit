@@ -17,6 +17,7 @@
 import {
   ActionRunOptions,
   GenkitError,
+  deepEqual,
   getErrorMessage,
   stripUndefinedProps,
 } from '../../core/index.js';
@@ -410,33 +411,45 @@ function inRequestOrder(
     .map((i) => responseByIndex.get(i)!);
 }
 
-function findCorrespondingToolRequest(
+/**
+ * Takes the first directive in `parts` that matches `part` by name and ref and
+ * has not been taken yet, and marks it taken.
+ *
+ * A model that sends no tool call ids (Gemini without ids, Ollama, many
+ * OpenAI-compatible servers) can ask for the same tool twice in one turn, and
+ * then both requests carry the same name and an undefined ref. Each directive
+ * is therefore handed out once, in order, so the n-th such request is paired
+ * with the n-th such reply or restart, just as `tool.respond()` and
+ * `tool.restart()` were called on the n-th interrupt. A restart whose input
+ * equals the request's input is preferred, so restarts sent in another order
+ * still reach the request they were made from.
+ */
+function takeCorrespondingDirective<
+  T extends ToolRequestPart | ToolResponsePart,
+>(
   parts: Part[],
-  part: ToolRequestPart | ToolResponsePart
-): ToolRequestPart | undefined {
-  const name = part.toolRequest?.name || part.toolResponse?.name;
-  const ref = part.toolRequest?.ref || part.toolResponse?.ref;
-
-  return parts.find(
-    (p) => p.toolRequest?.name === name && p.toolRequest?.ref === ref
-  ) as ToolRequestPart | undefined;
-}
-
-function findCorrespondingToolResponse(
-  parts: Part[],
-  part: ToolRequestPart | ToolResponsePart
-): ToolResponsePart | undefined {
-  const name = part.toolRequest?.name || part.toolResponse?.name;
-  const ref = part.toolRequest?.ref || part.toolResponse?.ref;
-
-  return parts.find(
-    (p) => p.toolResponse?.name === name && p.toolResponse?.ref === ref
-  ) as ToolResponsePart | undefined;
+  part: ToolRequestPart,
+  taken: Set<Part>,
+  key: 'toolRequest' | 'toolResponse'
+): T | undefined {
+  const { name, ref } = part.toolRequest;
+  const candidates = parts.filter(
+    (p) => !taken.has(p) && p[key]?.name === name && p[key]?.ref === ref
+  );
+  const match =
+    (key === 'toolRequest' &&
+      candidates.find((p) =>
+        deepEqual(p.toolRequest?.input, part.toolRequest.input)
+      )) ||
+    candidates[0];
+  if (match) taken.add(match);
+  return match as T | undefined;
 }
 
 async function resolveResumedToolRequest(
   rawRequest: GenerateActionOptions,
   part: ToolRequestPart,
+  directive: { respond?: ToolResponsePart; restart?: ToolRequestPart },
   toolMap: Record<string, ToolAction>,
   middleware: GenerateMiddlewareDef[] = [],
   options?: ToolResolveOptions
@@ -478,10 +491,7 @@ async function resolveResumedToolRequest(
   }
 
   // if there's a corresponding reply, append it to toolResponses
-  const providedResponse = findCorrespondingToolResponse(
-    rawRequest.resume?.respond || [],
-    part
-  );
+  const providedResponse = directive.respond;
   if (providedResponse) {
     const toolResponse = providedResponse;
 
@@ -497,10 +507,7 @@ async function resolveResumedToolRequest(
   }
 
   // if there's a corresponding restart, execute then add to toolResponses
-  const restartRequest = findCorrespondingToolRequest(
-    rawRequest.resume?.restart || [],
-    part
-  );
+  const restartRequest = directive.restart;
   if (restartRequest) {
     const { response, interrupt } = await resolveToolRequest(
       rawRequest,
@@ -569,12 +576,36 @@ export async function resolveResumeOption(
   const responseByIndex = new Map<number, ToolResponsePart>();
   let interrupted = false;
 
+  // Pair each tool request with its reply or restart up front, in request
+  // order, so that two requests with the same name and ref (a model that sends
+  // no ids) each get their own directive instead of both getting the first.
+  const taken = new Set<Part>();
+  const directives = lastMessage.content.map((part) => {
+    if (!isToolRequest(part)) return {};
+    if (part.metadata && 'pendingOutput' in part.metadata) return {};
+    const respond = takeCorrespondingDirective<ToolResponsePart>(
+      rawRequest.resume?.respond || [],
+      part,
+      taken,
+      'toolResponse'
+    );
+    if (respond) return { respond };
+    const restart = takeCorrespondingDirective<ToolRequestPart>(
+      rawRequest.resume?.restart || [],
+      part,
+      taken,
+      'toolRequest'
+    );
+    return restart ? { restart } : {};
+  });
+
   const newContent = await Promise.all(
     lastMessage.content.map(async (part, i) => {
       if (!isToolRequest(part)) return part;
       const resolved = await resolveResumedToolRequest(
         rawRequest,
         part,
+        directives[i],
         toolMap,
         middleware,
         options
