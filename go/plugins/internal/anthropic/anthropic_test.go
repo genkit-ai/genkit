@@ -1264,3 +1264,26 @@ func TestRedactedThinkingRoundTrip(t *testing.T) {
 		t.Errorf("block = %s, want %s", got, want)
 	}
 }
+
+// A reply cut off by the context window is truncated like one cut off by
+// max_tokens, so both must report FinishReasonLength.
+func TestToGenkitResponseTruncationIsLength(t *testing.T) {
+	for _, reason := range []string{"max_tokens", "model_context_window_exceeded"} {
+		var m anthropic.Message
+		if err := json.Unmarshal([]byte(`{
+			"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5",
+			"stop_reason": "`+reason+`",
+			"content": [{"type": "text", "text": "partial"}],
+			"usage": {"input_tokens": 1, "output_tokens": 2}
+		}`), &m); err != nil {
+			t.Fatalf("unmarshal message: %v", err)
+		}
+		resp, err := toGenkitResponse(&m, 0)
+		if err != nil {
+			t.Fatalf("toGenkitResponse() error = %v", err)
+		}
+		if resp.FinishReason != ai.FinishReasonLength {
+			t.Errorf("stop_reason %q: FinishReason = %q, want %q", reason, resp.FinishReason, ai.FinishReasonLength)
+		}
+	}
+}

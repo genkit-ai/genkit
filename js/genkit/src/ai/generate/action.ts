@@ -706,6 +706,13 @@ async function generateActionTurn(
     (part) => !!part.toolRequest
   );
 
+  // A response cut off by the output token limit can end in a tool request
+  // whose input was still being written, so its arguments may be partial.
+  // Running it is unsafe; hand the truncated response back unresolved.
+  if (toolRequests.length > 0 && response.finishReason === 'length') {
+    return response.toJSON();
+  }
+
   if (rawRequest.returnToolRequests || toolRequests.length === 0) {
     if (toolRequests.length === 0) {
       try {

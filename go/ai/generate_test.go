@@ -6010,3 +6010,89 @@ func collectStream[Out any](t *testing.T, r api.Registry, model Model) ([]Out, O
 	}
 	return chunks, final
 }
+
+// A reply cut off by the output-token limit can end in a tool request whose
+// input was still being written, so Generate must not run it.
+func TestGenerateLengthFinishSkipsToolRequests(t *testing.T) {
+	r := childRegistry(t)
+
+	cutOff := func(toolName string, withTool bool) *Message {
+		parts := []*Part{NewTextPart("Sending now")}
+		if withTool {
+			parts = append(parts, NewToolRequestPart(&ToolRequest{
+				Name:  toolName,
+				Ref:   "toolu_1",
+				Input: map[string]any{"to": "acct_42"},
+			}))
+		}
+		return &Message{Role: RoleModel, Content: parts}
+	}
+
+	tests := []struct {
+		name          string
+		finishReason  FinishReason
+		withTool      bool
+		wantToolRuns  int
+		wantModelRuns int
+		wantFinish    FinishReason
+	}{
+		{"length with tool request is returned unrun", FinishReasonLength, true, 0, 1, FinishReasonLength},
+		{"stop with tool request runs the tool", FinishReasonStop, true, 1, 2, FinishReasonStop},
+		{"length without tool request is returned unchanged", FinishReasonLength, false, 0, 1, FinishReasonLength},
+	}
+
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			toolRuns := 0
+			transfer := defineTool(r, fmt.Sprintf("transfer-%d", i), "moves money",
+				func(tc *ToolContext, in map[string]any) (string, error) {
+					toolRuns++
+					return "sent", nil
+				})
+
+			modelRuns := 0
+			m := defineModel(r, fmt.Sprintf("test/length-finish-%d", i), &ModelOptions{Supports: defaultModelSupports()},
+				func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+					modelRuns++
+					if modelRuns > 1 {
+						return &ModelResponse{Request: req, Message: NewModelTextMessage("done"), FinishReason: FinishReasonStop}, nil
+					}
+					msg := cutOff(transfer.Name(), tt.withTool)
+					return &ModelResponse{Request: req, Message: msg, FinishReason: tt.finishReason}, nil
+				})
+
+			resp, err := Generate(context.Background(), r,
+				WithModel(m),
+				WithTools(transfer),
+				WithPrompt("send money to acct_42"),
+			)
+			if err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			if toolRuns != tt.wantToolRuns {
+				t.Errorf("tool ran %d times, want %d", toolRuns, tt.wantToolRuns)
+			}
+			if modelRuns != tt.wantModelRuns {
+				t.Errorf("model called %d times, want %d", modelRuns, tt.wantModelRuns)
+			}
+			if resp.FinishReason != tt.wantFinish {
+				t.Errorf("FinishReason = %q, want %q", resp.FinishReason, tt.wantFinish)
+			}
+			if tt.wantModelRuns == 1 {
+				if got := resp.Text(); got != "Sending now" {
+					t.Errorf("Text() = %q, want %q", got, "Sending now")
+				}
+				if got := len(resp.ToolRequests()); got != btoi(tt.withTool) {
+					t.Errorf("len(ToolRequests()) = %d, want %d", got, btoi(tt.withTool))
+				}
+			}
+		})
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

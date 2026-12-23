@@ -1821,4 +1821,102 @@ describe('generate', () => {
       });
     });
   });
+
+  describe('truncated tool requests (finishReason length)', () => {
+    let ai: GenkitBeta;
+    let pm: ProgrammableModel;
+    let toolCalls: number;
+    let modelCalls: number;
+
+    const truncatedContent = [
+      { text: 'Sending now' },
+      {
+        toolRequest: {
+          name: 'transfer',
+          ref: 'toolu_1',
+          input: { to: 'acct_42' },
+        },
+      },
+    ];
+
+    beforeEach(() => {
+      ai = genkit({ model: 'programmableModel' });
+      pm = defineProgrammableModel(ai);
+      toolCalls = 0;
+      modelCalls = 0;
+      ai.defineTool(
+        {
+          name: 'transfer',
+          description: 'transfer money',
+          inputSchema: z.object({
+            to: z.string(),
+            amount: z.number().optional(),
+          }),
+        },
+        async () => {
+          toolCalls++;
+          return 'transferred';
+        }
+      );
+    });
+
+    function respondFirstWith(content: any[], finishReason: any) {
+      pm.handleResponse = async () => {
+        modelCalls++;
+        if (modelCalls === 1) {
+          return {
+            message: { role: 'model', content },
+            finishReason,
+          };
+        }
+        return {
+          message: { role: 'model', content: [{ text: 'done' }] },
+          finishReason: 'stop',
+        };
+      };
+    }
+
+    for (const mode of ['generate', 'generateStream'] as const) {
+      async function run() {
+        const opts = { prompt: 'send 100 to acct_42', tools: ['transfer'] };
+        if (mode === 'generate') return ai.generate(opts);
+        const { response, stream } = ai.generateStream(opts);
+        for await (const _ of stream) {
+          // drain
+        }
+        return response;
+      }
+
+      it(`${mode}: does not run tools when finishReason is length`, async () => {
+        respondFirstWith(truncatedContent, 'length');
+        const response = await run();
+        assert.strictEqual(toolCalls, 0, 'tool must not be executed');
+        assert.strictEqual(modelCalls, 1, 'model must be called exactly once');
+        assert.strictEqual(response.finishReason, 'length');
+        assert.deepStrictEqual(response.message?.content, truncatedContent);
+        assert.strictEqual(response.text, 'Sending now');
+        assert.strictEqual(response.toolRequests.length, 1);
+      });
+
+      it(`${mode}: still runs tools when finishReason is stop`, async () => {
+        respondFirstWith(truncatedContent, 'stop');
+        const response = await run();
+        assert.strictEqual(toolCalls, 1);
+        assert.strictEqual(modelCalls, 2);
+        assert.strictEqual(response.finishReason, 'stop');
+        assert.strictEqual(response.text, 'done');
+      });
+
+      it(`${mode}: returns length response without tool requests unchanged`, async () => {
+        respondFirstWith([{ text: 'partial answ' }], 'length');
+        const response = await run();
+        assert.strictEqual(toolCalls, 0);
+        assert.strictEqual(modelCalls, 1);
+        assert.strictEqual(response.finishReason, 'length');
+        assert.deepStrictEqual(response.message?.content, [
+          { text: 'partial answ' },
+        ]);
+      });
+    }
+  });
 });

@@ -829,7 +829,10 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 			}
 		}
 
-		if len(resp.ToolRequests()) == 0 || opts.ReturnToolRequests {
+		// A response cut off by the output token limit can end in a tool request
+		// whose input was still being written. Running it is unsafe, so return
+		// the truncated response with its tool requests unresolved.
+		if len(resp.ToolRequests()) == 0 || opts.ReturnToolRequests || resp.FinishReason == FinishReasonLength {
 			return resp, nil
 		}
 

@@ -751,3 +751,22 @@ describe('fromAnthropicResponse', () => {
     });
   }
 });
+
+describe('fromAnthropicResponse finish reason for a context window cut', () => {
+  it('should map model_context_window_exceeded to length', () => {
+    const output = fromAnthropicResponse(
+      { messages: [{ role: 'user', content: [{ text: 'Hi' }] }] },
+      {
+        id: 'abcd1234',
+        model: MODEL_ID,
+        role: 'assistant',
+        stop_reason: 'model_context_window_exceeded',
+        stop_sequence: null,
+        type: 'message',
+        usage: { input_tokens: 1, output_tokens: 1 },
+        content: [{ type: 'text', text: 'partial' }],
+      } as any
+    );
+    assert.strictEqual(output.finishReason, 'length');
+  });
+});
