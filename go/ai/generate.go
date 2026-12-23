@@ -830,9 +830,29 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 		}
 
 		// A response cut off by the output token limit can end in a tool request
-		// whose input was still being written. Running it is unsafe, so return
-		// the truncated response with its tool requests unresolved.
-		if len(resp.ToolRequests()) == 0 || opts.ReturnToolRequests || resp.FinishReason == FinishReasonLength {
+		// whose input was still being written, so running it is unsafe. Its tool
+		// requests are dropped, since a conversation ending in a tool request
+		// nothing answered is one no provider accepts back; what the model wrote
+		// before them is the truncated response. With nothing left, the round
+		// goes whole, as at the max turns limit.
+		if len(resp.ToolRequests()) > 0 && !opts.ReturnToolRequests && resp.FinishReason == FinishReasonLength {
+			var kept []*Part
+			for _, p := range resp.Message.Content {
+				if !p.IsToolRequest() {
+					kept = append(kept, p)
+				}
+			}
+			if len(kept) == 0 {
+				err := status.Errorf(status.ErrInvalidOutput, "model output was cut off by the output token limit while it was writing a tool request; the tool request was not run")
+				return failurePartial(ctx, resp, req, err), err
+			}
+			msg := *resp.Message
+			msg.Content = kept
+			resp.Message = &msg
+			return resp, nil
+		}
+
+		if len(resp.ToolRequests()) == 0 || opts.ReturnToolRequests {
 			return resp, nil
 		}
 

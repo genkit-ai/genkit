@@ -371,3 +371,69 @@ func TestPromptAgent_StateReachesContentFunction(t *testing.T) {
 		t.Errorf("system messages = %q, want %q", systemSeen, want)
 	}
 }
+
+// A model reply cut off by the output-token limit mid tool request is committed
+// to the session, so the next turn must not send the model a tool request that
+// nothing answered (providers reject that history).
+func TestPromptAgent_LengthCutToolRequestNotInNextTurn(t *testing.T) {
+	reg := newTestRegistry(t)
+	ai.ConfigureFormats(reg)
+	ai.DefineGenerateAction(context.Background(), reg)
+
+	toolRuns := 0
+	defineTestTool(reg, "transfer", "moves money",
+		func(tc *ai.ToolContext, in map[string]any) (string, error) {
+			toolRuns++
+			return "sent", nil
+		})
+
+	var requests []*ai.ModelRequest
+	defineTestModel(reg, "test/lengthcut", &ai.ModelOptions{
+		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
+	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		requests = append(requests, req)
+		if len(requests) == 1 {
+			return &ai.ModelResponse{
+				Request: req,
+				Message: &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{
+					ai.NewTextPart("Sending now"),
+					ai.NewToolRequestPart(&ai.ToolRequest{Name: "transfer", Ref: "toolu_1", Input: map[string]any{"to": "acct_42"}}),
+				}},
+				FinishReason: ai.FinishReasonLength,
+			}, nil
+		}
+		return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage("ok"), FinishReason: ai.FinishReasonStop}, nil
+	})
+
+	af := DefineAgent[testState](reg, "lengthCutAgent", InlinePrompt{
+		ai.WithModelName("test/lengthcut"),
+		ai.WithTools(ai.ToolName("transfer")),
+	})
+
+	session := runTurns(t, af, "send 100 to acct_42", "did it go through?")
+
+	if toolRuns != 0 {
+		t.Errorf("tool ran %d times, want 0", toolRuns)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("model called %d times, want 2", len(requests))
+	}
+	answered := map[string]bool{}
+	for _, m := range requests[1].Messages {
+		for _, p := range m.Content {
+			if p.IsToolResponse() {
+				answered[p.ToolResponse.Ref] = true
+			}
+		}
+	}
+	for _, m := range requests[1].Messages {
+		for _, p := range m.Content {
+			if p.IsToolRequest() && !answered[p.ToolRequest.Ref] {
+				t.Errorf("second turn's model request carries an unanswered tool request: %#v", p.ToolRequest)
+			}
+		}
+	}
+	assertConversation(t, session, []string{
+		"user:send 100 to acct_42", "model:Sending now", "user:did it go through?", "model:ok",
+	})
+}
