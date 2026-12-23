@@ -2758,28 +2758,38 @@ export function validateResumeAgainstHistory(
   },
   history: MessageData[]
 ): void {
-  // Searches history newest-first so a resume matches the most recent tool
-  // request for a given name + ref.
-  const findToolRequest = (name: string, ref?: string) => {
+  // Searches history newest-first so a resume matches the most recent model
+  // message that has a tool request for a given name + ref. All of that
+  // message's matches are returned: a model that sends no tool call ids can ask
+  // for the same tool twice in one turn, and then several requests share the
+  // same name and an undefined ref.
+  const findToolRequests = (name: string, ref?: string) => {
     for (let i = history.length - 1; i >= 0; i--) {
       const msg = history[i];
       if (msg.role === 'model') {
-        for (const part of msg.content) {
-          const tr = part.toolRequest;
-          if (tr && tr.name === name && tr.ref === ref) {
-            return tr;
-          }
-        }
+        const matches = msg.content
+          .map((part, j) => ({ key: `${i}:${j}`, tr: part.toolRequest }))
+          .filter(
+            (m): m is { key: string; tr: NonNullable<typeof m.tr> } =>
+              !!m.tr && m.tr.name === name && m.tr.ref === ref
+          );
+        if (matches.length) return matches;
       }
     }
-    return undefined;
+    return [];
   };
+  const findToolRequest = (name: string, ref?: string) =>
+    findToolRequests(name, ref)[0]?.tr;
 
-  // Validate restart entries: name + ref must exist AND input must match exactly
+  // Validate restart entries: name + ref must exist AND input must match
+  // exactly. Each tool request in history can be restarted by at most one
+  // entry, so a restart cannot replay another ref-less call's input by
+  // matching a request that an earlier entry already claimed.
+  const restarted = new Set<string>();
   for (const restart of resume.restart || []) {
     const { name, ref, input } = restart.toolRequest;
-    const match = findToolRequest(name, ref);
-    if (!match) {
+    const matches = findToolRequests(name, ref);
+    if (!matches.length) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
         message:
@@ -2788,7 +2798,8 @@ export function validateResumeAgainstHistory(
           ` which was not found in session history.`,
       });
     }
-    if (!deepEqual(input, match.input)) {
+    const sameInput = matches.filter((m) => deepEqual(input, m.tr.input));
+    if (!sameInput.length) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
         message:
@@ -2799,6 +2810,18 @@ export function validateResumeAgainstHistory(
           `interrupted tool request.`,
       });
     }
+    const match = sameInput.find((m) => !restarted.has(m.key));
+    if (!match) {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message:
+          `resume.restart for tool '${name}'` +
+          (ref ? ` (ref: ${ref})` : '') +
+          ` matches a tool request in session history that is already ` +
+          `restarted by another resume.restart entry.`,
+      });
+    }
+    restarted.add(match.key);
   }
 
   // Validate respond entries: name + ref must match a tool request in history
