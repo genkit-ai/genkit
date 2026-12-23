@@ -67,7 +67,11 @@ import {
 } from '../resource.js';
 import { resolveTools, toToolDefinition, type ToolAction } from '../tool.js';
 import { GenerateResponseChunk } from './chunk.js';
-import { GenerationAbortedError, setResponseError } from './errors.js';
+import {
+  GenerationAbortedError,
+  GenerationResponseError,
+  setResponseError,
+} from './errors.js';
 import { GenerateMiddlewareDef, resolveMiddleware } from './middleware.js';
 import {
   ToolFailureError,
@@ -705,6 +709,48 @@ async function generateActionTurn(
   const toolRequests = generatedMessage.content.filter(
     (part) => !!part.toolRequest
   );
+
+  // A response cut off by the output token limit can end in a tool request
+  // whose input was still being written, so its arguments may be partial, and
+  // running it is unsafe. Its tool requests are dropped, since a conversation
+  // ending in a tool request nothing answered is one no provider accepts back;
+  // what the model wrote before them is the truncated response. With nothing
+  // left, the round goes whole, as at the `maxTurns` limit.
+  if (
+    toolRequests.length > 0 &&
+    response.finishReason === 'length' &&
+    !rawRequest.returnToolRequests
+  ) {
+    const content = generatedMessage.content.filter(
+      (part) => !part.toolRequest
+    );
+    if (content.length === 0) {
+      const message =
+        'Model output was cut off by the output token limit while it was ' +
+        'writing a tool request; the tool request was not run';
+      const error = new GenerationResponseError(response, message, 'INTERNAL', {
+        request,
+      });
+      throw fail({
+        error,
+        partial: failurePartial(request, error, {
+          finishReason: 'failed',
+          base: response.toJSON(),
+          parser,
+        }),
+      });
+    }
+    response = new GenerateResponse(
+      { ...modelResponse, message: { ...generatedMessage.toJSON(), content } },
+      { request, parser }
+    );
+    try {
+      response.assertValidSchema(request);
+    } catch (e) {
+      throw fail(invalidOutput(response, e));
+    }
+    return response.toJSON();
+  }
 
   if (rawRequest.returnToolRequests || toolRequests.length === 0) {
     if (toolRequests.length === 0) {
