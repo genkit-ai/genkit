@@ -100,6 +100,11 @@ User question: "${userText}"`,
         output: { format: 'json', schema: z.array(z.string()).min(2).max(3) },
       });
 
+      // `output` is null when the generation failed (or didn't match the
+      // schema): fall back to researching the question as a whole.
+      if (decompose.error) {
+        console.warn(`decompose failed: ${decompose.error.message}`);
+      }
       const subQuestions: string[] = decompose.output ?? [userText];
 
       // Store decomposition in custom state
@@ -125,7 +130,7 @@ User question: "${userText}"`,
 Question: ${q}`,
         });
 
-        subAnswers.push({ question: q, answer: research.text });
+        subAnswers.push({ question: q, answer: research.throwIfError().text });
       }
 
       // Update custom state with all sub-answers
@@ -162,7 +167,7 @@ Write a clear, cohesive response that integrates all the research findings. Don'
         sendChunk({ modelChunk: chunk });
       }
 
-      const synthesisResponse = await synthesisStream.response;
+      const synthesisResponse = (await synthesisStream.response).throwIfError();
       lastMessage = synthesisResponse.message;
 
       // Add the final synthesized response to the session messages

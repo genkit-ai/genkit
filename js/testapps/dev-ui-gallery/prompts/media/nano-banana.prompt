@@ -1,5 +1,5 @@
 ---
-model: googleai/gemini-nano-banana-2.1
+model: googlegenai/gemini-nano-banana-2.1
 config:
   imageConfig:
     aspectRatio: "16:9"

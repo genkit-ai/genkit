@@ -37,7 +37,6 @@ export { LocalFileTraceStore } from './file-trace-store.js';
 export { TraceQuerySchema, type TraceQuery, type TraceStore } from './types.js';
 
 let server: http.Server;
-const broadcastManager = new BroadcastManager();
 
 /** A live-trace event streamed to dev UI clients over SSE. */
 export interface SpanBroadcastEvent {
@@ -125,11 +124,7 @@ export function spanBroadcastEvents(
   return events;
 }
 
-/**
- * Starts the telemetry server with the provided params
- */
-export async function startTelemetryServer(params: {
-  port: number;
+export interface TelemetryAppParams {
   traceStore: TraceStore;
   logStore: LogStore;
   /**
@@ -137,10 +132,14 @@ export async function startTelemetryServer(params: {
    * then the value specifies the number of bytes; if it is a string,
    * the value is passed to the bytes library for parsing.
    *
-   * Defaults to '5mb'.
+   * Defaults to '100mb'.
    */
   maxRequestBodySize?: string | number;
   corsOrigin?: string | RegExp;
+}
+
+export interface StartTelemetryServerParams extends TelemetryAppParams {
+  port: number;
   /**
    * The network interface to bind to. Defaults to '127.0.0.1' so the
    * telemetry server is only reachable from the local machine. This is a
@@ -148,10 +147,16 @@ export async function startTelemetryServer(params: {
    * to other hosts by default.
    */
   host?: string;
-}) {
-  await params.traceStore.init();
-  await params.logStore.init();
+}
 
+/**
+ * Creates the Express app for the telemetry API without initializing stores,
+ * binding a socket, or registering process signal handlers.
+ */
+export function createTelemetryApp(
+  params: TelemetryAppParams
+): express.Express {
+  const broadcastManager = new BroadcastManager();
   const api = express();
   // Allow all origins and expose trace ID header
   api.use(
@@ -445,6 +450,18 @@ export async function startTelemetryServer(params: {
       res.status(500).json(errorResponse);
     }
   );
+
+  return api;
+}
+
+/**
+ * Starts the telemetry server with the provided params
+ */
+export async function startTelemetryServer(params: StartTelemetryServerParams) {
+  await params.traceStore.init();
+  await params.logStore.init();
+
+  const api = createTelemetryApp(params);
 
   const host = params.host ?? '127.0.0.1';
   server = api.listen(params.port, host, () => {

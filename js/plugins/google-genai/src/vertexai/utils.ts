@@ -222,29 +222,27 @@ async function getAuthClient(
   AuthClass: typeof GoogleAuth,
   options?: VertexPluginOptions
 ): Promise<GoogleAuth> {
-  let authOptions = options?.googleAuth;
-  let authClient: GoogleAuth;
+  // Credentials set in code win; the environment variable is for setups
+  // without them (for example serverless hosts with no key file).
+  if (options?.googleAuth) {
+    return new AuthClass(options.googleAuth);
+  }
   const providedProjectId =
     options?.projectId || getProjectIdFromEnv() || parseFirebaseProjectId();
   if (process.env.GCLOUD_SERVICE_ACCOUNT_CREDS) {
     const serviceAccountCreds = JSON.parse(
       process.env.GCLOUD_SERVICE_ACCOUNT_CREDS
     );
-    authOptions = {
+    return new AuthClass({
       credentials: serviceAccountCreds,
       scopes: [CLOUD_PLATFORM_OAUTH_SCOPE],
       projectId: providedProjectId,
-    };
-    authClient = new AuthClass(authOptions);
-  } else {
-    authClient = new AuthClass(
-      authOptions ?? {
-        scopes: [CLOUD_PLATFORM_OAUTH_SCOPE],
-        projectId: providedProjectId,
-      }
-    );
+    });
   }
-  return authClient;
+  return new AuthClass({
+    scopes: [CLOUD_PLATFORM_OAUTH_SCOPE],
+    projectId: providedProjectId,
+  });
 }
 
 async function getProjectId(

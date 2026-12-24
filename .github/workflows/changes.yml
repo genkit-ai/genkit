@@ -54,15 +54,9 @@ on:
       js:
         description: "js/**"
         value: ${{ jobs.detect.outputs.js }}
-      python:
-        description: "py/**"
-        value: ${{ jobs.detect.outputs.python }}
       tools:
         description: "genkit-tools/** (CLI, Dev UI server, telemetry server)"
         value: ${{ jobs.detect.outputs.tools }}
-      schema:
-        description: "genkit-tools/genkit-schema.json"
-        value: ${{ jobs.detect.outputs.schema }}
       samples:
         description: "samples/**"
         value: ${{ jobs.detect.outputs.samples }}
@@ -82,9 +76,7 @@ jobs:
     outputs:
       go: ${{ steps.areas.outputs.go }}
       js: ${{ steps.areas.outputs.js }}
-      python: ${{ steps.areas.outputs.python }}
       tools: ${{ steps.areas.outputs.tools }}
-      schema: ${{ steps.areas.outputs.schema }}
       samples: ${{ steps.areas.outputs.samples }}
       specs: ${{ steps.areas.outputs.specs }}
       other: ${{ steps.other.outputs.other }}
@@ -95,14 +87,14 @@ jobs:
           filters: |
             go: go/**
             js: js/**
-            python: py/**
             tools: genkit-tools/**
-            schema: genkit-tools/genkit-schema.json
             samples: samples/**
             specs: tests/specs/**
 
-      # Keep the exclusions in sync with the areas above. `every` means a file
-      # counts only if it matches `**` and none of the exclusions.
+      # Keep the exclusions in sync with the areas above, plus non-code agent
+      # skills/rules/docs that should not trigger full repo builds/tests.
+      # `every` means a file counts only if it matches `**` and none of the
+      # exclusions.
       - id: other
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
@@ -112,7 +104,8 @@ jobs:
               - "**"
               - "!go/**"
               - "!js/**"
-              - "!py/**"
               - "!genkit-tools/**"
               - "!samples/**"
               - "!tests/specs/**"
+              - "!.agents/**"
+              - "!AGENTS.md"

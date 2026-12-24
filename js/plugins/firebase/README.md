@@ -2,9 +2,10 @@
 
 The Firebase plugin integrates Genkit with Firebase and Google Cloud. It provides:
 
-  * **Telemetry / Monitoring** - export traces, metrics, and logs to Google Cloud / Firebase for [Genkit monitoring](https://genkit.dev/docs/js/observability/getting-started/).
-  * **Durable Streaming (Beta)** - persist flow stream state in Firestore or the Realtime Database so streams can be resumed.
-  * **Session Store (Beta)** - persist agent session snapshots in Firestore, sharded and scalable to arbitrarily long sessions.
+  * **Auth Context (`@genkit-ai/firebase/context`)** - `firebaseContext()` context provider to verify Firebase Auth and App Check tokens on `genkit/http` routes.
+  * **Durable Streaming (`@genkit-ai/firebase/beta`)** - persist flow stream state in Firestore or the Realtime Database so streams can be resumed.
+  * **Session Store (`@genkit-ai/firebase/beta`)** - persist agent session snapshots in Firestore, sharded and scalable to arbitrarily long sessions.
+  * **Data Connect Tools (`@genkit-ai/firebase/beta/data-connect`)** - expose Firebase Data Connect queries and mutations as Genkit tools.
 
 > **Building with a coding agent? Install the Genkit JS skill first.**
 >
@@ -34,11 +35,11 @@ use [`@genkit-ai/otel`](https://www.npmjs.com/package/@genkit-ai/otel):
 import { TraceExporter } from '@google-cloud/opentelemetry-cloud-trace-exporter';
 import { GenAiInstrumentation } from '@genkit-ai/otel';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { BatchSpanProcessor } from '@opentelemetry/sdk-trace';
 import { configureInstrumentation } from 'genkit/tracing';
 
 new NodeSDK({
-  spanProcessors: [new BatchSpanProcessor(new TraceExporter())],
+  spanProcessors: [new BatchSpanProcessor({ exporter: new TraceExporter() })],
 }).start();
 configureInstrumentation(new GenAiInstrumentation());
 ```
@@ -129,7 +130,7 @@ const ai = genkit({
 
 const myAgent = ai.defineAgent({
   name: 'myAgent',
-  model: 'googleai/gemini-flash-latest',
+  model: 'googlegenai/gemini-flash-latest',
   system: 'You are a helpful assistant.',
   store: new FirestoreSessionStore({ firebaseApp: fApp }),
 });
@@ -144,6 +145,13 @@ const myAgent = ai.defineAgent({
 *   `collection`: The collection where snapshot documents are stored. Defaults to `"genkit-sessions"`. Two companion collections are derived from it: `"<collection>-pointers"` (one pointer document per session) and `"<collection>-shards"` (the sharded checkpoint state).
 *   `checkpointInterval`: Number of turns between full-state checkpoints. Defaults to `25`. Lower it (e.g. `10`) for small-state, read-heavy sessions; raise it (e.g. `50`-`100`) for large per-turn state retained for a long time.
 *   `shardSize`: Maximum size in bytes of a single shard / diff document. Defaults to `512 KiB`. Any diff exceeding this is promoted to a sharded checkpoint so no document approaches the 1 MiB limit.
+
+## Migrating from 1.x to 2.x
+
+- **Telemetry removed:** `enableFirebaseTelemetry()` was removed. Use [`@genkit-ai/otel`](https://www.npmjs.com/package/@genkit-ai/otel) with your OpenTelemetry SDK and exporter (see [Telemetry / Monitoring](#telemetry--monitoring) above).
+- **Firestore retriever removed:** `defineFirestoreRetriever` was removed along with Genkit's retriever API. Query Firestore directly inside a flow or tool instead.
+- **Subpath exports only:** The root `@genkit-ai/firebase` entry point has no exports. Import from `@genkit-ai/firebase/context`, `@genkit-ai/firebase/beta`, or `@genkit-ai/firebase/beta/data-connect`.
+- Requires Genkit 2.x, Node.js 22.12+, and ESM.
 
 ---
 

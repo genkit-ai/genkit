@@ -29,12 +29,12 @@ npm i genkit @genkit-ai/mcp
 To connect to one or more MCP servers, use the `defineMcpHost` function. It returns a `GenkitMcpHost` instance that manages connections to the configured MCP servers, and registers it with your Genkit instance under `name` so its tools can be referenced by name.
 
 ```ts
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { defineMcpHost } from '@genkit-ai/mcp';
 import { genkit } from 'genkit';
 
 const ai = genkit({
-  plugins: [googleAI()],
+  plugins: [googleGenAI()],
 });
 
 const mcpHost = defineMcpHost(ai, {
@@ -52,23 +52,21 @@ const mcpHost = defineMcpHost(ai, {
   },
 });
 
-(async () => {
-  // Provide MCP tools to the model of your choice.
-  const { text } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
-    prompt: `Analyze all files in ${process.cwd()}.`,
-    // All tools from all servers. 'myMcpClients:tool/fs/*' would select only
-    // the filesystem tools, 'myMcpClients:tool/fs/read_file' a single one.
-    tools: ['myMcpClients:tool/*'],
-    // Alternatively, pass the tool and resource actions directly:
-    // tools: await mcpHost.getActiveTools(ai),
-    // resources: await mcpHost.getActiveResources(ai),
-  });
+// Provide MCP tools to the model of your choice.
+const { text } = await ai.generate({
+  model: googleGenAI.model('gemini-flash-latest'),
+  prompt: `Analyze all files in ${process.cwd()}.`,
+  // All tools from all servers. 'myMcpClients:tool/fs/*' would select only
+  // the filesystem tools, 'myMcpClients:tool/fs/read_file' a single one.
+  tools: ['myMcpClients:tool/*'],
+  // Alternatively, pass the tool and resource actions directly:
+  // tools: await mcpHost.getActiveTools(ai),
+  // resources: await mcpHost.getActiveResources(ai),
+});
 
-  console.log(text);
+console.log(text);
 
-  await mcpHost.close();
-})();
+await mcpHost.close();
 ```
 
 ### `defineMcpHost()` Options
@@ -96,12 +94,12 @@ const mcpHost = defineMcpHost(ai, {
 For scenarios where you only need to connect to a single MCP server, or prefer to manage client instances individually, you can use `defineMcpClient`.
 
 ```ts
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { defineMcpClient } from '@genkit-ai/mcp';
 import { genkit } from 'genkit';
 
 const ai = genkit({
-  plugins: [googleAI()],
+  plugins: [googleGenAI()],
 });
 
 const myFsClient = defineMcpClient(ai, {
@@ -113,16 +111,14 @@ const myFsClient = defineMcpClient(ai, {
   // toolResponseMode: 'raw', // Optional: get raw MCP responses
 });
 
-(async () => {
-  const { text } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
-    prompt: 'List files in ' + process.cwd(),
-    tools: ['myFileSystemClient:tool/*'], // or: await myFsClient.getActiveTools(ai)
-  });
-  console.log(text);
+const { text } = await ai.generate({
+  model: googleGenAI.model('gemini-flash-latest'),
+  prompt: 'List files in ' + process.cwd(),
+  tools: ['myFileSystemClient:tool/*'], // or: await myFsClient.getActiveTools(ai)
+});
+console.log(text);
 
-  await myFsClient.disable();
-})();
+await myFsClient.disable();
 ```
 
 ### `defineMcpClient()` Options
@@ -197,13 +193,12 @@ All MCP actions (tools, prompts, resources) are namespaced.
 You can also expose all of the tools and prompts from a Genkit instance as an MCP server using the `createMcpServer` function.
 
 ```ts
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { createMcpServer } from '@genkit-ai/mcp';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { genkit, z } from 'genkit/beta';
 
 const ai = genkit({
-  plugins: [googleAI()],
+  plugins: [googleGenAI()],
 });
 
 ai.defineTool(
@@ -231,7 +226,7 @@ ai.definePrompt({
 
 ai.defineResource(
   {
-    name: 'my resouces',
+    name: 'my resources',
     uri: 'my://resource',
   },
   async () => {
@@ -266,12 +261,9 @@ const server = createMcpServer(ai, {
   name: 'example_server',
   version: '0.0.1',
 });
-// Setup (async) then starts with stdio transport by default
-server.setup().then(async () => {
-  await server.start();
-  const transport = new StdioServerTransport();
-  await server!.server?.connect(transport);
-});
+
+// Starts with StdioServerTransport by default (or pass a custom transport)
+await server.start();
 ```
 
 The `createMcpServer` function returns a `GenkitMcpServer` instance. The `start()` method on this instance will start an MCP server (using the stdio transport by default) that exposes all registered Genkit tools and prompts. To start the server with a different MCP transport, you can pass the transport instance to the `start()` method (e.g., `server.start(customMcpTransport)`).
@@ -293,3 +285,9 @@ You can test your MCP server using the official inspector. For example, if your 
     npx @modelcontextprotocol/inspector dist/index.js
 
 Once you start the inspector, you can list prompts and actions and test them out manually.
+
+## Migrating from 1.x to 2.x
+
+- **`createMcpHost` and `createMcpClient` removed:** Use `defineMcpHost(ai, options)` or `defineMcpClient(ai, options)` to register an MCP host or client with your Genkit instance, or `new GenkitMcpClient(options)` for unregistered per-request connections.
+- **`toolResponseMode` replaces `multipart` and `rawToolResponses`:** Use `toolResponseMode: 'content'` (default), `'structured'`, `'raw'`, or a custom mapper function.
+- Requires Genkit 2.x, `@modelcontextprotocol/sdk` `^1.32.2`, Node.js 22.12+, and ESM.

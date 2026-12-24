@@ -15,6 +15,7 @@
  */
 
 import { z } from 'genkit';
+import menuData from '../data/menu.json' with { type: 'json' };
 
 // The data model for a restaurant menu
 
@@ -28,10 +29,13 @@ export const MenuItemSchema = z.object({
 
 export type MenuItem = z.infer<typeof MenuItemSchema>;
 
-// Input schema for a question about the menu
+// Input schema for a question about the menu. The defaults (here and below)
+// let every flow and prompt run from the Dev UI with one click.
 
 export const MenuQuestionInputSchema = z.object({
-  question: z.string(),
+  question: z
+    .string()
+    .default("I'd like something cheesy. What do you recommend?"),
 });
 
 // Output schema containing an answer to a question
@@ -44,16 +48,24 @@ export const AnswerOutputSchema = z.object({
 // where the menu is provided in JSON data.
 
 export const DataMenuQuestionInputSchema = z.object({
-  menuData: z.array(MenuItemSchema),
-  question: z.string(),
+  menuData: z.array(MenuItemSchema).default(menuData),
+  question: z
+    .string()
+    .default("I'd like something cheesy. What do you recommend?"),
 });
 
 // Input schema for a question about the menu
 // where the menu is provided as unstructured text.
 
 export const TextMenuQuestionInputSchema = z.object({
-  menuText: z.string(),
-  question: z.string(),
+  menuText: z
+    .string()
+    .default(
+      'The Regular Burger $12 - charbroiled, with your choice of cheese\n' +
+        'The Bacon Burger $13 - bacon cheeseburger\n' +
+        'Chicken Breast Sandwich $12 - grilled, blackened or fried'
+    ),
+  question: z.string().default('What kind of burgers do you have?'),
 });
 
 // Also export Typescript types for each of these Zod schemas

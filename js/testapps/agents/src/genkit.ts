@@ -15,8 +15,8 @@
  */
 
 import { anthropic } from '@genkit-ai/anthropic';
-import { openAICompatible } from '@genkit-ai/compat-oai';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
+import { openAICompatible } from '@genkit-ai/openai';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import type { ModelArgument } from 'genkit';
 import { genkit } from 'genkit/beta';
@@ -38,14 +38,16 @@ type ProviderConfig = {
 
 const providers: Record<string, ProviderConfig> = {
   'google-ai': {
-    plugins: () => [googleAI()],
-    defaultModel: googleAI.model('gemini-flash-latest').withConfig({
+    plugins: () => [
+      googleGenAI({ enterprise: false, experimental_debugTraces: true }),
+    ],
+    defaultModel: googleGenAI.model('gemini-flash-latest').withConfig({
       thinkingConfig: {
         thinkingLevel: 'HIGH',
         includeThoughts: true,
       },
     }),
-    liteModel: 'googleai/gemini-flash-lite-latest',
+    liteModel: 'googlegenai/gemini-flash-lite-latest',
   },
   anthropic: {
     plugins: () => [anthropic({ apiVersion: 'beta' })],

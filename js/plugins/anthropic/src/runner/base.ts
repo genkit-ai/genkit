@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { Anthropic } from '@anthropic-ai/sdk';
 import type { DocumentBlockParam } from '@anthropic-ai/sdk/resources/messages';
 import type {
   GenerateRequest,
@@ -34,6 +33,7 @@ import {
   MediaSchema,
   MediaType,
   MediaTypeSchema,
+  type AnthropicClient,
   type ClaudeConfig,
   type RunnerConstructorParams,
   type ThinkingConfig,
@@ -100,7 +100,7 @@ type OutputConfig = NonNullable<ClaudeConfig['output_config']> & {
  */
 export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
   protected name: string;
-  protected client: Anthropic;
+  protected client: AnthropicClient;
 
   /**
    * Default maximum output tokens for Claude models when not specified in the request.

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { ai } from '../genkit.js';
 import { MenuQuestionInputSchema } from '../types.js';
 import { menuTool } from './tools.js';
@@ -24,7 +24,7 @@ import { menuTool } from './tools.js';
 
 export const s02_dataMenuPrompt = ai.definePrompt({
   name: 's02_dataMenu',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   input: { schema: MenuQuestionInputSchema },
   output: { format: 'text' },
   tools: [menuTool],

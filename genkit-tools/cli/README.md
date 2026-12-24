@@ -20,50 +20,54 @@ To install the CLI:
 npm install -g genkit-cli
 ```
 
-Available commands (run `genkit help <command>` for the options of each command):
+Available commands (run `genkit <command> --help` for the options of each command):
 
-- `start [options] [-- <command...>]`
+### Core Commands
 
-  run a command in Genkit dev mode and start the Developer UI
+- `start [flags] [-- <command...>]`
 
-- `start:flutter [options]`
+  start your app in Genkit dev mode with the Developer UI (use `--flutter` for Flutter apps)
 
-  run a Flutter app in Genkit dev mode
+- `action list [flags] [-- <command...>]`, `action view [flags] <key> [-- <command...>]`, `action run [flags] <key> [data] [-- <command...>]`
 
-- `flow:run [options] <flowName> [data] [-- <command...>]`
+  list, inspect, and run any registered Genkit action
 
-  run a flow using provided data as input
+- `agent list [flags] [-- <command...>]`, `agent view [flags] <name> [-- <command...>]`, `agent run [flags] <name> [data] [-- <command...>]`
 
-- `flow:batch-run [options] <flowName> <inputFileName> [-- <command...>]`
+  list, inspect, and run registered Genkit agents (supports `--prompt`, `--session-id`, `--snapshot-id`, and `--state`)
 
-  batch run a flow using provided set of data from a file as input
+- `flow list [flags] [-- <command...>]`, `flow view [flags] <name> [-- <command...>]`, `flow run [flags] <flowName> [data] [-- <command...>]`
 
-- `trace:list [options]`
+  list, inspect, and run Genkit flows
 
-  list traces
+- `model list [flags] [-- <command...>]`, `model view [flags] <name> [-- <command...>]`
 
-- `trace:get [options] <traceId>`
+  list and inspect registered Genkit models
 
-  get a trace by id
+### Observability Commands
 
-- `log:list [options]`
+- `log list [flags]`
 
-  list logs, in reverse chronological order
+  inspect runtime logs in reverse chronological order
 
-- `docs:list [language]`, `docs:search <query> [language]`, `docs:read <filePath>`
+- `trace list [flags]`, `trace view [flags] <traceId>`
+
+  list and inspect recorded traces
+
+- `trajectory view [flags] [traceId]`, `trajectory export [flags] [traceId]`
+
+  inspect and export agent trajectories (supports `--session [sessionId]` and ATIF v1.8 export)
+
+### Additional Commands
+
+- `config get <tag>`, `config set <tag> <value>`
+
+  get or set CLI configuration values
+
+- `docs list [language]`, `docs search <query> [language]`, `docs view <filePath>`
 
   list, search, and read Genkit documentation
 
-- `mcp [options]`
+- `mcp [flags]`
 
-  run the Genkit MCP stdio server (experimental)
-
-- `dev:test-model [options] [modelOrCmd] [args...]`
-
-  test a model against the Genkit model specification
-
-- `config`
-
-  set development environment configuration
-
-- `help [command]`
+  run the Genkit MCP stdio server

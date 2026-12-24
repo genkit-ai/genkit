@@ -277,6 +277,10 @@ export async function resolveToolRequest(
     const existingOnTraceStart = ctx.onTraceStart;
     const response = await tool(req.toolRequest.input, {
       ...(ctx as ToolRunOptions),
+      // Set here rather than in toRunOptions: middleware can hand `next` a
+      // rewritten request (e.g. sanitized input) or fresh options, and the
+      // tool must see the request it is actually running.
+      toolRequest: req.toolRequest,
       onTraceStart: (info) => {
         toolSpanStarted = true;
         existingOnTraceStart?.(info);
@@ -307,6 +311,9 @@ export async function resolveToolRequest(
         `tool '${part.toolRequest.name}' triggered an interrupt${ie.metadata ? `: ${JSON.stringify(ie.metadata)}` : ''}`
       );
       return {
+        // The model's original request, not one rewritten by middleware: this
+        // goes back into the model message, and a restart runs it through
+        // middleware again.
         interrupt: {
           toolRequest: part.toolRequest,
           metadata: { ...part.metadata, interrupt: ie.metadata || true },

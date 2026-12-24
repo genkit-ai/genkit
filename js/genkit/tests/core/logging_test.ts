@@ -48,6 +48,17 @@ describe('logging consolidated api', () => {
     logger.init(originalLogger);
   });
 
+  for (const level of ['debug', 'info', 'warn', 'error'] as const) {
+    it(`logs when ${level} is called detached from logger`, () => {
+      logger.setLogLevel('debug');
+      const logFn = logger[level];
+
+      logFn(`detached ${level}`);
+
+      assert.deepStrictEqual(loggedArgs, [[level, `detached ${level}`]]);
+    });
+  }
+
   it('should support message only', () => {
     logger.info('Database connection established');
     assert.strictEqual(loggedArgs.length, 1);

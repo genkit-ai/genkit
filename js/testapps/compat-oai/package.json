@@ -16,7 +16,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@genkit-ai/compat-oai": "workspace:*",
+    "@genkit-ai/openai": "workspace:*",
     "dotenv": "catalog:",
     "genkit": "workspace:*",
     "wav": "catalog:"

@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { Document, z } from 'genkit';
+import menuData from '../../data/menu.json' with { type: 'json' };
 import { ai } from '../genkit.js';
 import {
   AnswerOutputSchema,
@@ -29,7 +30,7 @@ import { s04_ragDataMenuPrompt } from './prompts.js';
 const menuStore = vectraStore({
   ai,
   indexName: 'menu-items',
-  embedder: googleAI.embedder('gemini-embedding-001'),
+  embedder: googleGenAI.embedder('gemini-embedding-001'),
   embedderOptions: { taskType: 'RETRIEVAL_DOCUMENT' },
 });
 
@@ -38,7 +39,8 @@ const menuStore = vectraStore({
 export const s04_indexMenuItemsFlow = ai.defineFlow(
   {
     name: 's04_indexMenuItems',
-    inputSchema: z.array(MenuItemSchema),
+    // Default: today's menu (the same data the step 02 tool returns).
+    inputSchema: z.array(MenuItemSchema).default(menuData),
     outputSchema: z.object({ rows: z.number() }),
   },
   async (menuItems) => {
@@ -73,10 +75,12 @@ export const s04_ragMenuQuestionFlow = ai.defineFlow(
     const menuData = docs.map((doc) => MenuItemSchema.parse(doc.metadata));
 
     // Generate the response
-    const response = await s04_ragDataMenuPrompt({
-      menuData: menuData,
-      question: input.question,
-    });
+    const response = (
+      await s04_ragDataMenuPrompt({
+        menuData: menuData,
+        question: input.question,
+      })
+    ).throwIfError();
     return { answer: response.text };
   }
 );

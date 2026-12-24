@@ -2,6 +2,16 @@
 
 OpenTelemetry GenAI semantic-conventions instrumentation for Genkit.
 
+> **Building with a coding agent? Install the Genkit JS skill first.**
+>
+> ```bash
+> npx skills add genkit-ai/skills --skill developing-genkit-js
+> ```
+>
+> It teaches your agent the current Genkit JS APIs and common gotchas.
+> Source, manual install and skills for other languages:
+> [genkit-ai/skills](https://github.com/genkit-ai/skills).
+
 This plugin maps Genkit actions to the [OpenTelemetry GenAI semantic
 conventions](https://github.com/open-telemetry/semantic-conventions-genai):
 
@@ -31,7 +41,7 @@ npm i @genkit-ai/otel @opentelemetry/sdk-node
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { genkit } from 'genkit';
 import { configureInstrumentation } from 'genkit/tracing';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { GenAiInstrumentation } from '@genkit-ai/otel';
 
 // 1. The app owns the OTel SDK. With no arguments it configures exporters
@@ -45,9 +55,9 @@ sdk.start();
 configureInstrumentation(new GenAiInstrumentation());
 
 // 3. Use Genkit as usual.
-const ai = genkit({ plugins: [googleAI()] });
+const ai = genkit({ plugins: [googleGenAI()] });
 const { text } = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Explain OpenTelemetry in one sentence.',
 });
 console.log(text);

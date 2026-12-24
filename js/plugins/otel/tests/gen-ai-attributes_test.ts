@@ -47,6 +47,7 @@ describe('splitModelName', () => {
 describe('deriveProviderName', () => {
   it('maps known prefixes', () => {
     assert.strictEqual(deriveProviderName('googleai'), 'gcp.gemini');
+    assert.strictEqual(deriveProviderName('googlegenai'), 'gcp.gemini');
     assert.strictEqual(deriveProviderName('google-genai'), 'gcp.gemini');
     assert.strictEqual(deriveProviderName('vertexai'), 'gcp.vertex_ai');
     assert.strictEqual(deriveProviderName('openai'), 'openai');
@@ -55,6 +56,7 @@ describe('deriveProviderName', () => {
 
   it('is case insensitive', () => {
     assert.strictEqual(deriveProviderName('GoogleAI'), 'gcp.gemini');
+    assert.strictEqual(deriveProviderName('GoogleGenAI'), 'gcp.gemini');
   });
 
   it('passes unknown prefixes through lowercased', () => {

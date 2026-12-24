@@ -14,34 +14,7 @@
  * limitations under the License.
  */
 
-import { z } from 'genkit';
-import { ai } from './genkit.js';
-import { indexMenu } from './indexer.js';
-
-const menus = ['./docs/GenkitGrubPub.pdf'];
-
-// genkit flow:run setup
-// genkit flow:run setup '[\"your_awesome_pdf.pdf\", \"your_other_awesome_pdf.pdf\""]'
-export const setup = ai.defineFlow(
-  {
-    name: 'setup',
-    inputSchema: z.array(z.string()).optional(),
-  },
-  async (documentArr?: string[]) => {
-    if (!documentArr) {
-      documentArr = menus;
-    } else {
-      documentArr.concat(menus);
-    }
-
-    await Promise.all(
-      documentArr.map(async (document) => {
-        console.log(`Indexed ${document}`);
-        return indexMenu(document);
-      })
-    );
-  }
-);
-
+// Run indexMenu first (it indexes ./docs/GenkitGrubPub.pdf by default), then
+// ask questions with menuQA.
 export * from './indexer.js';
 export * from './menuQA.js';

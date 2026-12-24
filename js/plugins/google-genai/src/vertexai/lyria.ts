@@ -311,6 +311,16 @@ async function generateLyria3(
   const messages = [...request.messages];
   if (messages.length === 0) throw new Error('No messages provided');
 
+  const {
+    // Applied to the client options (calculateRequestOptions).
+    apiKey: _apiKey,
+    apiVersion: _apiVersion,
+    location: _location,
+    responseModalities,
+    // Fields the plugin doesn't know are sent as given.
+    ...rest
+  } = request.config ?? {};
+
   const req: CreateInteractionRequest = {
     model: extractVersion(ref),
     input: toInteractionSteps(ensureToolIds(messages)),
@@ -319,8 +329,9 @@ async function generateLyria3(
     // with a 400 ("bit_rate must be positive", seen live Oct 2026),
     // although the Gemini API accepts it.
     response_format: toInteractionResponseFormat({
-      modalities: request.config?.responseModalities,
+      modalities: responseModalities,
     }),
+    ...rest,
   };
 
   // Lyria 3 is only on global (the default location).

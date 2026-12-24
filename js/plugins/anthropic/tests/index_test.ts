@@ -15,12 +15,20 @@
  */
 
 import * as assert from 'assert';
-import { genkit, type ActionMetadata } from 'genkit';
+import { GenkitError, genkit, type ActionMetadata } from 'genkit';
+import { logger } from 'genkit/logging';
 import type { ModelInfo } from 'genkit/model';
-import { describe, it } from 'node:test';
-import anthropic from '../src/index.js';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import type { ModelGardenPageFetcher } from '../src/google-cloud.js';
+import anthropic, { googleCloud } from '../src/index.js';
 import { TEST_ONLY, type KnownClaudeModels } from '../src/models.js';
-import { PluginOptions, __testClient } from '../src/types.js';
+import {
+  PluginOptions,
+  __testClient,
+  __testModelGardenPages,
+  type InternalPluginOptions,
+} from '../src/types.js';
+import { createRecordingClient, isRecord } from './mocks/recording-client.js';
 
 import { createMockAnthropicClient } from './mocks/anthropic-client.js';
 
@@ -360,5 +368,330 @@ describe('Anthropic resolve helpers', () => {
     const requestBody = createStub.mock.calls[0].arguments[0];
     assert.ok(Array.isArray(requestBody.system));
     assert.strictEqual(requestBody.system[0].cache_control?.type, 'ephemeral');
+  });
+});
+
+describe('Google Cloud backend', () => {
+  const savedApiKey = process.env.ANTHROPIC_API_KEY;
+  beforeEach(() => {
+    delete process.env.ANTHROPIC_API_KEY;
+  });
+  afterEach(() => {
+    if (savedApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = savedApiKey;
+  });
+
+  /** A plugin on the Google Cloud backend whose requests are recorded. */
+  function recordedGoogleCloudApp(apiVersion?: 'stable' | 'beta') {
+    const { client, requests } = createRecordingClient();
+    const options: InternalPluginOptions = {
+      backend: googleCloud({ projectId: 'my-project' }),
+      apiVersion,
+      [__testClient]: client,
+    };
+    return { ai: genkit({ plugins: [anthropic(options)] }), requests };
+  }
+
+  it('needs no ANTHROPIC_API_KEY', () => {
+    const plugin = anthropic({ backend: googleCloud() });
+    assert.strictEqual(plugin.name, 'anthropic');
+  });
+
+  it('refuses a plugin apiKey', () => {
+    assert.throws(
+      () => anthropic({ apiKey: 'key', backend: googleCloud() }),
+      /apiKey is not used with the Google Cloud backend/
+    );
+  });
+
+  it('refuses googleCloud() options it does not know', () => {
+    // As made by another package's googleCloud(): the extra keys type-check.
+    const backend = { ...googleCloud(), googleAuth: {}, apiVersion: 'v1' };
+    assert.throws(
+      () => anthropic({ backend }),
+      /Unknown Google Cloud backend options googleAuth, apiVersion: the anthropic plugin's googleCloud\(\) takes projectId and location/
+    );
+  });
+
+  it('refuses a misspelled googleCloud() option', () => {
+    // Plain JavaScript can pass any key; this object type-checks as well.
+    const backend = { ...googleCloud(), projectID: 'p' };
+    assert.throws(
+      () => anthropic({ backend }),
+      /Unknown Google Cloud backend option projectID:/
+    );
+  });
+
+  it('refuses apiKey: false', () => {
+    assert.throws(
+      () => anthropic({ apiKey: false, backend: googleCloud() }),
+      /apiKey is not used with the Google Cloud backend/
+    );
+  });
+
+  it('accepts unknown options left undefined', () => {
+    const backend = {
+      ...googleCloud(),
+      googleAuth: undefined,
+      apiVersion: undefined,
+    };
+    assert.strictEqual(anthropic({ backend }).name, 'anthropic');
+  });
+
+  /** Expects `generate` to be refused for the malformed `location`. */
+  async function assertLocationRefused(
+    generate: () => Promise<unknown>,
+    location: string
+  ) {
+    await assert.rejects(
+      generate,
+      (e: unknown) =>
+        e instanceof GenkitError &&
+        e.status === 'INVALID_ARGUMENT' &&
+        e.message.includes(
+          `${JSON.stringify(location)} is not a valid Vertex AI location`
+        )
+    );
+  }
+
+  // No test client here, so the real Vertex AI client provider runs; the
+  // location is refused before any client is made, so nothing goes out.
+  it('refuses a malformed per-request config.location', async () => {
+    const ai = genkit({
+      plugins: [anthropic({ backend: googleCloud({ projectId: 'p' }) })],
+    });
+    const location = 'evil.example.com/';
+    await assertLocationRefused(
+      async () =>
+        (
+          await ai.generate({
+            model: 'anthropic/claude-haiku-4-5',
+            prompt: 'Hi',
+            config: { location },
+          })
+        ).throwIfError(),
+      location
+    );
+  });
+
+  it('refuses a malformed plugin location at request time', async () => {
+    const location = 'us-east5.evil.example.com#';
+    const ai = genkit({
+      plugins: [
+        anthropic({ backend: googleCloud({ projectId: 'p', location }) }),
+      ],
+    });
+    await assertLocationRefused(
+      async () =>
+        (
+          await ai.generate({
+            model: 'anthropic/claude-haiku-4-5',
+            prompt: 'Hi',
+          })
+        ).throwIfError(),
+      location
+    );
+  });
+
+  it('registers the known models under the same names', async () => {
+    const { ai } = recordedGoogleCloudApp();
+    for (const modelName of Object.keys(KNOWN_MODELS)) {
+      const model = await ai.registry.lookupAction(
+        `/model/anthropic/${modelName}`
+      );
+      assert.ok(model, `${modelName} should be registered`);
+    }
+  });
+
+  /** A Google Cloud plugin whose Model Garden list comes from `fetchPage`. */
+  function modelGardenPlugin(fetchPage: ModelGardenPageFetcher) {
+    const options: InternalPluginOptions = {
+      backend: googleCloud({ projectId: 'my-project' }),
+      [__testModelGardenPages]: fetchPage,
+    };
+    return anthropic(options);
+  }
+
+  it('lists the Claude models Model Garden offers', async () => {
+    const tokens: Array<string | undefined> = [];
+    const plugin = modelGardenPlugin(async (pageToken) => {
+      tokens.push(pageToken);
+      return pageToken
+        ? {
+            publisherModels: [
+              { name: 'publishers/anthropic/models/claude-new-6' },
+            ],
+          }
+        : {
+            publisherModels: [
+              {
+                name: 'publishers/anthropic/models/claude-haiku-4-5',
+                versionId: '20251001',
+                launchStage: 'GA',
+              },
+            ],
+            nextPageToken: 'page-2',
+          };
+    });
+    const models = await plugin.list?.();
+    assert.ok(models);
+    assert.deepStrictEqual(
+      models.map((model) => model.name),
+      ['anthropic/claude-haiku-4-5', 'anthropic/claude-new-6']
+    );
+    assert.deepStrictEqual(tokens, [undefined, 'page-2']);
+    // Known models get their own info, others the generic info.
+    assert.deepStrictEqual(
+      getModelInfo(models[0])?.supports,
+      KNOWN_MODELS['claude-haiku-4-5'].info?.supports
+    );
+    assert.deepStrictEqual(getModelInfo(models[1])?.supports?.output, ['text']);
+    // The list is cached.
+    assert.strictEqual(await plugin.list?.(), models);
+    assert.strictEqual(tokens.length, 2);
+  });
+
+  it('lists nothing when Model Garden fails, and tries again next time', async () => {
+    let calls = 0;
+    const plugin = modelGardenPlugin(async () => {
+      calls++;
+      if (calls === 1) throw new Error('PERMISSION_DENIED');
+      return {
+        publisherModels: [
+          { name: 'publishers/anthropic/models/claude-haiku-4-5' },
+        ],
+      };
+    });
+    assert.deepStrictEqual(await plugin.list?.(), []);
+    const models = await plugin.list?.();
+    assert.deepStrictEqual(
+      models?.map((model) => model.name),
+      ['anthropic/claude-haiku-4-5']
+    );
+    assert.strictEqual(calls, 2);
+  });
+
+  it('warns only once when Model Garden keeps failing', async (t) => {
+    const warn = t.mock.method(logger, 'warn', () => {});
+    const plugin = modelGardenPlugin(async () => {
+      throw new Error('PERMISSION_DENIED');
+    });
+    assert.deepStrictEqual(await plugin.list?.(), []);
+    assert.deepStrictEqual(await plugin.list?.(), []);
+    assert.strictEqual(warn.mock.callCount(), 1);
+    assert.match(
+      String(warn.mock.calls[0].arguments[0]),
+      /Couldn't list the Claude models from Vertex AI Model Garden.*PERMISSION_DENIED/
+    );
+  });
+
+  it('refuses a per-request config.apiKey', async () => {
+    const { ai, requests } = recordedGoogleCloudApp();
+    // generate() reports model errors on the response; throwIfError() throws.
+    await assert.rejects(
+      async () =>
+        (
+          await ai.generate({
+            model: 'anthropic/claude-haiku-4-5',
+            prompt: 'Hi',
+            config: { apiKey: 'key' },
+          })
+        ).throwIfError(),
+      (e: unknown) =>
+        e instanceof GenkitError &&
+        e.status === 'INVALID_ARGUMENT' &&
+        /config\.apiKey is not used with the Google Cloud backend/.test(
+          e.message
+        )
+    );
+    assert.strictEqual(requests.length, 0);
+  });
+
+  const apiVersions: Array<'stable' | 'beta'> = ['stable', 'beta'];
+  for (const apiVersion of apiVersions) {
+    it(`never sends config.location in the body (${apiVersion})`, async () => {
+      const { ai, requests } = recordedGoogleCloudApp(apiVersion);
+      await ai.generate({
+        model: 'anthropic/claude-haiku-4-5',
+        prompt: 'Hi',
+        config: { location: 'us-east5' },
+      });
+      assert.strictEqual(requests.length, 1);
+      const body = requests[0].body;
+      assert.ok(isRecord(body));
+      assert.ok(!('location' in body));
+    });
+  }
+
+  it('refuses config.location without the Google Cloud backend', async () => {
+    const { client, requests } = createRecordingClient();
+    const options: InternalPluginOptions = { [__testClient]: client };
+    const ai = genkit({ plugins: [anthropic(options)] });
+    await assert.rejects(
+      async () =>
+        (
+          await ai.generate({
+            model: 'anthropic/claude-haiku-4-5',
+            prompt: 'Hi',
+            config: { location: 'us-east5' },
+          })
+        ).throwIfError(),
+      (e: unknown) =>
+        e instanceof GenkitError &&
+        e.status === 'INVALID_ARGUMENT' &&
+        /config\.location is only used with the Google Cloud backend/.test(
+          e.message
+        )
+    );
+    assert.strictEqual(requests.length, 0);
+  });
+
+  it('sends the model name as written', async () => {
+    const { ai, requests } = recordedGoogleCloudApp();
+    await ai.generate({
+      model: 'anthropic/claude-sonnet-4-5@20250929',
+      prompt: 'Hi',
+    });
+    const body = requests[0]?.body;
+    assert.ok(isRecord(body));
+    assert.strictEqual(body.model, 'claude-sonnet-4-5@20250929');
+  });
+
+  it('sends only the task-budgets beta header by default on the beta API', async () => {
+    const { ai, requests } = recordedGoogleCloudApp('beta');
+    await ai.generate({ model: 'anthropic/claude-haiku-4-5', prompt: 'Hi' });
+    assert.strictEqual(requests.length, 1);
+    assert.strictEqual(
+      requests[0].headers.get('anthropic-beta'),
+      'task-budgets-2026-03-13'
+    );
+  });
+
+  it('still sends the betas a request asks for', async () => {
+    const { ai, requests } = recordedGoogleCloudApp('beta');
+    await ai.generate({
+      model: 'anthropic/claude-haiku-4-5',
+      prompt: 'Hi',
+      config: { betas: ['context-1m-2025-08-07'] },
+    });
+    assert.strictEqual(
+      requests[0].headers.get('anthropic-beta'),
+      'context-1m-2025-08-07'
+    );
+  });
+
+  it('keeps the default betas on the Anthropic API', async () => {
+    const { client, requests } = createRecordingClient();
+    const options: InternalPluginOptions = {
+      apiVersion: 'beta',
+      [__testClient]: client,
+    };
+    const ai = genkit({ plugins: [anthropic(options)] });
+    await ai.generate({ model: 'anthropic/claude-haiku-4-5', prompt: 'Hi' });
+    assert.ok(
+      requests[0].headers
+        .get('anthropic-beta')
+        ?.includes('files-api-2025-04-14')
+    );
   });
 });

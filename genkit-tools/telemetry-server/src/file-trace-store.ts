@@ -133,7 +133,7 @@ export class LocalFileTraceStore implements TraceStore {
       if (!hasRootSpan) continue;
       this.index.add(trace);
     }
-    logger.info(
+    logger.debug(
       `Indexed ${list.traces.length} traces in ${Date.now() - time}ms in ${this.indexRoot}`
     );
   }

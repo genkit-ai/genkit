@@ -30,22 +30,6 @@ import path from 'path';
 import { version } from './version.js';
 
 export const SUPPORTED_DOC_LANGUAGES = ['js', 'go', 'python', 'dart'] as const;
-export type SupportedDocLanguage = (typeof SUPPORTED_DOC_LANGUAGES)[number];
-
-/**
- * Auto-detects the default Genkit documentation/usage language from project
- * marker files in `projectRoot` (defaulting to `process.cwd()`). Falls back to
- * `'js'` when no recognized language marker is found.
- */
-export function detectProjectLanguage(
-  projectRoot: string = process.cwd()
-): SupportedDocLanguage {
-  const runtime = detectRuntimeSync(projectRoot || process.cwd());
-  if (runtime === 'go' || runtime === 'python' || runtime === 'dart') {
-    return runtime;
-  }
-  return 'js';
-}
 
 export const DOCS_URL =
   process.env.GENKIT_DOCS_BUNDLE_URL ??
@@ -58,6 +42,99 @@ export const DOCS_BUNDLE_FILE_PATH = path.resolve(
   version,
   'bundle.json'
 );
+
+const DOC_LANGUAGE_ALIASES = new Map<string, SupportedDocLanguage>([
+  ['javascript', 'js'],
+  ['typescript', 'js'],
+  ['ts', 'js'],
+  ['node', 'js'],
+  ['nodejs', 'js'],
+  ['golang', 'go'],
+  ['py', 'python'],
+]);
+
+const STOP_WORDS = new Set(['and', 'the', 'for']);
+
+export type SupportedDocLanguage = (typeof SUPPORTED_DOC_LANGUAGES)[number];
+
+export type DocLanguageResolution =
+  { ok: true; language: SupportedDocLanguage } | { ok: false; error: string };
+
+export interface ResolveDocLanguageOptions {
+  /** Actionable hint appended when auto-detection fails. */
+  specifyHint?: string;
+}
+
+export interface Doc {
+  title: string;
+  description?: string;
+  text: string;
+  lang: string;
+  headers: string;
+}
+
+export function isSupportedDocLanguage(
+  language: string
+): language is SupportedDocLanguage {
+  return (SUPPORTED_DOC_LANGUAGES as readonly string[]).includes(language);
+}
+
+/**
+ * Auto-detects the default Genkit documentation/usage language from project
+ * marker files in `projectRoot` (defaulting to `process.cwd()`). Returns
+ * `undefined` when no recognized language marker is found or when the detected
+ * runtime does not have documentation support (e.g. `'java'`).
+ */
+export function detectProjectLanguage(
+  projectRoot?: string
+): SupportedDocLanguage | undefined {
+  const runtime = detectRuntimeSync(projectRoot || process.cwd());
+  return runtime ? normalizeDocLanguage(runtime) : undefined;
+}
+
+/**
+ * Resolves the target Genkit documentation language from an explicit `language`
+ * argument or auto-detected project markers in `projectRoot`.
+ *
+ * Returns a structured error when the requested or detected language is
+ * unsupported (e.g. `'java'`) or when no project language can be detected.
+ */
+export function resolveDocLanguage(
+  language?: string,
+  projectRoot?: string,
+  options?: ResolveDocLanguageOptions
+): DocLanguageResolution {
+  const supportedList = SUPPORTED_DOC_LANGUAGES.join(', ');
+  const specifyHint =
+    options?.specifyHint ?? `Specify a language (${supportedList}).`;
+
+  if (language !== undefined) {
+    const normalized = normalizeDocLanguage(language);
+    if (normalized) {
+      return { ok: true, language: normalized };
+    }
+    return {
+      ok: false,
+      error: `Docs are not available for '${language}'. Supported languages: ${supportedList}.`,
+    };
+  }
+
+  const runtime = detectRuntimeSync(projectRoot || process.cwd());
+  if (runtime) {
+    const normalized = normalizeDocLanguage(runtime);
+    if (normalized) {
+      return { ok: true, language: normalized };
+    }
+    return {
+      ok: false,
+      error: `Detected project language '${runtime}', but docs are not available for it. ${specifyHint}`,
+    };
+  }
+  return {
+    ok: false,
+    error: `Could not detect project language. ${specifyHint}`,
+  };
+}
 
 export async function maybeDownloadDocsBundle() {
   if (existsSync(DOCS_BUNDLE_FILE_PATH)) {
@@ -82,25 +159,11 @@ export async function maybeDownloadDocsBundle() {
   renameSync(DOCS_BUNDLE_FILE_PATH + '.pending', DOCS_BUNDLE_FILE_PATH);
 }
 
-export interface Doc {
-  title: string;
-  description?: string;
-  text: string;
-  lang: string;
-  headers: string;
-}
-
 export async function loadDocs(): Promise<Record<string, Doc>> {
   await maybeDownloadDocsBundle();
   return JSON.parse(
     readFileSync(DOCS_BUNDLE_FILE_PATH, { encoding: 'utf8' })
   ) as Record<string, Doc>;
-}
-
-const STOP_WORDS = new Set(['and', 'the', 'for']);
-
-function filterCommonWords(term: string) {
-  return term.length > 2 && !STOP_WORDS.has(term);
 }
 
 export function searchDocs(
@@ -137,4 +200,16 @@ export function searchDocs(
     .sort((a, b) => b.score - a.score);
 
   return results;
+}
+
+function normalizeDocLanguage(
+  language: string
+): SupportedDocLanguage | undefined {
+  const raw = language.trim().toLowerCase();
+  const normalized = DOC_LANGUAGE_ALIASES.get(raw) ?? raw;
+  return isSupportedDocLanguage(normalized) ? normalized : undefined;
+}
+
+function filterCommonWords(term: string) {
+  return term.length > 2 && !STOP_WORDS.has(term);
 }

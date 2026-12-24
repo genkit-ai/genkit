@@ -1,0 +1,9 @@
+---
+input:
+  schema:
+    name: string
+    persona?: string
+  default:
+    persona: Space Pirate
+---
+Hello {{name}} from a {{persona}}

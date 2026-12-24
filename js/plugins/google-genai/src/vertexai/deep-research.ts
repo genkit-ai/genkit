@@ -188,6 +188,7 @@ export function listActions(
         name: ref.name,
         info: ref.info,
         configSchema: ref.configSchema,
+        background: true,
       });
     });
 }

@@ -243,7 +243,7 @@ export default function TripPlanner() {
 
         <h4>Prompt File</h4>
         <pre>{`---
-model: googleai/gemini-flash-latest
+model: googlegenai/gemini-flash-latest
 tools:
   - getAttractions
   - getFlightInfo

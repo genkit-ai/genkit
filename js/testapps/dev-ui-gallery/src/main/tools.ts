@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { z } from 'genkit';
 import { WeatherSchema } from '../common/types';
 import { ai } from '../genkit.js';
@@ -93,7 +93,7 @@ const template = `
 
 export const weatherPrompt = ai.definePrompt({
   name: 'weatherPrompt',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   input: {
     schema: WeatherSchema,
   },
@@ -103,7 +103,6 @@ export const weatherPrompt = ai.definePrompt({
   config: {
     maxOutputTokens: 2048,
     temperature: 0.6,
-    topK: 16,
     topP: 0.95,
   },
   tools: ['getWeather'],
@@ -116,5 +115,5 @@ ai.defineFlow(
     inputSchema: WeatherSchema,
     outputSchema: z.string(),
   },
-  async (input) => (await weatherPrompt(input)).text
+  async (input) => (await weatherPrompt(input)).throwIfError().text
 );

@@ -40,7 +40,7 @@ Enables sub-agent delegation. For each configured agent the middleware injects a
 
 | Option             | Type                                   | Default         | Description                                                                                                                                                                                                                                                             |
 | ------------------ | -------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents`           | `(string \| { name, description? })[]` | — (required)    | Agents available for delegation. A string is the agent name; the object form lets you override the description.                                                                                                                                                         |
+| `agents`           | `(string \| { name, description? })[]` | (required)      | Agents available for delegation. A string is the agent name; the object form lets you override the description.                                                                                                                                                         |
 | `toolPrefix`       | `string`                               | `'delegate_to'` | Prefix for generated delegation tool names. Set to `''` to use bare agent names. A non-empty prefix also namespaces the shared tools (`continue_task` and the background-task tools), so two instances in one generate call need distinct prefixes.                     |
 | `maxDelegations`   | `number`                               | unlimited       | Maximum sub-agent delegations allowed per generate call. Prevents runaway delegation loops.                                                                                                                                                                             |
 | `historyLength`    | `number`                               | `0`             | Number of recent conversation messages (user/model only) to forward to sub-agents as context.                                                                                                                                                                           |
@@ -49,15 +49,16 @@ Enables sub-agent delegation. For each configured agent the middleware injects a
 | `maxWaitSeconds`   | `number`                               | unbounded       | Upper bound on one `wait_for_background_tasks` call, whatever `timeoutSeconds` the model asks for; at the bound the wait returns the current statuses with `timedOut` set.                                                                                              |
 
 ```typescript
-import { genkit } from 'genkit';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { agents } from '@genkit-ai/middleware';
+import { genkit } from 'genkit/beta';
 
-const ai = genkit({ ... });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 // Define sub-agents
 const researcher = ai.defineAgent({
   name: 'researcher',
-  model: 'gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   description: 'Searches the web and summarizes findings.',
   system: 'You are a research assistant.',
   tools: [webSearchTool],
@@ -65,7 +66,7 @@ const researcher = ai.defineAgent({
 
 const coder = ai.defineAgent({
   name: 'coder',
-  model: 'gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   system: 'You are an expert programmer.',
 });
 
@@ -73,7 +74,7 @@ const coder = ai.defineAgent({
 // This injects `delegate_to_researcher` and `delegate_to_coder` tools.
 const orchestrator = ai.defineAgent({
   name: 'orchestrator',
-  model: 'gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   system: 'Delegate research to the researcher and coding to the coder.',
   use: [
     agents({ agents: ['researcher', 'coder'] })
@@ -106,7 +107,7 @@ import { InMemorySessionStore } from 'genkit/beta';
 // The sub-agent needs its own store to be delegated to in the background.
 const researcher = ai.defineAgent({
   name: 'researcher',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   description: 'Researches a topic and summarizes well-sourced findings.',
   system: 'You are a thorough research assistant.',
   store: new InMemorySessionStore(),
@@ -114,7 +115,7 @@ const researcher = ai.defineAgent({
 
 const orchestrator = ai.defineAgent({
   name: 'orchestrator',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   system:
     'Delegate research in the background and post an update while it runs.',
   use: [agents({ agents: ['researcher'], async: true })],
@@ -131,8 +132,8 @@ Gives the model tools to interact with session artifacts and injects an `<artifa
 
 **Tools provided:**
 
-- `read_artifact` — reads a named artifact from the session and returns its text content.
-- `write_artifact` — creates or updates a named artifact (deduplicated by name). Omitted when `readonly: true`.
+- `read_artifact` - reads a named artifact from the session and returns its text content.
+- `write_artifact` - creates or updates a named artifact (deduplicated by name). Omitted when `readonly: true`.
 
 **Options:**
 
@@ -141,15 +142,16 @@ Gives the model tools to interact with session artifacts and injects an `<artifa
 | `readonly` | `boolean` | `false` | When true, only the `read_artifact` tool is provided. |
 
 ```typescript
-import { genkit } from 'genkit';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { agents, artifacts } from '@genkit-ai/middleware';
+import { genkit } from 'genkit/beta';
 
-const ai = genkit({ ... });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 // Standalone: an agent that creates and reads artifacts.
 const builder = ai.defineAgent({
   name: 'builder',
-  model: 'gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   system: 'You are a code generator. Use write_artifact to create files.',
   use: [artifacts()],
 });
@@ -157,7 +159,7 @@ const builder = ai.defineAgent({
 // Combined with the agents middleware (session strategy).
 const orchestrator = ai.defineAgent({
   name: 'orchestrator',
-  model: 'gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   system: 'You coordinate sub-agents and review their work.',
   use: [
     agents({ agents: ['researcher', 'coder'], artifactStrategy: 'session' }),
@@ -171,13 +173,14 @@ const orchestrator = ai.defineAgent({
 Grants the model access to the local filesystem by injecting standard file manipulation tools (`list_files`, `read_file`, `write_file`, `search_and_replace`). All operations are safely restricted to a specified root directory. Note that write operations require setting `allowWriteAccess: true` in the middleware configuration.
 
 ```typescript
-import { genkit } from 'genkit';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { filesystem } from '@genkit-ai/middleware';
+import { genkit } from 'genkit';
 
-const ai = genkit({ ... });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 const response = await ai.generate({
-  model: 'gemini-flash-latest',
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Create a hello world node app in the workspace',
   use: [
     filesystem({ rootDirectory: './workspace', allowWriteAccess: true })
@@ -241,16 +244,17 @@ if (response.finishReason === 'interrupted') {
 
 ### 6. Retry Middleware (`retry`)
 
-Automatically retries failed model generations on transient error codes (like `RESOURCE_EXHAUSTED`, `UNAVAILABLE`) using exponential backoff with jitter.
+Automatically retries failed model generations on transient error codes (like `RESOURCE_EXHAUSTED`, `UNAVAILABLE`) using exponential backoff with jitter. (`retry` is also exported directly from `genkit/middleware`.)
 
 ```typescript
-import { genkit } from 'genkit';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { retry } from '@genkit-ai/middleware';
+import { genkit } from 'genkit';
 
-const ai = genkit({ ... });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 const response = await ai.generate({
-  model: googleAI.model('gemini-pro-latest'),
+  model: googleGenAI.model('gemini-pro-latest'),
   prompt: 'Heavy reasoning task...',
   use: [
     retry({
@@ -267,24 +271,51 @@ const response = await ai.generate({
 Automatically switches to a different model if the primary model fails on a specific set of error codes. Useful for falling back to a smaller/faster model when a large model exceeds quota limits.
 
 ```typescript
-import { genkit } from 'genkit';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { fallback } from '@genkit-ai/middleware';
+import { genkit } from 'genkit';
 
-const ai = genkit({ ... });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 const response = await ai.generate({
-  model: googleAI.model('gemini-pro-latest'),
+  model: googleGenAI.model('gemini-pro-latest'),
   prompt: 'Try the pro model first...',
   use: [
     fallback({
-      models: [googleAI.model('gemini-flash-latest')], // try flash if pro fails
+      models: [googleGenAI.model('gemini-flash-latest')], // try flash if pro fails
       statuses: ['RESOURCE_EXHAUSTED']
     })
   ]
 });
 ```
 
-### 8. Context Compression Middleware (`contextCompression`)
+### 8. Download Request Media Middleware (`downloadRequestMedia`)
+
+Downloads HTTP(S) media URLs in the request messages and replaces them with inline `data:` URIs before sending the request to the model. Useful for models or providers that require inline media instead of remote URLs.
+
+```typescript
+import { googleGenAI } from '@genkit-ai/google-genai';
+import { downloadRequestMedia } from '@genkit-ai/middleware';
+import { genkit } from 'genkit';
+
+const ai = genkit({ plugins: [googleGenAI()] });
+
+const response = await ai.generate({
+  model: googleGenAI.model('gemini-flash-latest'),
+  prompt: [
+    { text: 'Describe this image' },
+    { media: { url: 'https://example.com/photo.jpg' } },
+  ],
+  use: [
+    downloadRequestMedia({
+      maxBytes: 10 * 1024 * 1024, // Optional size limit in bytes
+      skipHosts: ['youtube.com', 'www.youtube.com', 'youtu.be'], // Optional hosts to leave untouched
+    }),
+  ],
+});
+```
+
+### 9. Context Compression Middleware (`contextCompression`)
 
 Compresses conversation context when it grows too large, reducing token usage and costs in agentic workflows and tool loops. Compression triggers when estimated tokens or previous turn usage exceeds `maxInputTokens`.
 
@@ -301,13 +332,14 @@ Compresses conversation context when it grows too large, reducing token usage an
 > **Ordering note:** When combining `contextCompression` with context-injecting middleware (such as `filesystem()`, `skills()`, or `artifacts()`), place `contextCompression` **after** those middlewares in `use: [...]` so their injected instructions and tool outputs are accounted for during compression.
 
 ```typescript
-import { genkit } from 'genkit';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { contextCompression, resolveCompressedHistory } from '@genkit-ai/middleware';
+import { genkit } from 'genkit';
 
-const ai = genkit({ ... });
+const ai = genkit({ plugins: [googleGenAI()] });
 
 const response = await ai.generate({
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   prompt: 'Research and summarize...',
   tools: [searchTool],
   use: [
@@ -316,7 +348,7 @@ const response = await ai.generate({
       deduplicateToolResponses: { matchBy: 'name-and-input' },
       toolResponses: { maxChars: 2000, preserveRecent: 2 },
       summarize: {
-        model: googleAI.model('gemini-flash-lite-latest'),
+        model: googleGenAI.model('gemini-flash-lite-latest'),
         preserveRecent: 6,
       },
       skipSummarizationThreshold: 0.25, // Skip LLM summary if cheap strategies save >= 25%
@@ -346,19 +378,19 @@ When a call compresses, its response reports the newest compression's stats in `
 | `preserveRecent` | `number` | `4` | Number of most recent non-system messages to preserve when dropping older messages (and default/fallback window for `summarize.preserveRecent`). |
 | `preserveSystem` | `boolean` | `true` | Always keep system instructions intact. |
 | `maxToolResponseChars` | `number` | `400000` | Hard cap on any single tool response size in characters (covers `output` and `content` together). Set `<= 0` or `Infinity` to disable. |
-| `deduplicateToolResponses` | `object` | — | Deduplication settings for repeated tool calls. |
+| `deduplicateToolResponses` | `object` | none | Deduplication settings for repeated tool calls. |
 | `deduplicateToolResponses.matchBy` | `'name-and-input' \| 'name-only'` | `'name-and-input'` | How duplicate tool calls are matched. `'name-and-input'` matches calls with identical tool name and arguments. `'name-only'` groups all calls to a tool by name alone and discards earlier responses even when called with different inputs (use only for tools that return the latest state regardless of arguments). |
 | `deduplicateToolResponses.keepRecent` | `number` | `1` | Number of most recent responses to keep per duplicate group (minimum `1`). |
 | `deduplicateToolResponses.notice` | `string` | standard text | Custom replacement text for deduplicated tool responses. |
-| `toolResponses` | `object` | — | Truncation settings for older tool responses. |
-| `toolResponses.maxChars` | `number` | — | Max characters per older tool response (covers `output` and `content` together, folding text `content` into `output` when truncated). |
+| `toolResponses` | `object` | none | Truncation settings for older tool responses. |
+| `toolResponses.maxChars` | `number` | none | Max characters per older tool response (covers `output` and `content` together, folding text `content` into `output` when truncated). |
 | `toolResponses.preserveRecent` | `number` | `2` | Number of most recent tool response messages to keep untruncated. |
-| `summarize` | `object` | — | LLM summarization settings (`model`, `preserveRecent`, `prompt`). |
+| `summarize` | `object` | none | LLM summarization settings (`model`, `preserveRecent`, `prompt`). |
 | `summarize.model` | `ModelArgument` | *(required)* | Model to use for summarization (model reference, model name string, or `ModelAction`). |
 | `summarize.preserveRecent` | `number` | `6` | Number of most recent non-system messages to keep un-summarized (defaults to top-level `preserveRecent` if set, and falls back to `preserveRecent` on shorter over-budget histories). |
 | `summarize.prompt` | `string` | standard prompt | Custom summarization prompt. Use `{conversation}` as a placeholder for the rendered messages to summarize. |
-| `skipSummarizationThreshold` | `number` | — | Skip summarization if cheap strategies save at least this fraction (`0..1`) of context and bring estimated tokens within `maxInputTokens`. |
-| `maxMessages` | `number` | — | Maximum message count target. Drops older non-system messages, ensuring history begins with a user turn. May be exceeded when system messages and the truncation notice fill the cap, since the newest turn is always kept. |
+| `skipSummarizationThreshold` | `number` | none | Skip summarization if cheap strategies save at least this fraction (`0..1`) of context and bring estimated tokens within `maxInputTokens`. |
+| `maxMessages` | `number` | none | Maximum message count target. Drops older non-system messages, ensuring history begins with a user turn. May be exceeded when system messages and the truncation notice fill the cap, since the newest turn is always kept. |
 | `insertTruncationNotice` | `boolean` | `true` | Inserts an advisory notice when messages are dropped. |
 | `truncationNotice` | `string` | standard text | Custom notice text to use when messages are dropped. |
 | `preserveOriginalMessages` | `boolean` | `true` | Preserves original uncompressed messages in `request.messages` and `response.messages` while storing compression state in `message.metadata.contextCompression`. Set to `false` to overwrite `request.messages` in place. |

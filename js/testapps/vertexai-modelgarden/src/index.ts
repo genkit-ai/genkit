@@ -14,19 +14,17 @@
  * limitations under the License.
  */
 
-import { vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 // Import the Genkit core libraries and plugins.
 import { genkit, z } from 'genkit';
 
 const ai = genkit({
   plugins: [
-    // Load the Vertex AI plugin. You can optionally specify your project ID
-    // by passing in a config object; if you don't, the Vertex AI plugin uses
-    // the value from the GCLOUD_PROJECT environment variable.
-    vertexAI({
-      location: 'global',
-    }),
+    // Load the Google GenAI plugin for the Gemini platform API. You can
+    // optionally pass your project ID as `projectId`; if you don't, the plugin
+    // uses the GOOGLE_CLOUD_PROJECT environment variable.
+    googleGenAI({ enterprise: true, experimental_debugTraces: true }),
     vertexModelGarden({
       location: 'us-central1',
     }),
@@ -370,7 +368,7 @@ export const geminiModel = ai.defineFlow(
   },
   async (location, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       config: {
         temperature: 1,
       },
@@ -382,7 +380,7 @@ export const geminiModel = ai.defineFlow(
       sendChunk(chunk);
     }
 
-    return (await response).text;
+    return (await response).throwIfError().text;
   }
 );
 

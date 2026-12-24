@@ -241,6 +241,7 @@ export class Runner extends BaseRunner<RunnerTypes> {
       stopSequences,
       version,
       apiKey,
+      location,
       ...restConfig
     } = request.config ?? {};
 
@@ -290,6 +291,7 @@ export class Runner extends BaseRunner<RunnerTypes> {
       stopSequences,
       version,
       apiKey,
+      location,
       ...restConfig
     } = request.config ?? {};
 

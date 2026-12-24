@@ -54,8 +54,6 @@ js/testapps/agents/.snapshots-coding/
 js/testapps/agents/.snapshots-pruning/
 js/testapps/agents/web/tsconfig.tsbuildinfo
 js/testapps/agents/workspace/
-py/samples/agents/.snapshots/
-py/samples/agents/testapp/workspace/
 
 # auto-generated
 /js/genkit/src/core/__codegen
@@ -65,15 +63,8 @@ next-env.d.ts
 !samples/chatbot/server/genkit-ai-vertexai-*.tgz
 .idea/
 
-# Build artifacts
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.nox/
-.tox/
-
 # Code Coverage
-js/plugins/compat-oai/coverage/
+js/plugins/openai/coverage/
 
 scratch/
 

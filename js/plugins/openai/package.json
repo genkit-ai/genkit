@@ -1,0 +1,86 @@
+{
+  "name": "@genkit-ai/openai",
+  "description": "Genkit AI framework plugin for OpenAI APIs.",
+  "keywords": [
+    "genkit",
+    "genkit-plugin",
+    "genkit-embedder",
+    "genkit-model",
+    "openai",
+    "ai",
+    "genai",
+    "generative-ai"
+  ],
+  "version": "2.0.0-dev.2",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/genkit-ai/genkit.git",
+    "directory": "js/plugins/openai"
+  },
+  "author": "genkit",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "openai": "^4.104.0"
+  },
+  "peerDependencies": {
+    "genkit": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "rimraf": "catalog:",
+    "vitest": "^4.1.12"
+  },
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./deepseek": {
+      "types": "./lib/deepseek/index.d.ts",
+      "default": "./lib/deepseek/index.js"
+    },
+    "./xai": {
+      "types": "./lib/xai/index.d.ts",
+      "default": "./lib/xai/index.js"
+    },
+    "./mistral": {
+      "types": "./lib/mistral/index.d.ts",
+      "default": "./lib/mistral/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "deepseek": [
+        "lib/deepseek/index.d.ts"
+      ],
+      "xai": [
+        "lib/xai/index.d.ts"
+      ],
+      "mistral": [
+        "lib/mistral/index.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "publishConfig": {
+    "provenance": true,
+    "access": "public"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "compile": "tsc",
+    "build:clean": "rimraf ./lib",
+    "build": "rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
+    "test": "vitest run"
+  }
+}

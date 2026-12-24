@@ -20,7 +20,6 @@ set -euo pipefail
 
 TOP_DIR=$(git rev-parse --show-toplevel)
 
-PYTHON_DIR="${TOP_DIR}/py"
 GO_DIR="${TOP_DIR}/go"
 JS_DIR="${TOP_DIR}"
 
@@ -31,8 +30,4 @@ popd
 pushd "${GO_DIR}"
 go get -u ./...
 go mod tidy
-popd
-
-pushd "${PYTHON_DIR}"
-uv lock --upgrade
 popd

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { Document, z } from 'genkit';
 import { ai } from './genkit.js';
 import { augmentedPrompt } from './prompt.js';
@@ -26,13 +26,13 @@ import { vectraStore } from './vector-store.js';
 export const catFacts = vectraStore({
   ai,
   indexName: 'cat-facts',
-  embedder: googleAI.embedder('gemini-embedding-001'),
+  embedder: googleGenAI.embedder('gemini-embedding-001'),
 });
 
 export const dogFacts = vectraStore({
   ai,
   indexName: 'dog-facts',
-  embedder: googleAI.embedder('gemini-embedding-001'),
+  embedder: googleGenAI.embedder('gemini-embedding-001'),
 });
 
 // Define a simple RAG flow
@@ -40,17 +40,19 @@ export const dogFacts = vectraStore({
 export const askQuestionsAboutCatsFlow = ai.defineFlow(
   {
     name: 'askQuestionsAboutCats',
-    inputSchema: z.string(),
+    inputSchema: z.string().default('How much do cats sleep?'),
     outputSchema: z.string(),
   },
   async (query) => {
     const docs = await ai.run('retrieve', () =>
       catFacts.query(query, { k: 3 })
     );
-    const { text } = await augmentedPrompt({
-      question: query,
-      context: docs.map((d) => d.text),
-    });
+    const { text } = (
+      await augmentedPrompt({
+        question: query,
+        context: docs.map((d) => d.text),
+      })
+    ).throwIfError();
     return text;
   }
 );
@@ -60,17 +62,19 @@ export const askQuestionsAboutCatsFlow = ai.defineFlow(
 export const askQuestionsAboutDogsFlow = ai.defineFlow(
   {
     name: 'askQuestionsAboutDogs',
-    inputSchema: z.string(),
+    inputSchema: z.string().default('How many dog breeds are there?'),
     outputSchema: z.string(),
   },
   async (query) => {
     const docs = await ai.run('retrieve', () =>
       dogFacts.query(query, { k: 3 })
     );
-    const { text } = await augmentedPrompt({
-      question: query,
-      context: docs.map((d) => d.text),
-    });
+    const { text } = (
+      await augmentedPrompt({
+        question: query,
+        context: docs.map((d) => d.text),
+      })
+    ).throwIfError();
     return text;
   }
 );
@@ -79,7 +83,12 @@ export const askQuestionsAboutDogsFlow = ai.defineFlow(
 export const indexCatFactsDocumentsFlow = ai.defineFlow(
   {
     name: 'indexCatFactsDocuments',
-    inputSchema: z.array(z.string()),
+    inputSchema: z
+      .array(z.string())
+      .default([
+        'Cats sleep 12-16 hours a day.',
+        'A group of cats is called a clowder.',
+      ]),
     outputSchema: z.void(),
   },
   async (facts) => {
@@ -95,7 +104,12 @@ export const indexCatFactsDocumentsFlow = ai.defineFlow(
 export const indexDogFactsDocumentsFlow = ai.defineFlow(
   {
     name: 'indexDogFactsDocuments',
-    inputSchema: z.array(z.string()),
+    inputSchema: z
+      .array(z.string())
+      .default([
+        'There are over 400 distinct dog breeds.',
+        'Dogs have about 300 million smell receptors.',
+      ]),
     outputSchema: z.void(),
   },
   async (facts) => {

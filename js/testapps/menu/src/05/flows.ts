@@ -38,9 +38,13 @@ export const s05_readMenuFlow = ai.defineFlow(
   },
   async (unused) => {
     const imageDataUrl = await inlineDataUrl('menu.jpeg', 'image/jpeg');
-    const response = await s05_readMenuPrompt({
-      imageUrl: imageDataUrl,
-    });
+    // throwIfError(): a failed model call (e.g. a blocked request) fails the
+    // flow instead of returning an empty menu.
+    const response = (
+      await s05_readMenuPrompt({
+        imageUrl: imageDataUrl,
+      })
+    ).throwIfError();
     return { menuText: response.text };
   }
 );
@@ -55,10 +59,12 @@ export const s05_textMenuQuestionFlow = ai.defineFlow(
     outputSchema: AnswerOutputSchema,
   },
   async (input) => {
-    const response = await s05_textMenuPrompt({
-      menuText: input.menuText,
-      question: input.question,
-    });
+    const response = (
+      await s05_textMenuPrompt({
+        menuText: input.menuText,
+        question: input.question,
+      })
+    ).throwIfError();
     return { answer: response.text };
   }
 );

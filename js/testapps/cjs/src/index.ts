@@ -14,22 +14,17 @@
  * limitations under the License.
  */
 
-import { openAICompatible } from '@genkit-ai/compat-oai';
-import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
-import { openAI } from '@genkit-ai/compat-oai/openai';
-import { xAI } from '@genkit-ai/compat-oai/xai';
 import { firebaseContext } from '@genkit-ai/firebase/context';
 import { modelArmor } from '@genkit-ai/google-cloud';
-import {
-  googleAI,
-  googleAI as newGoogleAI,
-  vertexAI,
-} from '@genkit-ai/google-genai';
+import { googleAI, googleGenAI, vertexAI } from '@genkit-ai/google-genai';
 import {
   createMcpServer,
   defineMcpClient,
   defineMcpHost,
 } from '@genkit-ai/mcp';
+import { openAI, openAICompatible } from '@genkit-ai/openai';
+import { deepSeek } from '@genkit-ai/openai/deepseek';
+import { xAI } from '@genkit-ai/openai/xai';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
 import { Session } from 'genkit/beta';
@@ -53,6 +48,7 @@ if (typeof require !== 'function' || typeof module !== 'object') {
 
 firebaseContext();
 modelArmor;
+googleGenAI;
 googleAI;
 vertexAI;
 vertexModelGarden;
@@ -64,7 +60,6 @@ openAICompatible;
 openAI;
 xAI;
 deepSeek;
-newGoogleAI;
 Session;
 modelRef;
 retry;
@@ -78,7 +73,7 @@ process.env.GEMINI_API_KEY = 'fake';
 export const ai = genkit({
   plugins: [
     openAI({ apiKey: 'fake-oai-key' }),
-    googleAI({ apiKey: 'fake-goog-key' }),
+    googleGenAI({ enterprise: false, apiKey: 'fake-goog-key' }),
   ],
 });
 const hello = ai.defineFlow('hello', () => 'hello');

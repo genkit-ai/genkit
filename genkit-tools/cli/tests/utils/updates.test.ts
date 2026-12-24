@@ -70,6 +70,7 @@ vi.mock('../../src/utils/version.js', () => ({
 }));
 
 vi.mock('colorette', () => ({
+  createColors: () => ({ bold: (text: string) => text }),
   yellow: (text: string) => text,
   green: (text: string) => text,
   bold: (text: string) => text,

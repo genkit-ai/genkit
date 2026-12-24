@@ -7,7 +7,7 @@
     "genai",
     "generative-ai"
   ],
-  "version": "2.0.0-dev.0",
+  "version": "2.0.0-dev.2",
   "type": "module",
   "engines": {
     "node": ">=22.12"
@@ -35,7 +35,7 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "@cfworker/json-schema": "^4.1.6",
+    "@cfworker/json-schema": "^4.1.7",
     "@standard-schema/spec": "^1.1.0",
     "@types/json-schema": "^7.0.15",
     "@types/node": "catalog:",
@@ -46,7 +46,7 @@
     "json5": "^2.2.3",
     "partial-json": "catalog:",
     "uri-templates": "^0.2.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "peerDependencies": {
     "zod": "^4.2.0"
@@ -57,7 +57,7 @@
     "@types/ws": "^8.18.2",
     "@valibot/to-json-schema": "catalog:",
     "arktype": "catalog:",
-    "dependency-cruiser": "^18.8.0",
+    "dependency-cruiser": "^18.9.0",
     "genversion": "^3.2.0",
     "rimraf": "catalog:",
     "tsx": "catalog:",

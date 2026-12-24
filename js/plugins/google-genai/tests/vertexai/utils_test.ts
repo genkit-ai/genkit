@@ -16,7 +16,7 @@
 
 import * as assert from 'assert';
 import { GenkitError } from 'genkit';
-import { GoogleAuth } from 'google-auth-library';
+import { GoogleAuth, type GoogleAuthOptions } from 'google-auth-library';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as sinon from 'sinon';
 import {
@@ -265,6 +265,33 @@ describe('Vertex AI Utils', () => {
         assert.deepStrictEqual(authOptions.credentials, creds);
         assert.strictEqual(authOptions.projectId, undefined);
         sinon.assert.calledOnce(authInstance.getProjectId);
+      });
+
+      it('should prefer an explicit googleAuth over GCLOUD_SERVICE_ACCOUNT_CREDS', async () => {
+        process.env.GCLOUD_SERVICE_ACCOUNT_CREDS = JSON.stringify({
+          client_email: 'env-client',
+          private_key: 'env-key',
+        });
+        const constructed: GoogleAuthOptions[] = [];
+        // A real GoogleAuth that records its options (nothing is fetched:
+        // the project is given, and no token is requested).
+        class RecordingAuth extends GoogleAuth {
+          constructor(opts?: GoogleAuthOptions) {
+            super(opts);
+            constructed.push(opts ?? {});
+          }
+        }
+        const googleAuth: GoogleAuthOptions = {
+          keyFilename: 'explicit-key.json',
+          projectId: 'options-project',
+        };
+
+        await getDerivedOptions(
+          { projectId: 'options-project', location: 'us-central1', googleAuth },
+          RecordingAuth
+        );
+
+        assert.deepStrictEqual(constructed, [googleAuth]);
       });
 
       it('should throw error if projectId cannot be determined for regional', async () => {

@@ -1268,6 +1268,182 @@ describe('prompt', () => {
     assert.strictEqual(myMiddlewareCalls, 1);
   });
 
+  describe('input defaults', () => {
+    // See tests/prompts/defaults.prompt: `persona` defaults to Space Pirate.
+    it('fills a field the input leaves out from input.default', async () => {
+      const { text } = await ai.prompt('defaults')({ name: 'Ada' });
+
+      assert.strictEqual(
+        text,
+        'Echo: Hello Ada from a Space Pirate; config: {}'
+      );
+    });
+
+    it('uses the value from the input over the default', async () => {
+      const { messages } = await ai
+        .prompt('defaults')
+        .render({ name: 'Ada', persona: 'Robot' });
+
+      assert.ok(messages);
+      assert.strictEqual(messages[0].content[0].text, 'Hello Ada from a Robot');
+    });
+
+    it('fills a key passed as undefined from input.default', async () => {
+      const { messages } = await ai
+        .prompt('defaults')
+        .render({ name: 'Ada', persona: undefined });
+
+      assert.ok(messages);
+      assert.strictEqual(
+        messages[0].content[0].text,
+        'Hello Ada from a Space Pirate'
+      );
+    });
+
+    it('leaves a key passed as null unset', async () => {
+      const { messages } = await ai
+        .prompt('defaults')
+        .render({ name: 'Ada', persona: null });
+
+      assert.ok(messages);
+      assert.strictEqual(messages[0].content[0].text, 'Hello Ada from a ');
+    });
+
+    // See tests/prompts/defaultsRequired.prompt: required `city` defaults to
+    // Cambridge.
+    it('fills a required field before validating the input', async () => {
+      const { messages } = await ai
+        .prompt('defaultsRequired')
+        .render({ unit: 'celsius' });
+
+      assert.ok(messages);
+      assert.strictEqual(
+        messages[0].content[0].text,
+        'Weather in Cambridge in celsius'
+      );
+    });
+
+    it('uses input.default as the input when there is none', async () => {
+      const { messages } = await ai.prompt('defaultsRequired').render();
+
+      assert.ok(messages);
+      assert.strictEqual(messages[0].content[0].text, 'Weather in Cambridge');
+    });
+
+    it('fills a required field in the prompt actions', async () => {
+      const action: PromptAction = await ai.registry.lookupAction(
+        '/prompt/defaultsRequired'
+      );
+
+      const request = await action({ unit: 'celsius' });
+
+      assert.strictEqual(
+        request.messages[0].content[0].text,
+        'Weather in Cambridge in celsius'
+      );
+    });
+
+    it('still validates the filled-in input in the prompt actions', async () => {
+      const action: PromptAction = await ai.registry.lookupAction(
+        '/prompt/defaultsRequired'
+      );
+
+      await assert.rejects(action({ city: 7 }), /Schema validation failed/);
+    });
+
+    it('includes the default in the prompt metadata', async () => {
+      const action: PromptAction =
+        await ai.registry.lookupAction('/prompt/defaults');
+
+      assert.deepStrictEqual(action.__action.metadata?.prompt?.input?.default, {
+        persona: 'Space Pirate',
+      });
+    });
+
+    it('applies input.default of a prompt defined in code', async () => {
+      const hi = ai.definePrompt({
+        name: 'hiWithDefault',
+        input: {
+          schema: z.object({
+            name: z.string(),
+            persona: z.string().optional(),
+          }),
+          default: { persona: 'pirate' },
+        },
+        system: 'Talk like a {{persona}}.',
+        prompt: 'hi {{name}}',
+      });
+
+      const { messages } = await hi.render({ name: 'Genkit' });
+
+      assert.ok(messages);
+      assert.deepStrictEqual(
+        messages.map((m) => m.content[0].text),
+        ['Talk like a pirate.', 'hi Genkit']
+      );
+    });
+
+    it('passes input.default to resolver functions', async () => {
+      const hi = ai.definePrompt({
+        name: 'hiWithDefaultFn',
+        input: {
+          schema: z.object({
+            name: z.string(),
+            persona: z.string().optional(),
+          }),
+          default: { persona: 'pirate' },
+        },
+        system: async (input) => `Talk like a ${input.persona}.`,
+        prompt: async (input) => `hi ${input.name}`,
+      });
+
+      const { messages } = await hi.render({ name: 'Genkit' });
+
+      assert.ok(messages);
+      assert.deepStrictEqual(
+        messages.map((m) => m.content[0].text),
+        ['Talk like a pirate.', 'hi Genkit']
+      );
+    });
+
+    it('fills a required zod field in the prompt action', async () => {
+      ai.definePrompt({
+        name: 'hiRequiredDefault',
+        input: {
+          schema: z.object({ name: z.string(), persona: z.string() }),
+          default: { persona: 'pirate' },
+        },
+        prompt: 'hi {{name}}, from a {{persona}}',
+      });
+      const action: PromptAction = await ai.registry.lookupAction(
+        '/prompt/hiRequiredDefault'
+      );
+
+      const request = await action({ name: 'Genkit' });
+
+      assert.strictEqual(
+        request.messages[0].content[0].text,
+        'hi Genkit, from a pirate'
+      );
+    });
+
+    it('ignores an input.default that is not an object', async () => {
+      const hi = ai.definePrompt({
+        name: 'hiStringDefault',
+        input: {
+          schema: z.string(),
+          default: 'Ada',
+        },
+        prompt: async (input) => `hi ${input}`,
+      });
+
+      const { messages } = await hi.render('Genkit');
+
+      assert.ok(messages);
+      assert.strictEqual(messages[0].content[0].text, 'hi Genkit');
+    });
+  });
+
   it('includes metadata expected by the dev ui', async () => {
     const testPrompt: PromptAction = await ai.registry.lookupAction(
       '/prompt/test.variant'

@@ -40,7 +40,7 @@
     "@commitlint/config-conventional": "20.5.3",
     "@types/node": "22.20.5",
     "inquirer": "^8.2.7",
-    "lint-staged": "^17.6.1",
+    "lint-staged": "^17.6.3",
     "only-allow": "^1.2.2",
     "prettier": "^3.10.1",
     "prettier-plugin-css-order": "2.2.0",

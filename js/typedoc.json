@@ -3,7 +3,7 @@
     "genkit",
     "plugins/a2ui",
     "plugins/google-genai",
-    "plugins/compat-oai",
+    "plugins/openai",
     "plugins/vertexai",
     "plugins/anthropic",
     "plugins/firebase",

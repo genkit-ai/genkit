@@ -18,6 +18,10 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { CacheControlEphemeral } from '@anthropic-ai/sdk/resources/messages';
 import { z } from 'genkit';
+import type {
+  GoogleCloudBackend,
+  ModelGardenPageFetcher,
+} from './google-cloud.js';
 
 export type { CacheControlEphemeral as AnthropicCacheControl };
 
@@ -27,6 +31,13 @@ export type { CacheControlEphemeral as AnthropicCacheControl };
  * @internal
  */
 export const __testClient = Symbol('testClient');
+
+/**
+ * Internal symbol for injecting the Model Garden page fetcher in tests.
+ * Not part of the public API.
+ * @internal
+ */
+export const __testModelGardenPages = Symbol('testModelGardenPages');
 
 /**
  * Plugin configuration options for the Anthropic plugin.
@@ -41,6 +52,13 @@ export interface PluginOptions {
   apiKey?: string | false;
   /** Default API surface for all requests unless overridden per-request. */
   apiVersion?: 'stable' | 'beta';
+  /**
+   * Serve Claude from somewhere other than the Anthropic API. Today:
+   * `googleCloud(...)` (Vertex AI, Application Default Credentials). Model
+   * names stay the same (`anthropic/<model>`). Can't be combined with
+   * `apiKey`.
+   */
+  backend?: GoogleCloudBackend;
 }
 
 /**
@@ -49,6 +67,8 @@ export interface PluginOptions {
  */
 export interface InternalPluginOptions extends PluginOptions {
   [__testClient]?: Anthropic;
+  /** Lists models on the Google Cloud backend instead of Vertex AI. */
+  [__testModelGardenPages]?: ModelGardenPageFetcher;
 }
 
 /**
@@ -64,6 +84,11 @@ interface ClaudeHelperParamsBase {
    */
   pluginApiKey: string | false | undefined;
   defaultApiVersion?: 'stable' | 'beta';
+  /**
+   * Set when the plugin uses the Google Cloud backend: gives its Vertex AI
+   * client for the request's location (the plugin's location if none).
+   */
+  googleCloudClient?: (location?: string) => Promise<AnthropicClient>;
   /**
    * Test client for dependency injection in tests.
    * @internal
@@ -87,7 +112,27 @@ export interface ClaudeRunnerParams extends ClaudeHelperParamsBase {}
  */
 export interface RunnerConstructorParams {
   name: string;
-  client: Anthropic;
+  client: AnthropicClient;
+  /**
+   * Beta headers the beta runner sends when the request config has no
+   * `betas`. Defaults to the runner's own list; the Google Cloud backend
+   * passes GOOGLE_CLOUD_BETA_APIS (task budgets only, the one Vertex AI
+   * needs a header for).
+   */
+  defaultBetas?: readonly string[];
+}
+
+/**
+ * The part of an Anthropic client the runners use. Both the Anthropic API
+ * client and the Vertex AI client (`AnthropicVertex`, which has no batches
+ * API) provide it.
+ * @internal
+ */
+export interface AnthropicClient {
+  messages: Pick<Anthropic['messages'], 'create' | 'stream'>;
+  beta: {
+    messages: Pick<Anthropic['beta']['messages'], 'create' | 'stream'>;
+  };
 }
 
 export const ThinkingConfigSchema = z
@@ -169,6 +214,12 @@ export const AnthropicConfigSchema = z.looseObject({
     .optional()
     .describe(
       'Overrides the plugin-configured API key for this request. Use this for per-request API key authentication.'
+    ),
+  location: z
+    .string()
+    .optional()
+    .describe(
+      'The Vertex AI location for this request, e.g. `us-east5`. Overrides the plugin location. Google Cloud backend only.'
     ),
   tool_choice: z
     .union([

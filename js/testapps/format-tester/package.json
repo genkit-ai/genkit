@@ -16,7 +16,6 @@
   "license": "ISC",
   "dependencies": {
     "@genkit-ai/google-genai": "workspace:*",
-    "@genkit-ai/vertexai": "workspace:*",
     "genkit": "workspace:*"
   },
   "devDependencies": {

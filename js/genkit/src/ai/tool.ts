@@ -42,6 +42,7 @@ import {
 import {
   MultipartToolResponseSchema,
   type MultipartToolResponse,
+  type ToolRequest,
 } from './parts.js';
 
 /**
@@ -150,6 +151,18 @@ export interface ToolRunOptions extends ActionRunOptions<GenkitSchema> {
   resumed?: boolean | Record<string, any>;
   /** The metadata from the tool request that triggered this run. */
   metadata?: Record<string, any>;
+  /**
+   * The tool request that triggered this run. `ref` is the model's tool call
+   * id: it stays the same when the tool is restarted after an interrupt, so it
+   * can key idempotency. It is absent when the provider sends no id, and
+   * `toolRequest` itself is absent when the tool is called directly rather
+   * than by `generate`. Providers only keep refs unique within a conversation,
+   * so combine it with a session or conversation id.
+   *
+   * `input` is what the model sent, before schema parsing. The tool's first
+   * argument is the parsed input (defaults and transforms applied); use that.
+   */
+  toolRequest?: ToolRequest;
 }
 
 /**

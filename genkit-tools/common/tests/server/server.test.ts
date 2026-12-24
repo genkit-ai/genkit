@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-import axios from 'axios';
-import getPort from 'get-port';
 import {
   afterEach,
   beforeEach,
@@ -25,75 +23,52 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import type { BaseRuntimeManager } from '../../src/manager/manager.js';
-import { startServer } from '../../src/server/server.js';
 import * as analytics from '../../src/utils/analytics.js';
+import { setupToolsServer } from '../fixtures/tools-server.js';
 
 describe('Tools Server', () => {
-  let port: number;
-  let serverPromise: Promise<void>;
-  let mockManager: any;
+  it('responds 200 on health check', async () => {
+    const tools = await setupToolsServer();
 
-  beforeEach(async () => {
-    port = await getPort();
-    mockManager = {
-      projectRoot: './',
-      disableRealtimeTelemetry: false,
-      runAction: vi.fn(),
-      streamTrace: vi.fn(),
-      listActions: vi.fn(),
-      listTraces: vi.fn(),
-      getTrace: vi.fn(),
-      getMostRecentRuntime: vi.fn(),
-      listRuntimes: vi.fn(),
-      onRuntimeEvent: vi.fn(),
-      cancelAction: vi.fn(),
-    };
-    serverPromise = startServer(mockManager as BaseRuntimeManager, port);
+    const health = await tools.get('/api/__health');
+
+    expect(health.status).toBe(200);
   });
 
-  afterEach(async () => {
-    const exitSpy = vi
-      .spyOn(process, 'exit')
-      .mockImplementation((_code?: any) => {
-        return undefined as never;
-      });
-    try {
-      await axios.post(`http://localhost:${port}/api/__quitquitquit`);
-    } catch {
-      // Ignore
-    }
-    await serverPromise;
-    exitSpy.mockRestore();
+  it('invokes onQuit on /api/__quitquitquit', async () => {
+    const tools = await setupToolsServer();
+
+    const quit = await tools.post('/api/__quitquitquit');
+
+    expect(quit.status).toBe(200);
+    expect(tools.onQuit).toHaveBeenCalledOnce();
   });
 
-  it('should handle runAction', async () => {
-    mockManager.runAction.mockResolvedValue({ result: 'bar' });
+  it('handles runAction', async () => {
+    const tools = await setupToolsServer();
+    tools.manager.runAction.mockResolvedValue({ result: 'bar' });
 
-    let response;
-    try {
-      response = await axios.post(`http://localhost:${port}/api/runAction`, {
-        key: 'foo',
-        input: 'bar',
-      });
-    } catch (e: any) {
-      throw new Error(`runAction failed: ${e.message}`, { cause: e });
-    }
+    const response = await tools.post('/api/runAction', {
+      key: 'foo',
+      input: 'bar',
+    });
 
-    expect(response.data.result).toBe('bar');
-    expect(mockManager.runAction).toHaveBeenCalledWith(
+    expect(response.status).toBe(200);
+    expect(response.json()).toEqual({ result: 'bar' });
+    expect(tools.manager.runAction).toHaveBeenCalledWith(
       expect.objectContaining({ key: 'foo' }),
       undefined,
       expect.any(Function)
     );
   });
 
-  it('should handle bidi streaming', async () => {
+  it('handles bidi streaming', async () => {
+    const tools = await setupToolsServer();
     let inputStream: AsyncIterable<any> | undefined;
     let finishAction: (() => void) | undefined;
 
-    mockManager.runAction.mockImplementation(
-      async (input: any, cb: any, trace: any, stream: any) => {
+    tools.manager.runAction.mockImplementation(
+      async (_input: any, _cb: any, _trace: any, stream: any) => {
         inputStream = stream;
         await new Promise<void>((resolve) => {
           finishAction = resolve;
@@ -102,15 +77,9 @@ describe('Tools Server', () => {
       }
     );
 
-    const responsePromise = axios
-      .post(
-        `http://localhost:${port}/api/streamAction?bidi=true`,
-        { key: 'bidi' },
-        { responseType: 'stream' }
-      )
-      .catch((e) => {
-        throw new Error(`Stream action failed: ${e.message}`);
-      });
+    const responsePromise = tools.post('/api/streamAction?bidi=true', {
+      key: 'bidi',
+    });
 
     // Wait for runAction to be called
     while (!inputStream) {
@@ -118,9 +87,9 @@ describe('Tools Server', () => {
     }
 
     const traceId = 'test-trace-id';
-    // Get the onTraceId callback from the mock call args
+    // Get the callbacks from the mock call args
     const [_inputArg, cb, onTraceIdCallback] =
-      mockManager.runAction.mock.calls[0];
+      tools.manager.runAction.mock.calls[0];
     onTraceIdCallback(traceId);
 
     // Collect input chunks in background
@@ -131,38 +100,26 @@ describe('Tools Server', () => {
       }
     })();
 
-    // Now send input
-    try {
-      await axios.post(`http://localhost:${port}/api/sendBidiInput`, {
-        traceId,
-        chunk: 'input1',
-      });
+    const sendRes = await tools.post('/api/sendBidiInput', {
+      traceId,
+      chunk: 'input1',
+    });
+    expect(sendRes.status).toBe(200);
 
-      await axios.post(`http://localhost:${port}/api/endBidiInput`, {
-        traceId,
-      });
-    } catch (e: any) {
-      throw new Error(`send/end input failed: ${e.message}`, { cause: e });
-    }
+    const endRes = await tools.post('/api/endBidiInput', { traceId });
+    expect(endRes.status).toBe(200);
 
     await collectPromise;
     expect(chunks).toEqual(['input1']);
 
-    // Emit output chunk
+    // Emit output chunk and finish action
     if (cb) cb({ result: 'chunk1' });
-
-    // Finish action
     finishAction!();
 
     const response = await responsePromise;
-    const stream = response.data;
-    const outputChunks: string[] = [];
-    for await (const chunk of stream) {
-      outputChunks.push(chunk.toString());
-    }
-    const output = outputChunks.join('');
-    expect(output).toContain('chunk1');
-    expect(output).toContain('done');
+    expect(response.status).toBe(200);
+    expect(response.text).toContain('chunk1');
+    expect(response.text).toContain('done');
   });
 
   describe('analytics events', () => {
@@ -179,91 +136,50 @@ describe('Tools Server', () => {
       vi.restoreAllMocks();
     });
 
-    it('should record analytics event for runAction with valid string key', async () => {
-      mockManager.runAction.mockResolvedValue({ result: 'bar' });
-
-      await axios.post(`http://localhost:${port}/api/runAction`, {
-        key: '/flow/foo',
-        input: 'bar',
-      });
-
-      expect(recordSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'tools_request',
-          parameters: expect.objectContaining({
-            route: 'runAction',
-            action: 'flow',
-            status: 'success',
-          }),
-        })
-      );
-    });
-
-    it('should record analytics event for runAction with non-string key as unknown action', async () => {
-      mockManager.runAction.mockResolvedValue({ result: 'bar' });
-
-      await axios.post(`http://localhost:${port}/api/runAction`, {
-        key: 123,
-        input: 'bar',
-      });
-
-      expect(recordSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'tools_request',
-          parameters: expect.objectContaining({
-            route: 'runAction',
-            action: 'unknown',
-            status: 'success',
-          }),
-        })
-      );
-    });
-
-    it('should record analytics event with full path specifically for /util/generate while splitting other util actions', async () => {
-      mockManager.runAction.mockResolvedValue({ result: 'bar' });
-
-      await axios.post(`http://localhost:${port}/api/runAction`, {
+    it.each([
+      { name: 'valid string key', key: '/flow/foo', expectedAction: 'flow' },
+      { name: 'non-string key', key: 123, expectedAction: 'unknown' },
+      {
+        name: '/util/generate preserves full path',
         key: '/util/generate',
-        input: 'bar',
-      });
-
-      expect(recordSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'tools_request',
-          parameters: expect.objectContaining({
-            route: 'runAction',
-            action: '/util/generate',
-            status: 'success',
-          }),
-        })
-      );
-
-      await axios.post(`http://localhost:${port}/api/runAction`, {
+        expectedAction: '/util/generate',
+      },
+      {
+        name: 'other /util actions split to type',
         key: '/util/other',
-        input: 'bar',
-      });
+        expectedAction: 'util',
+      },
+    ])(
+      'records analytics event for runAction ($name)',
+      async ({ key, expectedAction }) => {
+        const tools = await setupToolsServer();
+        tools.manager.runAction.mockResolvedValue({ result: 'bar' });
 
-      expect(recordSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'tools_request',
-          parameters: expect.objectContaining({
-            route: 'runAction',
-            action: 'util',
-            status: 'success',
-          }),
-        })
-      );
-    });
+        await tools.post('/api/runAction', { key, input: 'bar' });
 
-    it('should record analytics event for streamTrace', async () => {
-      mockManager.streamTrace.mockImplementation(
+        expect(recordSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: 'tools_request',
+            parameters: expect.objectContaining({
+              route: 'runAction',
+              action: expectedAction,
+              status: 'success',
+            }),
+          })
+        );
+      }
+    );
+
+    it('records analytics event for streamTrace', async () => {
+      const tools = await setupToolsServer();
+      tools.manager.streamTrace.mockImplementation(
         async (_opts: any, cb: any) => {
           cb({ traceId: 'test-trace' });
         }
       );
-      await axios.post(`http://localhost:${port}/api/streamTrace`, {
-        traceId: 'test-trace',
-      });
+
+      await tools.post('/api/streamTrace', { traceId: 'test-trace' });
+
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'tools_request',
@@ -275,15 +191,14 @@ describe('Tools Server', () => {
       );
     });
 
-    it('should record failure analytics event for sendBidiInput when stream is not found', async () => {
-      await axios.post(
-        `http://localhost:${port}/api/sendBidiInput`,
-        {
-          traceId: 'non-existent',
-          chunk: 'test',
-        },
-        { validateStatus: () => true }
-      );
+    it('records failure analytics event for sendBidiInput when stream is not found', async () => {
+      const tools = await setupToolsServer();
+
+      await tools.post('/api/sendBidiInput', {
+        traceId: 'non-existent',
+        chunk: 'test',
+      });
+
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'tools_request',
@@ -295,14 +210,11 @@ describe('Tools Server', () => {
       );
     });
 
-    it('should record failure analytics event for endBidiInput when stream is not found', async () => {
-      await axios.post(
-        `http://localhost:${port}/api/endBidiInput`,
-        {
-          traceId: 'non-existent',
-        },
-        { validateStatus: () => true }
-      );
+    it('records failure analytics event for endBidiInput when stream is not found', async () => {
+      const tools = await setupToolsServer();
+
+      await tools.post('/api/endBidiInput', { traceId: 'non-existent' });
+
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'tools_request',
@@ -314,16 +226,13 @@ describe('Tools Server', () => {
       );
     });
 
-    it('should record failure analytics event for runAction when action fails', async () => {
-      mockManager.runAction.mockRejectedValue({
+    it('records failure analytics event for runAction when action fails', async () => {
+      const tools = await setupToolsServer();
+      tools.manager.runAction.mockRejectedValue({
         data: { message: 'Action failed' },
       });
 
-      await axios.post(
-        `http://localhost:${port}/api/runAction`,
-        { key: '/flow/foo', input: 'bar' },
-        { validateStatus: () => true }
-      );
+      await tools.post('/api/runAction', { key: '/flow/foo', input: 'bar' });
 
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -337,17 +246,16 @@ describe('Tools Server', () => {
       );
     });
 
-    it('should record success analytics event for streamAction', async () => {
-      mockManager.runAction.mockImplementation(async (_input: any, cb: any) => {
-        if (cb) cb({ result: 'chunk' });
-        return { result: 'done' };
-      });
-
-      await axios.post(
-        `http://localhost:${port}/api/streamAction`,
-        { key: '/flow/foo', input: 'bar' },
-        { responseType: 'stream' }
+    it('records success analytics event for streamAction', async () => {
+      const tools = await setupToolsServer();
+      tools.manager.runAction.mockImplementation(
+        async (_input: any, cb: any) => {
+          if (cb) cb({ result: 'chunk' });
+          return { result: 'done' };
+        }
       );
+
+      await tools.post('/api/streamAction', { key: '/flow/foo', input: 'bar' });
 
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -361,16 +269,13 @@ describe('Tools Server', () => {
       );
     });
 
-    it('should record failure analytics event for streamAction on error', async () => {
-      mockManager.runAction.mockRejectedValue({
+    it('records failure analytics event for streamAction on error', async () => {
+      const tools = await setupToolsServer();
+      tools.manager.runAction.mockRejectedValue({
         data: { message: 'Stream error' },
       });
 
-      await axios.post(
-        `http://localhost:${port}/api/streamAction`,
-        { key: '/flow/foo', input: 'bar' },
-        { validateStatus: () => true }
-      );
+      await tools.post('/api/streamAction', { key: '/flow/foo', input: 'bar' });
 
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -384,11 +289,12 @@ describe('Tools Server', () => {
       );
     });
 
-    it('should record success analytics event for sendBidiInput when stream exists', async () => {
+    it('records success analytics event for sendBidiInput when stream exists', async () => {
+      const tools = await setupToolsServer();
       let inputStream: AsyncIterable<any> | undefined;
       let finishAction: (() => void) | undefined;
 
-      mockManager.runAction.mockImplementation(
+      tools.manager.runAction.mockImplementation(
         async (_input: any, _cb: any, onTraceId: any, stream: any) => {
           inputStream = stream;
           if (onTraceId) onTraceId('bidi-send-trace-id');
@@ -399,17 +305,15 @@ describe('Tools Server', () => {
         }
       );
 
-      const streamActionPromise = axios.post(
-        `http://localhost:${port}/api/streamAction?bidi=true`,
-        { key: '/flow/bidiFlow' },
-        { responseType: 'stream' }
-      );
+      const streamActionPromise = tools.post('/api/streamAction?bidi=true', {
+        key: '/flow/bidiFlow',
+      });
 
       while (!inputStream) {
         await new Promise((r) => setTimeout(r, 10));
       }
 
-      await axios.post(`http://localhost:${port}/api/sendBidiInput`, {
+      await tools.post('/api/sendBidiInput', {
         traceId: 'bidi-send-trace-id',
         chunk: 'hello',
       });
@@ -424,20 +328,17 @@ describe('Tools Server', () => {
         })
       );
 
-      await axios
-        .post(`http://localhost:${port}/api/endBidiInput`, {
-          traceId: 'bidi-send-trace-id',
-        })
-        .catch(() => {});
-      if (finishAction) finishAction();
-      await streamActionPromise.catch(() => {});
+      await tools.post('/api/endBidiInput', { traceId: 'bidi-send-trace-id' });
+      finishAction?.();
+      await streamActionPromise;
     });
 
-    it('should record success analytics event for endBidiInput when stream exists', async () => {
+    it('records success analytics event for endBidiInput when stream exists', async () => {
+      const tools = await setupToolsServer();
       let inputStream: AsyncIterable<any> | undefined;
       let finishAction: (() => void) | undefined;
 
-      mockManager.runAction.mockImplementation(
+      tools.manager.runAction.mockImplementation(
         async (_input: any, _cb: any, onTraceId: any, stream: any) => {
           inputStream = stream;
           if (onTraceId) onTraceId('bidi-end-trace-id');
@@ -448,19 +349,15 @@ describe('Tools Server', () => {
         }
       );
 
-      const streamActionPromise = axios.post(
-        `http://localhost:${port}/api/streamAction?bidi=true`,
-        { key: '/flow/bidiFlow' },
-        { responseType: 'stream' }
-      );
+      const streamActionPromise = tools.post('/api/streamAction?bidi=true', {
+        key: '/flow/bidiFlow',
+      });
 
       while (!inputStream) {
         await new Promise((r) => setTimeout(r, 10));
       }
 
-      await axios.post(`http://localhost:${port}/api/endBidiInput`, {
-        traceId: 'bidi-end-trace-id',
-      });
+      await tools.post('/api/endBidiInput', { traceId: 'bidi-end-trace-id' });
 
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -472,16 +369,14 @@ describe('Tools Server', () => {
         })
       );
 
-      if (finishAction) finishAction();
-      await streamActionPromise.catch(() => {});
+      finishAction?.();
+      await streamActionPromise;
     });
 
-    it('should record failure analytics event for streamTrace when traceId is missing or stream throws', async () => {
-      await axios.post(
-        `http://localhost:${port}/api/streamTrace`,
-        {},
-        { validateStatus: () => true }
-      );
+    it('records failure analytics event for streamTrace when traceId is missing', async () => {
+      const tools = await setupToolsServer();
+
+      await tools.post('/api/streamTrace', {});
 
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -492,15 +387,15 @@ describe('Tools Server', () => {
           }),
         })
       );
+    });
 
-      mockManager.streamTrace.mockRejectedValue({
+    it('records failure analytics event for streamTrace when stream throws', async () => {
+      const tools = await setupToolsServer();
+      tools.manager.streamTrace.mockRejectedValue({
         data: { message: 'Trace not found' },
       });
-      await axios.post(
-        `http://localhost:${port}/api/streamTrace`,
-        { traceId: 'bad-trace' },
-        { validateStatus: () => true }
-      );
+
+      await tools.post('/api/streamTrace', { traceId: 'bad-trace' });
 
       expect(recordSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -513,11 +408,12 @@ describe('Tools Server', () => {
       );
     });
 
-    it('should record analytics event for sendPageView', async () => {
+    it('records analytics event for sendPageView', async () => {
+      const tools = await setupToolsServer();
       const recordDirectSpy = vi.spyOn(analytics, 'record');
 
-      await axios.get(
-        `http://localhost:${port}/api/sendPageView?input=${encodeURIComponent(
+      await tools.get(
+        `/api/sendPageView?input=${encodeURIComponent(
           JSON.stringify({ pageTitle: 'test-page' })
         )}`
       );
@@ -530,11 +426,12 @@ describe('Tools Server', () => {
       );
     });
 
-    it('should record analytics event for sendSelectContent', async () => {
+    it('records analytics event for sendSelectContent', async () => {
+      const tools = await setupToolsServer();
       const recordDirectSpy = vi.spyOn(analytics, 'record');
 
-      await axios.get(
-        `http://localhost:${port}/api/sendSelectContent?input=${encodeURIComponent(
+      await tools.get(
+        `/api/sendSelectContent?input=${encodeURIComponent(
           JSON.stringify({
             contentType: 'button',
             contentId: 'run',

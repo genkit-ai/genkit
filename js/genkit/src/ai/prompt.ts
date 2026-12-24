@@ -32,11 +32,10 @@ import {
   type InferInput,
   type InferOutput,
   type JSONSchema7,
-  type z,
 } from '../core/index.js';
 import { logger } from '../core/logging.js';
 import type { Registry } from '../core/registry.js';
-import { parseSchemaAsync, toJsonSchema } from '../core/schema.js';
+import { parseSchemaAsync, toJsonSchema, z } from '../core/schema.js';
 import { SPAN_TYPE_ATTR, runInNewSpan } from '../core/tracing.js';
 import {
   assertNoDocsOption,
@@ -118,6 +117,15 @@ export interface PromptConfig<
   input?: {
     schema?: I;
     jsonSchema?: JSONSchema7;
+    /**
+     * Values for input fields the caller leaves out (missing or `undefined`),
+     * filled in before the input is validated, so a default can also fill a
+     * required field. Set a key to `null` to leave it unset. Templates and
+     * resolver functions both see the filled-in input. Set from
+     * `input.default` in a `.prompt` file. For a zod schema, prefer
+     * `.default()` on the field: it also types the field as always set.
+     */
+    default?: Partial<InferInput<I>>;
   };
   system?: string | Part | Part[] | PartsResolver<InferOutput<I>>;
   prompt?: string | Part | Part[] | PartsResolver<InferOutput<I>>;
@@ -351,10 +359,11 @@ function definePromptAsync<
   const rendererActionConfig = lazy(() =>
     optionsPromise.then((options: PromptConfig<I, O, CustomOptions>) => {
       const metadata = promptMetadata(options);
+      const actionInput = inputSchemaWithDefaults(options.input);
       return {
         name: `${options.name}${options.variant ? `.${options.variant}` : ''}`,
-        inputJsonSchema: options.input?.jsonSchema,
-        inputSchema: options.input?.schema,
+        inputJsonSchema: actionInput.jsonSchema,
+        inputSchema: actionInput.schema,
         description: options.description,
         actionType: 'prompt',
         metadata,
@@ -363,7 +372,10 @@ function definePromptAsync<
         ): Promise<GenerateRequest<GenkitSchema>> => {
           return toGenerateRequest(
             registry,
-            await renderOptionsFn(input, undefined)
+            await renderOptionsFn(
+              await completeInput(input, options.input),
+              undefined
+            )
           );
         },
       } as ActionAsyncParams<any, any, any>;
@@ -383,10 +395,11 @@ function definePromptAsync<
   const executablePromptActionConfig = lazy(() =>
     optionsPromise.then((options: PromptConfig<I, O, CustomOptions>) => {
       const metadata = promptMetadata(options);
+      const actionInput = inputSchemaWithDefaults(options.input);
       return {
         name: `${options.name}${options.variant ? `.${options.variant}` : ''}`,
-        inputJsonSchema: options.input?.jsonSchema,
-        inputSchema: options.input?.schema,
+        inputJsonSchema: actionInput.jsonSchema,
+        inputSchema: actionInput.schema,
         outputSchema: GenerateActionOptionsSchema,
         description: options.description,
         actionType: 'executable-prompt',
@@ -394,7 +407,10 @@ function definePromptAsync<
         fn: async (input: InferOutput<I>): Promise<GenerateActionOptions> => {
           return await toGenerateActionOptions(
             registry,
-            await renderOptionsFn(input, undefined)
+            await renderOptionsFn(
+              await completeInput(input, options.input),
+              undefined
+            )
           );
         },
       } as ActionAsyncParams<any, any, any>;
@@ -412,11 +428,36 @@ function definePromptAsync<
     }
   ) as Promise<ExecutablePromptAction<I>>;
 
+  // Direct calls fill in input.default first and then parse the input with
+  // the prompt's schema, so defaults, transforms and refinements apply, and a
+  // default can fill a required field. A missing input with no defaults is
+  // passed through as is rather than failing an object schema (e.g.
+  // `prompt()` with all-optional fields).
+  const parseInput = async (
+    input: InferInput<I> | undefined
+  ): Promise<InferOutput<I>> => {
+    const options = await optionsPromise;
+    const defaults = options.input?.default;
+    const data =
+      input === undefined
+        ? isPlainObject(defaults)
+          ? { ...defaults }
+          : undefined
+        : withDefaults(input, defaults);
+    return data === undefined
+      ? (input as InferOutput<I>)
+      : parseSchemaAsync<InferOutput<I>>(data, {
+          schema: options.input?.schema,
+          jsonSchema: options.input?.jsonSchema,
+        });
+  };
+
   const executablePrompt = wrapInExecutablePrompt({
     registry,
     name,
     renderOptionsFn,
     rendererAction,
+    parseInput,
     metadata,
   });
 
@@ -441,6 +482,7 @@ function promptMetadata(options: PromptConfig<any, any, any>) {
       config: options.config,
       input: {
         schema: options.input ? toJsonSchema(options.input) : undefined,
+        ...(options.input?.default ? { default: options.input.default } : {}),
       },
       name: withoutVariant(options.name),
       model: modelName(options.model),
@@ -473,24 +515,10 @@ function wrapInExecutablePrompt<
     renderOptions: PromptGenerateOptions<O, CustomOptions> | undefined
   ) => Promise<GenerateOptions>;
   rendererAction: Promise<PromptAction<I>>;
+  parseInput: (input: InferInput<I> | undefined) => Promise<InferOutput<I>>;
   metadata?: Record<string, any>;
 }) {
-  // Direct calls parse the input like the prompt action does, so defaults and
-  // transforms apply either way. A missing input is passed through as is
-  // rather than failing an object schema (e.g. `prompt()` with all-optional
-  // fields), at the cost of not applying defaults in that case.
-  const parseInput = async (
-    input: InferInput<I> | undefined
-  ): Promise<InferOutput<I>> => {
-    const { inputSchema, inputJsonSchema } = (await wrapOpts.rendererAction)
-      .__action;
-    return input === undefined
-      ? (input as InferOutput<I>)
-      : parseSchemaAsync<InferOutput<I>>(input, {
-          schema: inputSchema,
-          jsonSchema: inputJsonSchema,
-        });
-  };
+  const { parseInput } = wrapOpts;
 
   const executablePrompt = (async (
     input?: InferInput<I>,
@@ -745,6 +773,87 @@ function normalizeParts(parts: string | Part | Part[]): Part[] {
   return [parts as Part];
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * The input with `defaults` filled in for the keys that are missing or
+ * `undefined` (`null` is a value: it leaves the field unset). Only a plain
+ * object input takes defaults, and only plain object defaults are used.
+ */
+function withDefaults<T>(input: T, defaults: unknown): T {
+  if (!isPlainObject(defaults) || !isPlainObject(input)) return input;
+  const missing: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(defaults)) {
+    if (input[key] === undefined) missing[key] = value;
+  }
+  return { ...input, ...missing };
+}
+
+/** The input settings of a prompt, as far as defaults are concerned. */
+interface PromptInputConfig {
+  schema?: GenkitSchema;
+  jsonSchema?: JSONSchema7;
+  default?: unknown;
+}
+
+/**
+ * The input schema the prompt actions validate with. Core validates an
+ * action's input before the prompt sees it, so fields with a default must be
+ * allowed to be missing there: a JSON schema drops them from `required`
+ * (completeInput then fills them and validates with the prompt's own
+ * schema); a zod object schema fills them itself with `.prefault()`, which
+ * runs the default through the field's schema. Other schemas are unchanged.
+ */
+function inputSchemaWithDefaults(config: PromptInputConfig | undefined): {
+  schema?: GenkitSchema;
+  jsonSchema?: JSONSchema7;
+} {
+  const defaults = config?.default;
+  if (!config || !isPlainObject(defaults)) {
+    return { schema: config?.schema, jsonSchema: config?.jsonSchema };
+  }
+  const { schema, jsonSchema } = config;
+  if (jsonSchema) {
+    const required = jsonSchema.required?.filter(
+      (key) => !Object.hasOwn(defaults, key)
+    );
+    return {
+      schema,
+      jsonSchema: { ...jsonSchema, ...(required ? { required } : {}) },
+    };
+  }
+  if (schema instanceof z.ZodObject) {
+    const prefaults: Record<string, z.ZodType> = {};
+    for (const [key, value] of Object.entries(defaults)) {
+      const field: z.ZodType | undefined = schema.shape[key];
+      if (field) prefaults[key] = field.prefault(value);
+    }
+    return { schema: schema.safeExtend(prefaults) };
+  }
+  return { schema };
+}
+
+/**
+ * Finishes an input the prompt actions validated with
+ * inputSchemaWithDefaults: fills in the defaults and, for a JSON schema,
+ * validates the result with the prompt's own schema.
+ */
+async function completeInput<T>(
+  input: T,
+  config: PromptInputConfig | undefined
+): Promise<T> {
+  const defaults = config?.default;
+  if (!isPlainObject(defaults)) return input;
+  const filled = withDefaults(input, defaults);
+  return config?.jsonSchema
+    ? parseSchemaAsync<T>(filled, { jsonSchema: config.jsonSchema })
+    : filled;
+}
+
 async function renderDotpromptToParts<
   I extends GenkitSchema = GenkitSchema,
   O extends GenkitSchema = GenkitSchema,
@@ -948,6 +1057,7 @@ function loadPrompt(
         },
         input: {
           jsonSchema: promptMetadata.input?.schema,
+          default: promptMetadata.input?.default,
         },
         metadata,
         maxTurns: promptMetadata.raw?.['maxTurns'],

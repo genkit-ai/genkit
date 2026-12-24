@@ -140,6 +140,7 @@ describe('getDevEnvVars', () => {
     } else {
       process.env[REFLECTION_SECRET_ENV] = prevSecret;
     }
+    vi.restoreAllMocks();
   });
 
   it('uses native direct telemetry env vars by default', async () => {
@@ -257,6 +258,24 @@ describe('getDevEnvVars', () => {
       /^ws:\/\/127\.0\.0\.1:\d+$/
     );
   });
+
+  it('skips telemetry server resolution and blanks GENKIT_TELEMETRY_SERVER when telemetry is false', async () => {
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    const startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+
+    const { envVars, telemetryServerUrl } = await getDevEnvVars('/root', {
+      telemetry: false,
+    });
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(telemetryServerUrl).toBeUndefined();
+    expect(envVars).toEqual({
+      GENKIT_ENV: 'dev',
+      GENKIT_TELEMETRY_SERVER: '',
+    });
+  });
 });
 
 // The env vars and the manager's handshake suppression are each tested on
@@ -320,6 +339,70 @@ describe('experimentalUseOtel -> suppressRuntimeTelemetry', () => {
       );
     }
   );
+});
+
+describe('telemetry: false', () => {
+  let createSpy: MockInstance<typeof RuntimeManager.create>;
+  let startTelemetrySpy: MockInstance<
+    typeof telemetryServer.startTelemetryServer
+  >;
+  let prevTelemetry: string | undefined;
+
+  beforeEach(() => {
+    prevTelemetry = process.env.GENKIT_TELEMETRY_SERVER;
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    createSpy = vi
+      .spyOn(RuntimeManager, 'create')
+      .mockResolvedValue({} as BaseRuntimeManager);
+    startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    if (prevTelemetry === undefined) {
+      delete process.env.GENKIT_TELEMETRY_SERVER;
+    } else {
+      process.env.GENKIT_TELEMETRY_SERVER = prevTelemetry;
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('startManager skips telemetry server when telemetry is false', async () => {
+    await startManager({
+      projectRoot: '/root',
+      telemetry: false,
+    });
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        telemetryServerUrl: undefined,
+      })
+    );
+  });
+
+  it('startDevProcessManager skips telemetry server and ignores telemetryServerUrl when telemetry is false', async () => {
+    const { processPromise } = await startDevProcessManager(
+      '/root',
+      'node',
+      ['-e', ''],
+      {
+        envVars: { GENKIT_ENV: 'dev' },
+        telemetryServerUrl: 'http://localhost:4033',
+        telemetry: false,
+        nonInteractive: true,
+      }
+    );
+    await processPromise;
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        telemetryServerUrl: undefined,
+      })
+    );
+  });
 });
 
 describe('waitForRuntime', () => {
@@ -511,6 +594,21 @@ describe('waitForActionKeys', () => {
     // Should return well before the 30s deadline.
     expect(Date.now() - start).toBeLessThan(5000);
   });
+
+  it('resolves as soon as any candidate key registers when matchMode is "any"', async () => {
+    mockManager.listActions
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ '/background-model/googleai/veo-2.0': {} });
+
+    await expect(
+      waitForActionKeys(
+        mockManager,
+        ['/model/googleai/veo-2.0', '/background-model/googleai/veo-2.0'],
+        { pollIntervalMs: 1, matchMode: 'any' }
+      )
+    ).resolves.toBeUndefined();
+    expect(mockManager.listActions).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('runWithManager', () => {
@@ -583,36 +681,84 @@ describe('runWithManager', () => {
     );
   });
 
-  it.each([
-    {
-      name: 'lowers info level to warn during ephemeral startup and restores it afterward',
-      initialLevel: 'info' as const,
-      expectedDuringStartup: 'warn' as const,
-    },
-    {
-      name: 'preserves debug level during ephemeral startup',
-      initialLevel: 'debug' as const,
-      expectedDuringStartup: 'debug' as const,
-    },
-  ])('$name', async ({ initialLevel, expectedDuringStartup }) => {
-    const origLevel = logger.level;
-    logger.level = initialLevel;
-    let levelDuringStartup: string | undefined;
+  it.each(['info' as const, 'debug' as const, 'warn' as const])(
+    'preserves %s logger.level during ephemeral startup',
+    async (initialLevel) => {
+      const origLevel = logger.level;
+      logger.level = initialLevel;
+      let levelDuringStartup: string | undefined;
+      mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
+      vi.spyOn(ProcessManager.prototype, 'start').mockImplementation(
+        async () => {
+          levelDuringStartup = logger.level;
+        }
+      );
+
+      try {
+        await runWithManager('/mock/root', async () => {}, {
+          runtimeCommand: ['node', 'app.js'],
+        });
+
+        expect(levelDuringStartup).toBe(initialLevel);
+        expect(logger.level).toBe(initialLevel);
+      } finally {
+        logger.level = origLevel;
+      }
+    }
+  );
+
+  it('skips telemetry server by default in attached mode', async () => {
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    const startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+
+    await runWithManager('/mock/root', async () => {});
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(RuntimeManager.create).toHaveBeenCalledWith(
+      expect.objectContaining({ telemetryServerUrl: undefined })
+    );
+  });
+
+  it('resolves telemetry server in attached mode when telemetry is true', async () => {
+    await runWithManager('/mock/root', async () => {}, { telemetry: true });
+
+    expect(RuntimeManager.create).toHaveBeenCalledWith(
+      expect.objectContaining({ telemetryServerUrl: 'http://localhost:4033' })
+    );
+  });
+
+  it('resolves telemetry server by default in ephemeral mode', async () => {
     mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
-    vi.spyOn(ProcessManager.prototype, 'start').mockImplementation(async () => {
-      levelDuringStartup = logger.level;
+    vi.spyOn(ProcessManager.prototype, 'start').mockResolvedValue(undefined);
+
+    await runWithManager('/mock/root', async () => {}, {
+      runtimeCommand: ['node', 'app.js'],
     });
 
-    try {
-      await runWithManager('/mock/root', async () => {}, {
-        runtimeCommand: ['node', 'app.js'],
-      });
+    expect(RuntimeManager.create).toHaveBeenCalledWith(
+      expect.objectContaining({ telemetryServerUrl: 'http://localhost:4033' })
+    );
+  });
 
-      expect(levelDuringStartup).toBe(expectedDuringStartup);
-      expect(logger.level).toBe(initialLevel);
-    } finally {
-      logger.level = origLevel;
-    }
+  it('skips telemetry server in ephemeral mode when telemetry is false', async () => {
+    delete process.env.GENKIT_TELEMETRY_SERVER;
+    const startTelemetrySpy = vi
+      .spyOn(telemetryServer, 'startTelemetryServer')
+      .mockResolvedValue(undefined);
+    mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
+    vi.spyOn(ProcessManager.prototype, 'start').mockResolvedValue(undefined);
+
+    await runWithManager('/mock/root', async () => {}, {
+      runtimeCommand: ['node', 'app.js'],
+      telemetry: false,
+    });
+
+    expect(startTelemetrySpy).not.toHaveBeenCalled();
+    expect(RuntimeManager.create).toHaveBeenCalledWith(
+      expect.objectContaining({ telemetryServerUrl: undefined })
+    );
   });
 });
 

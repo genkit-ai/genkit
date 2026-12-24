@@ -14,13 +14,13 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { ai } from '../genkit.js';
 import { DataMenuQuestionInputSchema } from '../types.js';
 
 export const s04_ragDataMenuPrompt = ai.definePrompt({
   name: 's04_ragDataMenu',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   input: { schema: DataMenuQuestionInputSchema },
   output: { format: 'text' },
   config: { temperature: 0.3 },

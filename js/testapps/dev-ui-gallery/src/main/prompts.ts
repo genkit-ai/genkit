@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { z } from 'genkit';
 import { HelloFullNameSchema, HelloSchema } from '../common/types.js';
 import { ai } from '../genkit.js';
@@ -28,7 +28,7 @@ const template = 'Say hello to {{name}} in the voice of a {{persona}}.';
 
 export const codeDefinedPrompt = ai.definePrompt({
   name: promptName,
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   input: {
     schema: HelloSchema,
   },
@@ -38,11 +38,10 @@ export const codeDefinedPrompt = ai.definePrompt({
   config: {
     maxOutputTokens: 2048,
     temperature: 0.6,
-    topK: 16,
     topP: 0.95,
     stopSequences: ['STAWP!'],
-    // Blocking thresholds (e.g. BLOCK_ONLY_HIGH) aren't supported for
-    // gemini-flash-latest; BLOCK_NONE matches the model default.
+    // Both kinds of setting: BLOCK_NONE (no blocking, the model default)
+    // and a blocking threshold.
     safetySettings: [
       {
         category: 'HARM_CATEGORY_HATE_SPEECH',
@@ -50,7 +49,7 @@ export const codeDefinedPrompt = ai.definePrompt({
       },
       {
         category: 'HARM_CATEGORY_DANGEROUS_CONTENT',
-        threshold: 'BLOCK_NONE',
+        threshold: 'BLOCK_ONLY_HIGH',
       },
       {
         category: 'HARM_CATEGORY_HARASSMENT',
@@ -58,7 +57,7 @@ export const codeDefinedPrompt = ai.definePrompt({
       },
       {
         category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT',
-        threshold: 'BLOCK_NONE',
+        threshold: 'BLOCK_ONLY_HIGH',
       },
     ],
   },
@@ -68,7 +67,7 @@ export const codeDefinedPrompt = ai.definePrompt({
 export const codeDefinedPromptVariant = ai.definePrompt({
   name: promptName,
   variant: 'jsonOutput',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   input: {
     schema: HelloSchema,
   },
@@ -88,7 +87,7 @@ ai.defineFlow(
     outputSchema: z.string(),
   },
   async (input) => {
-    const response = await codeDefinedPrompt(input);
+    const response = (await codeDefinedPrompt(input)).throwIfError();
     return response.text;
   }
 );
@@ -102,7 +101,7 @@ export const promptFn = ai.definePrompt({
   input: {
     schema: HelloSchema,
   },
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   messages: async (input) => [
     {
       role: 'user',
@@ -123,7 +122,7 @@ ai.defineFlow(
   },
   async (input) => {
     const hello = ai.prompt('functionalPrompt');
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
@@ -139,7 +138,7 @@ ai.defineFlow(
   },
   async (input) => {
     const hello = ai.prompt('hello');
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
@@ -157,7 +156,7 @@ ai.defineFlow(
     const hello = ai.prompt('hello', {
       variant: 'first-last-name',
     });
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
@@ -175,7 +174,7 @@ ai.defineFlow(
     const hello = ai.prompt('hello', {
       variant: 'json-output',
     });
-    return (await hello(input)).output;
+    return (await hello(input)).throwIfError().output;
   }
 );
 
@@ -193,7 +192,7 @@ ai.defineFlow(
     const hello = ai.prompt('hello', {
       variant: 'system',
     });
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 
@@ -211,7 +210,7 @@ ai.defineFlow(
     const hello = ai.prompt('hello', {
       variant: 'history',
     });
-    return (await hello(input)).text;
+    return (await hello(input)).throwIfError().text;
   }
 );
 

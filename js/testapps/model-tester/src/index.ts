@@ -14,69 +14,74 @@
  * limitations under the License.
  */
 
-import { googleAI, vertexAI } from '@genkit-ai/google-genai';
-import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import * as clc from 'colorette';
-import { genkit } from 'genkit';
+import { genkit, type Genkit } from 'genkit';
 import { testModels } from 'genkit/testing';
-import { ollama } from 'genkitx-ollama';
-//import { openAI } from '@genkit-ai/compat-oai/openai';
+//import { ollama } from 'genkitx-ollama';
+//import { openAI } from '@genkit-ai/openai';
 
-export const ai = genkit({
-  plugins: [
-    googleAI(),
-    vertexAI({
-      location: 'global',
-    }),
-    vertexModelGarden({
-      location: 'us-central1',
-    }),
-    ollama({
-      models: [
-        {
-          name: 'gemma2',
-          type: 'chat',
-        },
+// One Genkit instance per backend. googleGenAI names its models
+// googlegenai/<model> on both backends, so the same model names run on each.
+// TODO: add Vertex AI Model Garden models.
+const backends: Record<string, { ai: Genkit; models: string[] }> = {
+  'Gemini Developer API': {
+    ai: genkit({
+      plugins: [
+        googleGenAI({ enterprise: false, experimental_debugTraces: true }),
+        // Needs a local Ollama server (ollama serve; ollama pull gemma2);
+        // then add 'ollama/gemma2' to the models below.
+        //ollama({
+        //  models: [{ name: 'gemma2', type: 'chat' }],
+        //  serverAddress: 'http://127.0.0.1:11434', // default local address
+        //}),
+        //openAI(),
       ],
-      serverAddress: 'http://127.0.0.1:11434', // default local address
     }),
-    //openAI(),
-  ],
-});
+    models: [
+      'googlegenai/gemini-4-carbon',
+      'googlegenai/gemini-4-hydrogen',
+      // 'openai/gpt-4o',
+      // 'openai/gpt-4o-mini',
+    ],
+  },
+  'Gemini platform API': {
+    ai: genkit({
+      plugins: [
+        googleGenAI({ enterprise: true, experimental_debugTraces: true }),
+      ],
+    }),
+    models: ['googlegenai/gemini-4-carbon', 'googlegenai/gemini-4-hydrogen'],
+  },
+};
 
-testModels(ai.registry, [
-  'googleai/gemini-4-carbon',
-  'googleai/gemini-4-hydrogen',
-  'vertexai/gemini-4-carbon',
-  'vertexai/gemini-4-hydrogen',
-  'vertex-model-garden/claude-sonnet-4@20250514',
-  'vertex-model-garden/meta/llama-4-maverick-17b-128e-instruct-maas',
-  'ollama/gemma2',
-  // 'openai/gpt-4o',
-  // 'openai/gpt-4o-mini',
-]).then((r) => {
+async function main() {
   let failed = false;
-  for (const test of r) {
-    console.log(`${clc.bold('Test:')} ${test.description}`);
-    for (const model of test.models) {
-      if (model.passed) {
-        console.log(
-          `  - ${clc.bold(clc.green('PASSED'))}: ${clc.bold(model.name)}`
-        );
-      } else if (model.skipped) {
-        console.log(
-          `  - ${clc.bold(clc.yellow('SKIPPED'))}: ${clc.bold(model.name)}`
-        );
-      } else {
-        failed = true;
-        console.log(
-          `  - ${clc.bold(clc.red('FAILED'))}: ${clc.bold(model.name)}`
-        );
-        if (model.error?.message) {
-          console.log(prefixText(model.error?.message, '    '));
-        }
-        if (model.error?.stack) {
-          console.log(prefixText(model.error?.stack, '    '));
+  for (const [backend, { ai, models }] of Object.entries(backends)) {
+    console.log(clc.bold(`\n=== ${backend}`));
+    const report = await testModels(ai.registry, models);
+    for (const test of report) {
+      console.log(`${clc.bold('Test:')} ${test.description}`);
+      for (const model of test.models) {
+        if (model.passed) {
+          console.log(
+            `  - ${clc.bold(clc.green('PASSED'))}: ${clc.bold(model.name)}`
+          );
+        } else if (model.skipped) {
+          console.log(
+            `  - ${clc.bold(clc.yellow('SKIPPED'))}: ${clc.bold(model.name)}`
+          );
+        } else {
+          failed = true;
+          console.log(
+            `  - ${clc.bold(clc.red('FAILED'))}: ${clc.bold(model.name)}`
+          );
+          if (model.error?.message) {
+            console.log(prefixText(model.error?.message, '    '));
+          }
+          if (model.error?.stack) {
+            console.log(prefixText(model.error?.stack, '    '));
+          }
         }
       }
     }
@@ -84,7 +89,8 @@ testModels(ai.registry, [
   if (failed) {
     process.exitCode = 1;
   }
-});
+}
+main();
 
 function prefixText(txt: string, prefix: string) {
   return txt

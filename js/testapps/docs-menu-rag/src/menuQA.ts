@@ -14,21 +14,34 @@
  * limitations under the License.
  */
 
-import { vertexAI } from '@genkit-ai/google-genai';
-import { z } from 'genkit';
+import { googleGenAI } from '@genkit-ai/google-genai';
+import { UserFacingError, z } from 'genkit';
 import { ai, menuStore } from './genkit.js';
 
 export const menuQAFlow = ai.defineFlow(
-  { name: 'menuQA', inputSchema: z.string(), outputSchema: z.string() },
+  {
+    name: 'menuQA',
+    inputSchema: z
+      .string()
+      .describe('A question about the menu (run indexMenu first)')
+      .default('What burgers are on the menu?'),
+    outputSchema: z.string(),
+  },
   async (input: string) => {
     // retrieve relevant documents
     const docs = await ai.run('retrieve', () =>
       menuStore.query(input, { k: 3 })
     );
+    if (docs.length === 0) {
+      throw new UserFacingError(
+        'FAILED_PRECONDITION',
+        'The menu index is empty: run the indexMenu flow first.'
+      );
+    }
 
     // generate a response
     const llmResponse = await ai.generate({
-      model: vertexAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt: `
     You are acting as a helpful AI assistant that can answer 
     questions about the food available on the menu at Genkit Grub Pub.
@@ -44,7 +57,7 @@ export const menuQAFlow = ai.defineFlow(
     `,
     });
 
-    const output = llmResponse.text;
+    const output = llmResponse.throwIfError().text;
     return output;
   }
 );

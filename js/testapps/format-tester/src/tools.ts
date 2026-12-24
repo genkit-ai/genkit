@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit, z } from 'genkit';
 
 const ai = genkit({
-  plugins: [googleAI()],
-  model: googleAI.model('gemini-flash-latest'),
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
+  model: googleGenAI.model('gemini-flash-latest'),
 });
 
 const lookupUsers = ai.defineTool(
@@ -37,7 +37,7 @@ const lookupUsers = ai.defineTool(
 );
 
 async function main() {
-  const { stream } = await ai.generateStream({
+  const { stream, response } = await ai.generateStream({
     prompt:
       'use the lookupUsers tool and generate silly nicknames for each, then generate 50 fake users in the same format. return a JSON array.',
     output: {
@@ -53,5 +53,6 @@ async function main() {
     console.log('raw:', chunk);
     console.log('output:', chunk.output);
   }
+  console.log('final output:', (await response).throwIfError().output);
 }
 main();

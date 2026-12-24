@@ -25,7 +25,7 @@
  */
 
 import { a2ui } from '@genkit-ai/a2ui';
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { retry } from '@genkit-ai/middleware';
 import cors from 'cors';
 import express from 'express';
@@ -42,7 +42,10 @@ logger.setLogLevel('debug');
 // The whole A2UI integration is the `a2ui()` middleware in the agent's `use`
 // array below; `use` auto-registers it, so no plugin entry is required here.
 const ai = genkit({
-  plugins: [googleAI(), retry.plugin()],
+  plugins: [
+    googleGenAI({ enterprise: false, experimental_debugTraces: true }),
+    retry.plugin(),
+  ],
 });
 
 /** A demo tool the model can call to fetch (fake) weather data. */
@@ -78,7 +81,7 @@ const getWeather = ai.defineTool(
  */
 export const uiAgent = ai.defineAgent({
   name: 'uiAgent',
-  model: googleAI.model('gemini-flash-latest'),
+  model: googleGenAI.model('gemini-flash-latest'),
   system: `You are a helpful assistant that can render rich UI.
 Prefer rendering an A2UI surface whenever a result is clearer shown than told —
 for example weather, comparisons, lists, forms, or anything interactive. Keep any

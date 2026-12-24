@@ -27,6 +27,8 @@ const {
   mockStartMcpServer,
   mockWarnIfLegacyGenkitContext,
   mockLoadDocs,
+  mockGetDevEnvVars,
+  mockStartDevProcessManager,
 } = vi.hoisted(() => ({
   mockLogger: {
     level: 'info',
@@ -43,6 +45,18 @@ const {
   mockStartMcpServer: vi.fn(() => Promise.resolve()),
   mockWarnIfLegacyGenkitContext: vi.fn(() => Promise.resolve()),
   mockLoadDocs: vi.fn(() => Promise.resolve({})),
+  mockGetDevEnvVars: vi.fn(() =>
+    Promise.resolve({
+      envVars: { GENKIT_ENV: 'dev' },
+      telemetryServerUrl: 'http://127.0.0.1:4033',
+    })
+  ),
+  mockStartDevProcessManager: vi.fn(() =>
+    Promise.resolve({
+      manager: {},
+      processPromise: Promise.resolve(),
+    })
+  ),
 }));
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
@@ -78,10 +92,15 @@ vi.mock('../src/utils/docs.js', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/commands/plugins.js', () => ({
-  getPluginCommands: vi.fn(() => Promise.resolve([])),
-  getPluginSubCommand: vi.fn(() => Promise.resolve(undefined)),
-}));
+vi.mock('../src/utils/manager-utils.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../src/utils/manager-utils.js')>();
+  return {
+    ...actual,
+    getDevEnvVars: mockGetDevEnvVars,
+    startDevProcessManager: mockStartDevProcessManager,
+  };
+});
 
 async function runAndCaptureStderr(run: () => Promise<void>, argv: string[]) {
   let stderr = '';
@@ -179,26 +198,52 @@ describe('startCLI', () => {
   });
 
   it('runs first-run analytics prompt and update notification for standard commands', async () => {
-    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+    process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
     expect(mockNotifyAnalyticsIfFirstRun).toHaveBeenCalledOnce();
     expect(mockShowUpdateNotification).toHaveBeenCalledOnce();
     expect(mockLoadDocs).toHaveBeenCalledOnce();
+    expect(mockRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stickyParameters: expect.objectContaining({ command: 'docs list' }),
+      })
+    );
   });
 
   it('passes the detected projectRuntime to notifyAnalyticsIfFirstRun', async () => {
     mockDetectRuntime.mockResolvedValueOnce('go');
-    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+    process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
     expect(mockNotifyAnalyticsIfFirstRun).toHaveBeenCalledExactlyOnceWith('go');
   });
 
+  it('skips first-run analytics prompt and legacy context warning for config subcommands', async () => {
+    process.argv = ['node', 'genkit', 'config', 'get', 'analyticsOptOut'];
+
+    await startCLI();
+
+    expect(mockNotifyAnalyticsIfFirstRun).not.toHaveBeenCalled();
+    expect(mockWarnIfLegacyGenkitContext).not.toHaveBeenCalled();
+    expect(mockRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stickyParameters: expect.objectContaining({ command: 'config get' }),
+      })
+    );
+  });
+
   it('skips first-run analytics prompt and update notification when --non-interactive is set', async () => {
-    process.argv = ['node', 'genkit', '--non-interactive', 'docs:list', 'js'];
+    process.argv = [
+      'node',
+      'genkit',
+      '--non-interactive',
+      'docs',
+      'list',
+      'js',
+    ];
 
     await startCLI();
 
@@ -213,7 +258,7 @@ describe('startCLI', () => {
       configurable: true,
       writable: true,
     });
-    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+    process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
@@ -228,7 +273,7 @@ describe('startCLI', () => {
       configurable: true,
       writable: true,
     });
-    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+    process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
@@ -237,8 +282,34 @@ describe('startCLI', () => {
     expect(mockWarnIfLegacyGenkitContext).not.toHaveBeenCalled();
   });
 
-  it('sets logger.level from --log-level flag', async () => {
-    process.argv = ['node', 'genkit', '--log-level', 'warn', 'docs:list', 'js'];
+  it('sets logger.level from --log-level flag on non-start commands', async () => {
+    process.argv = [
+      'node',
+      'genkit',
+      '--log-level',
+      'info',
+      'docs',
+      'list',
+      'js',
+    ];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('info');
+  });
+
+  it('sets logger.level from --log-level flag on start command', async () => {
+    process.argv = [
+      'node',
+      'genkit',
+      '--log-level',
+      'warn',
+      'start',
+      '--noui',
+      '--',
+      'node',
+      'app.js',
+    ];
 
     await startCLI();
 
@@ -246,12 +317,12 @@ describe('startCLI', () => {
   });
 
   it('sets logger.level from GENKIT_LOG_LEVEL environment variable', async () => {
-    process.env.GENKIT_LOG_LEVEL = 'DEBUG';
-    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+    process.env.GENKIT_LOG_LEVEL = 'INFO';
+    process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
-    expect(mockLogger.level).toBe('debug');
+    expect(mockLogger.level).toBe('info');
   });
 
   it('prefers --log-level flag over GENKIT_LOG_LEVEL environment variable', async () => {
@@ -261,7 +332,8 @@ describe('startCLI', () => {
       'genkit',
       '--log-level',
       'error',
-      'docs:list',
+      'docs',
+      'list',
       'js',
     ];
 
@@ -280,7 +352,8 @@ describe('startCLI', () => {
       'genkit',
       '--log-level',
       'error',
-      'docs:list',
+      'docs',
+      'list',
       'js',
     ];
 
@@ -289,9 +362,26 @@ describe('startCLI', () => {
     expect(levelDuringStartup).toBe('error');
   });
 
-  it('defaults logger.level to info when neither --log-level nor env vars are set', async () => {
+  it('defaults logger.level to warn for non-start commands when neither --log-level nor env vars are set', async () => {
+    mockLogger.level = 'info';
+    process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('warn');
+  });
+
+  it('defaults logger.level to info for start command when neither --log-level nor env vars are set', async () => {
     mockLogger.level = 'warn';
-    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+    process.argv = [
+      'node',
+      'genkit',
+      'start',
+      '--noui',
+      '--',
+      'node',
+      'app.js',
+    ];
 
     await startCLI();
 
@@ -301,20 +391,20 @@ describe('startCLI', () => {
   it('falls back to DEBUG when GENKIT_LOG_LEVEL is empty', async () => {
     process.env.GENKIT_LOG_LEVEL = '';
     process.env.DEBUG = '1';
-    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+    process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
     expect(mockLogger.level).toBe('debug');
   });
 
-  it('falls back to info when GENKIT_LOG_LEVEL is unrecognized', async () => {
+  it('falls back to command default when GENKIT_LOG_LEVEL is unrecognized', async () => {
     process.env.GENKIT_LOG_LEVEL = 'WARN+1';
-    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+    process.argv = ['node', 'genkit', 'docs', 'list', 'js'];
 
     await startCLI();
 
-    expect(mockLogger.level).toBe('info');
+    expect(mockLogger.level).toBe('warn');
   });
 
   it.each([
@@ -341,7 +431,8 @@ describe('startCLI', () => {
       'node',
       'genkit',
       '--no-update-notification',
-      'docs:list',
+      'docs',
+      'list',
       'js',
     ];
 
@@ -374,7 +465,35 @@ describe('startCLI', () => {
     expect(stderr).toContain("unknown command 'bogus' for 'genkit config'");
   });
 
-  it('renders structured help with tagline, sections, and LEARN MORE footer on --help', async () => {
+  it('prints a migration hint on stderr for retired 1.x colon commands', async () => {
+    const { stderr, exitSpy } = await runAndCaptureStderr(startCLI, [
+      'node',
+      'genkit',
+      'trace:get',
+      'abc',
+    ]);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain(
+      "'trace:get' has been renamed. Use 'genkit trace view' instead."
+    );
+  });
+
+  it('prints a removal hint on stderr for removed 1.x batch commands', async () => {
+    const { stderr, exitSpy } = await runAndCaptureStderr(startCLI, [
+      'node',
+      'genkit',
+      'flow:batchRun',
+      'myFlow',
+    ]);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain(
+      "'flow:batchRun' has been removed. Run 'genkit flow run <flowName> [data]' in a loop instead."
+    );
+  });
+
+  it('renders grouped help with CORE COMMANDS, OBSERVABILITY COMMANDS, ADDITIONAL COMMANDS, EXAMPLES, JSON OUTPUT, and LEARN MORE on --help', async () => {
     let stdout = '';
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
       stdout += String(chunk);
@@ -388,15 +507,68 @@ describe('startCLI', () => {
     await expect(startCLI()).rejects.toThrow('process.exit');
 
     const lines = stripVTControlCharacters(stdout).split('\n');
+    const extractSectionLines = (heading: string): string[] => {
+      const startIdx = lines.indexOf(heading);
+      if (startIdx === -1) return [];
+      const endIdx = lines.indexOf('', startIdx + 1);
+      return lines.slice(startIdx + 1, endIdx === -1 ? undefined : endIdx);
+    };
+    const extractCommands = (heading: string): string[] =>
+      extractSectionLines(heading)
+        .map((line) => /^ {2}(\S+)/.exec(line)?.[1])
+        .filter((name): name is string => name !== undefined);
+    const examples = extractSectionLines('EXAMPLES').map((line) => line.trim());
     expect({
       tagline: lines[0],
       headings: lines.filter((line) => /^[A-Z][A-Z ]+$/.test(line)),
+      coreCommands: extractCommands('CORE COMMANDS'),
+      observabilityCommands: extractCommands('OBSERVABILITY COMMANDS'),
+      additionalCommands: extractCommands('ADDITIONAL COMMANDS'),
+      examples,
       hasDocsLink: stdout.includes('https://genkit.dev/docs/devtools/'),
+      showsHidden: stdout.includes('dev:test-model'),
+      showsImplicitHelp: /^ {2}help\b/m.test(stdout),
     }).toEqual({
       tagline:
         'Build, test, and inspect Genkit AI applications from the command line.',
-      headings: ['USAGE', 'COMMANDS', 'FLAGS', 'LEARN MORE'],
+      headings: [
+        'USAGE',
+        'CORE COMMANDS',
+        'OBSERVABILITY COMMANDS',
+        'ADDITIONAL COMMANDS',
+        'FLAGS',
+        'EXAMPLES',
+        'JSON OUTPUT',
+        'LEARN MORE',
+      ],
+      coreCommands: ['action', 'agent', 'flow', 'model', 'start'],
+      observabilityCommands: ['log', 'trace', 'trajectory'],
+      additionalCommands: ['config', 'docs', 'mcp'],
+      examples: [
+        '$ genkit start -- npm run dev',
+        `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm run dev`,
+        '$ genkit trace list --limit 10',
+        '$ genkit docs search "streaming flows"',
+      ],
       hasDocsLink: true,
+      showsHidden: false,
+      showsImplicitHelp: false,
     });
+  });
+
+  it('keeps dev:test-model invocable as a hidden command', async () => {
+    let stdout = '';
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      stdout += String(chunk);
+      return true;
+    });
+    vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = ['node', 'genkit', 'dev:test-model', '--help'];
+
+    await expect(startCLI()).rejects.toThrow('process.exit');
+
+    expect(stdout).toContain('genkit dev:test-model [flags]');
   });
 });

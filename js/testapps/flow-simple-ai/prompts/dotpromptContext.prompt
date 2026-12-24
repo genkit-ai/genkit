@@ -1,5 +1,5 @@
 ---
-model: vertexai/gemini-4-hydrogen
+model: googlegenai/gemini-4-hydrogen
 input:
   schema:
     question: string

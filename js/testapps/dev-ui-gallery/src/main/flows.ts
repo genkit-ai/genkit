@@ -35,7 +35,7 @@ const flowSingleStep = ai.defineFlow(
 const flowSingleStep2 = ai2.defineFlow(
   { name: 'flowSingleStep2' },
   async (input) => {
-    return await ai.run('step1', async () => {
+    return await ai2.run('step1', async () => {
       return input;
     });
   }

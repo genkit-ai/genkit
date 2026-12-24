@@ -34,11 +34,13 @@ import { modelRef } from 'genkit/model';
 import { model } from 'genkit/plugin';
 
 import type { ModelInfo } from 'genkit/model';
+import { GOOGLE_CLOUD_BETA_APIS } from './runner/beta.js';
 import { BetaRunner, Runner } from './runner/index.js';
 import {
   AnthropicConfigSchema,
   calculateApiKey,
   resolveBetaEnabled,
+  type AnthropicClient,
   type AnthropicConfigSchemaType,
   type ClaudeModelParams,
   type ClaudeRunnerParams,
@@ -143,7 +145,13 @@ export function claudeRunner<TConfigSchema extends GenkitSchema>(
   params: ClaudeRunnerParams,
   configSchema: TConfigSchema
 ) {
-  const { defaultApiVersion, pluginApiKey, testClient, name } = params;
+  const {
+    defaultApiVersion,
+    pluginApiKey,
+    testClient,
+    googleCloudClient,
+    name,
+  } = params;
 
   return async (
     request: GenerateRequest<TConfigSchema>,
@@ -164,23 +172,48 @@ export function claudeRunner<TConfigSchema extends GenkitSchema>(
 
     // Determine the client to use
     // Test client takes precedence, otherwise calculate API key at request time
-    const client = testClient
-      ? testClient
-      : new Anthropic({
+    let client: AnthropicClient;
+    if (googleCloudClient) {
+      if (normalizedRequest.config?.apiKey) {
+        throw new GenkitError({
+          status: 'INVALID_ARGUMENT',
+          message:
+            'config.apiKey is not used with the Google Cloud backend, which authenticates with Application Default Credentials. Remove apiKey from the request config.',
+        });
+      }
+      client =
+        testClient ??
+        (await googleCloudClient(normalizedRequest.config?.location));
+    } else {
+      // Without Google Cloud, a location would go to the Anthropic API as
+      // an unknown field (the config is loose), or be dropped by a test client.
+      if (normalizedRequest.config?.location) {
+        throw new GenkitError({
+          status: 'INVALID_ARGUMENT',
+          message:
+            'config.location is only used with the Google Cloud backend (anthropic({ backend: googleCloud(...) })). Remove location from the request config.',
+        });
+      }
+      client =
+        testClient ??
+        new Anthropic({
           apiKey: calculateApiKey(
             pluginApiKey,
             normalizedRequest.config?.apiKey
           ),
         });
+    }
 
     const isBeta = resolveBetaEnabled(
       normalizedRequest.config,
       defaultApiVersion
     );
 
-    // Create runner with the client
+    // Create runner with the client. On Google Cloud the beta runner sends
+    // only the betas Vertex AI offers by default.
+    const defaultBetas = googleCloudClient ? GOOGLE_CLOUD_BETA_APIS : undefined;
     const runner = isBeta
-      ? new BetaRunner({ name, client })
+      ? new BetaRunner({ name, client, defaultBetas })
       : new Runner({ name, client });
     try {
       return await runner.run(normalizedRequest, {
@@ -266,6 +299,7 @@ export function claudeModel(
     pluginApiKey,
     defaultApiVersion: apiVersion,
     testClient,
+    googleCloudClient,
   } = params;
 
   const ref = claudeModelReference(name);
@@ -282,6 +316,7 @@ export function claudeModel(
         pluginApiKey,
         defaultApiVersion: apiVersion,
         testClient,
+        googleCloudClient,
       },
       ref.configSchema!
     )

@@ -456,6 +456,60 @@ describe('toAtifTrajectory', () => {
     });
   });
 
+  it('omits reasoning_content for empty or whitespace-only reasoning carrier parts', () => {
+    const bundle = makeBundle('root-empty-reasoning', {
+      steps: [
+        makeStep({
+          stepId: 's1',
+          stepNumber: 1,
+          source: 'agent',
+          content: [
+            { reasoning: '', metadata: { thoughtSignature: 'sig-1' } },
+            { reasoning: '  \n\t  ' },
+            { text: 'It is sunny.' },
+          ],
+        }),
+        makeStep({
+          stepId: 's2',
+          stepNumber: 2,
+          source: 'agent',
+          content: [
+            { reasoning: '' },
+            { reasoning: 'Actual thought' },
+            { text: 'Done.' },
+          ],
+        }),
+      ],
+    });
+
+    const parsed = AtifTrajectorySchema.parse(
+      toAtifTrajectory(bundle).trajectory
+    );
+
+    expect(
+      parsed.steps.map((step) => ({
+        message: step.message,
+        hasReasoning: 'reasoning_content' in step,
+        reasoning: step.reasoning_content,
+        unsupportedParts: (step.extra?.genkit as Record<string, unknown>)
+          ?.unsupportedParts,
+      }))
+    ).toEqual([
+      {
+        message: 'It is sunny.',
+        hasReasoning: false,
+        reasoning: undefined,
+        unsupportedParts: undefined,
+      },
+      {
+        message: 'Done.',
+        hasReasoning: true,
+        reasoning: 'Actual thought',
+        unsupportedParts: undefined,
+      },
+    ]);
+  });
+
   it.each([
     {
       name: 'options.agentVersion override over metadata',

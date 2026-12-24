@@ -14,16 +14,16 @@
  * limitations under the License.
  */
 
-import { googleAI } from '@genkit-ai/google-genai';
+import { googleGenAI } from '@genkit-ai/google-genai';
 import { genkit, z } from 'genkit';
 
 const ai = genkit({
-  plugins: [googleAI()],
+  plugins: [googleGenAI({ enterprise: false, experimental_debugTraces: true })],
 });
 
 /*
 title: string, recipe title
-    ingredients(array): 
+    ingredients(array):
       name: string
       quantity: string
     steps(array, the steps required to complete the recipe): string
@@ -60,7 +60,8 @@ ai.defineFlow(
     outputSchema: RecipeSchema,
   },
   async (input) =>
-    (await ai.prompt<any, typeof RecipeSchema>('recipe')(input)).output!
+    (await ai.prompt<any, typeof RecipeSchema>('recipe')(input)).throwIfError()
+      .output!
 );
 
 ai.defineFlow(
@@ -72,7 +73,8 @@ ai.defineFlow(
     outputSchema: z.any(),
   },
   async (input) =>
-    (await ai.prompt('recipe', { variant: 'robot' })(input)).output
+    (await ai.prompt('recipe', { variant: 'robot' })(input)).throwIfError()
+      .output
 );
 
 // A variation that supports streaming, optionally
@@ -98,6 +100,6 @@ ai.defineFlow(
         sendChunk(chunk.text);
       }
     }
-    return (await response).text;
+    return (await response).throwIfError().text;
   }
 );
