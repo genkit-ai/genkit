@@ -49,7 +49,6 @@
     "@types/lockfile": "^1.0.4",
     "@types/node": "catalog:",
     "genversion": "catalog:",
-    "get-port": "catalog:",
     "rimraf": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

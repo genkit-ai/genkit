@@ -27,6 +27,7 @@ import {
 export interface TestHttpResponse {
   status: number;
   headers: http.IncomingHttpHeaders;
+  body: Buffer;
   text: string;
   json: <T = any>() => T;
 }
@@ -111,10 +112,12 @@ function httpRequest(
         res.on('error', reject);
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8');
+          const body = Buffer.concat(chunks);
+          const text = body.toString('utf8');
           resolve({
             status: res.statusCode ?? 0,
             headers: res.headers,
+            body,
             text,
             json: <T = any>() => JSON.parse(text) as T,
           });
