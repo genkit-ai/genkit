@@ -53,7 +53,3 @@ function generateString(length: number) {
   }
   return str.substring(0, length);
 }
-
-export async function sleep(ms: number) {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
