@@ -177,7 +177,13 @@ export class GenkitMcpClient {
     this.roots = options.mcpServer.roots;
     this.sessionId = options.sessionId;
 
-    this._initializeConnection();
+    if (this.disabled) {
+      // No connection attempt, so there is nothing to wait for. enable()
+      // makes the first one.
+      this._ready = true;
+    } else {
+      this._initializeConnection();
+    }
   }
 
   set dynamicActionProvider(dap: DynamicActionProviderAction) {
@@ -220,6 +226,15 @@ export class GenkitMcpClient {
         this._readyListeners.pop()?.resolve();
       }
     } catch (err) {
+      // The transport could not even be created, so there is no server to
+      // talk to. The client ends up disabled rather than stuck: callers
+      // already waiting on ready() are told why, and later calls resolve and
+      // find nothing, as for any disabled server.
+      logger.warn(
+        `[MCP Client] Could not connect MCP server in client '${this.name}': ${err}`
+      );
+      this.disabled = true;
+      this._ready = true;
       while (this._readyListeners.length) {
         this._readyListeners.pop()?.reject(err as Error);
       }
@@ -339,7 +354,8 @@ export class GenkitMcpClient {
     if (this.isEnabled()) return;
     logger.debug(`[MCP Client] Reenabling MCP server in client '${this.name}'`);
     await this._initializeConnection();
-    this.disabled = !!this._server!.error;
+    // No server ref at all means the transport could not even be created.
+    this.disabled = !this._server || !!this._server.error;
     this._invalidateDapCache();
   }
 
