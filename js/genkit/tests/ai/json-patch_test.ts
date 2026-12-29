@@ -199,34 +199,265 @@ describe('json-patch', () => {
     });
   });
 
-  describe('prototype pollution', () => {
-    for (const token of ['__proto__', 'prototype', 'constructor']) {
-      it(`rejects "${token}" in an add/replace path`, () => {
-        assert.throws(
-          () => applyPatch({}, [{ op: 'add', path: `/${token}/x`, value: 1 }]),
-          /forbidden token/
-        );
-        // Object.prototype was not polluted.
-        assert.strictEqual(({} as any).x, undefined);
+  // Keys that collide with `Object.prototype` members (or look like prototype
+  // plumbing) are ordinary data, e.g. F1 state like { constructor: 'Ferrari' }.
+  describe('keys shadowing Object.prototype members', () => {
+    const keys = [
+      'constructor',
+      'prototype',
+      'toString',
+      'valueOf',
+      'hasOwnProperty',
+    ];
+
+    for (const key of keys) {
+      it(`diffs "${key}" as an add / replace / remove`, () => {
+        assert.deepStrictEqual(diff({}, { [key]: 'a' }), [
+          { op: 'add', path: `/${key}`, value: 'a' },
+        ]);
+        assert.deepStrictEqual(diff({ [key]: 'a' }, { [key]: 'b' }), [
+          { op: 'replace', path: `/${key}`, value: 'b' },
+        ]);
+        assert.deepStrictEqual(diff({ [key]: 'a' }, {}), [
+          { op: 'remove', path: `/${key}` },
+        ]);
       });
 
-      it(`rejects "${token}" as a leaf token`, () => {
-        assert.throws(
-          () => applyPatch({}, [{ op: 'add', path: `/${token}`, value: 1 }]),
-          /forbidden token/
-        );
+      it(`round-trips "${key}" through diff and applyPatch`, () => {
+        assertRoundTrip({ team: 'x' }, { team: 'x', [key]: 'a' });
+        assertRoundTrip({ team: 'x', [key]: 'a' }, { team: 'x', [key]: 'b' });
+        assertRoundTrip({ team: 'x', [key]: 'a' }, { team: 'y' });
+        assertRoundTrip({ [key]: { nested: 1 } }, { [key]: { nested: 2 } });
       });
 
-      it(`rejects "${token}" in a move 'from' pointer`, () => {
-        assert.throws(
-          () =>
-            applyPatch({ a: 1 }, [
-              { op: 'move', from: `/${token}`, path: '/b' },
-            ]),
-          /forbidden token/
+      it(`applies add / replace / remove / move / copy / test on "${key}"`, () => {
+        let doc: Record<string, unknown> = applyPatch({}, [
+          { op: 'add', path: `/${key}`, value: 'a' },
+        ]);
+        assert.deepStrictEqual(doc, { [key]: 'a' });
+        assert.ok(Object.hasOwn(doc, key));
+
+        doc = applyPatch(doc, [
+          { op: 'test', path: `/${key}`, value: 'a' },
+          { op: 'replace', path: `/${key}`, value: 'b' },
+          { op: 'copy', from: `/${key}`, path: '/copied' },
+        ]);
+        assert.deepStrictEqual(doc, { [key]: 'b', copied: 'b' });
+
+        doc = applyPatch(doc, [
+          { op: 'move', from: `/${key}`, path: '/moved' },
+        ]);
+        assert.deepStrictEqual(doc, { copied: 'b', moved: 'b' });
+
+        doc = applyPatch(doc, [
+          { op: 'move', from: '/moved', path: `/${key}` },
+          { op: 'remove', path: `/${key}` },
+        ]);
+        assert.deepStrictEqual(doc, { copied: 'b' });
+      });
+
+      it(`reads an inherited "${key}" as missing`, () => {
+        // An absent key must not resolve to the Object.prototype member.
+        const copied: { a: number; b?: unknown } = applyPatch({ a: 1 }, [
+          { op: 'copy', from: `/${key}`, path: '/b' },
+        ]);
+        assert.strictEqual(copied.b, undefined);
+        // A valueless `test` only passes when the member is absent.
+        assert.deepStrictEqual(
+          applyPatch({ a: 1 }, [{ op: 'test', path: `/${key}` }]),
+          { a: 1 }
         );
       });
     }
+
+    it('treats an own key and an inherited member as different', () => {
+      // `{}.constructor` is `Object`, which must not count as a present member.
+      assert.deepStrictEqual(diff({ constructor: 1 }, {}), [
+        { op: 'remove', path: '/constructor' },
+      ]);
+      assert.deepStrictEqual(diff({}, {}), []);
+      assert.deepStrictEqual(diff({ a: { toString: 1 } }, { a: {} }), [
+        { op: 'remove', path: '/a/toString' },
+      ]);
+    });
+
+    it('streams the custom state sequence from a server', () => {
+      // First patch of a turn is a whole-document replace, then diffs.
+      const states: Record<string, string>[] = [
+        { team: 'x', constructor: 'Ferrari' },
+        { team: 'x', constructor: 'McLaren' },
+        { team: 'y' },
+      ];
+      let client: unknown = applyPatch(undefined, [
+        { op: 'replace', path: '', value: states[0] },
+      ]);
+      for (let i = 1; i < states.length; i++) {
+        client = applyPatch(client, diff(states[i - 1], states[i]));
+        assert.deepStrictEqual(client, states[i]);
+      }
+      assert.deepStrictEqual(client, { team: 'y' });
+    });
+
+    it('does not read members of primitive values', () => {
+      // Object.hasOwn('abc', 'length') and Object.hasOwn('abc', '0') are true,
+      // so own-member reads alone would not stop a pointer at a string.
+      const doc = { s: 'abc', n: 5 };
+      const result = applyPatch(doc, [
+        { op: 'copy', from: '/s/length', path: '/length' },
+        { op: 'copy', from: '/s/0', path: '/first' },
+        { op: 'move', from: '/s/1', path: '/second' },
+        { op: 'copy', from: '/n/toFixed', path: '/toFixed' },
+        { op: 'test', path: '/s/length' },
+        { op: 'remove', path: '/s/0' },
+      ]);
+      assert.deepStrictEqual(result, {
+        s: 'abc',
+        n: 5,
+        length: undefined,
+        first: undefined,
+        second: undefined,
+        toFixed: undefined,
+      });
+      assert.throws(
+        () => applyPatch(doc, [{ op: 'test', path: '/s/length', value: 3 }]),
+        /'test' failed/
+      );
+    });
+  });
+
+  describe('prototype pollution', () => {
+    /** Snapshot of the shared prototypes, to prove a patch left them alone. */
+    const snapshot = () => ({
+      objectProtoKeys: Object.getOwnPropertyNames(Object.prototype).sort(),
+      objectKeys: Object.getOwnPropertyNames(Object).sort(),
+      toString: Object.prototype.toString,
+      constructor: Object.prototype.constructor,
+    });
+
+    it('rejects "__proto__" in an add/replace path', () => {
+      assert.throws(
+        () => applyPatch({}, [{ op: 'add', path: '/__proto__/x', value: 1 }]),
+        /forbidden token/
+      );
+      // Object.prototype was not polluted.
+      assert.strictEqual(({} as any).x, undefined);
+    });
+
+    it('rejects "__proto__" as a leaf token', () => {
+      assert.throws(
+        () => applyPatch({}, [{ op: 'add', path: '/__proto__', value: 1 }]),
+        /forbidden token/
+      );
+    });
+
+    it(`rejects "__proto__" in a move 'from' pointer`, () => {
+      assert.throws(
+        () =>
+          applyPatch({ a: 1 }, [
+            { op: 'move', from: '/__proto__', path: '/b' },
+          ]),
+        /forbidden token/
+      );
+    });
+
+    it('writes /constructor/prototype/* as plain own members', () => {
+      const before = snapshot();
+      const result = applyPatch({}, [
+        { op: 'add', path: '/constructor/prototype/polluted', value: 'yes' },
+      ]);
+      assert.deepStrictEqual(result, {
+        constructor: { prototype: { polluted: 'yes' } },
+      });
+      assert.strictEqual(({} as any).polluted, undefined);
+      assert.strictEqual((Object as any).polluted, undefined);
+      assert.deepStrictEqual(snapshot(), before);
+    });
+
+    it('does not walk into Object.prototype on remove', () => {
+      const before = snapshot();
+      assert.deepStrictEqual(
+        applyPatch({ a: 1 }, [
+          { op: 'remove', path: '/constructor/prototype/toString' },
+          { op: 'remove', path: '/constructor' },
+          { op: 'remove', path: '/toString' },
+        ]),
+        { a: 1 }
+      );
+      assert.deepStrictEqual(snapshot(), before);
+      assert.strictEqual(String({}), '[object Object]');
+    });
+
+    it('does not walk into Object.prototype on replace / move / copy', () => {
+      const before = snapshot();
+      const result = applyPatch({ a: 1 }, [
+        { op: 'copy', from: '/a', path: '/constructor/name' },
+        { op: 'replace', path: '/valueOf/call', value: 'x' },
+        { op: 'move', from: '/hasOwnProperty/call', path: '/b' },
+        { op: 'copy', from: '/toString/call', path: '/c' },
+      ]);
+      assert.deepStrictEqual(result, {
+        a: 1,
+        constructor: { name: 1 },
+        valueOf: { call: 'x' },
+        b: undefined,
+        c: undefined,
+      });
+      assert.deepStrictEqual(snapshot(), before);
+      assert.strictEqual(Object.name, 'Object');
+      assert.strictEqual(typeof Object.prototype.valueOf.call, 'function');
+    });
+
+    it('writes members without consulting the prototype chain', () => {
+      // Stand-ins for a hardened runtime (frozen intrinsics) and for an
+      // already-polluted prototype: an inherited read-only member and an
+      // inherited setter. Neither may intercept or block the write.
+      let setterCalls = 0;
+      Object.defineProperty(Object.prototype, 'genkitReadOnly', {
+        value: 'inherited',
+        writable: false,
+        configurable: true,
+      });
+      Object.defineProperty(Object.prototype, 'genkitSetter', {
+        set() {
+          setterCalls++;
+        },
+        configurable: true,
+      });
+      try {
+        const result = applyPatch({}, [
+          { op: 'add', path: '/genkitReadOnly', value: 1 },
+          { op: 'add', path: '/genkitSetter', value: 2 },
+        ]);
+        // A fresh document, so creating the intermediate containers also has
+        // to get past the inherited members.
+        const nested = applyPatch({}, [
+          { op: 'add', path: '/genkitReadOnly/nested', value: 3 },
+          { op: 'add', path: '/genkitSetter/nested', value: 4 },
+        ]);
+        assert.strictEqual(setterCalls, 0);
+        assert.deepStrictEqual(Object.getOwnPropertyDescriptors(result), {
+          genkitReadOnly: {
+            value: 1,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          },
+          genkitSetter: {
+            value: 2,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          },
+        });
+        assert.deepStrictEqual(nested, {
+          genkitReadOnly: { nested: 3 },
+          genkitSetter: { nested: 4 },
+        });
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'genkitReadOnly');
+        Reflect.deleteProperty(Object.prototype, 'genkitSetter');
+      }
+    });
 
     it('does not pollute Object.prototype via a /__proto__/polluted patch', () => {
       assert.throws(

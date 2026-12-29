@@ -64,19 +64,24 @@ function unescapeToken(token: string): string {
 }
 
 /**
- * Reference tokens that could be used to pollute `Object.prototype` (or an
- * object's constructor) when walking into an existing object. We reject these
- * outright since patches may originate from untrusted, server-sent data.
+ * Reference tokens rejected outright, since patches may originate from
+ * untrusted, server-sent data.
+ *
+ * Only `__proto__` needs this: assigning to it replaces an object's prototype
+ * instead of creating a member. `constructor` and `prototype` are deliberately
+ * allowed as ordinary data keys. They are safe because every read and walk in
+ * this module goes through {@link ownMember}, so an inherited member (e.g.
+ * `{}.constructor`) reads as missing and a pointer can never reach `Object` or
+ * `Object.prototype`.
  */
-const FORBIDDEN_TOKENS = new Set(['__proto__', 'prototype', 'constructor']);
+const FORBIDDEN_TOKENS = new Set(['__proto__']);
 
 /**
  * Parses a JSON Pointer string into its reference tokens.
  *
  * The root pointer (`""`) parses to an empty array.
  *
- * Reference tokens that could lead to prototype pollution (`__proto__`,
- * `prototype`, `constructor`) are rejected.
+ * The `__proto__` reference token is rejected (see {@link FORBIDDEN_TOKENS}).
  */
 function parsePointer(pointer: string): string[] {
   if (pointer === '') return [];
@@ -99,6 +104,41 @@ function parsePointer(pointer: string): string[] {
  */
 function isObject(value: unknown): value is Record<string, any> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Reads an own member of a plain object, returning `undefined` for missing and
+ * inherited members alike.
+ *
+ * Plain `obj[key]` also finds members inherited from `Object.prototype`
+ * (`constructor`, `toString`, ...). Those are not part of the JSON document,
+ * and following them would let a pointer walk into (and mutate) shared
+ * prototypes.
+ */
+function ownMember(obj: Record<string, any>, key: string): any {
+  return Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
+
+/**
+ * Creates or overwrites an own member of a plain object without consulting the
+ * prototype chain.
+ *
+ * Plain `obj[key] = value` does consult it: an inherited setter runs instead
+ * of creating the member, and an inherited read-only member (any
+ * `Object.prototype` key in a runtime with frozen intrinsics) makes the
+ * assignment throw.
+ */
+function setOwnMember(
+  obj: Record<string, any>,
+  key: string,
+  value: unknown
+): void {
+  Object.defineProperty(obj, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
 }
 
 /**
@@ -135,8 +175,9 @@ function deepEqual(a: unknown, b: unknown): boolean {
     const bKeys = definedKeys(b);
     if (aKeys.length !== bKeys.length) return false;
     for (const key of aKeys) {
-      if (b[key] === undefined) return false;
-      if (!deepEqual(a[key], b[key])) return false;
+      const bValue = ownMember(b, key);
+      if (bValue === undefined) return false;
+      if (!deepEqual(a[key], bValue)) return false;
     }
     return true;
   }
@@ -187,14 +228,16 @@ function diffRecursive(
     const keys = new Set([...Object.keys(from), ...Object.keys(to)]);
     for (const key of keys) {
       const childPointer = `${pointer}/${escapeToken(key)}`;
-      const inFrom = from[key] !== undefined;
-      const inTo = to[key] !== undefined;
+      const fromValue = ownMember(from, key);
+      const toValue = ownMember(to, key);
+      const inFrom = fromValue !== undefined;
+      const inTo = toValue !== undefined;
       if (inFrom && !inTo) {
         patch.push({ op: 'remove', path: childPointer });
       } else if (!inFrom && inTo) {
-        patch.push({ op: 'add', path: childPointer, value: clone(to[key]) });
+        patch.push({ op: 'add', path: childPointer, value: clone(toValue) });
       } else if (inFrom && inTo) {
-        diffRecursive(from[key], to[key], childPointer, patch);
+        diffRecursive(fromValue, toValue, childPointer, patch);
       }
     }
     return;
@@ -311,12 +354,20 @@ function applyOperation(doc: any, op: JsonPatchOperation): any {
 
 /**
  * Reads the value at `tokens`, returning `undefined` for any missing segment.
+ *
+ * Only array items and own object members are followed; primitives have no
+ * members, and inherited ones read as missing (see {@link ownMember}).
  */
 function getValue(doc: any, tokens: string[]): any {
   let cur = doc;
   for (const token of tokens) {
-    if (cur == null) return undefined;
-    cur = Array.isArray(cur) ? cur[Number(token)] : cur[token];
+    if (Array.isArray(cur)) {
+      cur = cur[Number(token)];
+    } else if (isObject(cur)) {
+      cur = ownMember(cur, token);
+    } else {
+      return undefined;
+    }
   }
   return cur;
 }
@@ -349,7 +400,7 @@ function setValue(
     }
     return;
   }
-  parent[last] = value;
+  setOwnMember(parent, last, value);
 }
 
 /**
@@ -380,13 +431,15 @@ function ensureParent(doc: any, tokens: string[]): any {
   for (let i = 0; i < tokens.length - 1; i++) {
     const token = tokens[i];
     if (cur == null) return undefined;
-    const next = Array.isArray(cur) ? cur[Number(token)] : cur[token];
+    const next = Array.isArray(cur)
+      ? cur[Number(token)]
+      : ownMember(cur, token);
     if (next == null || typeof next !== 'object') {
       const created: any = {};
       if (Array.isArray(cur)) {
         cur[Number(token)] = created;
       } else {
-        cur[token] = created;
+        setOwnMember(cur, token, created);
       }
       cur = created;
     } else {
