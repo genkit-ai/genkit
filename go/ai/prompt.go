@@ -142,12 +142,17 @@ func DefinePrompt(r api.Registry, name string, opts ...PromptOption) Prompt {
 		panic(fmt.Errorf("ai.DefinePrompt: error processing middleware: %w", err))
 	}
 
+	inputMetadata := map[string]any{"schema": p.InputSchema}
+	if p.DefaultInput != nil {
+		inputMetadata["default"] = p.DefaultInput
+	}
+
 	promptMetadata := map[string]any{
 		"name":         baseName,
 		"description":  p.Description,
 		"model":        modelName,
 		"config":       p.Config,
-		"input":        map[string]any{"schema": p.InputSchema},
+		"input":        inputMetadata,
 		"output":       map[string]any{"schema": p.OutputSchema},
 		"defaultInput": p.DefaultInput,
 		"tools":        tools,

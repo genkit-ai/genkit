@@ -4102,3 +4102,112 @@ hello
 		t.Errorf("Middleware[1] config mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestDefinePrompt_InputDefaultMetadata(t *testing.T) {
+	reg := registry.New()
+
+	type greetInput struct {
+		Name    string `json:"name"`
+		Count   int    `json:"count"`
+		Enabled bool   `json:"enabled"`
+	}
+
+	DefinePrompt(reg, "greet-default",
+		WithPrompt("Hello, {{name}}!"),
+		WithInputType(greetInput{Name: "world", Count: 0, Enabled: false}),
+	)
+
+	p := LookupPrompt(reg, "greet-default")
+	if p == nil {
+		t.Fatalf("Prompt was not registered")
+	}
+
+	promptMetadata, ok := p.(api.Action).Desc().Metadata["prompt"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected Metadata['prompt'] to be a map")
+	}
+	inputMeta, ok := promptMetadata["input"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected Metadata['prompt']['input'] to be a map")
+	}
+
+	want := map[string]any{
+		"name":    "world",
+		"count":   int64(0),
+		"enabled": false,
+	}
+	if diff := cmp.Diff(want, inputMeta["default"]); diff != "" {
+		t.Errorf("Metadata['prompt']['input']['default'] mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(want, promptMetadata["defaultInput"]); diff != "" {
+		t.Errorf("Metadata['prompt']['defaultInput'] mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestLoadPromptFromSource_InputDefaultMetadata(t *testing.T) {
+	promptSource := `---
+model: test/fake
+input:
+  schema:
+    name: string
+    count: number
+    enabled: boolean
+  default:
+    name: world
+    count: 0
+    enabled: false
+---
+Hello, {{name}}!
+`
+	reg := newTestRegistry(t)
+	defineFakeModel(t, reg, fakeModelConfig{})
+
+	p, err := LoadPromptFromSource(reg, promptSource, "loaddefault", "")
+	if err != nil {
+		t.Fatalf("LoadPromptFromSource: %v", err)
+	}
+
+	promptMetadata, ok := p.(api.Action).Desc().Metadata["prompt"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected Metadata['prompt'] to be a map")
+	}
+	inputMeta, ok := promptMetadata["input"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected Metadata['prompt']['input'] to be a map")
+	}
+
+	want := map[string]any{
+		"name":    "world",
+		"count":   uint64(0),
+		"enabled": false,
+	}
+	if diff := cmp.Diff(want, inputMeta["default"]); diff != "" {
+		t.Errorf("Metadata['prompt']['input']['default'] mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(want, promptMetadata["defaultInput"]); diff != "" {
+		t.Errorf("Metadata['prompt']['defaultInput'] mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestDefinePrompt_WithoutDefaultInputOmitsInputDefault(t *testing.T) {
+	reg := registry.New()
+
+	DefinePrompt(reg, "no-default", WithPrompt("Hello!"))
+
+	p := LookupPrompt(reg, "no-default")
+	if p == nil {
+		t.Fatalf("Prompt was not registered")
+	}
+
+	promptMetadata, ok := p.(api.Action).Desc().Metadata["prompt"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected Metadata['prompt'] to be a map")
+	}
+	inputMeta, ok := promptMetadata["input"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected Metadata['prompt']['input'] to be a map")
+	}
+	if _, exists := inputMeta["default"]; exists {
+		t.Errorf("Expected Metadata['prompt']['input']['default'] to be omitted when no default input is set, got %v", inputMeta["default"])
+	}
+}
