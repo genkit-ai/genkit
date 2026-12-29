@@ -435,12 +435,14 @@ function getHeaders(
   const customHeaders = withoutHeaders(clientOptions?.customHeaders, [
     'x-goog-api-key',
     'x-goog-api-client',
+    'User-Agent',
     ...(isInteraction ? ['Api-Revision'] : []),
   ]);
   const headers: HeadersInit = {
     ...customHeaders,
     'Content-Type': 'application/json',
     'x-goog-api-client': getGenkitClientHeader(),
+    'User-Agent': getGenkitClientHeader(),
   };
 
   if (isInteraction) {

@@ -195,6 +195,7 @@ describe('Google AI Client', () => {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
           'x-goog-api-client': getGenkitClientHeader(),
+          'User-Agent': getGenkitClientHeader(),
         },
         redirect: 'manual',
       });
@@ -343,6 +344,7 @@ describe('Google AI Client', () => {
       const headers = fetchSpy.firstCall.args[1].headers;
       assert.strictEqual(headers['X-Custom-Header'], 'test');
       assert.strictEqual(headers['x-goog-api-key'], apiKey);
+      assert.strictEqual(headers['User-Agent'], getGenkitClientHeader());
     });
   });
 
@@ -352,11 +354,12 @@ describe('Google AI Client', () => {
       input: 'hi',
     };
 
-    it('sends the Api-Revision header', async () => {
+    it('sends the Api-Revision and User-Agent headers', async () => {
       mockFetchResponse({ status: 'completed', steps: [] });
       await createInteraction(apiKey, request);
       const headers = fetchSpy.lastCall.args[1].headers;
       assert.strictEqual(headers['Api-Revision'], '2026-05-20');
+      assert.strictEqual(headers['User-Agent'], getGenkitClientHeader());
     });
 
     it('does not let custom headers in any case change protected headers', async () => {
@@ -365,6 +368,8 @@ describe('Google AI Client', () => {
         customHeaders: {
           'api-revision': '2025-01-01',
           'X-Goog-Api-Key': 'other-key',
+          'X-Goog-Api-Client': 'other-client',
+          'user-agent': 'other-agent/1.0',
           'x-custom': 'a',
         },
       });
@@ -373,6 +378,11 @@ describe('Google AI Client', () => {
       const headers = new Headers(fetchSpy.lastCall.args[1].headers);
       assert.strictEqual(headers.get('api-revision'), '2026-05-20');
       assert.strictEqual(headers.get('x-goog-api-key'), apiKey);
+      assert.strictEqual(
+        headers.get('x-goog-api-client'),
+        getGenkitClientHeader()
+      );
+      assert.strictEqual(headers.get('user-agent'), getGenkitClientHeader());
       assert.strictEqual(headers.get('x-custom'), 'a');
     });
   });
@@ -553,6 +563,7 @@ describe('Google AI Client', () => {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
           'x-goog-api-client': getGenkitClientHeader(),
+          'User-Agent': getGenkitClientHeader(),
         },
         redirect: 'manual',
         body: JSON.stringify(request),
@@ -591,6 +602,7 @@ describe('Google AI Client', () => {
           'Content-Type': 'application/json',
           'x-goog-api-key': '<REDACTED> (12 characters)', // "test-api-key"
           'x-goog-api-client': getGenkitClientHeader(),
+          'User-Agent': getGenkitClientHeader(),
         },
       });
       assert.deepStrictEqual(traceMetadata.output, mockResponse);
@@ -662,6 +674,7 @@ describe('Google AI Client', () => {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
           'x-goog-api-client': getGenkitClientHeader(),
+          'User-Agent': getGenkitClientHeader(),
         },
         redirect: 'manual',
         body: JSON.stringify(request),
@@ -692,6 +705,7 @@ describe('Google AI Client', () => {
           'Content-Type': 'application/json',
           'x-goog-api-key': '<REDACTED> (12 characters)',
           'x-goog-api-client': getGenkitClientHeader(),
+          'User-Agent': getGenkitClientHeader(),
         },
       });
       assert.deepStrictEqual(traceMetadata.output, mockResponse);
@@ -779,6 +793,7 @@ describe('Google AI Client', () => {
           'Content-Type': 'application/json',
           'x-goog-api-key': '<REDACTED> (12 characters)',
           'x-goog-api-client': getGenkitClientHeader(),
+          'User-Agent': getGenkitClientHeader(),
         },
       });
       assert.strictEqual(traceMetadata.output, '[Streaming Response]');
@@ -843,6 +858,7 @@ describe('Google AI Client', () => {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
           'x-goog-api-client': getGenkitClientHeader(),
+          'User-Agent': getGenkitClientHeader(),
         },
         redirect: 'manual',
         body: JSON.stringify(defaultRequest),
