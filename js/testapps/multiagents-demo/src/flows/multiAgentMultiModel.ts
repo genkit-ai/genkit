@@ -35,9 +35,8 @@ export const flow = ai.defineFlow(
 
     while (true) {
       history.push({ role: 'user' as const, content: [{ text: textInput }] });
-      const response = (
-        await currentAgent(textInput, { messages: history })
-      ).throwIfError();
+      const response = await currentAgent(textInput, { messages: history });
+      response.throwIfError();
 
       if (response.finishReason === 'interrupted') {
         const interrupt = response.interrupts.find(

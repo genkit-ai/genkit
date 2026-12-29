@@ -75,12 +75,11 @@ export const s04_ragMenuQuestionFlow = ai.defineFlow(
     const menuData = docs.map((doc) => MenuItemSchema.parse(doc.metadata));
 
     // Generate the response
-    const response = (
-      await s04_ragDataMenuPrompt({
-        menuData: menuData,
-        question: input.question,
-      })
-    ).throwIfError();
+    const response = await s04_ragDataMenuPrompt({
+      menuData: menuData,
+      question: input.question,
+    });
+    response.throwIfError();
     return { answer: response.text };
   }
 );

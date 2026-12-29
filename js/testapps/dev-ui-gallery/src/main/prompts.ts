@@ -87,7 +87,8 @@ ai.defineFlow(
     outputSchema: z.string(),
   },
   async (input) => {
-    const response = (await codeDefinedPrompt(input)).throwIfError();
+    const response = await codeDefinedPrompt(input);
+    response.throwIfError();
     return response.text;
   }
 );

@@ -44,17 +44,16 @@ export const pdfQA = ai.defineFlow(
       pdfStore.query(query, { k: 3 })
     );
 
-    const { text } = (
-      await ai.generate({
-        prompt: `Use only the context below to answer the question.
+    const { text, error } = await ai.generate({
+      prompt: `Use only the context below to answer the question.
 
 Context:
 ${docs.map((d) => d.text).join('\n\n')}
 
 Question: ${query}`,
-        onChunk: (c) => sendChunk(c.text),
-      })
-    ).throwIfError();
+      onChunk: (c) => sendChunk(c.text),
+    });
+    if (error) throw error;
     return text;
   }
 );

@@ -274,7 +274,10 @@ describe('OperationHandle', () => {
       const response = await op.wait({ intervalMs: 1 });
       assert.strictEqual(response.finishReason, 'failed');
       // No details: the snapshot is on `response.operation`, not repeated.
-      assert.deepStrictEqual(response.error, {
+      assert.ok(response.error instanceof GenerationResponseError);
+      assert.strictEqual(response.error.status, 'RESOURCE_EXHAUSTED');
+      assert.strictEqual(response.error.originalMessage, 'quota');
+      assert.deepStrictEqual(response.toJSON().error, {
         status: 'RESOURCE_EXHAUSTED',
         message: 'quota',
       });
@@ -295,7 +298,10 @@ describe('OperationHandle', () => {
       const op = await start();
       const response = await op.wait({ intervalMs: 1 });
       assert.strictEqual(response.finishReason, 'failed');
-      assert.deepStrictEqual(response.error, {
+      assert.ok(response.error instanceof GenerationResponseError);
+      assert.strictEqual(response.error.status, 'UNKNOWN');
+      assert.strictEqual(response.error.originalMessage, 'boom');
+      assert.deepStrictEqual(response.toJSON().error, {
         status: 'UNKNOWN',
         message: 'boom',
       });

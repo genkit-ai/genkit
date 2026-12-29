@@ -28,11 +28,10 @@ const greetFlow = ai.defineFlow(
     outputSchema: z.string(),
   },
   async (language: string) => {
-    const { text } = (
-      await ai.generate({
-        prompt: `Say hello in language ${language}`,
-      })
-    ).throwIfError();
+    const { text, error } = await ai.generate({
+      prompt: `Say hello in language ${language}`,
+    });
+    if (error) throw error;
     return text;
   }
 );

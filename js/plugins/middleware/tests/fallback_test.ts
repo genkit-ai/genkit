@@ -107,7 +107,7 @@ describe('fallback', () => {
     });
     assert.strictEqual(res.finishReason, 'failed');
     assert.strictEqual(res.error?.status, 'UNAVAILABLE');
-    assert.strictEqual(res.error?.message, 'test2');
+    assert.strictEqual(res.error?.originalMessage, 'test2');
 
     assert.strictEqual(requestCount, 1);
     assert.strictEqual(pmFallbackRequestCount, 1);
@@ -141,7 +141,7 @@ describe('fallback', () => {
     });
     assert.strictEqual(res.finishReason, 'failed');
     assert.strictEqual(res.error?.status, 'INVALID_ARGUMENT');
-    assert.strictEqual(res.error?.message, 'test');
+    assert.strictEqual(res.error?.originalMessage, 'test');
 
     assert.strictEqual(requestCount, 1);
     assert.strictEqual(pmFallbackRequestCount, 0);

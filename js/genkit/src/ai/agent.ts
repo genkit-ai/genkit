@@ -539,23 +539,18 @@ interface AgentErrorDetails {
 
 /**
  * The error a prompt-backed agent hands the runner for a generation the loop
- * reported on the response: the classification `throwIfError()` produces, so
- * the runner reads the failure's status, text and details, and tells a caller's
- * stop from a break by the error's identity.
+ * reported on the response, so the runner reads the failure's status, text,
+ * and details, and tells a caller's stop from a break by the error's identity.
  */
 function generationError(res: GenerateResponse): GenerationResponseError {
-  try {
-    res.throwIfError();
-  } catch (e) {
-    if (e instanceof GenerationResponseError) {
-      // The loop's spans already recorded where this failure came from; the
-      // turn span this error passes through must not claim it as its own.
-      (e as SpanFailureMarks).ignoreFailedSpan = true;
-      return e;
-    }
-    throw e;
+  const error = res.error;
+  if (!error) {
+    throw new Error('generationError called on a response without an error');
   }
-  throw new Error('generationError called on a response without an error');
+  // The loop's spans already recorded where this failure came from; the
+  // turn span this error passes through must not claim it as its own.
+  (error as SpanFailureMarks).ignoreFailedSpan = true;
+  return error;
 }
 
 /**
@@ -665,8 +660,12 @@ function toErrorDetails(e: any, abortSignal?: AbortSignal): AgentErrorDetails {
  * response reports stands in for it.
  */
 function toErrorDetailsPayload(detail: unknown): unknown {
-  const inner = (detail as { response?: { error?: { details?: unknown } } })
-    ?.response?.error?.details;
+  const response = (detail as { response?: unknown } | undefined)?.response;
+  const inner =
+    response instanceof GenerateResponse
+      ? response.toJSON().error?.details
+      : (response as { error?: { details?: unknown } } | undefined)?.error
+          ?.details;
   if (inner !== undefined) return inner;
   return withoutPayloads(detail);
 }
