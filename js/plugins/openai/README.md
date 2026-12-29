@@ -385,6 +385,8 @@ const ai = genkit({
       name: 'openrouter',
       apiKey: process.env.OPENROUTER_API_KEY,
       baseURL: 'https://openrouter.ai/api/v1',
+      // Also applies to the models the initializer defines with `client`.
+      tokenCapField: 'max_tokens',
       async initializer(client) {
         return [
           defineCompatOpenAIModel({
