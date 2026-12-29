@@ -26,8 +26,14 @@ import {
   ACTION_RUN_JSON_FIELDS,
   resolveActionKey,
 } from '../../utils/actions.js';
+import {
+  formatAgentOutput,
+  isAgentOutput,
+  isFailedAgentOutput,
+} from '../../utils/agent-output.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { parseJson } from '../../utils/option-parsers.js';
+import { writeStderr, writeStdout } from '../../utils/output.js';
 
 export const AGENT_RUN_JSON_FIELDS = ACTION_RUN_JSON_FIELDS;
 
@@ -36,6 +42,7 @@ export interface AgentRunOptions extends ActionRunOptions {
   sessionId?: string;
   snapshotId?: string;
   state?: unknown;
+  full?: boolean;
 }
 
 /** Command to run a registered Genkit agent with a prompt or JSON AgentInput payload. */
@@ -61,7 +68,8 @@ export const agentRun = addActionRunOptions(
       '--state <JSON>',
       'JSON SessionState payload to resume from (client-managed agents)',
       parseJson
-    ),
+    )
+    .option('--full', 'Show full output without omitting large fields'),
   'agent'
 )
   .addHelpText(
@@ -124,6 +132,29 @@ export const agentRun = addActionRunOptions(
         {
           init,
           inputOverride,
+          onResult: (result) => {
+            if (isFailedAgentOutput(result)) {
+              process.exitCode = 1;
+            }
+          },
+          renderHumanResult: options.full
+            ? undefined
+            : (result, traceId) => {
+                if (!isAgentOutput(result)) {
+                  return false;
+                }
+                const formatted = formatAgentOutput(result, traceId);
+                if (formatted.stdout !== undefined) {
+                  writeStdout(formatted.stdout);
+                  if (formatted.stderr.length > 0) {
+                    writeStderr('');
+                  }
+                }
+                for (const line of formatted.stderr) {
+                  writeStderr(line);
+                }
+                return true;
+              },
         }
       );
     }

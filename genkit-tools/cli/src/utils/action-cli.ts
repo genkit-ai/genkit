@@ -270,6 +270,16 @@ export interface ExecuteActionRunExtras {
   init?: Record<string, unknown>;
   /** Pre-built input payload used instead of parsing `[data]` JSON. */
   inputOverride?: unknown;
+  /**
+   * Optional custom renderer for human-readable (non-`--json`) results.
+   * Return `true` if handled, or `false` to fall back to the default output.
+   */
+  renderHumanResult?: (result: unknown, traceId: string | undefined) => boolean;
+  /**
+   * Optional hook invoked with the action result in both `--json` and
+   * human-readable modes (e.g. to set `process.exitCode` on failed turns).
+   */
+  onResult?: (result: unknown) => void;
 }
 
 /**
@@ -338,6 +348,8 @@ export async function executeActionRun(
     const result = response.result;
     const resolvedTraceId = traceId ?? response.telemetry?.traceId;
 
+    extras?.onResult?.(result);
+
     if (options.json) {
       writeJsonOutput(
         {
@@ -346,7 +358,7 @@ export async function executeActionRun(
         },
         options
       );
-    } else {
+    } else if (!extras?.renderHumanResult?.(result, resolvedTraceId)) {
       writeStderr(clc.green('Result:'));
       const resultOutput =
         typeof result === 'string'

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as clc from 'colorette';
 import { describe, expect, it } from 'vitest';
 import { agentRun } from '../../../src/commands/agent/run.js';
 import {
@@ -216,4 +217,89 @@ describe('agent run command', () => {
       expect.any(Function)
     );
   });
+
+  it('formats AgentOutput cleanly in default human-readable mode', async () => {
+    const cli = setupCliCommand(agentRun);
+    cli.manager.runAction.mockResolvedValue({
+      result: {
+        sessionId: 'sess_1',
+        snapshotId: 'snap_1',
+        finishReason: 'stop',
+        message: {
+          role: 'model',
+          content: [
+            { reasoning: 'hidden reasoning' },
+            { text: 'Hello from agent!' },
+          ],
+        },
+        state: {
+          messages: [
+            { role: 'user', content: [{ text: 'Hi' }] },
+            { role: 'model', content: [{ text: 'Hello from agent!' }] },
+          ],
+        },
+      },
+      telemetry: { traceId: 'trace-human-1' },
+    });
+
+    await cli.run(['supportAgent', '--prompt', 'Hi']);
+
+    expect(cli.stdout).toEqual(['Hello from agent!']);
+    expect(cli.stderr).toEqual([
+      '',
+      'Client state omitted (2 messages); pass --json or --output <file> to capture it for follow-up turns.',
+      `${clc.cyan('Session ID:')} sess_1`,
+      `${clc.cyan('Snapshot ID:')} snap_1`,
+      `${clc.cyan('Finish Reason:')} stop`,
+      `${clc.cyan('Trace ID:')} trace-human-1`,
+    ]);
+    expect(cli.exitCode).toBeUndefined();
+  });
+
+  it('prints raw AgentOutput JSON in text mode when --full is specified', async () => {
+    const cli = setupCliCommand(agentRun);
+    const rawOutput = {
+      sessionId: 'sess_1',
+      finishReason: 'stop',
+      message: {
+        role: 'model',
+        content: [{ reasoning: 'kept' }, { text: 'Hello!' }],
+      },
+    };
+    cli.manager.runAction.mockResolvedValue({
+      result: rawOutput,
+      telemetry: { traceId: 'trace-full-1' },
+    });
+
+    await cli.run(['supportAgent', '--prompt', 'Hi', '--full']);
+
+    expect(cli.stdout).toEqual([JSON.stringify(rawOutput, undefined, '  ')]);
+    expect(cli.stderr).toEqual([
+      clc.green('Result:'),
+      `${clc.cyan('Trace ID:')} trace-full-1`,
+    ]);
+  });
+
+  it.each([
+    { name: 'default text mode', extraArgs: [] },
+    { name: '--full mode', extraArgs: ['--full'] },
+    { name: '--json mode', extraArgs: ['--json'] },
+  ])(
+    'sets exitCode 1 when finishReason is failed in $name',
+    async ({ extraArgs }) => {
+      const cli = setupCliCommand(agentRun);
+      cli.manager.runAction.mockResolvedValue({
+        result: {
+          sessionId: 'sess_fail',
+          finishReason: 'failed',
+          error: { status: 'INTERNAL', message: 'Model failed' },
+        },
+        telemetry: { traceId: 'trace-fail' },
+      });
+
+      await cli.run(['supportAgent', '--prompt', 'Hi', ...extraArgs]);
+
+      expect(cli.exitCode).toBe(1);
+    }
+  );
 });
