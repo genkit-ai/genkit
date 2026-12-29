@@ -35,6 +35,11 @@ import {
   type ReflectionPort,
   type ReflectionServerConfig,
 } from './reflection-config.js';
+import {
+  rejectCrossSiteBrowserRequests,
+  requireLoopbackHost,
+  sendText,
+} from './reflection-security.js';
 import type { Registry } from './registry.js';
 import { toJsonSchema } from './schema.js';
 import { flushTracing, setTelemetryServerUrl } from './tracing.js';
@@ -264,6 +269,23 @@ export class ReflectionServer {
 
     const server = express();
 
+    // No reply of this server is a page. A browser must not guess otherwise,
+    // and text replies go out as text/plain (see sendText).
+    server.use((_req, res, next) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      next();
+    });
+    // Before a body is parsed: on a loopback bind, a request that names any
+    // other host got here through a rebound DNS name.
+    server.use(requireLoopbackHost(config.host));
+    // The routes that change something: a page on another site (or another
+    // port) can post to them without being able to read the answer.
+    const rejectCrossSite = rejectCrossSiteBrowserRequests();
+    server.post(
+      ['/api/runAction', '/api/cancelAction', '/api/notify'],
+      rejectCrossSite
+    );
+
     server.use(express.json({ limit: this.options.bodyLimit }));
     server.use((req, res, next) => {
       res.header('x-genkit-version', GENKIT_VERSION);
@@ -281,21 +303,26 @@ export class ReflectionServer {
 
     server.get('/api/__health', async (req, response) => {
       if (req.query['id'] && req.query['id'] !== this.runtimeId) {
-        response.status(503).send('Invalid runtime ID');
+        sendText(response, 503, 'Invalid runtime ID');
         return;
       }
       await this.registry.listActions();
-      response.status(200).send('OK');
+      sendText(response, 200, 'OK');
     });
 
-    // Dev only: it kills the server and answers GET, so any page that can
-    // cause a request to it could take the process down.
+    // Dev only, and POST only: it kills the server, so a page the developer
+    // visits must not be able to take the process down with a bare GET (an
+    // image tag is enough) or with a form posted from another site.
     if (isDevEnv()) {
-      server.get('/api/__quitquitquit', async (_, response) => {
-        logger.debug('Received quitquitquit');
-        response.status(200).send('OK');
-        await this.stop();
-      });
+      server.post(
+        '/api/__quitquitquit',
+        rejectCrossSite,
+        async (_, response) => {
+          logger.debug('Received quitquitquit');
+          sendText(response, 200, 'OK');
+          await this.stop();
+        }
+      );
     }
 
     server.get('/api/values', async (req, response, next) => {
@@ -303,15 +330,15 @@ export class ReflectionServer {
       try {
         const type = req.query.type;
         if (!type) {
-          response.status(400).send('Query parameter "type" is required.');
+          sendText(response, 400, 'Query parameter "type" is required.');
           return;
         }
         if (type !== 'defaultModel' && type !== 'middleware') {
-          response
-            .status(400)
-            .send(
-              `'type' ${type} is not supported. Only 'defaultModel' and 'middleware' are supported`
-            );
+          sendText(
+            response,
+            400,
+            `'type' ${type} is not supported. Only 'defaultModel' and 'middleware' are supported`
+          );
           return;
         }
         const values = await this.registry.listValues(type as string);
@@ -373,7 +400,7 @@ export class ReflectionServer {
       try {
         const action = await this.registry.lookupAction(key);
         if (!action) {
-          response.status(404).send(`action ${key} not found`);
+          sendText(response, 404, `action ${key} not found`);
           return;
         }
         // Set up onTraceStart callback to send trace ID in headers early.
@@ -551,7 +578,7 @@ export class ReflectionServer {
           );
         }
       }
-      response.status(200).send('OK');
+      sendText(response, 200, 'OK');
     });
 
     server.use(
