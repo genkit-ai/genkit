@@ -150,6 +150,42 @@ describe('genkitRouter', () => {
       );
     });
 
+    it('serves actions whose paths require percent-encoding', async () => {
+      const names = ['my flow', '要約', 'a{b}', 'café', 'what?', 'item#1'];
+      const api = genkitRouter({ basePath: '/api' });
+      for (const name of names) {
+        api.add(defineEcho(name), { public: true });
+      }
+      api.add(defineEcho('encoded'), { public: true, path: '/pre%20encoded' });
+      assert.deepStrictEqual(
+        api.routes.map((r) => r.path),
+        [...names.map((n) => `/api/${n}`), '/api/pre%20encoded']
+      );
+
+      serve(api.fetch);
+      for (const name of ['my flow', '要約', 'a{b}', 'café']) {
+        assert.strictEqual(
+          await runFlow({ url: `${BASE}/api/${name}`, input: name }),
+          `${name} from anyone`,
+          `raw: ${name}`
+        );
+      }
+      for (const name of names) {
+        assert.strictEqual(
+          await runFlow({
+            url: `${BASE}/api/${encodeURIComponent(name)}`,
+            input: name,
+          }),
+          `${name} from anyone`,
+          `encoded: ${name}`
+        );
+      }
+      assert.strictEqual(
+        await runFlow({ url: `${BASE}/api/pre%20encoded`, input: 'ok' }),
+        'ok from anyone'
+      );
+    });
+
     it('streams, ignoring the query string', async () => {
       serve(genkitRouter().add(defineEcho(), { public: true }).fetch);
       const { stream, output } = streamFlow<string, string>({
@@ -198,10 +234,9 @@ describe('genkitRouter', () => {
       const api = genkitRouter({ basePath: '/api' }).add(flow, {
         public: true,
       });
-      assert.throws(
-        () => api.add(flow, { public: true }),
-        /Route '\/api\/echo' is already registered/
-      );
+      assert.throws(() => api.add(flow, { public: true }), {
+        message: "Route '/api/echo' is already registered.",
+      });
       assert.throws(
         () => api.add(flow, { public: true, path: 'x' }),
         /must start with '\/'/
@@ -214,6 +249,40 @@ describe('genkitRouter', () => {
         () => api.add(flow, { public: true, path: '/' }),
         /must not end with '\/'/
       );
+
+      for (const path of [' /x', '/x ', '/a\tb', '/a\nb', '/a\rb', '/a\\b']) {
+        assert.throws(
+          () => api.add(flow, { public: true, path }),
+          /must not contain backslashes, tabs, newlines, or leading\/trailing whitespace/,
+          `rejected whitespace/control/backslash: ${JSON.stringify(path)}`
+        );
+      }
+      for (const path of [
+        '/.',
+        '/..',
+        '/a/./b',
+        '/a/../b',
+        '/a/%2e/b',
+        '/a/%2e%2e/b',
+        '/a/.%2E/b',
+      ]) {
+        assert.throws(
+          () => api.add(flow, { public: true, path }),
+          /must not contain '\.' or '\.\.' segments/,
+          `rejected dot segment: ${path}`
+        );
+      }
+
+      api.add(defineEcho('my flow'), { public: true });
+      assert.throws(() => api.add(flow, { public: true, path: '/my%20flow' }), {
+        message:
+          "Route '/api/my%20flow' is already registered (as '/api/my flow').",
+      });
+      api.add(flow, { public: true, path: '/caf%C3%A9' });
+      assert.throws(() => api.add(defineEcho('café'), { public: true }), {
+        message:
+          "Route '/api/café' is already registered (as '/api/caf%C3%A9').",
+      });
     });
 
     it('lists routes with their access', () => {

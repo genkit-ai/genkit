@@ -308,6 +308,34 @@ describe('genkitRouter.addAgent', () => {
       assert.ok(second.raw.state);
       assert.strictEqual(second.snapshotId, undefined);
     });
+
+    it('serves an agent whose name requires percent-encoding', async () => {
+      const api = genkitRouter({ basePath: '/api' }).addAgent(
+        defineEchoAgent('my agent 要約'),
+        { public: true }
+      );
+      assert.deepStrictEqual(
+        api.routes.map((r) => r.path),
+        [
+          '/api/my agent 要約',
+          '/api/my agent 要約/getSnapshot',
+          '/api/my agent 要約/waitForSnapshot',
+          '/api/my agent 要約/abort',
+        ]
+      );
+      serve(api.fetch);
+      const agent = remoteAgent({ url: `${BASE}/api/my agent 要約` });
+      const res = await agent.chat().send('hi');
+      assert.strictEqual(res.text, 'hi from anyone');
+      assert.strictEqual(
+        (await agent.getSnapshot(res.snapshotId!))?.status,
+        'completed'
+      );
+
+      const task = await agent.chat().detach('block');
+      assert.strictEqual(await task.abort(), 'pending');
+      assert.strictEqual((await task.wait()).status, 'aborted');
+    });
   });
 
   describe('access', () => {
