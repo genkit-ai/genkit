@@ -522,6 +522,70 @@ describe('GenkitChatTransport e2e', () => {
     );
   });
 
+  // ── Test: Tool call the model did not stream ────────────────────────
+
+  it('should emit tool input chunks for a tool call the model did not stream', async () => {
+    let callCount = 0;
+
+    modelHandler = async () => {
+      callCount++;
+      if (callCount === 1) {
+        // The tool request is only in the final message: no sendChunk.
+        return {
+          message: {
+            role: 'model',
+            content: [
+              {
+                toolRequest: {
+                  name: 'getWeather',
+                  input: { city: 'London' },
+                  ref: 'tool-call-1',
+                },
+              },
+            ],
+          },
+          finishReason: 'stop',
+        };
+      }
+      return {
+        message: { role: 'model', content: [{ text: 'Sunny.' }] },
+        finishReason: 'stop',
+      };
+    };
+
+    const transport = new GenkitChatTransport({
+      url: `http://localhost:${port}/testAgent`,
+    });
+
+    const stream = await transport.sendMessages({
+      trigger: 'submit-message',
+      chatId: newChatId(),
+      messageId: undefined,
+      messages: [makeUIMessage('user', "What's the weather in London?")],
+      abortSignal: undefined,
+    });
+
+    const chunks = await collectChunks(stream);
+    const types = chunkTypes(chunks);
+    assert.strictEqual(chunksOfType(chunks, 'error').length, 0);
+
+    const toolInputAvails = chunksOfType(chunks, 'tool-input-available');
+    assert.strictEqual(toolInputAvails.length, 1);
+    assert.strictEqual(toolInputAvails[0].toolCallId, 'tool-call-1');
+    assert.deepStrictEqual(toolInputAvails[0].input, { city: 'London' });
+
+    // The UI needs the input before the output of the same call.
+    const inputStart = types.indexOf('tool-input-start');
+    const inputAvailable = types.indexOf('tool-input-available');
+    const output = types.indexOf('tool-output-available');
+    assert.ok(inputStart >= 0 && inputStart < inputAvailable);
+    assert.ok(inputAvailable < output);
+    assert.strictEqual(
+      chunksOfType(chunks, 'tool-output-available')[0].toolCallId,
+      'tool-call-1'
+    );
+  });
+
   // ── Test: Interrupt and resume ──────────────────────────────────────
 
   it('should handle interrupt and resume flow', async () => {

@@ -1106,6 +1106,7 @@ describe('Agent conformance spec', () => {
   const SUPPORTED_REQUIRES = new Set<string>([
     'resumable-failures',
     'resumable-aborts',
+    'tool-request-streaming',
   ]);
   const KNOWN_REQUIRES = new Set(spec.capabilities);
 
