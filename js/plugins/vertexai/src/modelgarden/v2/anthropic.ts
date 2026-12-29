@@ -529,7 +529,12 @@ export function fromAnthropicResponse(
     message,
     finishReason: toGenkitFinishReason(
       response.stop_reason as
-        'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | null
+        | 'end_turn'
+        | 'max_tokens'
+        | 'model_context_window_exceeded'
+        | 'stop_sequence'
+        | 'tool_use'
+        | null
     ),
     raw: response,
     usage: {
@@ -550,12 +555,19 @@ export function fromAnthropicResponse(
 }
 
 function toGenkitFinishReason(
-  reason: 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | null
+  reason:
+    | 'end_turn'
+    | 'max_tokens'
+    | 'model_context_window_exceeded'
+    | 'stop_sequence'
+    | 'tool_use'
+    | null
 ): ModelResponseData['finishReason'] {
   switch (reason) {
     case 'end_turn':
       return 'stop';
     case 'max_tokens':
+    case 'model_context_window_exceeded':
       return 'length';
     case 'stop_sequence':
       return 'stop';

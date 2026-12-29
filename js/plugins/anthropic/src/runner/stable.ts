@@ -441,6 +441,8 @@ export class Runner extends BaseRunner<RunnerTypes> {
   ): ModelResponseData['finishReason'] {
     switch (reason) {
       case 'max_tokens':
+      // fall through
+      case 'model_context_window_exceeded':
         return 'length';
       case 'end_turn':
       // fall through

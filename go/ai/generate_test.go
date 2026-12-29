@@ -6010,3 +6010,153 @@ func collectStream[Out any](t *testing.T, r api.Registry, model Model) ([]Out, O
 	}
 	return chunks, final
 }
+
+// A reply cut off by the output-token limit can end in a tool request whose
+// input was still being written, so Generate must not run it, and must not
+// hand back a conversation ending in a tool request nothing answered.
+func TestGenerateLengthFinishSkipsToolRequests(t *testing.T) {
+	r := childRegistry(t)
+
+	textPart := func() *Part { return NewTextPart("Sending now") }
+	toolPart := func(name, ref string) *Part {
+		return NewToolRequestPart(&ToolRequest{Name: name, Ref: ref, Input: map[string]any{"to": "acct_42"}})
+	}
+
+	tests := []struct {
+		name          string
+		finishReason  FinishReason
+		content       func(tool string) []*Part
+		returnReqs    bool
+		wantErr       bool
+		wantToolRuns  int
+		wantModelRuns int
+		wantFinish    FinishReason
+		// wantContent is the returned message's content; nil means no message.
+		wantContent func(tool string) []*Part
+	}{
+		{
+			name:         "length drops tool requests and keeps text",
+			finishReason: FinishReasonLength,
+			content: func(tool string) []*Part {
+				return []*Part{textPart(), toolPart(tool, "toolu_1"), toolPart(tool, "toolu_2")}
+			},
+			wantModelRuns: 1,
+			wantFinish:    FinishReasonLength,
+			wantContent:   func(string) []*Part { return []*Part{textPart()} },
+		},
+		{
+			name:          "length with only tool requests fails",
+			finishReason:  FinishReasonLength,
+			content:       func(tool string) []*Part { return []*Part{toolPart(tool, "toolu_1")} },
+			wantErr:       true,
+			wantModelRuns: 1,
+			wantFinish:    FinishReasonFailed,
+		},
+		{
+			name:          "length with returnToolRequests is returned as is",
+			finishReason:  FinishReasonLength,
+			content:       func(tool string) []*Part { return []*Part{textPart(), toolPart(tool, "toolu_1")} },
+			returnReqs:    true,
+			wantModelRuns: 1,
+			wantFinish:    FinishReasonLength,
+			wantContent:   func(tool string) []*Part { return []*Part{textPart(), toolPart(tool, "toolu_1")} },
+		},
+		{
+			name:          "stop with tool request runs the tool",
+			finishReason:  FinishReasonStop,
+			content:       func(tool string) []*Part { return []*Part{textPart(), toolPart(tool, "toolu_1")} },
+			wantToolRuns:  1,
+			wantModelRuns: 2,
+			wantFinish:    FinishReasonStop,
+			wantContent:   func(string) []*Part { return []*Part{NewTextPart("done")} },
+		},
+		{
+			name:          "length without tool request is returned unchanged",
+			finishReason:  FinishReasonLength,
+			content:       func(string) []*Part { return []*Part{textPart()} },
+			wantModelRuns: 1,
+			wantFinish:    FinishReasonLength,
+			wantContent:   func(string) []*Part { return []*Part{textPart()} },
+		},
+	}
+
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			toolRuns := 0
+			transfer := defineTool(r, fmt.Sprintf("transfer-%d", i), "moves money",
+				func(tc *ToolContext, in map[string]any) (string, error) {
+					toolRuns++
+					return "sent", nil
+				})
+
+			modelRuns := 0
+			m := defineModel(r, fmt.Sprintf("test/length-finish-%d", i), &ModelOptions{Supports: defaultModelSupports()},
+				func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+					modelRuns++
+					if modelRuns > 1 {
+						return &ModelResponse{Request: req, Message: NewModelTextMessage("done"), FinishReason: FinishReasonStop}, nil
+					}
+					msg := &Message{Role: RoleModel, Content: tt.content(transfer.Name())}
+					return &ModelResponse{Request: req, Message: msg, FinishReason: tt.finishReason}, nil
+				})
+
+			resp, err := Generate(context.Background(), r,
+				WithModel(m),
+				WithTools(transfer),
+				WithPrompt("send money to acct_42"),
+				WithReturnToolRequests(tt.returnReqs),
+			)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Generate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if resp == nil {
+				t.Fatal("Generate() returned a nil response")
+			}
+			if toolRuns != tt.wantToolRuns {
+				t.Errorf("tool ran %d times, want %d", toolRuns, tt.wantToolRuns)
+			}
+			if modelRuns != tt.wantModelRuns {
+				t.Errorf("model called %d times, want %d", modelRuns, tt.wantModelRuns)
+			}
+			if resp.FinishReason != tt.wantFinish {
+				t.Errorf("FinishReason = %q, want %q", resp.FinishReason, tt.wantFinish)
+			}
+
+			if tt.wantContent == nil {
+				// The failure-partial contract: no message, an error, and a
+				// history that is the request's own messages.
+				if resp.Message != nil {
+					t.Errorf("Message = %#v, want nil", resp.Message)
+				}
+				if resp.Error == nil {
+					t.Error("Error = nil, want set")
+				}
+				if diff := cmp.Diff(resp.Request.Messages, resp.History()); diff != "" {
+					t.Errorf("History() should equal the request's messages (-want +got):\n%s", diff)
+				}
+				return
+			}
+
+			if resp.Error != nil {
+				t.Errorf("Error = %v, want nil", resp.Error)
+			}
+			if resp.Message == nil {
+				t.Fatal("Message = nil, want set")
+			}
+			if diff := cmp.Diff(tt.wantContent(transfer.Name()), resp.Message.Content); diff != "" {
+				t.Errorf("Message.Content mismatch (-want +got):\n%s", diff)
+			}
+			if tt.returnReqs || tt.finishReason != FinishReasonLength {
+				return
+			}
+			// What the caller sends back next must not end in an unanswered
+			// tool request.
+			hist := resp.History()
+			for _, p := range hist[len(hist)-1].Content {
+				if p.IsToolRequest() {
+					t.Errorf("History() ends in an unanswered tool request: %#v", p.ToolRequest)
+				}
+			}
+		})
+	}
+}

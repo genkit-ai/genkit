@@ -663,7 +663,7 @@ func toGenkitResponse(m *anthropic.Message, thinking int64) (*ai.ModelResponse, 
 	r := ai.ModelResponse{}
 
 	switch m.StopReason {
-	case anthropic.StopReasonMaxTokens:
+	case anthropic.StopReasonMaxTokens, anthropic.StopReason("model_context_window_exceeded"):
 		r.FinishReason = ai.FinishReasonLength
 	case anthropic.StopReasonStopSequence:
 		r.FinishReason = ai.FinishReasonStop

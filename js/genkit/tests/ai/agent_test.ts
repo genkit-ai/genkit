@@ -6835,4 +6835,82 @@ describe('agent wire schemas', () => {
     const snap = await action!({ snapshotId });
     assert.strictEqual(snap.storeTag, 'kept');
   });
+
+  describe('prompt agent with a reply cut off mid tool request', () => {
+    it('does not send an unanswered tool request on the next turn', async () => {
+      const registry = new Registry();
+      registry.apiStability = 'beta';
+      const pm = defineProgrammableModel(registry);
+      let toolCalls = 0;
+      defineTool(
+        registry,
+        { name: 'transfer', description: 'transfer money' },
+        async () => {
+          toolCalls++;
+          return 'transferred';
+        }
+      );
+      const requests: any[] = [];
+      pm.handleResponse = async (req: any) => {
+        requests.push(req);
+        if (requests.length === 1) {
+          return {
+            message: {
+              role: 'model',
+              content: [
+                { text: 'Sending now' },
+                {
+                  toolRequest: {
+                    name: 'transfer',
+                    ref: 'toolu_1',
+                    input: { to: 'acct_42' },
+                  },
+                },
+              ],
+            },
+            finishReason: 'length',
+          };
+        }
+        return {
+          message: { role: 'model', content: [{ text: 'ok' }] },
+          finishReason: 'stop',
+        };
+      };
+      const flow = defineAgent(registry, {
+        name: 'lengthCutAgent',
+        model: 'programmableModel',
+        tools: ['transfer'],
+      });
+
+      const session = flow.streamBidi({});
+      session.send({
+        message: { role: 'user', content: [{ text: 'send 100 to acct_42' }] },
+      });
+      session.send({
+        message: { role: 'user', content: [{ text: 'did it go through?' }] },
+      });
+      session.close();
+      for await (const _ of session.stream) {
+      }
+      const output = await session.output;
+
+      assert.strictEqual(output.error, undefined, JSON.stringify(output.error));
+      assert.strictEqual(toolCalls, 0, 'tool must not be executed');
+      assert.strictEqual(requests.length, 2);
+      const parts = requests[1].messages.flatMap((m: any) => m.content);
+      const answered = new Set(
+        parts
+          .filter((p: any) => p.toolResponse)
+          .map((p: any) => p.toolResponse.ref)
+      );
+      const unanswered = parts.filter(
+        (p: any) => p.toolRequest && !answered.has(p.toolRequest.ref)
+      );
+      assert.deepStrictEqual(unanswered, []);
+      assert.deepStrictEqual(
+        requests[1].messages.map((m: any) => m.role),
+        ['user', 'model', 'user']
+      );
+    });
+  });
 });

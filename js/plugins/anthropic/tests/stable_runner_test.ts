@@ -929,6 +929,10 @@ describe('fromAnthropicStopReason', () => {
       expectedFinishReason: 'length',
     },
     {
+      inputStopReason: 'model_context_window_exceeded',
+      expectedFinishReason: 'length',
+    },
+    {
       inputStopReason: 'end_turn',
       expectedFinishReason: 'stop',
     },
