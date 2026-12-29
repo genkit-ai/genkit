@@ -296,8 +296,10 @@ const { operation } = await ai.generate({
 
 // The generation is asynchronous: `operation` is a handle to poll it.
 // wait() checks every 5 seconds until it completes, then returns the
-// response (or throws if the operation failed).
-const { media } = await operation!.wait({ timeoutMs: 10 * 60_000 });
+// response. A failed operation does not throw: the response has
+// `finishReason: 'failed'` and `error`. throwIfError() turns that into a throw.
+const response = await operation!.wait({ timeoutMs: 10 * 60_000 });
+const { media } = response.throwIfError();
 ```
 
 ### Music Generation (Lyria)

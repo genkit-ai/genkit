@@ -14,7 +14,7 @@ Genkit is a framework for building AI-powered applications. It provides open sou
 
 ## Quick Start
 
-> **Requirements:** Genkit 2.x requires **Node.js 22.12+** and is **ESM-only** (`"type": "module"` in `package.json`). `zod` (`^4.2.0`) is a peer dependency (Genkit also accepts any [Standard Schema](https://standardschema.dev/) library).
+> **Requirements:** Genkit 2.x requires **Node.js 22.12+** and is **ESM-only** (`"type": "module"` in `package.json`). `zod` (`^4.2.0`) is a peer dependency (Genkit also accepts a library that implements both [Standard Schema](https://standardschema.dev/) and Standard JSON Schema, such as ArkType).
 
 Install the following Genkit dependencies to use Genkit in your project:
 
@@ -52,7 +52,7 @@ console.log(text);
 
 ### Structured Output
 
-Generate strongly-typed, schema-validated output using Zod v4 (or any Standard Schema library):
+Generate strongly-typed, schema-validated output using Zod v4 (or another library that implements Standard Schema and Standard JSON Schema):
 
 ```ts
 import { genkit, z } from 'genkit';
@@ -145,7 +145,7 @@ const { text } = (
 ).throwIfError();
 ```
 
-Other failures are not for sending again as they are: a blocked response and structured output that does not match the schema keep the model's own reply beside `res.error` (with `res.output` set to `null`). A restarted tool that interrupts again reports `interrupted` with no error, which you answer with `resume`. An unknown model or tool, invalid options, and a middleware hook that fails before the first turn still throw, since there is no response to return.
+Other failures are not for sending again as they are: a blocked response and structured output that does not match the schema keep the model's own reply beside `res.error` (with `res.output` set to `null`). A restarted tool that interrupts again reports `interrupted` with no error, which you answer with `resume`. An unknown model or tool, invalid options, and a middleware `generate` hook that fails before the first turn still throw, since there is no response to return. A failing `model` hook counts as a failed model call: it resolves with `finishReason: 'failed'` and `res.error`, on the first turn too.
 
 By default, errors thrown by tools during generation are caught and returned to the model as a tool response (`{ error: message }` with `metadata: { isError: true }`, checked with `isToolError(part)`) so the model can recover or adapt, while the tool span still records the error in traces. Pass `failOnToolError: true` to fail the turn with `finishReason: 'failed'` instead.
 
@@ -547,13 +547,14 @@ Genkit flows and agents can be deployed anywhere Node.js or Fetch-standard runti
 Key breaking changes when upgrading from Genkit 1.x:
 
 - **Node.js 22.12+ and ESM-only:** All Genkit JS packages now require Node.js 22.12 or later and ship ES modules only (no CommonJS builds).
-- **Zod v4 peer dependency & Standard Schema:** `zod` (`^4.2.0`) is now a peer dependency of `genkit`, so install `zod` alongside `genkit` (`npm install genkit zod`). Schemas also accept any [Standard Schema](https://standardschema.dev/) library, and actions parse inputs and outputs through the schema.
+- **Zod v4 peer dependency & Standard Schema:** `zod` (`^4.2.0`) is now a peer dependency of `genkit`, so install `zod` alongside `genkit` (`npm install genkit zod`). Schemas also accept a library that implements both [Standard Schema](https://standardschema.dev/) and Standard JSON Schema, such as ArkType (the JSON Schema half is what models and tooling are sent, so a validation-only library is rejected), and actions parse inputs and outputs through the schema.
 - **Consolidated `genkit` package:** `@genkit-ai/core` and `@genkit-ai/ai` have been merged into `genkit`. Replace `@genkit-ai/core/*` and `@genkit-ai/ai/*` imports with `genkit` and its subpaths (`genkit/model`, `genkit/plugin`, `genkit/registry`, `genkit/middleware`, `genkit/tracing`, `genkit/context`, `genkit/http`, `genkit/schema`, `genkit/tool`).
 - **Unified `googleGenAI` plugin:** In `@genkit-ai/google-genai`, use `googleGenAI()` (or `googleGenAI({ enterprise: true })` for Gemini Enterprise Agent Platform / Vertex AI). `googleAI()` and `vertexAI()` remain available as deprecated aliases.
 - **OpenAI plugin renamed:** `@genkit-ai/compat-oai` is now `@genkit-ai/openai`. Import `openAI` from the package root; the `/openai` subpath was removed. See the [plugin README](https://github.com/genkit-ai/genkit/blob/main/js/plugins/openai/README.md#migrating-from-1x-to-2x).
 - **Options-only `generate` / `generateStream`:** String shorthand (`ai.generate('hello')`) was removed; always pass an options object (`ai.generate({ prompt: 'hello' })`).
 - **Generation errors returned on response:** Failed generations resolve with `res.error` and `res.finishReason` (`'failed'`, `'aborted'`, or `'blocked'`) instead of throwing. Call `(await ai.generate(...)).throwIfError()` for throw-on-error behavior.
 - **Tool errors soft-fail by default:** Errors thrown by tools during generation are caught and returned to the model as tool error responses so the model can recover. Pass `failOnToolError: true` on `generate` to fail the turn with `finishReason: 'failed'` instead.
+- **Calling a tool directly returns an envelope:** `await myTool(input)` resolves with `{ output, content?, metadata? }` instead of the bare output. Read `.output` where 1.x code used the result as is.
 - **Response fields:** `response.custom` was replaced by `response.raw`, and `response.metadata` was added.
 - **Background models & operation handles:** Long-running models require explicit `background: true` on `ai.generate(...)` and return an `OperationHandle` with `.wait()`, `.check()`, `.cancel()`, and `ai.operation(saved)` for cross-process resumption.
 - **Built-in HTTP handlers:** `@genkit-ai/express` and `@genkit-ai/next` were removed. Use `genkit/http` (`actionHandler`, `genkitRouter`), `genkit/http/node` (`serve`, `toNodeHandler`), and `genkit/beta/http` (`genkitRouter` with `.addAgent()`). Routes require a `contextProvider` or explicit `public: true`.

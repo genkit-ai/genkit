@@ -34,7 +34,7 @@ async function fn01() {
 async function fn02() {
   // [START ex02]
   const { text } = await ai.generate({
-    model: 'googleai/gemini-2.5-flash',
+    model: 'googleai/gemini-flash-latest',
     prompt: 'Invent a menu item for a pirate themed restaurant.',
   });
   // [END ex02]
