@@ -41,6 +41,7 @@ import { defineFormat } from './ai/formats/index.js';
 
 import { FileSessionStore, InMemorySessionStore } from './ai/session-stores.js';
 import {
+  SessionDeletedError,
   type SessionSnapshot,
   type SessionSnapshotInput,
   type SessionState,
@@ -59,6 +60,7 @@ export {
   CommittedTurnError,
   FileSessionStore,
   InMemorySessionStore,
+  SessionDeletedError,
   SessionRunner,
   applyPatch,
   diff,
