@@ -15,4 +15,5 @@
  */
 
 export * from './router.js';
+export * from './security.js';
 export * from './server.js';

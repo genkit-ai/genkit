@@ -36,6 +36,11 @@ import {
 import { toolsPackage } from '../utils/package.js';
 import { downloadAndExtractUiAssets } from '../utils/ui-assets.js';
 import { TOOLS_SERVER_ROUTER } from './router.js';
+import {
+  DEFAULT_LOCALHOST_CORS_ORIGIN,
+  rejectCrossSiteBrowserRequests,
+  requireLoopbackHost,
+} from './security.js';
 
 const MAX_PAYLOAD_SIZE = 30000000;
 /**
@@ -138,6 +143,11 @@ const loggedExpressRoute = (routeName: string, projectRuntime?: string) => {
 
 export interface CreateToolsAppOptions {
   /**
+   * Bound interface host used to decide whether loopback `Host`-header
+   * validation is enforced. Defaults to `127.0.0.1`.
+   */
+  host?: string;
+  /**
    * Callback invoked when `POST /api/__quitquitquit` is received.
    */
   onQuit: () => void;
@@ -155,9 +165,11 @@ export function createToolsApp(
   const activeInputStreams = new Map<string, PushableAsyncIterable<unknown>>();
   const app = express();
 
+  app.use(requireLoopbackHost(options.host ?? DEFAULT_HOST));
+
   app.use(
     cors({
-      origin: /^http:\/\/localhost:\d+$/,
+      origin: DEFAULT_LOCALHOST_CORS_ORIGIN,
       allowedHeaders: ['Content-Type'],
       exposedHeaders: ['X-Genkit-Trace-Id'],
     })
@@ -355,17 +367,22 @@ export function createToolsApp(
     res.status(200).send('');
   });
 
-  app.post('/api/__quitquitquit', (_, res) => {
-    logger.debug('Shutting down tools API');
-    res.status(200).send('Server is shutting down');
-    options.onQuit();
-  });
+  app.post(
+    '/api/__quitquitquit',
+    rejectCrossSiteBrowserRequests(),
+    (_, res) => {
+      logger.debug('Shutting down tools API');
+      res.status(200).send('Server is shutting down');
+      options.onQuit();
+    }
+  );
 
   // Endpoints for CLI control
   app.use(
     API_BASE_PATH,
     trpcExpress.createExpressMiddleware({
       router: TOOLS_SERVER_ROUTER(manager),
+      createContext: ({ req }) => ({ headers: req.headers }),
       maxBodySize: MAX_PAYLOAD_SIZE,
     })
   );
@@ -409,6 +426,7 @@ export function startServer(
   });
 
   const server: Server = createToolsApp(manager, {
+    host,
     onQuit: () => {
       server.close(() => {
         process.exit(0);

@@ -235,4 +235,74 @@ describe('createTelemetryApp', () => {
       streamB.close();
     }
   });
+
+  describe('Host header validation', () => {
+    it.each(['/api/__health', '/api/traces', '/api/traces/abc/stream'])(
+      'rejects %s with 403 when Host header is non-loopback',
+      async (path) => {
+        const server = await setupTelemetryServer();
+
+        const res = await server.get(path, {
+          headers: { Host: 'attacker.evil.com' },
+        });
+
+        expect(res.status).toBe(403);
+      }
+    );
+
+    it('skips Host check when explicitly bound to a non-loopback interface', async () => {
+      const server = await setupTelemetryServer({ host: '0.0.0.0' });
+
+      const res = await server.get('/api/__health', {
+        headers: { Host: 'remote.dev.example' },
+      });
+
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe('SSE CORS headers', () => {
+    it.each([
+      ['https://evil.example.com', undefined],
+      ['http://localhost:4000', 'http://localhost:4000'],
+    ])(
+      'returns Access-Control-Allow-Origin=%j on SSE stream for Origin %s',
+      async (origin, expectedAcao) => {
+        const server = await setupTelemetryServer(
+          createStubStores({
+            traceStore: {
+              load: vi.fn(async (traceId) => ({ traceId, spans: {} })),
+            },
+          })
+        );
+
+        const res = await new Promise<{
+          status?: number;
+          headers: http.IncomingHttpHeaders;
+        }>((resolve, reject) => {
+          const req = http.get(
+            {
+              host: '127.0.0.1',
+              port: server.port,
+              path: '/api/traces/abc/stream',
+              headers: { Origin: origin },
+              agent: false,
+            },
+            (response) => {
+              const result = {
+                status: response.statusCode,
+                headers: response.headers,
+              };
+              response.destroy();
+              resolve(result);
+            }
+          );
+          req.on('error', reject);
+        });
+
+        expect(res.status).toBe(200);
+        expect(res.headers['access-control-allow-origin']).toBe(expectedAcao);
+      }
+    );
+  });
 });

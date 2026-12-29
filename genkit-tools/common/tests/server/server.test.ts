@@ -452,4 +452,95 @@ describe('Tools Server', () => {
       );
     });
   });
+
+  describe('Host header validation', () => {
+    it('rejects requests with a foreign Host header on loopback bind', async () => {
+      const tools = await setupToolsServer();
+      tools.manager.runAction.mockResolvedValue({ result: 'bar' });
+
+      const res = await tools.post(
+        '/api/runAction',
+        { key: '/flow/foo', input: 'bar' },
+        { headers: { Host: 'attacker.evil.com' } }
+      );
+
+      expect(res.status).toBe(403);
+      expect(tools.manager.runAction).not.toHaveBeenCalled();
+    });
+
+    it('skips Host check on non-loopback bind', async () => {
+      const tools = await setupToolsServer({ host: '0.0.0.0' });
+
+      const res = await tools.get('/api/__health', {
+        headers: { Host: 'remote.dev.example' },
+      });
+
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe('cross-site request protection', () => {
+    const setupWithProcessManager = (host?: string) =>
+      setupToolsServer({
+        host,
+        manager: {
+          processManager: {
+            restart: vi.fn().mockResolvedValue(undefined),
+            kill: vi.fn().mockResolvedValue(undefined),
+            status: vi.fn().mockReturnValue({ status: 'running' }),
+          },
+        },
+      });
+
+    it.each(['restartAppProcess', 'killAppProcess'])(
+      'rejects cross-site %s with 403',
+      async (route) => {
+        const tools = await setupWithProcessManager();
+
+        const res = await tools.get(`/api/${route}`, {
+          headers: { 'Sec-Fetch-Site': 'cross-site' },
+        });
+
+        expect(res.status).toBe(403);
+        expect(tools.manager.processManager!.restart).not.toHaveBeenCalled();
+        expect(tools.manager.processManager!.kill).not.toHaveBeenCalled();
+      }
+    );
+
+    it('allows same-origin restartAppProcess', async () => {
+      const tools = await setupWithProcessManager();
+
+      const res = await tools.get('/api/restartAppProcess', {
+        headers: { 'Sec-Fetch-Site': 'same-origin' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(tools.manager.processManager!.restart).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects foreign Origin on killAppProcess on non-loopback bind', async () => {
+      const tools = await setupWithProcessManager('0.0.0.0');
+
+      const res = await tools.get('/api/killAppProcess', {
+        headers: {
+          Host: 'remote.dev.example:4000',
+          Origin: 'https://evil.example.com',
+        },
+      });
+
+      expect(res.status).toBe(403);
+      expect(tools.manager.processManager!.kill).not.toHaveBeenCalled();
+    });
+
+    it('rejects cross-site POST /api/__quitquitquit', async () => {
+      const tools = await setupToolsServer();
+
+      const res = await tools.post('/api/__quitquitquit', undefined, {
+        headers: { 'Sec-Fetch-Site': 'cross-site' },
+      });
+
+      expect(res.status).toBe(403);
+      expect(tools.onQuit).not.toHaveBeenCalled();
+    });
+  });
 });

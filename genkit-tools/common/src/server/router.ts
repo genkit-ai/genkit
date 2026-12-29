@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { initTRPC } from '@trpc/server';
+import { TRPCError, initTRPC } from '@trpc/server';
 import { z } from 'zod';
 import type { BaseRuntimeManager } from '../manager/manager.js';
 import type { AppProcessStatus } from '../manager/process-manager.js';
@@ -32,8 +32,14 @@ import {
 } from '../utils/analytics.js';
 import { toolsPackage } from '../utils/package.js';
 import { toPromptFile } from '../utils/prompt.js';
+import { isCrossSiteBrowserRequest } from './security.js';
 
-const t = initTRPC.create({
+/** Narrow request context passed to tRPC procedures without leaking Express types. */
+export interface ToolsServerContext {
+  headers?: Record<string, string | string[] | undefined>;
+}
+
+const t = initTRPC.context<ToolsServerContext>().create({
   errorFormatter(opts) {
     const { shape, error } = opts;
     if (error.cause instanceof GenkitToolsError && error.cause.data) {
@@ -94,6 +100,28 @@ const loggedProcedure = t.procedure.use(async (opts) => {
   recordRequestEvent(analyticsEvent);
 
   return result;
+});
+
+/**
+ * Guards state-changing query procedures (`restartAppProcess`, `killAppProcess`)
+ * against cross-site and sibling-port browser GET requests (`<img>`, links, etc.).
+ * Non-browser clients omit `Sec-Fetch-Site` and pass; same-origin Dev UI requests
+ * send `Sec-Fetch-Site: same-origin` and pass.
+ */
+const localBrowserOnly = t.procedure.use(({ ctx, next }) => {
+  if (
+    isCrossSiteBrowserRequest(
+      ctx.headers?.['sec-fetch-site'],
+      ctx.headers?.origin,
+      typeof ctx.headers?.host === 'string' ? ctx.headers.host : undefined
+    )
+  ) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'Forbidden: cross-site request rejected',
+    });
+  }
+  return next();
 });
 
 export const TOOLS_SERVER_ROUTER = (manager: BaseRuntimeManager) =>
@@ -202,12 +230,12 @@ export const TOOLS_SERVER_ROUTER = (manager: BaseRuntimeManager) =>
       return manager.processManager.status();
     }),
 
-    restartAppProcess: t.procedure.query(async () => {
+    restartAppProcess: localBrowserOnly.query(async () => {
       await manager.processManager?.restart();
       return true;
     }),
 
-    killAppProcess: t.procedure.query(async () => {
+    killAppProcess: localBrowserOnly.query(async () => {
       await manager.processManager?.kill();
       return true;
     }),

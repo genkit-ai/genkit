@@ -46,6 +46,11 @@ export interface MockRuntimeManager {
   listRuntimes: Mock;
   onRuntimeEvent: Mock;
   cancelAction: Mock;
+  processManager?: {
+    restart: Mock;
+    kill: Mock;
+    status: Mock;
+  };
 }
 
 export interface SetupToolsServerOptions extends Partial<CreateToolsAppOptions> {
@@ -168,6 +173,7 @@ export async function setupToolsServer(
 
   const onQuit = vi.fn(overrides?.onQuit ?? (() => {}));
   const app = createToolsApp(manager as unknown as BaseRuntimeManager, {
+    host: overrides?.host,
     onQuit,
   });
 

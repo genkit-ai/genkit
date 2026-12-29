@@ -20,6 +20,13 @@ import { RunActionRequestSchema } from './apis.js';
 
 export { ActionMetadataSchema };
 
+/** JSON-RPC 2.0 implementation-defined server error codes (-32000 to -32099) for Reflection v2. */
+export const REFLECTION_ERROR_CODES = {
+  SERVER_ERROR: -32000,
+  AUTH_FAILED: -32001,
+  DUPLICATE_RUNTIME_ID: -32002,
+} as const;
+
 /**
  * ReflectionRegisterSchema is the payload for the 'register' method.
  */
