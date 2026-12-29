@@ -155,6 +155,31 @@ interface McpToolParams {
   toolResponseMode?: McpToolResponseMode;
 }
 
+/**
+ * Calls an MCP tool with a per-call signal linked to `signal`. The MCP SDK
+ * never removes its abort listener from the signal it is given, so passing a
+ * long-lived signal straight through would cancel requests that already
+ * completed.
+ */
+async function callToolWithSignal(
+  client: Client,
+  request: Parameters<Client['callTool']>[0],
+  signal?: AbortSignal
+) {
+  if (!signal) return client.callTool(request);
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal.reason);
+  if (signal.aborted) onAbort();
+  else signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    return await client.callTool(request, undefined, {
+      signal: controller.signal,
+    });
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
 /** The Genkit tool config and implementation for an MCP tool. */
 function toolDefinition(client: Client, tool: Tool, params: McpToolParams) {
   const name = `${params.serverName}/${tool.name}`;
@@ -169,17 +194,24 @@ function toolDefinition(client: Client, tool: Tool, params: McpToolParams) {
     },
     fn: async (
       args: unknown,
-      { context }: { context?: Record<string, any> }
+      {
+        context,
+        abortSignal,
+      }: { context?: Record<string, any>; abortSignal?: AbortSignal }
     ): Promise<MultipartToolResponse> => {
       logger.debug(
         `[MCP] calling tool '${name}' in host '${params.name}' with arguments`,
         JSON.stringify(args)
       );
-      const result = await client.callTool({
-        name: tool.name,
-        arguments: args as Record<string, unknown>,
-        _meta: context?.mcp?._meta,
-      });
+      const result = await callToolWithSignal(
+        client,
+        {
+          name: tool.name,
+          arguments: args as Record<string, unknown>,
+          _meta: context?.mcp?._meta,
+        },
+        abortSignal
+      );
       return toToolResponse(result as CallToolResult, params.toolResponseMode, {
         server: params.serverName,
         name: tool.name,
