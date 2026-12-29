@@ -341,6 +341,313 @@ describe('resolveResumeOption', () => {
     );
   });
 
+  it('gives each ref-less request for the same tool its own reply', async () => {
+    const registry = new Registry();
+    const rawRequest = {
+      messages: [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            {
+              toolRequest: { name: 'approve', input: { amount: 100 } },
+              metadata: { interrupt: true },
+            },
+            {
+              toolRequest: { name: 'approve', input: { amount: 5000 } },
+              metadata: { interrupt: true },
+            },
+          ],
+        },
+      ],
+      resume: {
+        respond: [
+          { toolResponse: { name: 'approve', output: 'approved' } },
+          { toolResponse: { name: 'approve', output: 'denied' } },
+        ],
+      },
+    } as any;
+
+    const result = await resolveResumeOption(registry, rawRequest, []);
+
+    assert.deepStrictEqual(
+      result.toolMessage?.content.map((p: any) => p.toolResponse.output),
+      ['approved', 'denied']
+    );
+  });
+
+  it('gives each ref-less request for the same tool its own restart', async () => {
+    const registry = new Registry();
+    const ran: number[] = [];
+    const transfer = defineTool(
+      registry,
+      {
+        name: 'transfer',
+        description: 'transfer',
+        inputSchema: z.object({ amount: z.number() }),
+        outputSchema: z.string(),
+      },
+      async ({ amount }, { interrupt, resumed }) => {
+        if (!resumed) interrupt();
+        ran.push(amount);
+        return `sent ${amount}`;
+      }
+    );
+    const rawRequest = {
+      messages: [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            {
+              toolRequest: { name: 'transfer', input: { amount: 100 } },
+              metadata: { interrupt: true },
+            },
+            {
+              toolRequest: { name: 'transfer', input: { amount: 5000 } },
+              metadata: { interrupt: true },
+            },
+          ],
+        },
+      ],
+      resume: {
+        restart: [
+          {
+            toolRequest: { name: 'transfer', input: { amount: 100 } },
+            metadata: { resumed: true },
+          },
+          {
+            toolRequest: { name: 'transfer', input: { amount: 5000 } },
+            metadata: { resumed: true },
+          },
+        ],
+      },
+    } as any;
+
+    const result = await resolveResumeOption(registry, rawRequest, [transfer]);
+
+    assert.deepStrictEqual(
+      ran.sort((a, b) => a - b),
+      [100, 5000]
+    );
+    assert.deepStrictEqual(
+      result.toolMessage?.content.map((p: any) => p.toolResponse.output),
+      ['sent 100', 'sent 5000']
+    );
+  });
+
+  it('gives each ref-less request for the same tool its own restart, in either order', async () => {
+    const registry = new Registry();
+    const ran: number[] = [];
+    const transfer = defineTool(
+      registry,
+      {
+        name: 'transfer',
+        description: 'transfer',
+        inputSchema: z.object({ amount: z.number() }),
+        outputSchema: z.string(),
+      },
+      async ({ amount }, { interrupt, resumed }) => {
+        if (!resumed) interrupt();
+        ran.push(amount);
+        return `sent ${amount}`;
+      }
+    );
+    const rawRequest = {
+      messages: [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            {
+              toolRequest: { name: 'transfer', input: { amount: 100 } },
+              metadata: { interrupt: true },
+            },
+            {
+              toolRequest: { name: 'transfer', input: { amount: 5000 } },
+              metadata: { interrupt: true },
+            },
+          ],
+        },
+      ],
+      resume: {
+        restart: [
+          {
+            toolRequest: { name: 'transfer', input: { amount: 5000 } },
+            metadata: { resumed: true },
+          },
+          {
+            toolRequest: { name: 'transfer', input: { amount: 100 } },
+            metadata: { resumed: true },
+          },
+        ],
+      },
+    } as any;
+
+    const result = await resolveResumeOption(registry, rawRequest, [transfer]);
+
+    assert.deepStrictEqual(
+      ran.sort((a, b) => a - b),
+      [100, 5000]
+    );
+    assert.deepStrictEqual(
+      result.toolMessage?.content.map((p: any) => p.toolResponse.output),
+      ['sent 100', 'sent 5000']
+    );
+  });
+
+  function defineTransfer(registry: Registry, ran: number[]) {
+    return defineTool(
+      registry,
+      {
+        name: 'transfer',
+        description: 'transfer',
+        inputSchema: z.object({ amount: z.number() }),
+        outputSchema: z.string(),
+      },
+      async ({ amount }, { interrupt, resumed }) => {
+        if (!resumed) interrupt();
+        ran.push(amount);
+        return `sent ${amount}`;
+      }
+    );
+  }
+
+  function transferTurn(resume: any) {
+    return {
+      messages: [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            {
+              toolRequest: { name: 'transfer', input: { amount: 100 } },
+              metadata: { interrupt: true },
+            },
+            {
+              toolRequest: { name: 'transfer', input: { amount: 5000 } },
+              metadata: { interrupt: true },
+            },
+          ],
+        },
+      ],
+      resume,
+    } as any;
+  }
+
+  it('pairs a ref-less restart with its own request when mixed with a reply', async () => {
+    for (const [restartAmount, expected] of [
+      [100, ['sent 100', 'denied']],
+      [5000, ['denied', 'sent 5000']],
+    ] as const) {
+      const registry = new Registry();
+      const ran: number[] = [];
+      const transfer = defineTransfer(registry, ran);
+      const result = await resolveResumeOption(
+        registry,
+        transferTurn({
+          restart: [
+            {
+              toolRequest: {
+                name: 'transfer',
+                input: { amount: restartAmount },
+              },
+              metadata: { resumed: true },
+            },
+          ],
+          respond: [{ toolResponse: { name: 'transfer', output: 'denied' } }],
+        }),
+        [transfer]
+      );
+
+      assert.deepStrictEqual(ran, [restartAmount]);
+      assert.deepStrictEqual(
+        result.toolMessage?.content.map((p: any) => p.toolResponse.output),
+        expected
+      );
+    }
+  });
+
+  it('pairs a ref-less restart with replaced input by its original input', async () => {
+    const registry = new Registry();
+    const ran: number[] = [];
+    const transfer = defineTransfer(registry, ran);
+    const result = await resolveResumeOption(
+      registry,
+      transferTurn({
+        restart: [
+          {
+            toolRequest: { name: 'transfer', input: { amount: 5000 } },
+            metadata: { resumed: true },
+          },
+          {
+            toolRequest: { name: 'transfer', input: { amount: 150 } },
+            metadata: { resumed: true, replacedInput: { amount: 100 } },
+          },
+        ],
+      }),
+      [transfer]
+    );
+
+    assert.deepStrictEqual(
+      ran.sort((a, b) => a - b),
+      [150, 5000]
+    );
+    assert.deepStrictEqual(
+      result.toolMessage?.content.map((p: any) => p.toolResponse.output),
+      ['sent 150', 'sent 5000']
+    );
+  });
+
+  it('uses the same reply object passed twice for two ref-less requests', async () => {
+    const registry = new Registry();
+    const reply = { toolResponse: { name: 'approve', output: 'ok' } };
+    const rawRequest = {
+      messages: [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            { toolRequest: { name: 'approve', input: { amount: 100 } } },
+            { toolRequest: { name: 'approve', input: { amount: 5000 } } },
+          ],
+        },
+      ],
+      resume: { respond: [reply, reply] },
+    } as any;
+
+    const result = await resolveResumeOption(registry, rawRequest, []);
+
+    assert.deepStrictEqual(
+      result.toolMessage?.content.map((p: any) => p.toolResponse.output),
+      ['ok', 'ok']
+    );
+  });
+
+  it('does not reuse one ref-less reply for two requests for the same tool', async () => {
+    const registry = new Registry();
+    const rawRequest = {
+      messages: [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            { toolRequest: { name: 'approve', input: { amount: 100 } } },
+            { toolRequest: { name: 'approve', input: { amount: 5000 } } },
+          ],
+        },
+      ],
+      resume: {
+        respond: [{ toolResponse: { name: 'approve', output: 'approved' } }],
+      },
+    } as any;
+
+    await assert.rejects(
+      resolveResumeOption(registry, rawRequest, []),
+      /Unresolved tool request 'approve'/
+    );
+  });
+
   it('keeps resolved siblings as pending outputs when a restarted tool interrupts again', async () => {
     const registry = new Registry();
     const interruptTool = defineTool(

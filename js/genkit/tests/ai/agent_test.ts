@@ -32,9 +32,11 @@ import {
   defineAgent,
   defineCustomAgent,
   definePromptAgent,
+  validateResumeAgainstHistory,
   type Agent,
 } from '../../src/ai/agent.js';
 import { GenerationResponseError, generate } from '../../src/ai/generate.js';
+import type { MessageData } from '../../src/ai/model.js';
 import { definePrompt } from '../../src/ai/prompt.js';
 import { InMemorySessionStore } from '../../src/ai/session-stores.js';
 import {
@@ -2320,6 +2322,73 @@ describe('Agent', () => {
       assert.ok(
         output2.error!.message.includes('modified inputs'),
         `Expected modified inputs error, got: ${output2.error!.message}`
+      );
+    });
+
+    it('accepts a restart of either ref-less request for the same tool', () => {
+      const history: MessageData[] = [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            { toolRequest: { name: 'transfer', input: { amount: 100 } } },
+            { toolRequest: { name: 'transfer', input: { amount: 5000 } } },
+          ],
+        },
+      ];
+      for (const amount of [100, 5000]) {
+        validateResumeAgainstHistory(
+          {
+            restart: [
+              {
+                toolRequest: { name: 'transfer', input: { amount } },
+                metadata: { resumed: true },
+              },
+            ],
+          },
+          history
+        );
+      }
+      assert.throws(
+        () =>
+          validateResumeAgainstHistory(
+            {
+              restart: [
+                { toolRequest: { name: 'transfer', input: { amount: 9999 } } },
+              ],
+            },
+            history
+          ),
+        /modified inputs/
+      );
+    });
+
+    it('rejects two restarts of the same ref-less request', () => {
+      const history: MessageData[] = [
+        { role: 'user', content: [{ text: 'pay' }] },
+        {
+          role: 'model',
+          content: [
+            { toolRequest: { name: 'transfer', input: { amount: 100 } } },
+            { toolRequest: { name: 'transfer', input: { amount: 5000 } } },
+          ],
+        },
+      ];
+      const restartOf = (amount: number) => ({
+        toolRequest: { name: 'transfer', input: { amount } },
+        metadata: { resumed: true },
+      });
+      validateResumeAgainstHistory(
+        { restart: [restartOf(5000), restartOf(100)] },
+        history
+      );
+      assert.throws(
+        () =>
+          validateResumeAgainstHistory(
+            { restart: [restartOf(5000), restartOf(5000)] },
+            history
+          ),
+        /already restarted by another resume\.restart entry/
       );
     });
 
