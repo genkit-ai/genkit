@@ -265,9 +265,6 @@ importers:
       genversion:
         specifier: 'catalog:'
         version: 3.2.0
-      get-port:
-        specifier: 'catalog:'
-        version: 7.2.0
       rimraf:
         specifier: 'catalog:'
         version: 6.1.4
