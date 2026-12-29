@@ -596,6 +596,11 @@ async function renderSystemPrompt<
       ),
     });
   } else if (typeof options.system === 'string') {
+    const staticText = staticTemplateText(registry, options.system);
+    if (staticText !== undefined) {
+      messages.push({ role: 'system', content: [{ text: staticText }] });
+      return;
+    }
     // memoize compiled prompt
     if (!promptCache.system) {
       promptCache.system = await registry.dotprompt.compile(options.system);
@@ -648,16 +653,19 @@ async function renderMessages<
           options.messages
         );
       }
-      const rendered = await promptCache.messages({
-        input,
-        context: {
-          ...(renderOptions?.context || getContext()),
-          state: session?.getCustom(),
-        },
-        messages: renderOptions?.messages?.map((m) =>
-          Message.parseData(m)
-        ) as DpMessage[],
-      });
+      const promptFn = promptCache.messages;
+      const rendered = await rethrowCodegenError(() =>
+        promptFn({
+          input,
+          context: {
+            ...(renderOptions?.context || getContext()),
+            state: session?.getCustom(),
+          },
+          messages: renderOptions?.messages?.map((m) =>
+            Message.parseData(m)
+          ) as DpMessage[],
+        })
+      );
       messages.push(...(rendered.messages as MessageData[]));
     } else {
       messages.push(...options.messages);
@@ -697,6 +705,11 @@ async function renderUserPrompt<
       ),
     });
   } else if (typeof options.prompt === 'string') {
+    const staticText = staticTemplateText(registry, options.prompt);
+    if (staticText !== undefined) {
+      messages.push({ role: 'user', content: [{ text: staticText }] });
+      return;
+    }
     // memoize compiled prompt
     if (!promptCache.userPrompt) {
       promptCache.userPrompt = await registry.dotprompt.compile(options.prompt);
@@ -854,6 +867,52 @@ async function completeInput<T>(
     : filled;
 }
 
+/**
+ * The text a template renders to when it has no template syntax, or
+ * `undefined` when it needs the Dotprompt compiler.
+ *
+ * Handlebars compiles templates with `new Function`, which runtimes that
+ * disallow code generation from strings (e.g. Cloudflare Workers) reject.
+ * Plain text renders to itself, so it can skip the compiler and keep working
+ * there.
+ */
+function staticTemplateText(
+  registry: Registry,
+  source: string
+): string | undefined {
+  // Blank templates take the compiler path, which rejects them.
+  if (source.includes('{{') || source.trim() === '') return undefined;
+  // Frontmatter is stripped from the template. Dotprompt's own parser decides
+  // what counts (it needs no code generation), so a Markdown `---` rule in
+  // plain text is not mistaken for it.
+  return registry.dotprompt.parse(source).template === source
+    ? source
+    : undefined;
+}
+
+/**
+ * Runs a template render, replacing the runtime's bare `EvalError` with one
+ * that says what to do about it. Handlebars compiles on first render, so this
+ * is where a runtime that disallows code generation rejects a template.
+ */
+async function rethrowCodegenError<T>(render: () => Promise<T>): Promise<T> {
+  try {
+    return await render();
+  } catch (e) {
+    // Matched by name: the error may come from another realm.
+    if ((e as Error | undefined)?.name !== 'EvalError') throw e;
+    throw new GenkitError({
+      status: 'FAILED_PRECONDITION',
+      message:
+        'Prompt templates are compiled at runtime, which this runtime ' +
+        '(e.g. Cloudflare Workers) does not allow. Use plain text without ' +
+        '`{{...}}` expressions, or build the message in a function ' +
+        `instead of a template. (${(e as Error).message})`,
+      cause: e,
+    });
+  }
+}
+
 async function renderDotpromptToParts<
   I extends GenkitSchema = GenkitSchema,
   O extends GenkitSchema = GenkitSchema,
@@ -866,13 +925,15 @@ async function renderDotpromptToParts<
   options: PromptConfig<I, O, CustomOptions>,
   renderOptions: PromptGenerateOptions<O, CustomOptions> | undefined
 ): Promise<Part[]> {
-  const renderred = await promptFn({
-    input,
-    context: {
-      ...(renderOptions?.context || getContext()),
-      state: session?.getCustom(),
-    },
-  });
+  const renderred = await rethrowCodegenError(() =>
+    promptFn({
+      input,
+      context: {
+        ...(renderOptions?.context || getContext()),
+        state: session?.getCustom(),
+      },
+    })
+  );
   if (renderred.messages.length !== 1) {
     throw new Error('parts tempate must produce only one message');
   }
