@@ -353,6 +353,41 @@ describe('VertexAI Plugin', () => {
       });
     });
 
+    it('should strip publishers/google/models/ prefix across all model families', async () => {
+      const mockModels = [
+        { name: 'publishers/google/models/gemini-4-carbon' },
+        { name: 'publishers/google/models/imagen-3.0-generate-001' },
+        { name: 'publishers/google/models/lyria-002' },
+        { name: 'publishers/google/models/veo-3.1-generate-001' },
+        { name: 'publishers/google/models/deep-research-preview-04-2026' },
+        { name: 'publishers/google/models/gemini-embedding-001' },
+        { name: 'publishers/google/models/other-model' },
+      ];
+      fetchMock.mock.mockImplementation(async () =>
+        createMockResponse(mockModels)
+      );
+      const plugin = vertexAI();
+      const actions = await plugin.list!();
+      assert.deepStrictEqual(
+        actions
+          .map((a) => ({ name: a.name, actionType: a.actionType }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        [
+          {
+            name: 'vertexai/deep-research-preview-04-2026',
+            actionType: 'background-model',
+          },
+          { name: 'vertexai/gemini-4-carbon', actionType: 'model' },
+          { name: 'vertexai/imagen-3.0-generate-001', actionType: 'model' },
+          { name: 'vertexai/lyria-002', actionType: 'model' },
+          {
+            name: 'vertexai/veo-3.1-generate-001',
+            actionType: 'background-model',
+          },
+        ]
+      );
+    });
+
     it('should call fetch with auth token and location-specific URL for local options', async () => {
       fetchMock.mock.mockImplementation(async () => createMockResponse([]));
       const plugin = vertexAI();

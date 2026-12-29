@@ -41,6 +41,7 @@ import {
   calculateRequestOptions,
   checkModelName,
   extractVersion,
+  modelName,
   type PluginNamespace,
 } from './utils.js';
 
@@ -213,7 +214,7 @@ export function listActions(
   namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ActionMetadata[] {
   return models
-    .filter((m: Model) => isVeoModelName(m.name))
+    .filter((m: Model) => isVeoModelName(modelName(m.name)))
     .map((m: Model) => {
       const ref = model(m.name, {}, namespace);
       return modelActionMetadata({
