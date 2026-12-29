@@ -75,6 +75,34 @@ describe('mockModel', () => {
     assert.strictEqual((await response).text, 'hello');
   });
 
+  it('passes the abort signal to respond', async () => {
+    const controller = new AbortController();
+    let aborted = false;
+    const model = mockModel(ai, {
+      respond: async (_req, { abortSignal }) => {
+        await new Promise<void>((resolve) => {
+          abortSignal.addEventListener('abort', () => resolve(), {
+            once: true,
+          });
+          controller.abort();
+        });
+        aborted = abortSignal.aborted;
+        // What a real model's HTTP client does once its request is aborted.
+        abortSignal.throwIfAborted();
+        return 'unreachable';
+      },
+    });
+
+    const res = await ai.generate({
+      model,
+      prompt: 'hi',
+      abortSignal: controller.signal,
+    });
+
+    assert.strictEqual(aborted, true);
+    assert.strictEqual(res.finishReason, 'aborted');
+  });
+
   it('emits tool requests that the framework dispatches', async () => {
     const lookup = ai.defineTool(
       {

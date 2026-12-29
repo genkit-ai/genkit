@@ -39,6 +39,11 @@ export interface MockContext {
    * `{ onChunk }`. A string is shorthand for a text part.
    */
   sendChunk: (chunk: MockChunk) => void;
+  /**
+   * Aborted when the caller cancels the request (`abortSignal` in generate
+   * options). Lets a slow mock stop the way a real model would.
+   */
+  abortSignal: AbortSignal;
 }
 
 /**
@@ -379,11 +384,12 @@ export function mockModel(
       // `supports: { constrained: 'none' }` to exercise the simulated path.
       supports: { constrained: 'all', ...options.info?.supports },
     },
-    async (request, { sendChunk }) => {
+    async (request, { sendChunk, abortSignal }) => {
       // Snapshot so later mutation of the request can't alter recorded history.
       requests.push(cloneRequest(request));
       const context: MockContext = {
         sendChunk: (chunk) => sendChunk?.(toChunkData(chunk)),
+        abortSignal,
       };
       return toResponseData(await respond(request, context));
     }
