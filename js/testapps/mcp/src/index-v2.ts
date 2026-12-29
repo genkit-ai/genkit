@@ -323,6 +323,21 @@ ai.defineFlow('test-resource-link-tool', async (q) => {
   return text;
 });
 
+// Resource links returned by tools are only resolved against the resources
+// listed on the request, so the model gets the content of main.rs here, and
+// just the link in the flow above.
+ai.defineFlow('test-resource-link-tool-resolved', async (q) => {
+  const { text } = (
+    await ai.generate({
+      prompt: `call the get_resource_link tool and tell me what the file prints.`,
+      tools: ['test-mcp-manager:tool/inmemory/get_resource_link'],
+      resources: await mcpHost.getActiveResources(ai),
+    })
+  ).throwIfError();
+
+  return text;
+});
+
 // MCP Controls
 export const controlMcp = ai.defineFlow(
   {

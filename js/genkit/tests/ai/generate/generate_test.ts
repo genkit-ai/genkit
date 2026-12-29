@@ -38,10 +38,12 @@ import { ToolFailureError } from '../../../src/ai/generate/resolve-tool-requests
 import {
   defineBackgroundModel,
   defineModel,
+  type GenerateRequest,
   type GenerateResponseData,
   type ModelAction,
+  type Part,
 } from '../../../src/ai/model.js';
-import { defineResource } from '../../../src/ai/resource.js';
+import { defineResource, resource } from '../../../src/ai/resource.js';
 import {
   ToolInterruptError,
   defineTool,
@@ -661,6 +663,176 @@ describe('generate', () => {
     await assert.rejects(response, {
       message:
         'NOT_FOUND: failed to find matching resource for test://resource',
+    });
+  });
+
+  describe('resources in tool responses', () => {
+    let modelRequests: GenerateRequest[];
+
+    // Dynamic resource, as listed on a request (e.g. the resources of an MCP
+    // server).
+    const listed = resource({ template: 'listed://{name}' }, (input) => ({
+      content: [{ text: `body of ${input.uri}` }, { text: 'second' }],
+    }));
+
+    /** A part read from `listed`. */
+    function resolved(uri: string, text: string): Part {
+      return {
+        text,
+        metadata: { resource: { template: 'listed://{name}', uri } },
+      };
+    }
+
+    /** Content of the tool response the model saw on its second turn. */
+    function toolContent(): Part[] | undefined {
+      const toolMessage = modelRequests[1].messages.find(
+        (m) => m.role === 'tool'
+      );
+      return toolMessage?.content[0].toolResponse?.content;
+    }
+
+    const links: Part[] = [
+      { text: 'before' },
+      { resource: { uri: 'listed://a' } },
+      { resource: { uri: 'registered://b' } },
+      { resource: { uri: 'unknown://c' } },
+    ];
+
+    beforeEach(() => {
+      modelRequests = [];
+      defineResource(
+        registry,
+        { name: 'registered', template: 'registered://{name}' },
+        () => ({ content: [{ text: 'must not reach the model' }] })
+      );
+      defineTool(
+        registry,
+        { name: 'linkTool', description: 'returns links', multipart: true },
+        async () => ({ output: 'out', content: links })
+      );
+      // Calls linkTool on the first turn, answers on the second.
+      defineModel(
+        registry,
+        { name: 'linkModel', supports: { tools: true } },
+        async (request) => {
+          modelRequests.push(request);
+          return {
+            message: {
+              role: 'model',
+              content: [
+                modelRequests.length === 1
+                  ? { toolRequest: { name: 'linkTool', input: {} } }
+                  : { text: 'done' },
+              ],
+            },
+            finishReason: 'stop',
+          };
+        }
+      );
+    });
+
+    it('resolves against the resources listed on the request only', async () => {
+      const response = await generate(registry, {
+        model: 'linkModel',
+        prompt: 'go',
+        tools: ['linkTool'],
+        resources: [listed],
+      });
+
+      assert.strictEqual(response.text, 'done');
+      const want: Part[] = [
+        { text: 'before' },
+        resolved('listed://a', 'body of listed://a'),
+        resolved('listed://a', 'second'),
+        // Matches a resource in the registry, which tool output can't reach.
+        { resource: { uri: 'registered://b' } },
+        { resource: { uri: 'unknown://c' } },
+      ];
+      assert.deepStrictEqual(toolContent(), want);
+      // The resolved content is what the conversation keeps.
+      assert.deepStrictEqual(
+        response.messages[2].content[0].toolResponse?.content,
+        want
+      );
+    });
+
+    it('leaves them unresolved when the request lists no resources', async () => {
+      await generate(registry, {
+        model: 'linkModel',
+        prompt: 'go',
+        tools: ['linkTool'],
+      });
+
+      assert.deepStrictEqual(toolContent(), links);
+    });
+
+    it('leaves a resource that fails to read unresolved', async () => {
+      const failing = resource({ template: 'listed://{name}' }, () => {
+        throw new Error('read failed');
+      });
+
+      const response = await generate(registry, {
+        model: 'linkModel',
+        prompt: 'go',
+        tools: ['linkTool'],
+        resources: [failing],
+      });
+
+      assert.strictEqual(response.text, 'done');
+      assert.deepStrictEqual(toolContent(), links);
+    });
+
+    it('resolves tool responses already in the history', async () => {
+      await generate(registry, {
+        model: 'linkModel',
+        returnToolRequests: true,
+        resources: [listed],
+        messages: [
+          {
+            role: 'user',
+            content: [{ text: 'hi' }, { resource: { uri: 'registered://x' } }],
+          },
+          {
+            role: 'model',
+            content: [
+              { toolRequest: { name: 'linkTool', input: {}, ref: 'a' } },
+              { toolRequest: { name: 'linkTool', input: {}, ref: 'b' } },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                toolResponse: {
+                  name: 'linkTool',
+                  ref: 'a',
+                  output: 'a',
+                  content: [{ resource: { uri: 'listed://a' } }],
+                },
+              },
+              { toolResponse: { name: 'linkTool', ref: 'b', output: 'b' } },
+            ],
+          },
+          { role: 'user', content: [{ text: 'next' }] },
+        ],
+      });
+
+      const [user, , tool] = modelRequests[0].messages;
+      // Resource parts in the prompt still resolve against the registry.
+      assert.deepStrictEqual(
+        user.content.map((p) => p.text),
+        ['hi', 'must not reach the model']
+      );
+      assert.deepStrictEqual(
+        tool.content.map((p) => p.toolResponse?.content),
+        [
+          [
+            resolved('listed://a', 'body of listed://a'),
+            resolved('listed://a', 'second'),
+          ],
+          undefined,
+        ]
+      );
     });
   });
 

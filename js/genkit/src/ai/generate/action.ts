@@ -59,6 +59,7 @@ import {
   type Part,
   type ResolvedModel,
   type Role,
+  type ToolResponsePart,
 } from '../model.js';
 import {
   findMatchingResource,
@@ -1052,37 +1053,41 @@ async function applyResources(
   rawRequest: GenerateActionOptions,
   resources: ResourceAction[]
 ): Promise<GenerateActionOptions> {
-  // quick check, if no resources bail.
-  if (!rawRequest.messages.find((m) => !!m.content.find((c) => c.resource))) {
+  // quick check, if no resources bail. Resources in tool responses only count
+  // when the request lists resources: nothing else can resolve them.
+  const hasResource = (p: Part) =>
+    !!p.resource || (resources.length > 0 && hasToolResource(p));
+  if (!rawRequest.messages.some((m) => m.content.some(hasResource))) {
     return rawRequest;
   }
 
-  const updatedMessages = [] as MessageData[];
+  const updatedMessages: MessageData[] = [];
   for (const m of rawRequest.messages) {
-    if (!m.content.find((c) => c.resource)) {
+    if (!m.content.some(hasResource)) {
       updatedMessages.push(m);
       continue;
     }
-    const updatedContent = [] as Part[];
+    const updatedContent: Part[] = [];
     for (const p of m.content) {
-      if (!p.resource) {
+      if (p.resource) {
+        const resource = await findMatchingResource(
+          registry,
+          resources,
+          p.resource
+        );
+        if (!resource) {
+          throw new GenkitError({
+            status: 'NOT_FOUND',
+            message: `failed to find matching resource for ${p.resource.uri}`,
+          });
+        }
+        const resourceParts = await resource(p.resource);
+        updatedContent.push(...resourceParts.content);
+      } else if (resources.length > 0 && hasToolResource(p)) {
+        updatedContent.push(await applyToolResources(p, resources));
+      } else {
         updatedContent.push(p);
-        continue;
       }
-
-      const resource = await findMatchingResource(
-        registry,
-        resources,
-        p.resource
-      );
-      if (!resource) {
-        throw new GenkitError({
-          status: 'NOT_FOUND',
-          message: `failed to find matching resource for ${p.resource.uri}`,
-        });
-      }
-      const resourceParts = await resource(p.resource);
-      updatedContent.push(...resourceParts.content);
     }
 
     updatedMessages.push({
@@ -1095,4 +1100,47 @@ async function applyResources(
     ...rawRequest,
     messages: updatedMessages,
   };
+}
+
+function hasToolResource(part: Part): part is ToolResponsePart {
+  return !!part.toolResponse?.content?.some((c) => c.resource);
+}
+
+/**
+ * Resolves resource parts in a tool response's `content` (e.g. an MCP
+ * `resource_link`), replacing each with the content of its resource.
+ *
+ * The URIs come from tool output, which the caller doesn't control, so unlike
+ * resource parts in the prompt:
+ *
+ * - they only resolve against the resources listed on the request, never the
+ *   registry: a tool must not be able to pull any registered resource into the
+ *   model's context;
+ * - a part that matches nothing, or whose resource fails to read, is left as
+ *   is for the model plugin to render rather than failing the request.
+ */
+async function applyToolResources(
+  part: ToolResponsePart,
+  resources: ResourceAction[]
+): Promise<ToolResponsePart> {
+  const toolResponse = part.toolResponse;
+  const content: Part[] = [];
+  for (const c of toolResponse.content ?? []) {
+    const input = c.resource;
+    const resource = input && resources.find((r) => r.matches(input));
+    if (!input || !resource) {
+      content.push(c);
+      continue;
+    }
+    try {
+      content.push(...(await resource(input)).content);
+    } catch (e) {
+      logger.warn(
+        `Failed to read resource ${input.uri} returned by tool ` +
+          `"${toolResponse.name}", leaving it unresolved: ${e}`
+      );
+      content.push(c);
+    }
+  }
+  return { ...part, toolResponse: { ...toolResponse, content } };
 }
