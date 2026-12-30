@@ -55,6 +55,7 @@ JS_PACKAGES=(
   js/plugins/middleware
   js/plugins/vercel-ai
   js/plugins/a2ui
+  js/plugins/systemone
   js/plugins/otel
 )
 
