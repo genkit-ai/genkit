@@ -35,7 +35,7 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "@cfworker/json-schema": "^4.1.7",
+    "@cfworker/json-schema": "^4.1.8",
     "@standard-schema/spec": "^1.1.0",
     "@types/json-schema": "^7.0.15",
     "@types/node": "catalog:",
@@ -57,7 +57,7 @@
     "@types/ws": "^8.18.2",
     "@valibot/to-json-schema": "catalog:",
     "arktype": "catalog:",
-    "dependency-cruiser": "^18.9.0",
+    "dependency-cruiser": "^18.9.1",
     "genversion": "^3.2.0",
     "rimraf": "catalog:",
     "tsx": "catalog:",
