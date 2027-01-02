@@ -119,4 +119,42 @@ describe('BroadcastManager', () => {
     expect(response2.ended).toBe(true);
     expect(manager.hasConnections('trace-1')).toBe(false);
   });
+
+  it('buffers broadcasts until flush() and then switches to direct live writes', () => {
+    const response = createMockResponse();
+    manager.subscribe('trace-1', response, { buffered: true });
+
+    const bufferedStart = createSpanEvent('trace-1', 'span_start');
+    const bufferedEnd = createSpanEvent('trace-1', 'span_end');
+    manager.broadcast('trace-1', bufferedStart);
+    manager.broadcast('trace-1', bufferedEnd);
+
+    expect(response.writtenData).toEqual([]);
+
+    response.write('data: {"snapshot":true}\n\n');
+    manager.flush('trace-1', response);
+
+    const liveEvent = createSpanEvent('trace-1', 'span_end');
+    manager.broadcast('trace-1', liveEvent);
+
+    expect(response.writtenData).toEqual([
+      'data: {"snapshot":true}\n\n',
+      `data: ${JSON.stringify(bufferedStart)}\n\n`,
+      `data: ${JSON.stringify(bufferedEnd)}\n\n`,
+      `data: ${JSON.stringify(liveEvent)}\n\n`,
+    ]);
+  });
+
+  it('drops buffered events and does not write when connection closes before flush()', () => {
+    const response = createMockResponse();
+    manager.subscribe('trace-1', response, { buffered: true });
+    manager.broadcast('trace-1', createSpanEvent('trace-1', 'span_end'));
+
+    response.end();
+    response.emit('close');
+    manager.flush('trace-1', response);
+
+    expect(manager.getConnectionCount('trace-1')).toBe(0);
+    expect(response.writtenData).toEqual([]);
+  });
 });

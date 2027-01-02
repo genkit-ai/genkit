@@ -27,20 +27,46 @@ export interface SpanEvent {
 }
 
 /**
+ * Options for subscribing an SSE connection to a trace stream.
+ */
+export interface SubscribeOptions {
+  /**
+   * When true, incoming broadcasts for this connection are buffered until
+   * {@link BroadcastManager.flush} is called. Useful when subscribing before
+   * loading an initial snapshot so events arriving during the load are not
+   * lost and are delivered after the snapshot.
+   */
+  buffered?: boolean;
+}
+
+/**
  * Broadcast manager for SSE connections.
  * Tracks active connections per traceId and broadcasts updates.
  */
 export class BroadcastManager {
   private connections: Map<string, Set<Response>> = new Map();
+  private buffers: Map<Response, string[]> = new Map();
 
   /**
    * Register a new SSE connection for a traceId.
    */
-  subscribe(traceId: string, response: Response): void {
+  subscribe(
+    traceId: string,
+    response: Response,
+    options?: SubscribeOptions
+  ): void {
+    if (response.destroyed || response.writableEnded) {
+      return;
+    }
+
     if (!this.connections.has(traceId)) {
       this.connections.set(traceId, new Set());
     }
     this.connections.get(traceId)!.add(response);
+
+    if (options?.buffered) {
+      this.buffers.set(response, []);
+    }
 
     // Clean up when connection closes
     response.on('close', () => {
@@ -49,9 +75,41 @@ export class BroadcastManager {
   }
 
   /**
+   * Flush any buffered broadcasts for a connection in arrival order and switch
+   * it to direct live writes. No-op if the connection is no longer subscribed
+   * or has closed.
+   */
+  flush(traceId: string, response: Response): void {
+    const buffered = this.buffers.get(response);
+    this.buffers.delete(response);
+
+    if (
+      !this.isSubscribed(traceId, response) ||
+      response.destroyed ||
+      response.writableEnded
+    ) {
+      this.unsubscribe(traceId, response);
+      return;
+    }
+
+    if (!buffered) {
+      return;
+    }
+
+    for (const message of buffered) {
+      if (response.destroyed || response.writableEnded) {
+        this.unsubscribe(traceId, response);
+        return;
+      }
+      response.write(message);
+    }
+  }
+
+  /**
    * Remove a connection from subscriptions.
    */
   unsubscribe(traceId: string, response: Response): void {
+    this.buffers.delete(response);
     const connections = this.connections.get(traceId);
     if (connections) {
       connections.delete(response);
@@ -59,6 +117,13 @@ export class BroadcastManager {
         this.connections.delete(traceId);
       }
     }
+  }
+
+  /**
+   * Check whether a specific response is currently subscribed to a traceId.
+   */
+  isSubscribed(traceId: string, response: Response): boolean {
+    return this.connections.get(traceId)?.has(response) ?? false;
   }
 
   /**
@@ -76,7 +141,12 @@ export class BroadcastManager {
     // Note: response.write() doesn't throw on dead sockets in Express - it
     // returns false and the 'close' event handles cleanup. No try/catch needed.
     for (const connection of connections) {
-      connection.write(messageToSend);
+      const buffer = this.buffers.get(connection);
+      if (buffer) {
+        buffer.push(messageToSend);
+      } else {
+        connection.write(messageToSend);
+      }
     }
   }
 
@@ -87,6 +157,7 @@ export class BroadcastManager {
     const connections = this.connections.get(traceId);
     if (connections) {
       for (const connection of connections) {
+        this.buffers.delete(connection);
         try {
           connection.end();
         } catch {
